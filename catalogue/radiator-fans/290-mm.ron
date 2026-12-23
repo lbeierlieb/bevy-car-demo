@@ -1,0 +1,11 @@
+Fans(
+    maker: "cooling",
+    name: "290 mm radiator fan",
+    packed: (0.31, 0.095, 0.31),
+    mass: 2.3,
+    data: (
+        diameter: 290.0, deep: 65.0, // mm
+        flow: 0.72, // m³/s
+        on: 100.0, off: 95.0, // °C
+    ),
+)

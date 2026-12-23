@@ -1,0 +1,11 @@
+Intercooler(
+    maker: "cooling",
+    name: "Side-mount intercoolers, 2 × 300 × 150 × 60 mm",
+    packed: (0.4, 0.18, 0.2),
+    mass: 5.0,
+    data: (
+        core: (width: 300.0, height: 150.0, thickness: 60.0, apart: 1396.0, turned: 60.0), // mm
+        layout: Side,
+        passes: 2,
+    ),
+)

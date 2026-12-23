@@ -13,13 +13,21 @@ const BLOCK_LOSS: f32 = 15.0;
 const SUMP_LOSS: f32 = 10.0;
 /// Share of the driving speed that goes through the radiator, and the least air through
 /// it when stopped with the fan off (m/s).
-const RAM_SHARE: f32 = 0.4;
+pub const RAM_SHARE: f32 = 0.4;
 const STILL_AIR: f32 = 0.3;
+/// The least air without fans, whose blades turn in the draught of the hot core (m/s).
+const WITHOUT_FANS: f32 = 0.1;
 /// Coolant flow past a closed thermostat (its bypass), as a share of fully open.
 const BYPASS: f32 = 0.02;
 /// Air density (kg/m³) and specific heat (J/(kg·K)).
 const AIR_DENSITY: f32 = 1.18;
 const AIR_HEAT: f32 = 1005.0;
+
+/// The heat a radiator of `area` (m²) gets rid of a kelvin between the coolant and air coming through
+/// it at `speed` (m/s), using the share `effectiveness` of the difference (W/K).
+pub fn radiator_heat(area: f32, effectiveness: f32, speed: f32) -> f32 {
+    effectiveness * (AIR_DENSITY * area * speed * AIR_HEAT)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Thermal {
@@ -58,12 +66,16 @@ impl Thermal {
         }
         let air_speed = (RAM_SHARE * airspeed.abs()
             + if self.fan { cooling.fan_speed } else { 0.0 })
-        .max(STILL_AIR);
-        let through = AIR_DENSITY * cooling.radiator_area * air_speed * AIR_HEAT;
+        .max(if cooling.fan_speed > 0.0 {
+            STILL_AIR
+        } else {
+            WITHOUT_FANS
+        });
         let opening = ((self.coolant - cooling.thermostat_opens)
             / (cooling.thermostat_open - cooling.thermostat_opens))
             .clamp(BYPASS, 1.0);
-        let radiator = cooling.radiator_effectiveness * through * opening;
+        let (area, share) = (cooling.radiator_area, cooling.radiator_effectiveness);
+        let radiator = radiator_heat(area, share, air_speed) * opening;
         let size = cooling.oil_capacity / Cooling::default().oil_capacity;
         let exchange = OIL_TO_COOLANT * size * (self.oil - self.coolant);
         let coolant_out = (radiator + BLOCK_LOSS) * (self.coolant - air);

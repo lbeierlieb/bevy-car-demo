@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use crate::net::wire::{LongText, Reader, Wire, fields, tagged};
 
 pub mod brakes;
+pub mod cooling;
 pub mod engine;
 pub mod exhaust;
 #[cfg(any(test, server))]

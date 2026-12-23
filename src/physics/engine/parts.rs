@@ -15,6 +15,7 @@ use super::hardware::{
 };
 use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
+use crate::physics::cooling::{Cooler, InCar, Radiator};
 use crate::physics::exhaust::Line;
 
 /// A kind of part, and the parts there are of it.
@@ -107,6 +108,11 @@ pub enum Effect {
     /// This intercooler, the same on any engine; nothing without a turbo or a
     /// supercharger (which come without one).
     Intercooler(Intercooler),
+    /// An intercooler of this size, in its usual air: in a car it does what the air that gets to it
+    /// there makes of it (`Parts::cooling`).
+    Cooler(Cooler),
+    /// A radiator: a car's (`Parts::cooling`); on a test bench the engine has its block's cooling.
+    Radiator(Radiator),
     /// A wideband lambda sensor in place of the narrowband one.
     Wideband,
     /// A blow-off valve venting to the open air in place of each turbo's recirculating
@@ -170,8 +176,6 @@ pub enum Field {
     HeaderLength,
     IntercoolerEffectiveness,
     IntercoolerArea,
-    RadiatorArea,
-    RadiatorEffectiveness,
     Inertia,
     /// The turbos' diverter valve (`Effect::Remove` takes it off: no valve).
     DiverterArea,
@@ -182,7 +186,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 27] = [
+    pub const ALL: [Field; 25] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodStrength,
@@ -202,8 +206,6 @@ impl Field {
         Field::HeaderLength,
         Field::IntercoolerEffectiveness,
         Field::IntercoolerArea,
-        Field::RadiatorArea,
-        Field::RadiatorEffectiveness,
         Field::Inertia,
         Field::DiverterArea,
         Field::PistonSpeed,
@@ -239,8 +241,6 @@ impl Field {
             Field::IntercoolerEffectiveness => &mut h.intercooler.as_mut()?.effectiveness,
             Field::IntercoolerArea => &mut h.intercooler.as_mut()?.area,
             Field::DiverterArea => &mut h.turbo.as_mut()?.diverter.as_mut()?.area,
-            Field::RadiatorArea => &mut h.cooling.radiator_area,
-            Field::RadiatorEffectiveness => &mut h.cooling.radiator_effectiveness,
             Field::Inertia => &mut h.inertia,
         })
     }
@@ -392,6 +392,8 @@ impl Effect {
             Effect::Supercharger(kit) => kit.fit(h),
             // (Taken off again where nothing compresses: `Parts::hardware`.)
             Effect::Intercooler(cooler) => h.intercooler = Some(*cooler),
+            Effect::Cooler(cooler) => h.intercooler = Some(cooler.on_the_bench()),
+            Effect::Radiator(_) => {}
             Effect::Wideband => h.wideband = true,
             Effect::Vented => {
                 if let Some(diverter) = h.turbo.as_mut().and_then(|t| t.diverter.as_mut()) {
@@ -595,6 +597,9 @@ pub struct Parts {
     /// The exhaust after the manifold, as its car has it (its tree says it: not on the wire).
     /// None: on a test bench, whose exhaust is the block's.
     pub exhaust: Option<Line>,
+    /// The radiator, the fans and the intercooler in the air that gets to them in its car (its tree
+    /// says it: not on the wire). None: on a test bench, where the block's own figures do.
+    pub cooling: Option<InCar>,
     /// Whether the engine is there and can run (not on the wire: a car's tree says it).
     pub fitted: Fitted,
 }
@@ -618,6 +623,7 @@ impl Parts {
             ecu: preset.ecu,
             carburettor: Carburettor::FACTORY,
             exhaust: None,
+            cooling: None,
             fitted: Fitted::Whole,
         }
     }
@@ -807,6 +813,7 @@ impl Parts {
     pub fn is_factory(&self) -> bool {
         let mut factory = Self {
             exhaust: self.exhaust.clone(),
+            cooling: self.cooling,
             ecu: self.ecu,
             carburettor: self.carburettor,
             ..Self::of_version(&self.catalogue, self.family, self.version)
@@ -860,6 +867,9 @@ impl Parts {
         }
         if let Some(line) = &self.exhaust {
             hardware.exhaust.take(line);
+        }
+        if let Some(cooling) = &self.cooling {
+            cooling.fit(&mut hardware);
         }
         hardware.intake_timing = self.intake_timing;
         hardware.exhaust_timing = self.exhaust_timing;
@@ -1159,6 +1169,11 @@ mod tests {
                         let what = format!("{}: {}", version.code, part.name);
                         assert!(hardware.redline() >= 5000.0, "{what}");
                         assert!(!parts.label(i, j).is_empty());
+                        // (The radiator is the car's: on a bench none does anything.)
+                        if i == crate::catalogue::RADIATOR {
+                            assert_eq!(hardware, stock, "{what}");
+                            continue;
+                        }
                         // Every part changes something, except an intercooler without
                         // a compressor to cool, or none in place of none (a
                         // supercharger comes without).
@@ -1166,10 +1181,7 @@ mod tests {
                             && (!parts.has_compressor() || hardware.intercooler.is_none());
                         if parts != factory && !idle {
                             assert_ne!(hardware, stock, "{what}");
-                            // (The radiator is the car's: the engine stays the factory's.)
-                            let modified = hardware.name.ends_with(", modified");
-                            let car_side = i == crate::catalogue::RADIATOR;
-                            assert_eq!(modified, !car_side, "{what}");
+                            assert!(hardware.name.ends_with(", modified"), "{what}");
                         }
                     }
                 }

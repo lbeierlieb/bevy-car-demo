@@ -1,0 +1,12 @@
+Fans(
+    maker: "cooling",
+    name: "Twin 370 mm radiator fans",
+    packed: (0.76, 0.11, 0.39),
+    mass: 4.4,
+    data: (
+        diameter: 370.0, deep: 80.0, // mm
+        apart: 375.0, // mm
+        flow: 1.5, // m³/s
+        on: 100.0, off: 95.0, // °C
+    ),
+)

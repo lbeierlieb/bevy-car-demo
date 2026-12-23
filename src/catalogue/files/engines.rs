@@ -24,8 +24,8 @@ use crate::physics::engine::damage::MAX_CYLINDERS;
 use crate::physics::engine::ecu::EcuModel;
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::hardware::{
-    CamDrive, CamProfile, Compressor, Diverter, Injectors as Set, Intercooler as Cooler, Made,
-    Turbine, Turbo as Fitted, Wastegate,
+    CamDrive, CamProfile, Compressor, Diverter, Injectors as Set, Made, Turbine, Turbo as Fitted,
+    Wastegate,
 };
 use crate::physics::engine::parts::{Change, Effect, Field, SuperchargerKit};
 use crate::physics::engine::ports;
@@ -172,6 +172,10 @@ pub struct Block {
     #[serde(default = "usual_boost")]
     pub boost: f32,
     pub exhaust: ExhaustSize,
+    /// The radiator it's cooled by out of a car, on a test bench: its area (m²) and the share of the
+    /// difference between the coolant's temperature and the air's it uses. In a car the cooling is
+    /// the car's (`physics::cooling`).
+    pub radiator: (f32, f32),
     pub parts: FactoryParts,
 }
 
@@ -234,7 +238,6 @@ pub struct FactoryParts {
     pub knock_sensor: Option<String>,
     // What it's tuned with, but is the car's (a trim lists its own).
     pub ecu: String,
-    pub radiator: String,
     #[serde(default)]
     pub intercooler: Option<String>,
     #[serde(default)]
@@ -263,7 +266,6 @@ impl FactoryParts {
             (parts::FLYWHEEL, Some(&self.flywheel)),
             (parts::SUPERCHARGER, self.supercharger.as_ref()),
             (parts::KNOCK_SENSOR, self.knock_sensor.as_ref()),
-            (parts::RADIATOR, Some(&self.radiator)),
             (parts::INTERCOOLER, self.intercooler.as_ref()),
             (parts::DIVERTER, self.diverter_valve.as_ref()),
         ];
@@ -885,25 +887,17 @@ engine_part!(
     )
 );
 
-/// An intercooler for any engine: the share of the charge's heat above the outside air's it takes
-/// out, and its effective flow area (mm²).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Intercooler {
-    pub effectiveness: f32,
-    pub area: f64,
-}
+/// An intercooler for any engine (`physics::cooling::Cooler`): what it does is its core's and the
+/// air's that gets to it in its car.
+pub use crate::physics::cooling::Cooler as Intercooler;
 engine_part!(
     Intercooler,
     parts::INTERCOOLER,
     |_| None,
-    |made| vec![Effect::Intercooler(Cooler {
-        effectiveness: made.effectiveness,
-        area: mm2(made.area),
-    })],
+    |made| vec![Effect::Cooler(*made)],
     |made| unless(
-        above_0(&[mm2(made.area)]) && (0.0..=1.0).contains(&made.effectiveness),
-        "an intercooler lets air through and cools it by a share, 0 to 1"
+        made.fine(),
+        "an intercooler's core is 50 to 2000 mm wide, to 1000 high and 5 to 200 thick"
     )
 );
 
@@ -981,27 +975,25 @@ engine_part!(
     |_| None
 );
 
-/// A radiator for any engine: its frontal area (m²), and the share of the difference between the
-/// coolant's temperature and the air's it uses.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Radiator {
-    pub area: f32,
-    pub effectiveness: f32,
-}
+/// A radiator for any engine (`physics::cooling::Radiator`).
+pub use crate::physics::cooling::Radiator;
 engine_part!(
     Radiator,
     parts::RADIATOR,
     |_| None,
-    |made| vec![
-        set(Field::RadiatorArea, made.area),
-        set(Field::RadiatorEffectiveness, made.effectiveness),
-    ],
+    |made| vec![Effect::Radiator(*made)],
     |made| unless(
-        above_0(&[made.area]) && (0.0..=1.0).contains(&made.effectiveness),
-        "a radiator has an area and cools by a share, 0 to 1"
+        made.fine(),
+        "a radiator's core is 50 to 2000 mm wide, to 1000 high and 5 to 200 thick, of 1 to 6 rows"
     )
 );
+
+/// Electric fans for a radiator's back.
+pub use crate::physics::cooling::Fans;
+one_form!(Fans, |made| unless(
+    made.fine(),
+    "fans are 50 to 1000 mm wide, draw some air, and switch off no hotter than they switch on"
+));
 
 /// An ECU: what it can do (`ecu::EcuModel`). A factory one (`tuned_for`: the engine's code) is
 /// locked on the tune worked out from its engine's maps as the server starts; the others are

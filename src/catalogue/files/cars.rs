@@ -15,7 +15,7 @@ use serde::de::{Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use super::super::roles::{self, Role};
 use super::{Meets, OneForm, Setting, Sort, unless};
 use crate::body::Body;
-use crate::chassis::{EngineBay, Tunnel};
+use crate::chassis::{CoolingPlaces, EngineBay, Tunnel};
 use crate::items::{Panel as Piece, Size};
 use crate::physics::fuel::Tank;
 use crate::physics::suspension::Linkage;
@@ -190,6 +190,7 @@ pub struct Chassis {
     pub suspension: Suspension,
     pub steering: Steering,
     pub air: Air,
+    pub cooling: CoolingPlaces,
     pub tank: Tank,
     pub bay: EngineBay,
     pub drive: Drive,
@@ -335,6 +336,7 @@ one_form!(
                 "a car's axles are more than half a metre apart",
             )
         })
+        .or_else(|| unless(made.cooling.fine(), "an opening is 0 to 2 m²"))
     },
     |made| made.slots.interfaces()
 );
@@ -348,6 +350,9 @@ pub struct Panel {
     pub panel: Piece,
     #[serde(default)]
     pub air: Option<PanelAir>,
+    /// `items::Aero::openings` (m²).
+    #[serde(default)]
+    pub openings: [f32; 2],
     /// A widebody fender: this much more room for the tires (mm).
     #[serde(default)]
     pub arch: Option<u16>,
@@ -372,6 +377,14 @@ one_form!(
         let fender = made.panel == Piece::Fender && made.air.is_none();
         (made.slots.wrong(|role| roles::ON_A_PANEL.contains(&role)))
             .or_else(|| unless(made.arch.is_none() || fender, "only a fender is wider"))
+            .or_else(|| {
+                let lets = matches!(made.panel, Piece::FrontBumper | Piece::Bonnet);
+                let fine = made.openings.iter().all(|x| (0.0..=2.0).contains(x));
+                unless(
+                    fine && (lets || made.openings == [0.0; 2]),
+                    "a front bumper and a bonnet let air in, 0 to 2 m²",
+                )
+            })
             .or_else(|| {
                 let angle = made.air.as_ref().and_then(|air| air.angle);
                 unless(

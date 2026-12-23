@@ -6,6 +6,7 @@ Panel(
     interfaces: ["corwin.front-bumper"],
     data: (
         panel: FrontBumper,
+        openings: (0.15, 0.0), // m² for the air, to the radiator and to the corners: a guess
         slots: {FrontLip: (mount: "corwin.front-lip")},
     ),
 )

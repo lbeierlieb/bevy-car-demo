@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.78, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 779.0, // kg
+    mass: 769.9, // kg
     data: (
         class: "Coupé",
         about: "A modern long-bonnet fastback with two seats in front and two small ones
@@ -89,6 +89,12 @@ Chassis(
         ),
 
         // Under the rear bench.
+        cooling: (
+            openings: (0.0, 0.0), // m²: the front bumper has them, and there is none to the corners
+            radiator: (-0.61, 0.21, 0.0), // m: behind the front axle, above the ground, left
+            support: (0.84, 0.45, 0.14), // m: open so wide and high, the crash bar so far ahead
+        ),
+
         tank: (
             litres: 61.0,
             at: 2.3, // m behind the front axle

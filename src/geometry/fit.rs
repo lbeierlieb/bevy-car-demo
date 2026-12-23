@@ -815,7 +815,9 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
     let mut hits: Vec<Hit> = Vec::new();
     for (n, b) in parts.iter().enumerate() {
         for (m, a) in parts[..n].iter().enumerate() {
-            let joined = b.joined == Some(m) || a.joined == Some(n);
+            // (What stands in the shell's room is held by it, and has to have the room.)
+            let stands_in = a.shell && in_the_shells_room(b.kind);
+            let joined = (b.joined == Some(m) || a.joined == Some(n)) && !stands_in;
             let cornered = a.corner.is_some() && b.shell || b.corner.is_some() && a.shell;
             let apart_anyway = match rides_on(a.kind) || rides_on(b.kind) {
                 true => alone(a, b) || alone(b, a),
@@ -878,6 +880,13 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
     }
     hits.sort_by(|a, b| b.short.total_cmp(&a.short));
     hits
+}
+
+/// Whether a part of `kind` goes into room the shell has for it, which another size of it may not
+/// go into.
+fn in_the_shells_room(kind: Kind) -> bool {
+    use crate::catalogue::{INTERCOOLER, RADIATOR};
+    matches!(kind, Kind::EnginePart(RADIATOR | INTERCOOLER) | Kind::Fans)
 }
 
 /// What a shaft's called, its corner before it.

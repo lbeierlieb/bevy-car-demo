@@ -1,5 +1,5 @@
 # car-sim car
-version 14
+version 15
 fuel 21.5 95
 part	0	-	pipit	mushroom	0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -98,8 +98,9 @@ part	1	Catalyst	pipit.exhaust.t16t.catalyst	-	0
 part	1	Middle pipe	pipit.exhaust.t16t.middle-pipe	-	0
 part	1	Silencer	pipit.exhaust.t16t.silencer	-	0
 part	1	Tailpipe	pipit.exhaust.t16t.tailpipe	-	0
-part	1	Radiator	radiator.small	-	0
-part	1	Intercooler	intercooler.large	-	0
+part	1	Radiator	radiator.475x275x27-aluminium	-	0
+part	2	Radiator fans	radiator-fans.2x200-mm	-	0
+part	1	Intercooler	intercooler.front-600x150x60	-	0
 part	1	Diverter valve	diverter-valve.recirculating	-	0
 part	1	ECU	ecu.t16t	-	0
 part	1	Horn	horn.dual	-	0

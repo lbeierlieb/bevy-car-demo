@@ -1361,6 +1361,8 @@ mod automatic;
 #[cfg(test)]
 mod blown;
 #[cfg(test)]
+mod cooling;
+#[cfg(test)]
 mod countersteer;
 #[cfg(test)]
 mod crashes;

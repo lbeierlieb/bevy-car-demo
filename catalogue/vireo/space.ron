@@ -21,7 +21,6 @@ Space(
                 (name: "frame rail", solid: Box(at: (-0.505, 0.4, -1.42), size: (0.06, 0.12, 0.77)), margin: 0.01),
                 (name: "strut tower", solid: Box(at: (0.575, 0.703, -1.285), size: (0.2, 0.15, 0.24)), margin: 0.01),
                 (name: "frame rail", solid: Box(at: (0.505, 0.4, -1.42), size: (0.06, 0.12, 0.77)), margin: 0.01),
-                (name: "radiator and its support", solid: Box(at: (0.0, 0.44, -1.795), size: (1.0, 0.4, 0.08)), margin: 0.01),
                 (name: "steering rack", solid: Tube(path: [(-0.475, 0.34, -1.115), (0.475, 0.34, -1.115)], radius: 0.03)),
                 (name: "floor", solid: Wall(at: (0.0, 0.14, 0.003), to: (0.0, -1.0, 0.0), size: (1.1, 2.077), up: (0.0, 0.0, 1.0)), margin: 0.01),
                 (name: "floor", solid: Wall(at: (0.0, 0.152, 1.19), to: (0.0, -0.989, 0.147), size: (1.1, 0.3), up: (0.0, 0.147, 0.989)), margin: 0.01),

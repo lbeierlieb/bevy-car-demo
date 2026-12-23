@@ -12,6 +12,7 @@ Block(
         stroke: 83.6, // mm: the crankshafts it takes
         coolant_capacity: 48388.46, // J/K, with the block
         oil_capacity: 13196.853, // J/K, with the sump
+        radiator: (0.24, 0.6), // m² and its share of the heat, on a test bench
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1519.3357, catalyst: 1599.3007, silencer: 1279.4405),
@@ -39,7 +40,6 @@ Block(
             flywheel: "n-series.flywheel.n16",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.n16",
-            radiator: "radiator.small",
         ),
     ),
 )

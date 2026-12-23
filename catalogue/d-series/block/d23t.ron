@@ -15,6 +15,7 @@ Block(
         stroke: 94.0, // mm: the crankshafts it takes
         coolant_capacity: 59338.99, // J/K, with the block
         oil_capacity: 16183.36, // J/K, with the sump
+        radiator: (0.36, 0.6), // m² and its share of the heat, on a test bench
         octane: 95.0, // RON
         boost: 1.0, // bar, where the wastegate opens
         // How much the factory's exhaust flows (mm²).
@@ -45,8 +46,7 @@ Block(
             knock_sensor: "knock-sensor.piezo",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.d23t",
-            radiator: "radiator.large",
-            intercooler: "intercooler.large",
+            intercooler: "intercooler.front-600x150x60",
             diverter_valve: "diverter-valve.recirculating",
         ),
     ),

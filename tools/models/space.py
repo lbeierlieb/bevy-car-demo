@@ -10,7 +10,8 @@ car has them), the firewall (a rear engine's bulkhead), the undersides of the bo
 or engine lid and of the bodywork beside it, the floor from below, the front bumper's openings,
 the wing's feet. What a body model hasn't got is stated in `CARS`, placed by what's measured: the
 tunnel, the steering rack, the front subframe's crossmember; the strut towers stand on the wells,
-the rails run along their inner faces, the radiator is where the game draws it.
+the rails run along their inner faces. (The radiator's support and the crash bar are the chassis'
+file's: `src/geometry/cooling.rs`.)
 
 The frame is the model's: x right, y up, z back, the origin on the ground between the axles."""
 import math
@@ -376,11 +377,6 @@ def measure(car):
             shell.append(box("frame rail", (low, floor + 0.2, rail[0]), (high, floor + 0.32, rail[1]),
                              MARGIN))
 
-    if bay == "front":
-        # As the game draws the radiator (`mechanicals`), with its frame round it.
-        reach = 0.5
-        shell.append(box("radiator and its support", (-reach, floor + 0.1, radiator - 0.03),
-                         (reach, floor + 0.5, radiator + 0.05), MARGIN))
     back, over = stated["rack"]
     reach = wells["front"][0] if "front" in wells else 0.2
     shell.append(shape("steering rack", f"Tube(path: [{tup((-reach, floor + over, front + back))}, "

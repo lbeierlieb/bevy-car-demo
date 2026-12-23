@@ -9,12 +9,15 @@
 //! paint), for the shops that still change cars that way. Where a tree says more than a
 //! `CarBuild` can (another spring on the right than on the left), the left one counts.
 
-use crate::catalogue::EGT_PROBE;
 use crate::catalogue::{Catalogue, Clutch};
+use crate::catalogue::{EGT_PROBE, INTERCOOLER, RADIATOR};
 use crate::chassis::{
     BRAKE_BALANCES, CarBuild, EngineBay, Gearbox, GearboxKind, Misfit, PRESSURES, RollBar, Shifts,
 };
 use crate::physics::brakes::{Caliper, Disc, Pads};
+use crate::physics::cooling::{
+    BARE_NOSE, Cooler, Fans, InCar, Layout, OPENING_DRAG, Openings, Radiator,
+};
 use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, SHAFTS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::hardware::Manifold;
@@ -229,6 +232,8 @@ pub enum Kind {
     BrakeValve,
     /// Ducts blowing outside air on an axle's brakes, the pair.
     BrakeDucts,
+    /// A radiator's electric fans, on its back.
+    Fans,
     Spring,
     Damper,
     AntiRollBar,
@@ -330,6 +335,7 @@ pub enum Does {
     /// Brake ducts, and how much more of the air driving moves past the discs they blow on them (a
     /// share).
     BrakeDucts(f32),
+    Fans(Fans),
     /// A spring, how it's made (how stiff and how long is its size's: `Size::Spring`), and whether
     /// it's a coilover's, made for no car (`Damper::misfit`).
     Spring {
@@ -822,6 +828,128 @@ pub fn brake_ducts(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
     [0, 1].map(|_| axles.next().unwrap_or(0.0))
 }
 
+/// The radiator, its fans and the intercooler on `car`, those that are there.
+pub fn cooling_parts(
+    catalogue: &Catalogue,
+    car: &Item,
+) -> (Option<Radiator>, Option<Fans>, Option<Cooler>) {
+    let effects = |slot: usize| {
+        let part = car.fitted(catalogue, Kind::EnginePart(slot)).next();
+        let effects = part.and_then(|part| match part.def(catalogue).does {
+            Does::EnginePart { slot, part } => Some(&catalogue.slots[slot].parts[part].effects),
+            _ => None,
+        });
+        effects.into_iter().flatten()
+    };
+    let radiator = effects(RADIATOR).find_map(|effect| match effect {
+        Effect::Radiator(radiator) => Some(*radiator),
+        _ => None,
+    });
+    let cooler = effects(INTERCOOLER).find_map(|effect| match effect {
+        Effect::Cooler(cooler) => Some(*cooler),
+        _ => None,
+    });
+    let fans = (car.fitted(catalogue, Kind::EnginePart(RADIATOR)).next())
+        .and_then(|radiator| radiator.fitted(catalogue, Kind::Fans).next())
+        .and_then(|fans| match fans.def(catalogue).does {
+            Does::Fans(fans) => Some(fans),
+            _ => None,
+        });
+    (radiator, fans, cooler)
+}
+
+/// What of `car`'s nose lets the air to its cooling: its own openings, its bumper's and its
+/// bonnet's; a nose without its bumper is open (`BARE_NOSE`), an engine bay without its bonnet
+/// as a big scoop is.
+pub fn openings(catalogue: &Catalogue, car: &Item) -> Openings {
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return Openings::default();
+    };
+    let [front, side] = catalogue.chassis[c].cooling.openings;
+    // (What a panel lets in; none: `bare`; no place for one: nothing.)
+    let of = |panel: Panel, bare: [f32; 2]| {
+        let slots = car.def(catalogue).slots.iter().zip(&car.slots);
+        let mut panels = slots.filter(|(slot, _)| slot.kind == Kind::Body(panel));
+        match panels.next() {
+            Some((_, Some(part))) => match part.def(catalogue).does {
+                Does::Body(aero) => aero.openings,
+                _ => [0.0; 2],
+            },
+            Some((_, None)) => bare,
+            None => [0.0; 2],
+        }
+    };
+    let bumper = of(Panel::FrontBumper, BARE_NOSE);
+    // (A shell with openings of its own has its cooling behind those.)
+    let beside = |own: f32, bumper: f32| if own > 0.0 { own } else { bumper };
+    Openings {
+        front: beside(front, bumper[0]),
+        top: of(Panel::Bonnet, [BARE_NOSE[0], 0.0])[0],
+        side: beside(side, bumper[1]),
+    }
+}
+
+/// The drag (m²) of what `car`'s bumper and bonnet are open more than its chassis' own.
+pub fn openings_drag(catalogue: &Catalogue, car: &Item) -> f32 {
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return 0.0;
+    };
+    let Some(factory) = factory_car(catalogue, c) else {
+        return 0.0;
+    };
+    let open = |car: &Item, panel: Panel| {
+        let part = car.fitted(catalogue, Kind::Body(panel)).next()?;
+        match part.def(catalogue).does {
+            Does::Body(aero) => Some(aero.openings[0] + aero.openings[1]),
+            _ => None,
+        }
+    };
+    // (One taken off has a drag of its own: `Panel::missing_drag`.)
+    let more = [Panel::FrontBumper, Panel::Bonnet]
+        .map(|panel| open(car, panel).zip(open(factory, panel)))
+        .map(|open| open.map_or(0.0, |(now, factory)| now - factory));
+    OPENING_DRAG * (more[0] + more[1])
+}
+
+/// What `car`'s radiator, fans and intercooler do in the air that gets to them.
+pub fn cooling(catalogue: &Catalogue, car: &Item) -> InCar {
+    let (radiator, fans, cooler) = cooling_parts(catalogue, car);
+    InCar::of(
+        &openings(catalogue, car),
+        radiator.as_ref(),
+        fans.as_ref(),
+        cooler.as_ref(),
+    )
+}
+
+/// Why `car`'s cooling doesn't go together, if it doesn't: fans too big for the radiator, an
+/// intercooler the shell has no place for.
+pub fn cooling_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
+    let (radiator, fans, cooler) = cooling_parts(catalogue, car);
+    if let (Some(fans), Some(radiator)) = (&fans, &radiator)
+        && let Some(why) = fans.misfit(radiator)
+    {
+        return Some(why);
+    }
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return None;
+    };
+    let made = &catalogue.chassis[c];
+    let layout = cooler?.layout;
+    (!made.cooling.takes(layout)).then(|| {
+        let place = match layout {
+            Layout::Front => "ahead of its radiator",
+            Layout::Top => "on top of its engine",
+            Layout::Side => "behind a corner opening",
+        };
+        format!(
+            "The intercooler is a {} one, and the {} has no room {place}",
+            layout.name(),
+            made.name
+        )
+    })
+}
+
 /// The anti-roll bar fitted to `car`'s `axle` (0 front), if there's one.
 pub fn bar_of<'a>(catalogue: &'a Catalogue, car: &'a Item, axle: usize) -> Option<&'a Item> {
     (car.find_all(catalogue, Kind::AntiRollBar).into_iter())
@@ -852,6 +980,9 @@ pub struct Aero {
     /// A wing whose angle is its first knob (degrees): `downforce` and `drag` are at
     /// `WING_REFERENCE` (see `Aero::at_angle`).
     pub wing: bool,
+    /// The air it lets in (free areas, m²): a front bumper's to the radiator, and to the corners; a
+    /// bonnet's scoop. (More of them than the factory's makes more drag: `car::with_car`.)
+    pub openings: [f32; 2],
 }
 
 /// The angle a wing's numbers are given at, and the angle at which it gives no downforce
@@ -1690,6 +1821,7 @@ impl Item {
         let mut parts = build.install(parts)?;
         // The exhaust, as it's laid from this engine's outlets on.
         parts.exhaust = crate::geometry::exhaust::line(catalogue, made, self, &parts.hardware());
+        parts.cooling = Some(cooling(catalogue, self));
         Ok((build, parts))
     }
 }
@@ -3246,10 +3378,14 @@ mod tests {
             exhaust.gaps.is_empty() && exhaust.open == 0.0,
             "{exhaust:?}"
         );
-        let bench = Parts {
+        let mut bench = Parts {
             exhaust: None,
+            cooling: None,
             ..parts
         };
+        // (As its radiator is the car's, not one of the engine's own.)
+        assert_ne!(bench.chosen[RADIATOR], 0);
+        bench.chosen[RADIATOR] = 0;
         assert_eq!(bench, build.factory_engine(0));
     }
 
@@ -3411,6 +3547,7 @@ mod tests {
         assert_eq!(back.exhaust.as_ref().unwrap().open, 1.0);
         let bench = Parts {
             exhaust: None,
+            cooling: None,
             ..back
         };
         assert_eq!(bench.hardware(), parts.hardware());
@@ -3423,7 +3560,7 @@ mod tests {
             "gearbox.6-speed-inline-h-d-pattern",
             "d-series.exhaust-manifold.cast-turbo",
             "turbo.53-mm",
-            "intercooler.large",
+            "intercooler.front-600x150x60",
         ] {
             assert!(ids.contains(&id), "{id} in {ids:?}");
         }
@@ -3453,6 +3590,8 @@ mod tests {
         let after = made.exhaust.take().unwrap();
         assert!(after.open == 1.0 && after.gaps[0].after.is_none());
         parts.exhaust = None;
+        assert!(made.cooling.take().is_some());
+        parts.cooling = None;
         assert_eq!((built, made), (build, parts));
         // Every painted part has the new paint.
         let painted: Vec<_> = (changed.all().into_iter())

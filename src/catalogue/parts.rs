@@ -196,11 +196,12 @@ pub fn slots() -> Vec<Slot> {
                 Readout::Nothing,
             )
         },
-        slot(
+        none(
             "radiator",
             "Radiator",
-            "How much heat the cooling system can get rid of: a bigger one more, but it \
-             needs more room in the car's nose",
+            "Gets rid of the engine's heat, by the air its car's openings let through it: a \
+             bigger or thicker core more, but it needs more room in the nose. Its fans draw \
+             the air through it standing",
             Readout::Nothing,
         ),
         slot(

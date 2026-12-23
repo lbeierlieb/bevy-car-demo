@@ -61,7 +61,8 @@ Trim(
         Silencer: "pipit.exhaust.t15.silencer",
         Tailpipe: "pipit.exhaust.t15.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.small",
+        Radiator: "radiator.355x285x32-copper-brass",
+        RadiatorFans: "radiator-fans.270-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.t15",

@@ -1,5 +1,5 @@
 # car-sim car
-version 14
+version 15
 fuel 21.5 95
 part	0	-	harlow	oxide-red	0
 part	1	Front bumper	harlow.front-bumper	oxide-red	0
@@ -91,7 +91,8 @@ part	1	Catalyst	harlow.exhaust.h50.catalyst	-	0
 part	1	Middle pipe	harlow.exhaust.h50.middle-pipe	-	0
 part	1	Silencer	harlow.exhaust.h50.silencer	-	0
 part	1	Tailpipe	harlow.exhaust.h50.tailpipe	-	0
-part	1	Radiator	radiator.extra-large	-	0
+part	1	Radiator	radiator.745x425x27-aluminium	-	0
+part	2	Radiator fans	radiator-fans.2x370-mm	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.h50	-	0

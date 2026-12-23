@@ -72,8 +72,9 @@ Trim(
         Silencer: "pipit.exhaust.t16t.silencer",
         Tailpipe: "pipit.exhaust.t16t.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.small",
-        Intercooler: "intercooler.large",
+        Radiator: "radiator.475x275x27-aluminium",
+        RadiatorFans: "radiator-fans.2x200-mm",
+        Intercooler: "intercooler.front-600x150x60",
         DiverterValve: "diverter-valve.recirculating",
         Ecu: "ecu.t16t",
         // The cabin and the horn.

@@ -1,0 +1,12 @@
+Fans(
+    maker: "cooling",
+    name: "Twin 290 mm radiator fans, one a side",
+    packed: (0.6, 0.095, 0.31),
+    mass: 4.2,
+    data: (
+        diameter: 290.0, deep: 65.0, // mm
+        apart: 700.0, // mm
+        flow: 0.96, // m³/s
+        on: 100.0, off: 95.0, // °C
+    ),
+)

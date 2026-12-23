@@ -276,7 +276,14 @@ pub fn unit(kind: &str, key: &str) -> &'static str {
         ("Panel", "drag" | "downforce") => "m² (downforce: front, rear)",
         ("Panel" | "Flares", "arch") => "mm wider tires",
         ("Panel", "angle") => "degrees",
-        ("Radiator", "area") => "m²",
+        ("Block", "radiator") => "m² and its share of the heat, on a test bench",
+        ("Radiator" | "Intercooler", "width" | "height" | "thickness" | "apart") => "mm",
+        ("Fans", "diameter" | "deep" | "apart") => "mm",
+        ("Fans", "flow") => "m³/s, all of them",
+        ("Fans", "on" | "off") => "°C of the coolant",
+        ("Panel", "openings") => {
+            "m² for the air: to the radiator (a bonnet's scoop), to the corners"
+        }
         ("Head", "seat_angle" | "turn") => "degrees",
         ("FrontSubframe" | "RearSubframe", "wider") => "m wider track",
         _ => "",

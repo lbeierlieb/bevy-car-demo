@@ -552,6 +552,7 @@ fn craft(kind: Kind) -> Craft {
         Kind::LongBlock | Kind::EngineMounts => Craft::Engines,
         Kind::Head => Craft::EngineInsides,
         Kind::Manifold | Kind::Turbo | Kind::Exhaust(_) => Craft::Exhaust,
+        Kind::Fans => Craft::Cooling,
         Kind::EnginePart(slot) => match slot {
             CRANKSHAFT | CONNECTING_RODS | PISTONS | HEAD_GASKET | PORTING | CAMSHAFTS
             | VALVE_SPRINGS | CAM_PHASERS => Craft::EngineInsides,
@@ -589,6 +590,9 @@ pub(super) fn stocked(slot: SlotDef, part: &str) -> SlotDef {
         ..slot
     }
 }
+
+/// What's bolted to any radiator's back.
+pub const RADIATOR_FANS: &str = "radiator fans";
 
 /// The mounts of an engine family (its id): what's made for it names the one it goes on, "b-series
 /// camshafts". A crankshaft goes into blocks made for its stroke (m), connecting rods onto
@@ -691,17 +695,22 @@ fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl 
     }
     for product in &contents.panels {
         let files::Panel {
-            panel, air, arch, ..
+            panel,
+            air,
+            arch,
+            openings,
+            ..
         } = &product.data;
         let angle = air.as_ref().and_then(|air| air.angle);
         let does = match (arch, air) {
             (Some(wider), _) => Does::Arch { wider: *wider },
-            (None, air) => Does::Body(air.as_ref().map_or(Aero::default(), |air| Aero {
-                drag: air.drag,
-                downforce: air.downforce,
-                ground: air.ground,
+            (None, air) => Does::Body(Aero {
+                drag: air.as_ref().map_or(0.0, |air| air.drag),
+                downforce: air.as_ref().map_or([0.0; 2], |air| air.downforce),
+                ground: air.as_ref().map_or(0.0, |air| air.ground),
                 wing: angle.is_some(),
-            })),
+                openings: *openings,
+            }),
         };
         let knobs = angle.map(|angle| wing_knobs(angle.low, angle.high, angle.default));
         add(made(catalogue, product, Kind::Body(*panel), does)
@@ -921,7 +930,8 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         catalogue: &Catalogue,
         add: &mut impl FnMut(Def),
     ) {
-        const DONE: [usize; 8] = [
+        const DONE: [usize; 9] = [
+            RADIATOR,
             CRANKSHAFT,
             CONNECTING_RODS,
             PISTONS,
@@ -938,6 +948,14 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         }
     }
     each_engine_part!(plain(&contents, catalogue, add));
+    for product in &contents.radiators {
+        let fans = on(slot("Radiator fans", Kind::Fans, false), RADIATOR_FANS);
+        add(engine_part(catalogue, product).slots(vec![fans]));
+    }
+    for product in &contents.fans {
+        let does = Does::Fans(product.data);
+        add(made(catalogue, product, Kind::Fans, does).on(RADIATOR_FANS));
+    }
     // "None", standing for nothing: put in where a part comes off that an engine can do without.
     // (Nothing on a turbo's mount is an empty mount.)
     for (s, kind) in catalogue

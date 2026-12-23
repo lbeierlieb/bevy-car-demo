@@ -1,8 +1,0 @@
-// An aluminium core, which gets rid of more: the 4.0 flat six's.
-Radiator(
-    maker: "cooling",
-    name: "Race radiator",
-    packed: (0.7, 0.1, 0.45),
-    mass: 6.0,
-    data: (area: 0.48, effectiveness: 0.7),
-)

@@ -9,14 +9,16 @@ use std::sync::Arc;
 use bevy::math::Vec3;
 
 use super::files::{Contents, Slots};
-use super::items::{bellhousing_mount, engine_mount, head_mount};
+use super::items::{RADIATOR_FANS, bellhousing_mount, engine_mount, head_mount};
 use super::roles::Role;
-use super::{Catalogue, Shared};
+use super::{Catalogue, INTERCOOLER, RADIATOR, Shared};
 use crate::car::CarSetup;
 use crate::geometry::engine::{Measured, frame, gearbox, gearbox_ends, seat};
 use crate::geometry::exhaust;
 use crate::geometry::fit::{Geometries, placed};
-use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, shafts, suspension, wheels};
+use crate::geometry::{
+    Geometry, Point, Pose, Shape, Solid, brakes, cooling, shafts, suspension, wheels,
+};
 use crate::items::{Does, Kind, PartDef, Size};
 use crate::physics::engine::parts::{Change, Effect, Field};
 
@@ -100,7 +102,15 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
                 solid: crate::mechanicals::tank_box(&catalogue.chassis[c]),
                 margin: 0.0,
             });
-            all[d] = Some(Arc::new(Geometry { shapes, ..own }));
+            let made = &catalogue.chassis[c];
+            shapes.extend(cooling::support(&made.cooling, made.wheelbase));
+            let mut points = own.points.clone();
+            points.extend(cooling::points(made));
+            all[d] = Some(Arc::new(Geometry {
+                points,
+                shapes,
+                ..own
+            }));
         }
     }
     // An engine's place under a car's bonnet is the bay's: the subframes it's mounted on have a
@@ -438,6 +448,31 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
         Does::Caliper(caliper) => taking(brakes::caliper(&caliper)),
         Does::Disc(disc) => taking(brakes::disc(&disc)),
         Does::Booster(booster) => taking(brakes::booster(&booster)),
+        Does::Fans(fans) => Some(Geometry {
+            held: Some(point("shroud", RADIATOR_FANS, Pose::HERE)),
+            shapes: cooling::fans(&fans),
+            ..Geometry::default()
+        }),
+        Does::EnginePart { slot, part } if [RADIATOR, INTERCOOLER].contains(&slot) => {
+            let effects = &catalogue.slots[slot].parts[part].effects;
+            let (interface, points, shapes) = effects.iter().find_map(|effect| match effect {
+                Effect::Radiator(made) => {
+                    let fans = point("fans", RADIATOR_FANS, cooling::back(made));
+                    Some((cooling::RADIATOR, vec![fans], cooling::radiator(made)))
+                }
+                Effect::Cooler(made) => {
+                    let interface = made.layout.interface();
+                    Some((interface, Vec::new(), cooling::intercooler(made)))
+                }
+                _ => None,
+            })?;
+            Some(Geometry {
+                held: Some(point("foot", interface, Pose::HERE)),
+                points,
+                shapes,
+                ..Geometry::default()
+            })
+        }
         Does::Damper(_) | Does::TopMounts(_) => suspension::alone(def, 0),
         // (On the booster, or on the shell of a car without a place for one.)
         Does::MasterCylinder(master) => Some(Geometry {

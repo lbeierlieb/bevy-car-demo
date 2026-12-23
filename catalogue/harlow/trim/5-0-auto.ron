@@ -62,7 +62,8 @@ Trim(
         Silencer: "harlow.exhaust.h50.silencer",
         Tailpipe: "harlow.exhaust.h50.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.extra-large",
+        Radiator: "radiator.745x425x27-aluminium",
+        RadiatorFans: "radiator-fans.2x370-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.h50",

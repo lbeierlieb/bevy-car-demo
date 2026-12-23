@@ -691,6 +691,7 @@ impl CarSetup {
                 }
             }
         }
+        aero.drag += crate::items::openings_drag(catalogue, &car);
         let [eye_x, eye_y, eye_left] = chassis.eye;
         let wheels = chassis.wheels();
         // Without any front knuckles the factory's lock and Ackermann stand in.
@@ -3130,6 +3131,7 @@ pub mod tests_with_parts {
                 downforce,
                 ground,
                 wing,
+                openings: [0.0; 2],
             })
         };
         crate::catalogue::with_parts(vec![

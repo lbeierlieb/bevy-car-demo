@@ -222,7 +222,7 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::DriveShafts
         | Kind::Centre
         | Kind::EngineMounts => (2, "Drivetrain and mounts"),
-        Kind::Exhaust(_) => (4, "Exhaust and cooling"),
+        Kind::Exhaust(_) | Kind::Fans => (4, "Exhaust and cooling"),
         Kind::EnginePart(slot) if [INTERCOOLER, RADIATOR, DIVERTER].contains(&slot) => {
             (4, "Exhaust and cooling")
         }
@@ -263,6 +263,7 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::Booster => "Brake boosters",
         Kind::BrakeValve => "Brake balance valves",
         Kind::BrakeDucts => "Brake ducts",
+        Kind::Fans => "Radiator fans",
         Kind::Spring => "Springs",
         Kind::Damper => "Dampers",
         Kind::AntiRollBar => "Anti-roll bars",

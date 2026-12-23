@@ -407,6 +407,56 @@ fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static s
     rows
 }
 
+/// What a radiator or an intercooler is, and does.
+fn cooling_facts(effect: &crate::physics::engine::parts::Effect) -> Vec<(&'static str, String)> {
+    use crate::physics::cooling::STATED_OPENING;
+    use crate::physics::engine::parts::Effect;
+    match effect {
+        Effect::Radiator(radiator) => {
+            let cools = radiator.behind(STATED_OPENING).rejects(100.0 / 3.6) / 1000.0;
+            vec![
+                ("Core", radiator.core.label()),
+                (
+                    "Made of",
+                    format!("{}, {} rows", radiator.material.name(), radiator.rows),
+                ),
+                ("Holds", format!("{:.1} l of coolant", radiator.coolant())),
+                (
+                    "Cools",
+                    format!("{cools:.0} kW at 100 km/h behind {STATED_OPENING} m² of openings"),
+                ),
+            ]
+        }
+        Effect::Cooler(cooler) => {
+            let crosses = match cooler.passes {
+                1 => "once".to_string(),
+                2 => "twice".to_string(),
+                n => format!("{n} times"),
+            };
+            let does = cooler.on_the_bench();
+            vec![
+                ("Core", cooler.core.label()),
+                (
+                    "Goes",
+                    format!("{}, the charge crosses it {crosses}", cooler.layout.name()),
+                ),
+                (
+                    "Cools",
+                    format!(
+                        "the charge by {:.0} % in good air",
+                        does.effectiveness * 100.0
+                    ),
+                ),
+                (
+                    "Loses",
+                    format!("{:.1} kPa at 300 g/s and 1 bar", cooler.loses(0.3) / 1000.0),
+                ),
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// What a part of the wheels, the brakes or the suspension is, in its size, as rows for people (a
 /// wheel's: its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
@@ -489,6 +539,21 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
         Does::Booster(booster) => vec![("Pushes", format!("{} times the foot", booster.gain))],
         Does::BrakeDucts(more) => {
             vec![("Air on the brakes", format!("{:+.0} %", more * 100.0))]
+        }
+        Does::Fans(fans) => vec![
+            ("Fans", fans.label()),
+            (
+                "Switch on",
+                format!("at {:.0} °C, off at {:.0} °C", fans.on, fans.off),
+            ),
+        ],
+        Does::EnginePart { slot, part }
+            if [crate::catalogue::RADIATOR, crate::catalogue::INTERCOOLER].contains(&slot) =>
+        {
+            let part = catalogue.slots[slot].parts.get(part);
+            part.map_or(Vec::new(), |part| {
+                part.effects.iter().flat_map(cooling_facts).collect()
+            })
         }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
         Does::Exhaust(ref part) => exhaust_facts(part),

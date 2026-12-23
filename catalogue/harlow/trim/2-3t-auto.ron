@@ -62,8 +62,9 @@ Trim(
         Silencer: "harlow.exhaust.d23t.silencer",
         Tailpipe: "harlow.exhaust.d23t.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.large",
-        Intercooler: "intercooler.large",
+        Radiator: "radiator.545x325x32-copper-brass",
+        RadiatorFans: "radiator-fans.2x230-mm",
+        Intercooler: "intercooler.front-600x150x60",
         DiverterValve: "diverter-valve.recirculating",
         Ecu: "ecu.d23t",
         // The cabin and the horn.

@@ -44,20 +44,8 @@ const INTERCOOLERS: [(&str, f32, f32); 4] = [
     ("Large", 0.8, 5e-3),
     ("Very large", 0.85, 7e-3),
 ];
-/// The large intercooler's place in its slot: the D23T's and the K20S's.
+/// The large intercooler's place in its slot: on the bench what the factory engines' are.
 pub const LARGE_INTERCOOLER: usize = 3;
-
-/// Radiators, the smallest first: name, frontal area (m²) and effectiveness.
-const RADIATORS: [(&str, f32, f32); 8] = [
-    ("Small", 0.24, 0.6),
-    ("Medium", 0.30, 0.6),
-    ("Large", 0.36, 0.6),
-    ("Race", 0.48, 0.7),
-    ("Extra large", 0.75, 0.6),
-    ("Race, extra large", 1.0, 0.7),
-    ("Huge", 1.2, 0.6),
-    ("Race, huge", 1.6, 0.7),
-];
 
 /// Sets of injectors: flow (cc/min) and dead time (s),
 /// which grows a little with the size.
@@ -394,20 +382,6 @@ fn lists() -> Vec<(usize, Vec<Part>)> {
                 .collect(),
         ),
         (
-            RADIATOR,
-            (RADIATORS.iter())
-                .map(|&(name, area, effectiveness)| {
-                    part(
-                        name,
-                        &[
-                            set(RadiatorArea, area),
-                            set(RadiatorEffectiveness, effectiveness),
-                        ],
-                    )
-                })
-                .collect(),
-        ),
-        (
             FLYWHEEL,
             vec![
                 stock(),
@@ -508,7 +482,7 @@ fn slug(name: &str) -> String {
 
 /// The engine slots with the tests' parts first, in their lists' order (so the constants above
 /// and the tests name them by place), then the files' (`made`, by slot). Where a file has
-/// one of them (a turbo, a radiator, "None"), it's the file's.
+/// one of them (a turbo, "None"), it's the file's.
 pub fn slots(made: Vec<Vec<Part>>) -> Vec<Slot> {
     let mut slots = super::parts::slots();
     let mut made = made;
@@ -522,7 +496,9 @@ pub fn slots(made: Vec<Vec<Part>>) -> Vec<Slot> {
             })
             .collect();
         slot.none = slot.parts.iter().position(|part| part.name == "None");
-        slot.parts.append(&mut made[s]);
+    }
+    for (slot, mut parts) in slots.iter_mut().zip(made) {
+        slot.parts.append(&mut parts);
     }
     slots
 }

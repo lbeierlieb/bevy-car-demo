@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (3.95, 1.675, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 369.7, // kg
+    mass: 368.8, // kg
     data: (
         class: "Roadster",
         about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back
@@ -84,6 +84,12 @@ Chassis(
         ),
 
         // Behind the seats, over the rear axle.
+        cooling: (
+            openings: (0.0, 0.0), // m²: the front bumper has them, and there is none to the corners
+            radiator: (-0.569, 0.22, 0.0), // m: behind the front axle, above the ground, left
+            support: (0.58, 0.22, 0.19), // m: open so wide and high, the crash bar so far ahead
+        ),
+
         tank: (
             litres: 45.0,
             at: 2.05, // m behind the front axle

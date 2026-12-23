@@ -133,15 +133,15 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
   - `family.ron` (its `id` is what its parts name as their `family`), no product: the size,
     the layout, the bellhousing, what its rough `shape` is made of. `block/b16.ron` is an engine version as the factory builds
     it, whole: the block's own figures and the `parts` it's built of, by id, those of the car
-    it's tuned with too (the ECU, the exhaust, the radiator). A trim lists the car's own.
+    it's tuned with too (the ECU, the exhaust). A trim lists the car's own.
   - **Every figure is one part's**, in its file, and absolute: the crankshaft the stroke;
     the rods their length and strength; the pistons the compression; the head the valves and
     ports; the camshafts their profiles, lift included; springs, phasers, intake manifold,
     throttle body, air filter (with the duct), exhaust manifold, flywheel (with the
     crankshaft's inertia) theirs; the block the bore, the capacities, the octane and the
     boost. `files/engines.rs` says each one's unit.
-  - **Exceptions**: the block's `exhaust` is what an engine runs with out of a car, on the bench (in
-    one the car's own pipes count: "Exhausts"); and a diverter valve is as big as its turbo's port
+  - **Exceptions**: the block's `exhaust` and `radiator` are what an engine runs with out of a car, on
+    the bench (in one the car's own pipes and cooling count: "Exhausts", "Cooling"); and a diverter valve is as big as its turbo's port
     (`Turbo::diverter`), as it stays with the car in a swap.
   - **What goes where follows from the figures**: a part goes on its family's mount
     (`items::made_for`), a crankshaft into blocks of its `stroke`, rods onto cranks of theirs,
@@ -481,6 +481,27 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
   the manifold, so a trim's freer exhaust leaves its engine the
   factory's.
+- **Cooling** (`physics/cooling.rs`; what it does in a car is `items::cooling`, resolved into
+  `Parts::cooling`): a radiator and an intercooler are cores (width, height, thickness; a pair is
+  one part), the radiator with its fans on its back.
+  - **A radiator's part changes nothing on the bench**: only in a car does it get air. The openings
+    (`items::openings`) are the front bumper's and the bonnet's (`Aero::openings`, in their
+    files), or the shell's own (`Chassis::cooling`), and free area, not the grille's outline. More
+    open than the factory's drags more (`items::openings_drag`).
+  - What a core lets through goes against its opening, a front-mount intercooler's core ahead of
+    the radiator covering part of it. The figures come out rounded (the area to 50 cm², the share
+    to a hundredth, the fans' air to a cm/s): the factory's cores and fans were found so that each
+    trim cools to the bit as it did, and a radiator weighs what its size says
+    (`radiators_weigh_and_take_room_by_their_size`). A trim's radiator and fans weigh as much
+    together as its chassis' other trims', or its body does no longer.
+  - **An intercooler works by its layout's opening** (`cooling::Layout`): the front's, the bonnet's
+    scoop, the corners'. A shell takes the layouts it says a place for; `items::cooling_misfit`
+    refuses others, and fans bigger than the core.
+  - Without fans a car overheats standing only; without a radiator its engine runs, and overheats
+    ("None" goes into the slot, as for the intercooler).
+  - The room they take, and the radiator support and crash bar round it, are `geometry/cooling.rs`'s,
+    and what's drawn. Tests: `sim/cooling.rs`; `cooling_of_the_trims` (ignored) prints every trim's
+    temperatures.
 - **Knuckles, hubs, wheels** (user's decision: each car's own, no others): each corner of the
   shell has a knuckle (a rear one is called a hub carrier and doesn't steer), in it a hub, on
   that the wheel (`items::corner_parts`). What's off takes what's on it along; another knuckle

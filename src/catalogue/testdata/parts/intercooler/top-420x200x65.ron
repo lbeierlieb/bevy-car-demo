@@ -1,0 +1,11 @@
+Intercooler(
+    maker: "cooling",
+    name: "Top-mount intercooler, 420 × 200 × 65 mm",
+    packed: (0.52, 0.12, 0.25),
+    mass: 5.0,
+    data: (
+        core: (width: 420.0, height: 200.0, thickness: 65.0),
+        layout: Top,
+        passes: 1,
+    ),
+)

@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.2, 0.92, 1.4),
     // The bare shell, without the seat and the parts on it: the tub, floor and sidepods.
-    mass: 108.0, // kg
+    mass: 106.5, // kg
     data: (
         class: "Formula",
         about: "A single-seat formula car of the early nineties, the size of the junior
@@ -81,6 +81,13 @@ Chassis(
             // their own parts'.
             drag_area: 0.62, // m²
             downforce_area: (0.0, 0.0), // m²
+        ),
+
+        cooling: (
+            openings: (0.07, 0.07), // m², the sidepods': a guess
+            radiator: (1.46, 0.2, 0.0), // m: behind the front axle, above the ground, left
+            // In the right pod, ahead of its radiator.
+            side: (1.2, 0.2, -0.35),
         ),
 
         tank: (

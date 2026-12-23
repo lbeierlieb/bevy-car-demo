@@ -1,0 +1,11 @@
+Radiator(
+    maker: "cooling",
+    name: "Copper-brass radiator, 545 × 325 × 32 mm",
+    packed: (0.645, 0.06, 0.375),
+    mass: 11.1, // kg, with its coolant
+    data: (
+        core: (width: 545.0, height: 325.0, thickness: 32.0), // mm
+        material: CopperBrass,
+        rows: 2,
+    ),
+)

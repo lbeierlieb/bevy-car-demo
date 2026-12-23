@@ -131,6 +131,7 @@ fn made(contents: &Contents, shell: &Product<files::Chassis>) -> Result<Chassis,
         wheel_range: data.steering.wheel_range,
         drag_area: data.air.drag_area,
         downforce_area: data.air.downforce_area,
+        cooling: data.cooling.clone(),
         tank: data.tank,
         bay: data.bay.clone(),
         // (`geometry::seats`, once there are engines.)

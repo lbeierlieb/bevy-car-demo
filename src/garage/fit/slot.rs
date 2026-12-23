@@ -65,6 +65,9 @@ pub(super) fn slot_screen(
         if matches!(kind, Kind::Caliper | Kind::Disc | Kind::Pads) && !loose(path) {
             brake_holds(ui, bench, path);
         }
+        if cools(kind) && !loose(path) {
+            cooling_rows(ui, bench, kind, bench.worn);
+        }
         if matches!(kind, Kind::Spring | Kind::Damper)
             && !loose(path)
             && let Some(corner) = crate::items::corner_of(catalogue, bench.worn, path)

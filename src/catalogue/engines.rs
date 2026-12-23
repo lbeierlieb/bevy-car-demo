@@ -5,8 +5,8 @@
 use super::files::{self, Contents, EnginePart, Product};
 use super::items::{crank_mount, made_for, rods_mount};
 use super::parts::{
-    DIVERTER, EGT_PROBE, INJECTORS, INTERCOOLER, KNOCK_SENSOR, LAMBDA_SENSOR, ROOTS_BLOWER,
-    SUPERCHARGER, TURBO,
+    DIVERTER, EGT_PROBE, INJECTORS, INTERCOOLER, KNOCK_SENSOR, LAMBDA_SENSOR, RADIATOR,
+    ROOTS_BLOWER, SUPERCHARGER, TURBO,
 };
 use super::{Catalogue, EcuDef, Shared};
 use crate::items::pistons_for;
@@ -18,7 +18,8 @@ use crate::physics::engine::parts::{Part, Parts, Preset, Slot};
 
 /// The slots of what's bolted onto an engine, only watches it, or is the car's: `Version::block`
 /// is without.
-const NOT_IN_THE_BLOCK: [usize; 9] = [
+const NOT_IN_THE_BLOCK: [usize; 10] = [
+    RADIATOR,
     TURBO,
     SUPERCHARGER,
     INTERCOOLER,
@@ -274,6 +275,8 @@ fn version(
             open: 0.0,
         },
         cooling: Cooling {
+            radiator_area: made.radiator.0,
+            radiator_effectiveness: made.radiator.1,
             coolant_capacity: made.coolant_capacity,
             oil_capacity: made.oil_capacity,
             ..Cooling::default()

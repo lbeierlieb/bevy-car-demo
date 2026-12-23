@@ -15,8 +15,9 @@ use crate::cockpit::{DASH_REACH, LAYER};
 use crate::geometry::engine::{Measured, frame as engine_frame, gearbox as gearbox_shapes};
 use crate::geometry::exhaust::{self, Headers, under_turbine};
 use crate::geometry::shafts::{self, bay_of};
-use crate::geometry::{Pose, Shape, Solid, brakes, view};
+use crate::geometry::{Pose, Shape, Solid, brakes, cooling, view};
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
+use crate::physics::cooling::Material;
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::families::{relative_size, usual_throttle};
 use crate::physics::engine::hardware::{CamDrive, EngineHardware};
@@ -37,12 +38,9 @@ const CLOTH: [f32; 3] = [0.16, 0.16, 0.18];
 /// An air filter flowing more than this over the stock one is drawn as an open cone.
 const OPEN_FILTER: f32 = 1.5;
 
-/// A plain radiator's frontal area (m²): a bigger one is drawn bigger.
-const PLAIN_RADIATOR: f32 = 0.24;
-
 /// What the engine fitted to a car comes to (`hardware`, from the tree resolved), and an engine
 /// of its size as engines usually are (`stock`): its block's own with the head on it, an air
-/// filter and a throttle as its displacement asks for, a plain radiator. The parts are drawn by
+/// filter and a throttle as its displacement asks for. The parts are drawn by
 /// what they change, sizes relative to the stock ones, so any catalogue's parts draw as what
 /// they do.
 struct Engine {
@@ -64,7 +62,6 @@ impl Engine {
                 let two_litres = EngineHardware::default().intake;
                 stock.intake.filter_area = two_litres.filter_area * relative_size(&stock);
                 stock.intake.throttle_diameter = usual_throttle(&stock);
-                stock.cooling.radiator_area = PLAIN_RADIATOR;
                 let hardware = parts.hardware();
                 if hardware.carburettor.is_some() {
                     // (A carburettor has bores of its own.)
@@ -508,6 +505,46 @@ fn drive_line(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &I
     }
 }
 
+/// The radiator with its support, its fans and the intercooler, as the server's check has them
+/// (`geometry::cooling`). Returns the middle of the intercooler.
+fn cooling(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Option<Vec3> {
+    let (made, wheelbase) = (&chassis.cooling, chassis.wheelbase);
+    for shape in cooling::support(made, wheelbase) {
+        view::draw(b, &shape.solid, DARK);
+    }
+    let (radiator, fans, cooler) = crate::items::cooling_parts(catalogue, car);
+    let mut cores = |all: Vec<[Solid; 3]>, at: &Pose, colors: [[f32; 3]; 2]| {
+        for [core, ends @ ..] in all {
+            view::draw(b, &core.placed(at), colors[0]);
+            for end in ends {
+                view::draw(b, &end.placed(at), colors[1]);
+            }
+        }
+    };
+    let foot = cooling::radiator_at(made, wheelbase);
+    if let Some(radiator) = &radiator {
+        let colors = match radiator.material {
+            Material::Aluminium => [CORE, ALLOY],
+            Material::CopperBrass => [CORE, BLACK],
+        };
+        cores(cooling::core(&radiator.core), &foot, colors);
+    }
+    let there = cooler.and_then(|cooler| {
+        let at = cooling::cooler_at(made, wheelbase, cooler.layout)?;
+        cores(cooling::core(&cooler.core), &at, [ALLOY, CAST]);
+        let half = cooler.core.height / 2000.0;
+        Some(at.point(Vec3::Y * half))
+    });
+    if let (Some(radiator), Some(fans)) = (&radiator, &fans) {
+        let back = foot.then(&cooling::back(radiator));
+        for [shroud, motor] in cooling::fan(fans) {
+            view::draw(b, &shroud.placed(&back), BLACK);
+            view::draw(b, &motor.placed(&back), DARK);
+        }
+    }
+    there
+}
+
 /// The engine (with its gearbox beside or behind it, and a rear-wheel drive's shafts and
 /// differential), radiator, intercooler and battery.
 fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chassis, car: &Item) {
@@ -519,38 +556,15 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
         Does::Block { family, version } => Some(Engine::of(catalogue, car, family, version)),
         _ => None,
     });
-    // The radiator behind the front bumper (bright with a bigger core than stock), an
-    // intercooler low in front of it; a formula car's in its sidepods, and its battery
-    // in the left one.
     let nose = body.bumpers[0] + 0.03;
-    let width = 2.0 * 0.75 * body.half_width(nose);
     let pods = body.front_overhang + chassis.bay.engine_at - 0.45;
+    let cooler = cooling(b, catalogue, chassis, car);
     if body.open_wheels {
-        let bigger = (engine.as_ref()).is_some_and(|e| e.ratio(|h| h.cooling.radiator_area) > 1.0);
-        let core = if bigger { ALLOY } else { CORE };
+        // The battery in the left sidepod.
         let across = body.half_width(pods) - 0.1;
-        for side in [-1.0, 1.0] {
-            b.cuboid(
-                frame.at(pods, body.floor + 0.2, side * across),
-                Vec3::new(0.06, 0.28, 0.4),
-                core,
-            );
-        }
         b.cuboid(
             frame.at(pods + 0.3, body.floor + 0.12, -across),
             Vec3::new(0.14, 0.15, 0.17),
-            BLACK,
-        );
-    } else {
-        let bigger = (engine.as_ref()).is_some_and(|e| e.ratio(|h| h.cooling.radiator_area) > 1.0);
-        let core = if bigger { ALLOY } else { CORE };
-        let y = body.floor + 0.3;
-        b.cuboid(frame.at(nose, y, 0.0), Vec3::new(width, 0.34, 0.05), core);
-        b.cylinder(
-            frame.at(nose + 0.03, y, 0.1),
-            frame.at(nose + 0.08, y, 0.1),
-            0.13,
-            10,
             BLACK,
         );
     }
@@ -614,24 +628,10 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
     let hardware = &engine.hardware;
     let charger = hardware.supercharger.map(|charger| charger.roots);
     let (roots, centrifugal) = (charger == Some(true), charger == Some(false));
-    // The exhaust manifold, and the turbos on its mounts; an intercooler that cools (a
-    // turbo's or a supercharger's): low in front of the radiator, a formula car's in its
-    // right sidepod ahead of the radiator, where the pipes go through it.
+    // The exhaust manifold, and the turbos on its mounts.
     let manifold = block.find(catalogue, Kind::Manifold);
-    let cooled = (hardware.intercooler).is_some_and(|cooler| cooler.effectiveness > 0.0);
-    let mut cooler = None;
-    if cooled && body.open_wheels {
-        let at = frame.at(pods - 0.12, body.floor + 0.2, body.half_width(pods) - 0.1);
-        b.cuboid(at, Vec3::new(0.05, 0.24, 0.34), ALLOY);
-        cooler = Some(at);
-    } else if cooled {
-        let y = body.floor + 0.12;
-        b.cuboid(
-            frame.at(nose - 0.08, y, 0.0),
-            Vec3::new(width, 0.16, 0.06),
-            ALLOY,
-        );
-    }
+    // (A formula car's pipes run through the intercooler in its sidepod.)
+    let cooler = cooler.filter(|_| body.open_wheels);
 
     // The engine measured by its figures, as the server's check of what fits has it, and its
     // frame: u along the crank, v up, w towards an inline engine's exhaust side.

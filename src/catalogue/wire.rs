@@ -6,7 +6,8 @@ use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, TireCompound, Wh
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{
-    BarRun, Case, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Plates, Shifts, Tunnel,
+    BarRun, Case, Chassis, CoolingPlaces, EngineBay, Gearbox, GearboxKind, Orientation, Plates,
+    Shifts, Tunnel,
 };
 use crate::cluster::{Cluster, Dials, Look};
 use crate::geometry::engine::Sizes;
@@ -16,6 +17,9 @@ use crate::items::{
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::{Acts, Booster, Caliper, Cast, Disc, Master, Pads, Room};
+use crate::physics::cooling::{
+    Cooler, Core, Fans, Layout as CoolerLayout, Material as CoreOf, Radiator,
+};
 use crate::physics::drivetrain::{Coupler, Differential, Drive, Facing, MAX_GEARS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{EgtProtection, KnockControl};
@@ -81,6 +85,13 @@ fields!(Sizes {
     sump
 });
 fields!(Tank { litres, at, height });
+fields!(CoolingPlaces { openings, radiator, leans, support, top, side } check |made| made.fine());
+listed!(CoolerLayout, CoolerLayout::ALL);
+listed!(CoreOf, [CoreOf::Aluminium, CoreOf::CopperBrass]);
+fields!(Core { width, height, thickness, apart, turned } check |made| made.fine());
+fields!(Radiator { core, material, rows } check |made| made.fine());
+fields!(Cooler { core, layout, passes } check |made| made.fine());
+fields!(Fans { diameter, deep, apart, turned, flow, on, off } check |made| made.fine());
 fields!(WheelRoom { diameter, width });
 fields!(EngineBay {
     place as LongText,
@@ -237,6 +248,7 @@ fields!(Chassis {
     wheel_range,
     drag_area,
     downforce_area,
+    cooling,
     tank,
     bay,
     seats,
@@ -545,6 +557,8 @@ tagged!(Effect {
     11 => Porting(porting),
     12 => EgtProbe,
     13 => Cams { mild, wild },
+    14 => Cooler(cooler),
+    15 => Radiator(radiator),
 });
 
 fields!(Part { id as LongText, name as LongText, effects });
@@ -593,6 +607,7 @@ tagged!(Kind {
     41 => Booster,
     42 => BrakeValve,
     43 => BrakeDucts,
+    45 => Fans,
     44 => Exhaust(stage),
     31 => Gadget(gadget),
     32 => Horn,
@@ -640,6 +655,7 @@ tagged!(Does {
     41 => BrakeValve,
     42 => BrakeDucts(more: non_negative),
     43 => Exhaust(part),
+    46 => Fans(fans),
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),
@@ -809,7 +825,8 @@ fields!(Aero {
     drag,
     downforce,
     ground,
-    wing
+    wing,
+    openings
 });
 fields!(Knob { name as LongText, low, high, default });
 fields!(SlotDef { name as LongText, kind, required, mount, craft, stock });

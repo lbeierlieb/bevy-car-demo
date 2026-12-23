@@ -11,6 +11,7 @@ Block(
         stroke: 92.7, // mm: the crankshafts it takes
         coolant_capacity: 105194.43, // J/K, with the block
         oil_capacity: 28689.39, // J/K, with the sump
+        radiator: (0.75, 0.6), // m² and its share of the heat, on a test bench
         octane: 95.0, // RON
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 4789.9825, catalyst: 5042.087, silencer: 4033.6694),
@@ -39,7 +40,6 @@ Block(
             knock_sensor: "knock-sensor.piezo",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.h50",
-            radiator: "radiator.extra-large",
         ),
     ),
 )

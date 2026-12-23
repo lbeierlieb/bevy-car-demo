@@ -258,6 +258,7 @@ fn problem(catalogue: &Shared, car: &Item) -> Option<String> {
     };
     set.or_else(needs)
         .or_else(|| items::drivetrain_misfit(catalogue, car))
+        .or_else(|| items::cooling_misfit(catalogue, car))
         .or_else(|| items::engine_lacks(catalogue, car))
         .or_else(drives)
         .or_else(wheels)

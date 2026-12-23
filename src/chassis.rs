@@ -13,6 +13,7 @@ use bevy::prelude::*;
 
 use crate::body::{Body, Wheels};
 use crate::catalogue::{Catalogue, Paint, Shared};
+use crate::physics::cooling::Layout;
 use crate::physics::drivetrain::{Automatic, Coupler};
 use crate::physics::engine::parts::Parts;
 use crate::physics::fuel::Tank;
@@ -134,6 +135,52 @@ impl Case {
             && (150.0..=500.0).contains(&across)
             && (long..=1200.0).contains(&self.long)
             && ([self.axle, self.prop].iter().flatten().flatten()).all(|mm| mm.abs() <= 1500.0)
+    }
+}
+
+/// Where a shell has its radiator and intercoolers, and what it lets the air in by itself. A place
+/// is where the middle of a core's foot is: behind the front axle, above the ground, left of the
+/// middle (m).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    any(test, server),
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct CoolingPlaces {
+    /// The shell's own openings (free areas, m²): to the radiator, and to a side-mount intercooler.
+    /// 0: its front bumper has them (`items::Aero::openings`).
+    pub openings: [f32; 2],
+    pub radiator: [f32; 3],
+    /// How far forward the radiator leans (degrees).
+    #[cfg_attr(any(test, server), serde(default))]
+    pub leans: f32,
+    /// The radiator support it stands in: how wide and how high it's open, and how far ahead of the
+    /// radiator's middle the crash bar is, which is what an intercooler has in front of it (m).
+    /// None: the radiators stand somewhere of their own, with no place ahead of them.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub support: Option<[f32; 3]>,
+    /// A top-mount intercooler's place over the engine (its core lies flat), and a side-mount one's.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub top: Option<[f32; 3]>,
+    #[cfg_attr(any(test, server), serde(default))]
+    pub side: Option<[f32; 3]>,
+}
+
+impl CoolingPlaces {
+    pub fn fine(&self) -> bool {
+        self.openings.iter().all(|x| (0.0..=2.0).contains(x))
+            && (-80.0..=80.0).contains(&self.leans)
+            && (self.support.iter().flatten()).all(|x| (0.0..=3.0).contains(x))
+    }
+
+    /// Whether an intercooler of `layout` has a place.
+    pub fn takes(&self, layout: Layout) -> bool {
+        match layout {
+            Layout::Front => self.support.is_some(),
+            Layout::Top => self.top.is_some(),
+            Layout::Side => self.side.is_some(),
+        }
     }
 }
 
@@ -319,6 +366,7 @@ pub struct Chassis {
     pub wheel_range: f32,
     pub drag_area: f32,
     pub downforce_area: [f32; 2],
+    pub cooling: CoolingPlaces,
     /// The fuel tank.
     pub tank: Tank,
     pub bay: EngineBay,

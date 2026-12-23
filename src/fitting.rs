@@ -863,6 +863,8 @@ pub struct Bench<'a> {
     /// didn't go together, where they didn't (a
     /// change of the catalogue): only what's new is refused.
     unbolted: [[Option<String>; 3]; 4],
+    /// Why its cooling didn't go together before them (`items::cooling_misfit`).
+    uncooled: Option<String>,
     pub car: Item,
     pub ecu: Ecu,
     pub cargo: Vec<Item>,
@@ -905,6 +907,7 @@ impl<'a> Bench<'a> {
             shop,
             unbolted: crate::items::corner_parts(catalogue, &spec.car)
                 .map(|corner| misfits(catalogue, &corner)),
+            uncooled: crate::items::cooling_misfit(catalogue, &spec.car),
             car: spec.car.clone(),
             ecu: spec.ecu.clone(),
             cargo: spec.cargo.clone(),
@@ -1399,6 +1402,11 @@ impl<'a> Bench<'a> {
             {
                 return Err(format!("{}: {why}", crate::items::CORNERS[n]));
             }
+        }
+        if let Some(why) = crate::items::cooling_misfit(catalogue, &self.car)
+            .filter(|why| self.uncooled.as_ref() != Some(why))
+        {
+            return Err(why);
         }
         // The tune goes with the ECU of an engine that runs; one that doesn't keeps the
         // tune it had (an ECU that can't fire all its cylinders, no ECU at all, or no
@@ -3005,6 +3013,7 @@ mod tests {
         let mut old = crate::physics::engine::parts::Parts::turbo();
         old.chosen[crate::catalogue::PISTONS] = 0;
         old.exhaust = done.spec.parts.exhaust.clone();
+        old.cooling = done.spec.parts.cooling;
         let mut kitted = done.spec.parts.clone();
         (kitted.chosen[INTERCOOLER], kitted.chosen[DIVERTER]) = (NO_INTERCOOLER + 1, 0);
         assert_eq!(kitted.hardware(), old.hardware());

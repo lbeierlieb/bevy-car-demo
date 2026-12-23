@@ -143,6 +143,10 @@ takes, as simple solids. What a car is like to drive never depends on it.
     and the check stay together. A gearbox's is by its kind and its own `case`; a head's is for
     the first engine with it. The fuel tank's is `mechanicals::tank_box`:
     left of the middle, clear of a prop shaft where the floor has room for one.
+  - A radiator, its fans and an intercooler: `cooling.rs`, of their figures, on the places the
+    chassis' file has for them (`CoolingPlaces`), with the radiator support and the crash bar round
+    them. They stand in the shell's own room, so they're checked against the shell that holds them
+    (`in_the_shells_room`), as nothing else joined to its holder is.
   - `catalogue/<car>/space.ron`: the room in and under a body, **measured off its model** by
     `tools/models/space.py` (below).
   - A product's own file (`geometry: (held, points, shapes)`; `catalogue/files/geometry.rs` says

@@ -93,6 +93,8 @@ pub enum Role {
     Silencer,
     Tailpipe,
     Radiator,
+    /// On the radiator's back.
+    RadiatorFans,
     Intercooler,
     DiverterValve,
     Ecu,
@@ -335,6 +337,7 @@ impl Role {
             Silencer => (Kind::Exhaust(Stage::Silencer), &["Silencer"], false),
             Tailpipe => (Kind::Exhaust(Stage::Tail), &["Tailpipe"], false),
             Radiator => (Kind::EnginePart(RADIATOR), &["Radiator"], true),
+            RadiatorFans => (Kind::Fans, &["Radiator fans"], false),
             Intercooler => (Kind::EnginePart(INTERCOOLER), &["Intercooler"], true),
             DiverterValve => (Kind::EnginePart(DIVERTER), &["Diverter valve"], true),
             Ecu => (Kind::Ecu, &["ECU"], true),
@@ -400,7 +403,7 @@ impl Role {
             }),
             // The rest have a role each.
             _ => (BODY.iter().chain(&REST))
-                .chain(&[FrontLip, EngineMounts, Clutch, CentreCoupling])
+                .chain(&[FrontLip, EngineMounts, Clutch, CentreCoupling, RadiatorFans])
                 .copied()
                 .find(|role| role.kind() == kind),
         }

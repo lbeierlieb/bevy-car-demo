@@ -1,0 +1,12 @@
+// A scoop over a top-mount intercooler, which no factory car has.
+Panel(
+    maker: "cars-hatch-small",
+    name: "Scooped bonnet",
+    packed: (1.2, 1.4, 0.15),
+    mass: 12.5,
+    interfaces: ["pipit.bonnet"],
+    data: (
+        panel: Bonnet,
+        openings: (0.05, 0.0),
+    ),
+)

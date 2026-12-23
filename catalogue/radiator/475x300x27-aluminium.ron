@@ -1,0 +1,11 @@
+Radiator(
+    maker: "cooling",
+    name: "Aluminium radiator, 475 × 300 × 27 mm",
+    packed: (0.575, 0.06, 0.35),
+    mass: 4.8, // kg, with its coolant
+    data: (
+        core: (width: 475.0, height: 300.0, thickness: 27.0), // mm
+        material: Aluminium,
+        rows: 2,
+    ),
+)

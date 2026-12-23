@@ -1,0 +1,4 @@
+// The radiator's fans, on any radiator's back.
+[
+    (name: "radiator fans", is: Pattern),
+]

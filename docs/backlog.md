@@ -582,8 +582,6 @@ Engines and parts:
   `IMPOSSIBLE` in `every_swap_drives` says which give no car that drives.
 - Adapter plates joining a gearbox to another family's bellhousing (K-to-R; K-to-N, the N
   gearbox taking a K four within its 200 N·m: user's decisions); `K_ALONG` in `every_swap_drives`.
-- The nose limiting intercooler and radiator sizes per chassis (mounts by room, as
-  the chassis' nose did) ("Parts with physics").
 - The Roots blower on its blower manifold, needing a bonnet with a cut-out (`BONNET_CUT_OUT`);
   its physics is tested in `sim/blown.rs` ("Parts with physics").
 - The wishbone front-subframe conversion for the strut cars ("Parts with physics").
@@ -655,7 +653,12 @@ Engines and parts:
 - Car tree: ports for drive and exhaust (`items::driveline` walks known places), arms
   as a slot, unsprung masses from subframes and arms (`Chassis::arms`), factory gearbox and engines only in the trims ("Owning cars and parts").
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
-  parts; an intercooler needing a bumper opening ("Fitting at shops").
+  parts ("Fitting at shops").
+- Cooling: every opening but the Merrow's is a guess, as are the cores, the fans and which factory
+  turbo car has its intercooler where; the front intercooler doesn't warm the radiator's air, the
+  coolant in a bigger radiator isn't counted in the warm-up, and a side-mount intercooler weighs at the
+  nose; top-mount intercoolers and a scooped bonnet are only the tests' (step 6 of `docs/parts.md`)
+  ("Cooling" in `src/catalogue/CLAUDE.md`).
 - ECU logs: oil and fuel pressure sensors as parts; logging on stock ECUs with a plug-in
   logger; CSV export, two logs over each other, sharing logs; a dyno log samples only
   while the rollers run; the dyno's log is recorded by the game and uploaded

@@ -62,7 +62,8 @@ Trim(
         Silencer: "vireo.exhaust.b20.silencer",
         Tailpipe: "vireo.exhaust.b20.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.medium",
+        Radiator: "radiator.505x305x27-aluminium",
+        RadiatorFans: "radiator-fans.2x220-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.b20",

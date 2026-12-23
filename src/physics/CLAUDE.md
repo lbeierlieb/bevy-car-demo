@@ -206,7 +206,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **A header is as long as it's made** in every bay: one that's too long for it hits something
   ("Geometry and fit"), it's never cut.
 - **Parts are relative** to the engine they go onto (`engine/parts.rs`); turbos,
-  injectors, intercoolers and radiators are the same on any engine. **Rods are made for
+  intercoolers and radiators are the same on any engine (what they do is the car's openings'
+  too: "Cooling" in `src/catalogue/CLAUDE.md`), injectors too. **Rods are made for
   their crank** (user's decision; no rod length parts): `Parts::hardware` sets the rod
   length so the pistons reach the same deck.
 - **Bodies** (`body.rs`) are drawn from Blender models the server sends (see "Car

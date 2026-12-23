@@ -63,7 +63,8 @@ Trim(
         Silencer: "merrow.exhaust.r80.silencer",
         Tailpipe: "merrow.exhaust.r80.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.huge",
+        Radiator: "radiator.820x655x27-aluminium",
+        RadiatorFans: "radiator-fans.2x400-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.r80",

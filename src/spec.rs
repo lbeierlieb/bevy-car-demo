@@ -181,6 +181,7 @@ impl Wire for Parts {
             ecu: r.get()?,
             carburettor: Carburettor::from_knobs(r.get()?),
             exhaust: None,
+            cooling: None,
             fitted: crate::physics::engine::parts::Fitted::Whole,
         };
         let fine = (catalogue.families.get(family)).is_some_and(|f| {

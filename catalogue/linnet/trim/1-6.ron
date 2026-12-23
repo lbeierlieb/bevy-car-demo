@@ -63,7 +63,8 @@ Trim(
         Silencer: "linnet.exhaust.n16.silencer",
         Tailpipe: "linnet.exhaust.n16.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.small",
+        Radiator: "radiator.490x205x27-aluminium",
+        RadiatorFans: "radiator-fans.2x200-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.n16",

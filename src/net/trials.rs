@@ -44,11 +44,13 @@ fn trial_hardware(spec: Option<&CarSpec>, parts: &Parts) -> Result<EngineHardwar
     same.boost = fitted.boost;
     same.carburettor = fitted.carburettor;
     same.exhaust = fitted.exhaust.clone();
+    same.cooling = fitted.cooling;
     if same != *fitted {
         return Err("That isn't the engine in your car.".into());
     }
     let mut parts = parts.clone();
     parts.exhaust = fitted.exhaust.clone();
+    parts.cooling = fitted.cooling;
     Ok(parts.hardware())
 }
 

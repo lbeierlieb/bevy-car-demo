@@ -105,6 +105,11 @@ pub(super) fn ware_screen(
                     slot: crate::catalogue::FLYWHEEL,
                     ..
                 } => facts_of(ui, bench, d, 0),
+                Does::Fans(_)
+                | Does::EnginePart {
+                    slot: crate::catalogue::RADIATOR | crate::catalogue::INTERCOOLER,
+                    ..
+                } => cooling_with(ui, bench, d, path),
                 Does::Hub(hub) => hub_rows(ui, bench, d, &hub, path),
                 Does::Tire(_) => tire_rows(ui, bench, d, fitter.variant, path),
                 Does::Caliper(_) | Does::Disc(_) => {

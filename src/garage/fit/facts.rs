@@ -451,3 +451,77 @@ pub(super) fn linkage_readout(
         &format!("{:.2}° per 10 mm of bump", character.camber_gain),
     );
 }
+
+/// Whether parts of `kind` are the car's cooling.
+pub(super) fn cools(kind: Kind) -> bool {
+    use crate::catalogue::{INTERCOOLER, RADIATOR};
+    matches!(kind, Kind::EnginePart(RADIATOR | INTERCOOLER) | Kind::Fans)
+}
+
+/// The rows of a radiator, its fans or an intercooler on the car: the air its openings let in, and
+/// what its cooling does of it as `after` has it (against now, if that's another).
+pub(super) fn cooling_rows(ui: &mut egui::Ui, bench: &Bench, kind: Kind, after: &Item) {
+    use crate::catalogue::INTERCOOLER;
+    let catalogue = bench.catalogue;
+    let [now, then] = [bench.worn, after].map(|car| crate::items::cooling(catalogue, car));
+    let (openings, parts) = (
+        crate::items::openings(catalogue, after),
+        crate::items::cooling_parts(catalogue, after),
+    );
+    let mut row = |what: &str, does: &dyn Fn(&crate::physics::cooling::InCar) -> String| {
+        let (now, then) = (does(&now), does(&then));
+        let text = match now == then {
+            true => then,
+            false => format!("{then}, now {now}"),
+        };
+        kit::info(ui, what, &text);
+    };
+    if kind == Kind::EnginePart(INTERCOOLER) {
+        let Some(cooler) = parts.2 else { return };
+        row("In this car", &|does| match does.intercooler {
+            Some(cooler) => format!("cools by {:.0} %", cooler.effectiveness * 100.0),
+            None => "none".into(),
+        });
+        let air = openings.of(cooler.layout);
+        kit::info(ui, "Its openings", &format!("{air:.2} m²"));
+        if air <= 0.0 {
+            kit::warning(ui, "No opening of the car lets air to it.");
+        }
+        return;
+    }
+    let kw = |watts: f32| format!("{:.0} kW", watts / 1000.0);
+    row("In this car", &|does| {
+        format!("{} at 100 km/h", kw(does.rejects(100.0 / 3.6)))
+    });
+    row("Standing", &|does| kw(does.rejects(0.0)));
+    kit::info(ui, "Openings", &format!("{:.2} m²", openings.front));
+    if parts.0.is_some() && parts.1.is_none() {
+        kit::warning(ui, "Without fans the engine overheats standing.");
+    }
+}
+
+/// `cooling_rows` with the part `def` new at `path`.
+pub(super) fn cooling_with(ui: &mut egui::Ui, bench: &Bench, def: usize, path: &Path) {
+    facts_of(ui, bench, def, 0);
+    let catalogue = bench.catalogue;
+    let mut after = bench.worn.clone();
+    let mut part = Item::new(catalogue, def, 0);
+    let Some((&last, holder)) = path.split_last().filter(|_| !loose(path)) else {
+        return;
+    };
+    let holder = crate::fitting::item_mut(&mut after, holder);
+    let Some(place) = holder.and_then(|on| on.slots.get_mut(usize::from(last))) else {
+        return;
+    };
+    // (The fans stay with the car.)
+    if let Some(old) = place.take() {
+        for (slot, fans) in part.slots.iter_mut().zip(old.slots) {
+            *slot = slot.take().or(fans);
+        }
+    }
+    *place = Some(part);
+    cooling_rows(ui, bench, catalogue.defs[def].kind, &after);
+    if let Some(why) = crate::items::cooling_misfit(catalogue, &after) {
+        kit::warning(ui, &format!("{why}."));
+    }
+}

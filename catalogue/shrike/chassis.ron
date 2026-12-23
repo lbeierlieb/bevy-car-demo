@@ -8,7 +8,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.52, 1.852, 1.4),
     // The bare shell, without the seats and the parts on it.
-    mass: 744.9, // kg
+    mass: 736.60004, // kg
     data: (
         class: "Sports car",
         about: "A rear-engined 2+2 coupé of the twenty-twenties: a flat six hung behind the
@@ -91,6 +91,13 @@ Chassis(
         ),
 
         // In the nose, ahead of the front axle, under the front trunk's floor.
+        cooling: (
+            openings: (0.0, 0.07), // m²: the front bumper has those to the radiators; the flanks' are a guess
+            radiator: (-0.67, 0.22, 0.0), // m: behind the front axle, above the ground, left
+            // In the flanks ahead of the rear wheels, behind their inlets: a guess.
+            side: (1.86, 0.4, 0.0),
+        ),
+
         tank: (
             litres: 64.0,
             at: -0.15, // m behind the front axle

@@ -67,7 +67,8 @@ Trim(
         Silencer: "bothy.exhaust.k24.silencer",
         Tailpipe: "bothy.exhaust.k24.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.large",
+        Radiator: "radiator.475x300x27-aluminium",
+        RadiatorFans: "radiator-fans.2x230-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.k24",

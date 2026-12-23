@@ -278,6 +278,7 @@ kinds! {
     EgtProbe => egt_probes,
     Exhaust => exhausts,
     Radiator => radiators,
+    Fans => fans,
     Ecu => ecus,
 }
 

@@ -116,6 +116,7 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
         Kind::Booster => 35,
         Kind::BrakeValve => 60,
         Kind::BrakeDucts => 80,
+        Kind::Fans => 60,
         Kind::Knuckle => 90,
         Kind::Hub => 60,
         Kind::Spring => 60,

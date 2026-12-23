@@ -3,6 +3,7 @@
 
 pub mod brakes;
 pub mod collision;
+pub mod cooling;
 pub mod drivetrain;
 pub mod engine;
 pub mod exhaust;

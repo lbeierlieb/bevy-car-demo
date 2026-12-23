@@ -1,0 +1,12 @@
+// Too big for any small car's nose.
+Radiator(
+    maker: "cooling",
+    name: "Aluminium radiator, 800 × 500 × 50 mm",
+    packed: (0.9, 0.08, 0.55),
+    mass: 25.0, // kg, with its coolant
+    data: (
+        core: (width: 800.0, height: 500.0, thickness: 50.0),
+        material: Aluminium,
+        rows: 3,
+    ),
+)

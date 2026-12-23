@@ -56,8 +56,9 @@ Trim(
         Silencer: "skerry.exhaust.k20s.silencer",
         Tailpipe: "skerry.exhaust.k20s.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.medium",
-        Intercooler: "intercooler.large",
+        Radiator: "radiator.2x195x315x27-aluminium",
+        RadiatorFans: "radiator-fans.2x190-mm-apart",
+        Intercooler: "intercooler.side-210x325x84",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.k20s",
         // The cabin and the horn.

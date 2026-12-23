@@ -61,7 +61,8 @@ Trim(
         Silencer: "tessel.exhaust.k20.silencer",
         Tailpipe: "tessel.exhaust.k20.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.medium",
+        Radiator: "radiator.455x270x27-aluminium",
+        RadiatorFans: "radiator-fans.2x220-mm",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.k20",

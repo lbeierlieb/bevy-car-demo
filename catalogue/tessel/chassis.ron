@@ -7,7 +7,7 @@ Chassis(
     packed: (4.15, 1.7, 1.4),
     // The bare shell, without the parts on it and the seats (50 kg with them, placed by
     // the eyes, the car's centre where it was).
-    mass: 593.9, // kg
+    mass: 592.4, // kg
     data: (
         class: "Hatchback",
         about: "A roomy three-door hatch from the early two-thousands: a short, sloping
@@ -79,6 +79,12 @@ Chassis(
         air: (
             drag_area: 0.7, // m²
             downforce_area: (0.0, 0.0), // m²
+        ),
+
+        cooling: (
+            openings: (0.0, 0.0), // m²: the front bumper has them, and there is none to the corners
+            radiator: (-0.52, 0.25, 0.0), // m: behind the front axle, above the ground, left
+            support: (0.6, 0.3, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
         tank: (

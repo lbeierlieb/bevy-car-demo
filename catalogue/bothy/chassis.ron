@@ -6,7 +6,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.3, 1.82, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 892.6, // kg
+    mass: 889.79993, // kg
     data: (
         class: "Tall wagon",
         about: "A tall, square box on wheels from the early two-thousands: upright glass,
@@ -79,6 +79,12 @@ Chassis(
         air: (
             drag_area: 1.25, // m²
             downforce_area: (0.0, 0.0), // m²
+        ),
+
+        cooling: (
+            openings: (0.0, 0.0), // m²: the front bumper has them, and there is none to the corners
+            radiator: (-0.49, 0.3, 0.0), // m: behind the front axle, above the ground, left
+            support: (0.62, 0.34, 0.2), // m: open so wide and high, the crash bar so far ahead
         ),
 
         tank: (

@@ -1,9 +1,0 @@
-// In the nose of every factory car with a compressor (user's decision: any engine takes
-// any). The area is in mm².
-Intercooler(
-    maker: "cooling",
-    name: "Large intercooler",
-    packed: (0.7, 0.2, 0.1),
-    mass: 5.0,
-    data: (effectiveness: 0.8, area: 5000.0),
-)

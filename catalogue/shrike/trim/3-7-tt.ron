@@ -71,8 +71,9 @@ Trim(
         Silencer: "shrike.exhaust.s37t.silencer",
         Tailpipe: "shrike.exhaust.s37t.tailpipe",
         // The engine's parts that stay with the car.
-        Radiator: "radiator.race",
-        Intercooler: "intercooler.large",
+        Radiator: "radiator.2x375x300x36-aluminium",
+        RadiatorFans: "radiator-fans.2x290-mm-apart",
+        Intercooler: "intercooler.side-2x300x150x60",
         DiverterValve: "diverter-valve.recirculating",
         Ecu: "ecu.s37t",
         // The cabin and the horn.

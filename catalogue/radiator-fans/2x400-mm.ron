@@ -1,0 +1,12 @@
+Fans(
+    maker: "cooling",
+    name: "Twin 400 mm radiator fans",
+    packed: (0.82, 0.11, 0.42),
+    mass: 6.0,
+    data: (
+        diameter: 400.0, deep: 80.0, // mm
+        apart: 410.0, // mm
+        flow: 2.4, // m³/s
+        on: 100.0, off: 95.0, // °C
+    ),
+)
