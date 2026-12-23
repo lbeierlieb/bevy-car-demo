@@ -21,7 +21,8 @@ use crate::catalogue::items::{
 };
 use crate::items::{Size, pistons_for};
 use crate::physics::engine::damage::MAX_CYLINDERS;
-use crate::physics::engine::ecu::{EcuModel, Injection, MAP_SENSORS};
+use crate::physics::engine::direct::HighPressurePump as Pump;
+use crate::physics::engine::ecu::{EcuModel, INJECTOR_FLOWS, Injection, MAP_SENSORS};
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::hardware::{
     CamDrive, CamProfile, Compressor, Diverter, Injectors as Set, Made, Turbine, Turbo as Fitted,
@@ -235,9 +236,14 @@ pub struct FactoryParts {
     // The intake.
     pub intake_manifold: String,
     pub throttle_body: String,
-    /// None for a carburettor.
+    /// None for a carburettor, or with direct injection alone.
     #[serde(default)]
     pub injectors: Option<String>,
+    // On a head with bores for them.
+    #[serde(default)]
+    pub direct_injectors: Option<String>,
+    #[serde(default)]
+    pub high_pressure_pump: Option<String>,
     // The exhaust side.
     pub exhaust_manifold: String,
     /// One on each of the manifold's mounts.
@@ -277,6 +283,8 @@ impl FactoryParts {
             (parts::INTAKE_MANIFOLD, Some(&self.intake_manifold)),
             (parts::THROTTLE_BODY, Some(&self.throttle_body)),
             (parts::INJECTORS, self.injectors.as_ref()),
+            (parts::DIRECT_INJECTORS, self.direct_injectors.as_ref()),
+            (parts::HIGH_PRESSURE_PUMP, self.high_pressure_pump.as_ref()),
             (parts::TURBO, self.turbo.as_ref()),
             (parts::LAMBDA_SENSOR, Some(&self.lambda_sensor)),
             (parts::FLYWHEEL, Some(&self.flywheel)),
@@ -353,6 +361,10 @@ pub struct Head {
     pub bore: f64,
     pub valves: Valves,
     pub ports: Ports,
+    /// Bores for injectors straight into the chambers, and a lobe on a camshaft for their
+    /// high-pressure pump: it takes both (`DirectInjectors`, `HighPressurePump`).
+    #[serde(default)]
+    pub direct: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -453,14 +465,20 @@ one_form!(
     },
     |head| {
         let family = &head.family;
-        vec![
+        let mut mounts = vec![
             (head_mount(family), Meets::Pattern),
             (exhaust_mount(family), Meets::Pattern),
             (made_for(family, "intake manifold"), Meets::Pattern),
             (made_for(family, "camshafts"), Meets::Pattern),
             (made_for(family, "valve springs"), Meets::Pattern),
             (made_for(family, "cam phasers"), Meets::Pattern),
-        ]
+        ];
+        if head.direct {
+            for what in ["direct injectors", "high-pressure pump"] {
+                mounts.push((made_for(family, what), Meets::Pattern));
+            }
+        }
+        mounts
     }
 );
 
@@ -680,7 +698,15 @@ pub struct IntakeManifold {
     pub family: String,
     pub runners: f64,
     pub plenum: f64,
+    /// Bosses for injectors in its runners: none on an engine only injected directly.
+    #[serde(default = "with_bosses")]
+    pub bosses: bool,
 }
+
+fn with_bosses() -> bool {
+    true
+}
+
 engine_part!(
     IntakeManifold,
     parts::INTAKE_MANIFOLD,
@@ -738,6 +764,61 @@ engine_part!(
     |made| unless(
         above_0(&[made.flow]) && (0.0..=5.0).contains(&made.dead),
         "an injector flows something, and opens within 5 ms"
+    )
+);
+
+/// Injectors straight into the cylinders, a set for a family's heads with bores for them: each one's
+/// flow held open with the rail at 100 bar (cc/min; it goes with the pressure's root), and how long
+/// it takes to open (ms).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectInjectors {
+    pub family: String,
+    pub flow: f32,
+    pub dead: f64,
+}
+engine_part!(
+    DirectInjectors,
+    parts::DIRECT_INJECTORS,
+    |made| Some(made_for(&made.family, "direct injectors")),
+    |made| vec![Effect::DirectInjectors(Set {
+        flow: made.flow,
+        dead: ms(made.dead),
+    })],
+    |made| unless(
+        INJECTOR_FLOWS.contains(&made.flow) && (0.0..=3.0).contains(&made.dead),
+        "a direct injector flows 50 to 3000 cc/min, and opens within 3 ms"
+    )
+);
+
+/// The pump on a family's heads that feeds direct injectors, worked by a camshaft: how many lobes
+/// work it a turn of the cam, what a stroke of it sweeps (mm³), and the most it holds in the rail
+/// (bar).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HighPressurePump {
+    pub family: String,
+    pub lobes: u32,
+    pub stroke: f64,
+    pub pressure: f32,
+}
+
+impl HighPressurePump {
+    fn pump(&self) -> Pump {
+        Pump {
+            sweeps: (self.stroke * f64::from(self.lobes) / 1e3) as f32,
+            pressure: self.pressure,
+        }
+    }
+}
+engine_part!(
+    HighPressurePump,
+    parts::HIGH_PRESSURE_PUMP,
+    |made| Some(made_for(&made.family, "high-pressure pump")),
+    |made| vec![Effect::HighPressurePump(made.pump())],
+    |made| unless(
+        (1..=8).contains(&made.lobes) && made.pump().fine(),
+        "a high-pressure pump sweeps something and holds 50 to 350 bar"
     )
 );
 

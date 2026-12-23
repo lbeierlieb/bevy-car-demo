@@ -608,6 +608,10 @@ Engines and parts:
 - Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
   carburetted engines ("ECUs", "ECU logs"). Until one is sold, only a dyno changes a tune and
   nobody can log or tune from the laptop.
+- Port injection added to an engine with direct injection: a manifold with injector bosses (or a
+  spacer with them) and a set of port injectors, sold with an ECU that drives both; bigger direct
+  injectors and high-pressure pumps (the tests' own now: `d23t-bosses.ron` and the port sets of
+  the T, D, H and S families) ("ECUs").
 - Intake pressure sensors for more boost (3 and 4 bar, the tests' own now:
   `testdata/parts/map-sensor`) ("ECUs").
 - A boost control solenoid (the tests' own now: `testdata/parts/boost-control`), sold with an ECU
@@ -636,23 +640,23 @@ Engines and parts:
   valves' own limit; never meets boost ("Engine model").
 - Engine: electronic boost control, launch control, anti-lag; a boost knob for
   superchargers at the dyno, supercharger wear ("Parts with physics").
-- Engines: the T16T is knock-limited below its planned 190 kW and 360 N·m, accepted
-  (user's decision), as the D23T; its boost ripples a little where the wastegate just
-  opens ("The cars and engines", `the_triples_make_their_numbers`).
-- Engines: the D23T is knock-limited below the real one's torque, accepted (user's
-  decision) until it gets direct injection (`docs/parts.md`). A twin-scroll turbo that spools early without
-  hunting is still open ("The cars and engines", the D23T).
-- Engines: the D23T's numbers are to be settled again (by trimming its boost if needed)
-  once the exhaust work is done (flow-dependent heat loss to the turbine, thermal mass,
-  the turbine's limits): baking the exhaust temperature at MBT left it a little over
-  230 kW, its torque peak at 4500 and its boost a little later at 3000, and
-  `the_pony_engines_make_their_numbers` was widened to hold that.
+- Engines: with direct injection the T16T, D23T and S37T make up to a tenth more power than
+  planned and the first two a tenth less torque: their springs hold the boost to the top, where
+  the real ones' falls off with the revs. Boost control from the factory (a solenoid and targets by
+  rpm) would give them both; and settle the D23T again once the exhaust work is done
+  (flow-dependent heat loss to the turbine, thermal mass, the turbine's limits). The T16T's boost
+  ripples a little where the wastegate just opens ("The cars and engines",
+  `the_triples_make_their_numbers`).
 - The factory turbos are matched to gas hotter than the manifold now lets reach them:
   they spool later than they were set to (the B16T at 3000 rpm 190 N·m and 0.28 bar,
   not 212 and 0.47; the T16T's and D23T's onsets; the R80's single turbo on the 10-into-1
   no longer creeps past its wastegate nor bursts at 1.8 bar, only runs past its limit;
   the Harlow 2.3 T automatic slower in D); their tests hold what they do now. Match them
   again (turbine areas, wastegates) once the exhaust work is done, with the D23T's.
+- The H50 is still port-injected; direct injection was meant for it too. With it (some 7 % more
+  torque than now in the middle) the Harlow needs stronger rear shafts, prop shaft, clutch and
+  gearbox, and lifting off at 140 without the countersteer help it no longer spins, which
+  `the_harlow_lifting_off_at_140_is_caught_on_keys` asks for (the next item): that scene first.
 - Knife-edge handling tests that flip on any small change in the engines: the Harlow
   5.0 lifting off on keys without the help spins at some speeds and recovers at others
   a few km/h apart (the test is at 140, where it spins), the Vireo 2.0 off the edge held on keys
@@ -998,8 +1002,7 @@ Never measured:
   Most of the per-draw overhead would go (Firefox's WebGL thread); check first which
   browsers and machines have WebGPU without flags.
 
-- The Shrike: rear-wheel steering (user's decision: left out for now); direct injection
-  (the TT's torque, as the D23T's and T16T's); a full race trim without sound deadening
+- The Shrike: rear-wheel steering (user's decision: left out for now); a full race trim without sound deadening
   (user's idea).
 
 - Harlow 5.0: spins its rears on the power too easily (second gear above all, driving

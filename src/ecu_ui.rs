@@ -8,8 +8,9 @@ use bevy_egui::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, pos2, 
 
 use crate::car::Car;
 use crate::menu::kit;
-use crate::physics::engine::ecu::{Ecu, EcuModel};
-use crate::physics::engine::hardware::Injectors;
+use crate::physics::engine::direct::DirectFeed;
+use crate::physics::engine::ecu::{Ecu, EcuModel, Injection};
+use crate::physics::engine::hardware::{EngineHardware, Injectors};
 use crate::physics::engine::table::Table;
 use crate::tunes;
 
@@ -219,16 +220,18 @@ enum MapKind {
     IntakeCam,
     ExhaustCam,
     Boost,
+    Direct,
 }
 
 impl MapKind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Fuel,
         Self::Lambda,
         Self::Spark,
         Self::IntakeCam,
         Self::ExhaustCam,
         Self::Boost,
+        Self::Direct,
     ];
 
     fn name(self) -> &'static str {
@@ -239,15 +242,18 @@ impl MapKind {
             Self::IntakeCam => "Intake cam °",
             Self::ExhaustCam => "Exhaust cam °",
             Self::Boost => "Boost (bar)",
+            Self::Direct => "Direct fuel %",
         }
     }
 
-    /// The ECU has this map: the cam maps are the phasers', the boost's is boost control's (on a
-    /// `turbo` engine).
-    fn available(self, model: EcuModel, turbo: bool) -> bool {
+    /// The ECU has this map and the engine something to do with it: the cam maps are the phasers',
+    /// the boost's is boost control's (on a turbo engine), the direct injectors' share that of an
+    /// ECU with port injectors too (on an engine with a place for direct ones).
+    fn available(self, model: EcuModel, hardware: &EngineHardware) -> bool {
         match self {
             Self::IntakeCam | Self::ExhaustCam => model.phasers,
-            Self::Boost => model.boost && turbo,
+            Self::Boost => model.boost && hardware.turbo.is_some(),
+            Self::Direct => model.injection == Injection::Both && hardware.direct.is_some(),
             _ => true,
         }
     }
@@ -277,13 +283,14 @@ impl MapKind {
             Self::IntakeCam => &mut ecu.cams.intake_phase,
             Self::ExhaustCam => &mut ecu.cams.exhaust_phase,
             Self::Boost => &mut ecu.boost.target,
+            Self::Direct => &mut ecu.direct.share,
         }
     }
 
     /// Shown value per stored value: VE shows in percent, boost in bar.
     fn scale(self) -> f32 {
         match self {
-            Self::Fuel => 100.0,
+            Self::Fuel | Self::Direct => 100.0,
             Self::Boost => 1e-5,
             _ => 1.0,
         }
@@ -293,6 +300,7 @@ impl MapKind {
     fn step(self) -> f32 {
         match self {
             Self::Fuel => 1.0,
+            Self::Direct => 5.0,
             Self::Lambda => 0.01,
             Self::Spark => 0.5,
             Self::IntakeCam | Self::ExhaustCam => 1.0,
@@ -302,7 +310,7 @@ impl MapKind {
 
     fn decimals(self) -> usize {
         match self {
-            Self::Fuel => 0,
+            Self::Fuel | Self::Direct => 0,
             Self::Lambda | Self::Boost => 2,
             Self::Spark => 1,
             Self::IntakeCam | Self::ExhaustCam => 0,
@@ -317,6 +325,7 @@ impl MapKind {
             Self::Spark => (-10.0, 60.0),
             Self::IntakeCam | Self::ExhaustCam => (0.0, 60.0),
             Self::Boost => (0.0, crate::physics::engine::ecu::MOST_BOOST),
+            Self::Direct => (0.0, 1.0),
         }
     }
 }
@@ -612,6 +621,13 @@ pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
             kit::info(ui, "Now", &reading);
         }
     }
+    if build.hardware.direct.is_some() {
+        let feed = (car.drivetrain.engine).fed_directly(build, rpm);
+        kit::scoped(ui, "direct", |ui| direct_injection(ui, build, feed));
+        if build.hardware.injectors.is_none() {
+            return;
+        }
+    }
     kit::section(ui, "Injectors");
     let fitted = build.hardware.injectors;
     match fitted {
@@ -650,6 +666,12 @@ fn ecu_injectors(ui: &mut egui::Ui, car: &mut Car) {
     if build.hardware.carburettor.is_some() {
         return;
     }
+    if build.hardware.direct.is_some() {
+        kit::scoped(ui, "direct", |ui| direct_injection(ui, build, None));
+        if build.hardware.injectors.is_none() {
+            return;
+        }
+    }
     kit::section(ui, "Injectors");
     match build.hardware.injectors {
         Some(fitted) => kit::info(ui, "Fitted", &injectors_label(&fitted)),
@@ -663,6 +685,71 @@ fn ecu_injectors(ui: &mut egui::Ui, car: &mut Car) {
     injector_figures(ui, build);
 }
 
+/// Direct injection, on an engine with a place for it: what's fitted, what it does now (`feed`), and
+/// telling the ECU of its injectors and the pressure to hold their rail at.
+fn direct_injection(
+    ui: &mut egui::Ui,
+    build: &mut crate::physics::engine::EngineBuild,
+    feed: Option<DirectFeed>,
+) {
+    use crate::physics::engine::direct::RAIL_PRESSURES;
+    use crate::physics::engine::parts::direct_label;
+    kit::section(ui, "Direct injection");
+    let there = build.hardware.direct.unwrap_or_default();
+    match there.injectors {
+        Some(fitted) => kit::info(ui, "Injectors", &direct_label(&fitted)),
+        None => kit::warning(ui, "No direct injectors fitted: the engine won't start."),
+    }
+    match there.pump {
+        Some(pump) => kit::info(ui, "High-pressure pump", &pump.label()),
+        None => kit::warning(ui, "No high-pressure pump: the engine won't start."),
+    }
+    let drives = build.ecu.model.injection;
+    if !drives.direct() {
+        kit::warning(
+            ui,
+            "The ECU doesn't drive direct injectors: the engine won't start.",
+        );
+        return;
+    }
+    if let Some(feed) = feed.filter(|feed| feed.wants > 0.0) {
+        let reading = format!(
+            "{}, {:.2} ms, {:.0} % of the time",
+            feed.label(),
+            feed.pulse * 1e3,
+            feed.of_window * 100.0
+        );
+        if feed.share < 0.999 {
+            let why = match feed.of_limit() > 1.0 {
+                true => "the pump can't keep up",
+                false => "there's no more time to inject",
+            };
+            kit::warning(ui, &format!("{reading}: {why}, the engine runs lean"));
+        } else if feed.rail < 0.99 * feed.target {
+            kit::warning(
+                ui,
+                &format!("{reading}: the pump is at its limit, its rail's pressure falls"),
+            );
+        } else {
+            kit::info(ui, "Now", &reading);
+        }
+    }
+    let direct = &mut build.ecu.direct;
+    let (lo, hi) = (*RAIL_PRESSURES.start(), *RAIL_PRESSURES.end());
+    kit::slider(ui, "Rail pressure", &mut direct.rail, lo..=hi, 5.0, |v| {
+        format!("{v:.0} bar")
+    });
+    if let Some(pump) = there.pump.filter(|pump| pump.pressure < direct.rail) {
+        kit::note(
+            ui,
+            &format!("The pump holds {:.0} bar at most.", pump.pressure),
+        );
+    }
+    kit::info(ui, "The ECU is told of", &direct_label(&direct.injectors));
+    let names = ["Direct injectors' flow", "Direct injectors' dead time"];
+    told_figures(ui, names, &mut direct.injectors, there.injectors);
+}
+
 /// Whether the ECU is told other injectors than these (to the sliders' steps).
 fn told_otherwise(told: &Injectors, fitted: &Injectors) -> bool {
     (told.flow - fitted.flow).abs() > 0.5 || (told.dead - fitted.dead).abs() > 0.005e-3
@@ -672,33 +759,43 @@ fn told_otherwise(told: &Injectors, fitted: &Injectors) -> bool {
 /// shortcut while it's told other figures than the fitted injectors' (under the sliders:
 /// coming and going, it doesn't move their ids).
 fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::EngineBuild) {
-    use crate::physics::engine::ecu::{INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
-    let ecu = &mut build.ecu;
-    let (lo, hi) = (*INJECTOR_FLOWS.start(), *INJECTOR_FLOWS.end());
-    kit::slider(
+    let names = ["Injector flow", "Dead time"];
+    told_figures(
         ui,
-        "Injector flow",
-        &mut ecu.injectors.flow,
-        lo..=hi,
-        1.0,
-        |v| format!("{v:.0} cc/min"),
+        names,
+        &mut build.ecu.injectors,
+        build.hardware.injectors,
     );
-    let mut dead = ecu.injectors.dead * 1e3;
+}
+
+/// The same of the injectors the ECU is `told` of and those `fitted`, the sliders called `names`.
+fn told_figures(
+    ui: &mut egui::Ui,
+    [flow, dead_time]: [&str; 2],
+    told: &mut Injectors,
+    fitted: Option<Injectors>,
+) {
+    use crate::physics::engine::ecu::{INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
+    let (lo, hi) = (*INJECTOR_FLOWS.start(), *INJECTOR_FLOWS.end());
+    kit::slider(ui, flow, &mut told.flow, lo..=hi, 1.0, |v| {
+        format!("{v:.0} cc/min")
+    });
+    let mut dead = told.dead * 1e3;
     let (lo, hi) = (
         INJECTOR_DEAD_TIMES.start() * 1e3,
         INJECTOR_DEAD_TIMES.end() * 1e3,
     );
-    kit::slider(ui, "Dead time", &mut dead, lo..=hi, 0.01, |v| {
+    kit::slider(ui, dead_time, &mut dead, lo..=hi, 0.01, |v| {
         format!("{v:.2} ms")
     });
-    ecu.injectors.dead = (dead * 100.0).round() / 1e5;
+    told.dead = (dead * 100.0).round() / 1e5;
     kit::note(
         ui,
         "Set them to what's on the injectors' box (the shop's window says it): the ECU works \
          every pulse out from them, so a wrong number puts the whole fuel map off.",
     );
-    if let Some(fitted) = build.hardware.injectors
-        && told_otherwise(&build.ecu.injectors, &fitted)
+    if let Some(fitted) = fitted
+        && told_otherwise(told, &fitted)
     {
         kit::warning(
             ui,
@@ -706,7 +803,7 @@ fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::Engin
              wrong, so the mixture is off everywhere (bigger ones than it's told run rich).",
         );
         if kit::button(ui, "Tell it the fitted injectors' figures").clicked() {
-            build.ecu.injectors = fitted;
+            *told = fitted;
         }
     }
 }
@@ -1044,13 +1141,13 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
         }
         panel.high_cam = high;
     }
-    let turbo = car.setup.engine.build.hardware.turbo.is_some();
-    if !panel.map.available(model, turbo) {
+    let hardware = &car.setup.engine.build.hardware;
+    if !panel.map.available(model, hardware) {
         panel.map = MapKind::Fuel;
     }
     let kinds: Vec<MapKind> = MapKind::ALL
         .into_iter()
-        .filter(|kind| kind.available(model, turbo))
+        .filter(|kind| kind.available(model, hardware))
         .collect();
     kit::pick(ui, "Map", &mut panel.map, &kinds, |kind| {
         kind.name().to_string()

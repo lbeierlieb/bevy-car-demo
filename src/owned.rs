@@ -417,6 +417,45 @@ fn piping_facts(part: &crate::physics::exhaust::Piping) -> Vec<(&'static str, St
 }
 
 /// What an injector set does.
+/// What direct injectors' or their pump's box says.
+fn direct_facts(effect: &crate::physics::engine::parts::Effect) -> Vec<(&'static str, String)> {
+    use crate::physics::engine::parts::Effect;
+    match effect {
+        Effect::DirectInjectors(set) => vec![
+            ("Flow at 100 bar", format!("{:.0} cc/min each", set.flow)),
+            (
+                "At 200 bar",
+                format!("{:.0} cc/min each", set.flow * 2f32.sqrt()),
+            ),
+            ("Dead time", format!("{:.2} ms", set.dead * 1e3)),
+        ],
+        Effect::HighPressurePump(pump) => {
+            let at = |rpm: f32| pump.delivers(rpm, pump.pressure);
+            let good = |rpm: f32| crate::physics::fuel::power_of(at(rpm)) / HORSEPOWER;
+            vec![
+                ("Holds", format!("up to {:.0} bar", pump.pressure)),
+                (
+                    "Delivers at that",
+                    format!(
+                        "{:.0} l/h at 3000 rpm, {:.0} at 6000",
+                        at(3000.0),
+                        at(6000.0)
+                    ),
+                ),
+                (
+                    "Good for",
+                    format!(
+                        "about {:.0} hp at 3000 rpm, {:.0} at 6000",
+                        good(3000.0),
+                        good(6000.0)
+                    ),
+                ),
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn injector_facts(
     set: &crate::physics::engine::hardware::Injectors,
 ) -> Vec<(&'static str, String)> {
@@ -669,6 +708,18 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             })
             .flat_map(injector_facts)
             .collect()
+        }
+        Does::EnginePart { slot, part }
+            if [
+                crate::catalogue::DIRECT_INJECTORS,
+                crate::catalogue::HIGH_PRESSURE_PUMP,
+            ]
+            .contains(&slot) =>
+        {
+            let part = catalogue.slots[slot].parts.get(part);
+            part.map_or(Vec::new(), |part| {
+                part.effects.iter().flat_map(direct_facts).collect()
+            })
         }
         Does::EnginePart { slot, part }
             if [crate::catalogue::RADIATOR, crate::catalogue::INTERCOOLER].contains(&slot) =>

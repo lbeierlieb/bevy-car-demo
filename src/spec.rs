@@ -10,6 +10,7 @@ use crate::items::Item;
 use crate::net::wire::{Reader, Wire, fields, tagged};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::Carburettor;
+use crate::physics::engine::direct::RAIL_PRESSURES;
 use crate::physics::engine::ecu::{
     CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS, Injection, MAP_SENSORS,
 };
@@ -254,6 +255,7 @@ fields!(Ecu {
     knock,
     egt,
     boost,
+    direct,
     intake,
 } check |ecu| {
     // The tables' axes are rpm and pressure, so more than two is nonsense.
@@ -267,6 +269,7 @@ fields!(Ecu {
         &ecu.cams.lambda,
         &ecu.cams.spark,
         &ecu.boost.target,
+        &ecu.direct.share,
     ];
     tables.iter().all(|table| table.axes().len() <= 2)
         && ecu.displacement > 0.0
@@ -276,6 +279,9 @@ fields!(Ecu {
         && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
         && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead)
         && MAP_SENSORS.contains(&ecu.sensor)
+        && INJECTOR_FLOWS.contains(&ecu.direct.injectors.flow)
+        && INJECTOR_DEAD_TIMES.contains(&ecu.direct.injectors.dead)
+        && RAIL_PRESSURES.contains(&ecu.direct.rail)
         && ecu.knock.fine()
         && ecu.intake.plenum_volume > 0.0
 });

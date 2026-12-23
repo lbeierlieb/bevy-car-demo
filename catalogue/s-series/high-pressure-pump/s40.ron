@@ -1,0 +1,14 @@
+// Three lobes on an exhaust cam: a longer stroke than the 3.6's, for the revs.
+HighPressurePump(
+    maker: "engine-electronics",
+    name: "S40 high-pressure pump",
+    packed: (0.14, 0.1, 0.1),
+    mass: 0.8,
+    price: 38000, // cents
+    data: (
+        family: "s-series",
+        lobes: 3, // strokes a turn of the cam
+        stroke: 290.0, // mm³ each
+        pressure: 200.0, // bar
+    ),
+)

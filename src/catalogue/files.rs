@@ -268,6 +268,8 @@ kinds! {
     IntakeManifold => intake_manifolds,
     ThrottleBody => throttle_bodies,
     Injectors => injectors,
+    DirectInjectors => direct_injectors,
+    HighPressurePump => high_pressure_pumps,
     ExhaustManifold => exhaust_manifolds,
     Turbo => turbos,
     Supercharger => superchargers,

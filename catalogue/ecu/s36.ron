@@ -6,6 +6,7 @@ Ecu(
     data: (
         tuned_for: "S36",
         cylinders: 6,
+        injection: Direct,
         phasers: true,
         knock: true,
         pressure: 1.1, // bar absolute

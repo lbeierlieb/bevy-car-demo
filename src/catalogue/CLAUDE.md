@@ -831,6 +831,17 @@ carries it, so the web client needn't bake.
   burns the most fuel flat out. A stock ECU thinks its version's set is fitted until it's
   flashed; a programmable one's factory tune (`Ecu::calibrated`) takes what's fitted. Fitting new
   injectors keeps the tune (the ECU isn't told). See "Engine model".
+- **Direct injection** (`Head::direct` in a head's file; the slots `DIRECT_INJECTORS` and
+  `HIGH_PRESSURE_PUMP` are only on such a head): the T16T, D23T and the S engines. Its
+  injectors are a kind of their own, made for a family like the port ones; its pump runs off the cam.
+  Port injectors go in a manifold with bosses for them (`IntakeManifold::bosses`): the factory
+  manifolds of these engines have none, so there's no slot for port ones either. Fitting a head or
+  a manifold without the slot leaves the "None" part there, and
+  `items::engine_lacks` says why it can't run: no injectors, no pump, an ECU that doesn't drive
+  what's there (`EcuModel::injection`), no place for injectors at all. Direct injection can't be
+  taken out of a head. A manifold with bosses, an ECU for both kinds and port sets for these
+  engines are the tests' own. Shops selling an engine family's injectors sell its direct ones and
+  pumps too.
 - **Knock sensors**: from the factory on all but the 8-valve B series, the N16, the R80 and
   the F47; their stock ECUs have `EcuModel::knock`, the programmable ones too.
 - **Intake pressure sensors** (`MAP_SENSOR`, on the block, `map-sensor/*.ron`; tuning shops sell
@@ -874,13 +885,12 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   `items::trim_of` gives), and one of a chassis that it's its `base` (`items::base_trim`).
 - Everything factory goes through `Parts::hardware` of the preset, not the block alone
   (the D23T's block is naturally aspirated; its preset fits the turbo).
-- **The D23T misses its torque and spool targets** (power is met): it's knock-limited
-  on boost without direct injection, and a smaller turbo hunts. Accepted as it is
-  (user's decision); `the_pony_engines_make_their_numbers` holds what it makes.
-- **The T16T misses its targets** (its power by a little, its torque by a fifth): on
-  boost it is knock-limited, as the D23T; more boost or less compression makes no more.
-  Accepted as it is (user's decision); `the_triples_make_their_numbers` holds what it
-  makes.
+- **The engines with direct injection** (T16T, D23T, S36, S40, S37T) make what it gives them,
+  never tuned by its knock term; the targets moved with it (user's decision). The turbo ones are
+  still knock-limited at their torque peaks (more boost gains little), and a spring holds its boost
+  to the top, so their boost is set between the planned torque and the planned power. The D23T's
+  is also held by its automatic's tires, which are only rated for the speed it gets to. `the_pony_engines_make_their_numbers`,
+  `the_triples_make_their_numbers` and `the_flat_sixes_make_their_numbers` hold what they make.
 - **Triples** (`Layout::Inline3`): nothing in the engine, the ECUs, damage or the sound
   goes by a count of four; `mechanicals.rs` draws a four's long tubes and paired
   manifold as a 4-2-1 and any other count's as one merge.
@@ -922,7 +932,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
 - **Shrike** (user's decisions: a rear-engined flat-six 2+2 of a 911's kind with its
   own name, body and lamps, never the 911's; the 3.6, the 4.0 R and the 3.7 TT;
   dual-clutch gearboxes, a manual only on the 3.6; the R and the TT wide, the TT
-  all-wheel drive; no rear-wheel steering or direct injection for now): one shell for
+  all-wheel drive; no rear-wheel steering for now): one shell for
   every trim, as the Pipit's; the R and the TT come wide. Each trim
   weighs what its parts make it (as the Harlow's), so the R isn't the lightest. The 3.6
   is on sport tires with a limited slip (Claude's: without, it swung its tail far out

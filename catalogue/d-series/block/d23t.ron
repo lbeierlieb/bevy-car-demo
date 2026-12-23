@@ -1,8 +1,7 @@
 // Long-stroke, low compression for its boost, a twin-cam head phased on both cams, long
-// runners for the low end, and a turbo on a short cast manifold. More boost than its 1.0
-// bar knocks more on 95 RON at 9.5:1 and makes no more torque here; a smaller turbo spools
-// earlier but hunts. It misses its torque and spool targets for want of direct injection,
-// and is accepted as it is (user's decision).
+// runners for the low end, direct injection, and a turbo on a short cast manifold. A tenth of a
+// bar more makes only 3 % more torque on 95 RON at 9.5:1, but takes the automatic to what its
+// tires are rated for.
 Block(
     maker: "cars-muscle",
     name: "2.3 turbo four",
@@ -17,7 +16,7 @@ Block(
         oil_capacity: 16183.36, // J/K, with the sump
         radiator: (0.36, 0.6), // m² and its share of the heat, on a test bench
         octane: 95.0, // RON
-        boost: 1.0, // bar, where the wastegate opens
+        boost: 0.75, // bar, where the wastegate opens
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 2149.8203, catalyst: 2262.9688, silencer: 1810.375),
         // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
@@ -37,7 +36,8 @@ Block(
             // The intake.
             intake_manifold: "d-series.intake-manifold.d23t",
             throttle_body: "d-series.throttle-body.d23t",
-            injectors: "d-series.injectors.630-cc-min",
+            direct_injectors: "d-series.direct-injectors.1450-cc-min",
+            high_pressure_pump: "d-series.high-pressure-pump.d23t",
             // The exhaust side.
             exhaust_manifold: "d-series.exhaust-manifold.cast-turbo",
             turbo: "turbo.53-mm",

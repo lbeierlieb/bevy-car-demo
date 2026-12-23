@@ -5,6 +5,7 @@ Ecu(
     mass: 1.0,
     data: (
         cylinders: 4,
+        injection: Both,
         switching: true,
         phasers: true,
         wideband: true,

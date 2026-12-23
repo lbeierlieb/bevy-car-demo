@@ -6,6 +6,7 @@ Ecu(
     data: (
         tuned_for: "D23T",
         cylinders: 4,
+        injection: Direct,
         phasers: true,
         knock: true,
         egt: true,

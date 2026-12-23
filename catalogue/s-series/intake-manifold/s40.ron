@@ -7,5 +7,6 @@ IntakeManifold(
         family: "s-series",
         runners: 300.0, // mm, plenum to valve
         plenum: 5.9989486, // l, with the runners
+        bosses: false, // for injectors: they're in the head
     ),
 )

@@ -36,10 +36,10 @@ pub const LAMBDA_SENSOR: usize = 15;
 pub const KNOCK_SENSOR: usize = 18;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
 pub const ROOTS_BLOWER: usize = 19;
-pub use super::{BOOST_CONTROL, MAP_SENSOR};
+pub use super::{BOOST_CONTROL, DIRECT_INJECTORS, HIGH_PRESSURE_PUMP, MAP_SENSOR};
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
-const PLACES: [(usize, &str); 23] = [
+const PLACES: [(usize, &str); 25] = [
     (PISTONS, "pistons"),
     (CRANKSHAFT, "crankshaft"),
     (CONNECTING_RODS, "connecting-rods"),
@@ -63,6 +63,8 @@ const PLACES: [(usize, &str); 23] = [
     (EGT_PROBE, "egt-probe"),
     (MAP_SENSOR, "map-sensor"),
     (BOOST_CONTROL, "boost-control"),
+    (DIRECT_INJECTORS, "direct-injectors"),
+    (HIGH_PRESSURE_PUMP, "high-pressure-pump"),
 ];
 
 /// The slot known as `role`, without parts yet.
@@ -290,6 +292,25 @@ pub fn slots() -> Vec<Slot> {
                 Readout::Nothing,
             )
         },
+        none(
+            "direct-injectors",
+            "Direct injectors",
+            "Fuel injectors straight into the cylinders, made for their engine family's heads with \
+             bores for them: the fuel cools the charge where it burns, so the engine knocks later \
+             and breathes a little more. Their flow is at 100 bar, and goes with the root of the \
+             rail's pressure. They only have about a third of each cycle to inject in, so at high \
+             revs the time runs out first. The ECU has to drive direct injectors, and to know these",
+            Readout::DirectInjectors,
+        ),
+        none(
+            "high-pressure-pump",
+            "High-pressure pump",
+            "On the cylinder head, worked by a camshaft: it feeds the direct injectors' rail at 100 \
+             to 350 bar, from what the pump in the tank brings it. It delivers more the faster the \
+             engine turns; asked for more than it has, the rail's pressure falls and the injectors \
+             have to stay open for longer",
+            Readout::HighPressurePump,
+        ),
     ];
     let places = slots.iter().map(|slot| slot.role.as_str()).enumerate();
     assert!(places.eq(PLACES), "a slot isn't where its constant says");
@@ -317,6 +338,8 @@ pub fn rough_size(slot: usize) -> ([f32; 3], f32) {
         PORTING => ([0.3, 0.2, 0.1], 0.5),
         LAMBDA_SENSOR => ([0.15, 0.05, 0.05], 0.1),
         INJECTORS => ([0.3, 0.15, 0.1], 0.5),
+        DIRECT_INJECTORS => ([0.35, 0.15, 0.1], 0.9),
+        HIGH_PRESSURE_PUMP => ([0.14, 0.1, 0.1], 0.8),
         KNOCK_SENSOR => ([0.06, 0.04, 0.04], 0.1),
         EGT_PROBE => ([0.15, 0.03, 0.03], 0.1),
         BOOST_CONTROL => ([0.08, 0.05, 0.05], 0.2),

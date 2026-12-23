@@ -5,6 +5,6 @@ HeadGasket(
     mass: 0.3,
     data: (
         family: "d-series",
-        seals: 130.0, // bar
+        seals: 150.0, // bar
     ),
 )

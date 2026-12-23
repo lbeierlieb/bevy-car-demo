@@ -1,0 +1,14 @@
+// One pump on each bank's exhaust cam, three lobes each.
+HighPressurePump(
+    maker: "engine-electronics",
+    name: "S37T high-pressure pump",
+    packed: (0.14, 0.1, 0.1),
+    mass: 1.6,
+    price: 76000, // cents
+    data: (
+        family: "s-series",
+        lobes: 6, // strokes a turn of the cam
+        stroke: 265.0, // mm³ each
+        pressure: 250.0, // bar
+    ),
+)

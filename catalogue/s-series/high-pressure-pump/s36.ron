@@ -1,0 +1,14 @@
+// Three lobes on an exhaust cam, one pump for both banks' rails.
+HighPressurePump(
+    maker: "engine-electronics",
+    name: "S36 high-pressure pump",
+    packed: (0.14, 0.1, 0.1),
+    mass: 0.8,
+    price: 38000, // cents
+    data: (
+        family: "s-series",
+        lobes: 3, // strokes a turn of the cam
+        stroke: 240.0, // mm³ each
+        pressure: 200.0, // bar
+    ),
+)

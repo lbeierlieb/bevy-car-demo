@@ -855,11 +855,17 @@ fn screen(
     let feed = engine
         .fed(build, drivetrain.rpm)
         .filter(|_| drivetrain.running);
+    let direct = engine
+        .fed_directly(build, drivetrain.rpm)
+        .filter(|_| drivetrain.running);
     if let Some(feed) = feed {
         let mut fuel = format!("FUEL {:>3.0}/{:.0} L/H", feed.wants, feed.limit);
         if build.hardware.carburettor.is_none() {
-            let duty = crate::physics::engine::hardware::duty(engine.actuators.pulse, rpm);
-            fuel += &format!("  RAIL {:.1} BAR  DUTY {:>3.0} %", feed.rail, duty * 100.0);
+            fuel += &format!("  RAIL {:.1} BAR", feed.rail);
+            if build.hardware.injectors.is_some() || direct.is_none() {
+                let duty = crate::physics::engine::hardware::duty(engine.actuators.pulse, rpm);
+                fuel += &format!("  DUTY {:>3.0} %", duty * 100.0);
+            }
         }
         painter.text(
             egui::pos2(left, rect.top() + 0.67 * h),
@@ -873,9 +879,30 @@ fn screen(
             },
         );
     }
+    // The high-pressure side's the same way: its pump, its rail, its injectors' time.
+    if let Some(feed) = direct {
+        painter.text(
+            egui::pos2(left, rect.top() + 0.735 * h),
+            Align2::LEFT_TOP,
+            format!(
+                "DIRECT {:>3.0}/{:.0} L/H  RAIL {:.0} BAR  TIME {:>3.0} %",
+                feed.wants,
+                feed.limit,
+                feed.rail,
+                feed.of_window * 100.0
+            ),
+            font(0.055),
+            if feed.rail < 0.99 * feed.target || feed.share < 0.999 {
+                Color32::from_rgb(255, 90, 60)
+            } else {
+                dim
+            },
+        );
+    }
     // The pull's curve, wheel power by rpm.
+    let above = if direct.is_some() { 0.81 } else { 0.75 };
     let graph = egui::Rect::from_min_max(
-        egui::pos2(left, rect.top() + 0.75 * h),
+        egui::pos2(left, rect.top() + above * h),
         egui::pos2(rect.right() - 0.05 * rect.width(), rect.bottom() - 0.06 * h),
     );
     painter.rect_stroke(graph, 0.0, Stroke::new(1.0, dim), egui::StrokeKind::Inside);

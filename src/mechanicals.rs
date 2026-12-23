@@ -9,7 +9,7 @@
 use bevy::prelude::*;
 
 use crate::body::{Body, Builder, CARPET, DARK, Holes, METAL, TRIM, Wheels};
-use crate::catalogue::{Catalogue, Shared, THROTTLE_BODY};
+use crate::catalogue::{Catalogue, DIRECT_INJECTORS, HIGH_PRESSURE_PUMP, Shared, THROTTLE_BODY};
 use crate::chassis::{Chassis, Orientation};
 use crate::cockpit::{DASH_REACH, LAYER};
 use crate::geometry::engine::{Measured, frame as engine_frame, gearbox as gearbox_shapes};
@@ -782,6 +782,12 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
     let turbos: Vec<(Vec3, f32)> = (banks.iter())
         .filter_map(|bank| Some((bank.end, bank.turbine?)))
         .collect();
+    // Direct injection's rail along the head's intake side, and its pump on the cams' covers.
+    let there = |slot: usize| {
+        (block.find(catalogue, Kind::EnginePart(slot)))
+            .is_some_and(|part| !part.def(catalogue).absent)
+    };
+    let (rail, pump) = (there(DIRECT_INJECTORS), there(HIGH_PRESSURE_PUMP));
     // The intake's room, with its plenum, and the throttle body on its end.
     let intake = measured.intake(hardware.intake.runner_length).solid;
     let ends = intake::throttle_at(&measured, hardware.intake.runner_length, &placed);
@@ -821,6 +827,16 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
                     Vec3::new(0.92 * along, 0.4 * head_high, 0.8 * head_wide),
                     cover,
                 );
+                // (In the head's room, beside the cover on the valley's side.)
+                if rail {
+                    let along = |u: f32| on_bank(u, deck + 0.68 * head_high, -0.45 * head_wide);
+                    b.bar(along(-0.4), along(0.3), 0.018, ALLOY);
+                }
+                if pump {
+                    let at = on_bank(0.4, deck + 0.8 * head_high, -0.45 * head_wide);
+                    let size = Vec3::new(0.05, 0.38 * head_high, 0.09 * head_wide);
+                    b.oriented_box(at, turned, size, CAST);
+                }
             }
             let ports = &side_of.ports;
             let end = side_of.end;
@@ -900,6 +916,16 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
             } else {
                 part(0.65, 0.0, [0.94, 0.3, 0.56], cover);
                 part(0.9, 0.0, [0.84, 0.2, 0.38], cover);
+            }
+            // (Between the covers at the flywheel's end; the rail under the intake's runners.)
+            if pump {
+                let at = to(-0.4, deck + 0.9 * head_high, 0.0);
+                let size = Vec3::new(0.055, 0.2 * head_high, 0.17 * head_wide);
+                b.oriented_box(at, axes, size, CAST);
+            }
+            if rail {
+                let along = |u: f32| to(u, deck + 0.08 * head_high, -head_wide / 2.0 - 0.012);
+                b.bar(along(-0.4), along(0.34), 0.02, CAST);
             }
         }
         // The intake: a runner per cylinder from the head out to the plenum on its side, as far

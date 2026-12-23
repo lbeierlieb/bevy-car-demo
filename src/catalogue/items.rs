@@ -10,9 +10,9 @@ use super::engines::each_engine_part;
 use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
-    BOOST_CONTROL, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FLYWHEEL,
-    HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, MAP_SENSOR, PISTONS, PORTING,
-    SUPERCHARGER, THROTTLE_BODY, VALVE_SPRINGS, rough_size,
+    BOOST_CONTROL, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, DIRECT_INJECTORS,
+    EGT_PROBE, FLYWHEEL, HEAD_GASKET, HIGH_PRESSURE_PUMP, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR,
+    MAP_SENSOR, PISTONS, PORTING, SUPERCHARGER, THROTTLE_BODY, VALVE_SPRINGS, rough_size,
 };
 use super::roles::{Role, on_shell};
 use super::{Catalogue, DIVERTER, INTERCOOLER, RADIATOR, Shared};
@@ -813,9 +813,9 @@ fn engine_part<K: EnginePart>(catalogue: &Catalogue, product: &Product<K>) -> De
 /// The engines, and where each part goes: in the long block the crankshaft, with the connecting
 /// rods on it and the pistons on them, the head gasket and the head; in the head the ports' work,
 /// cams, springs and phasers; bolted onto the block the flywheel, with the clutch on it, a
-/// supercharger and the knock sensor; onto the head the intake manifold, with the injectors and
-/// the throttle body on it, and the exhaust manifold, with its turbos
-/// and sensors. The car has the rest: the exhaust from the catalyst back, cooling, the
+/// supercharger and the knock sensor; onto the head the intake manifold, with the throttle body and
+/// (if it has bosses for them) the injectors on it, the exhaust manifold, with its turbos and
+/// sensors, and direct injectors with their pump (if it has bores for them). The car has the rest: the exhaust from the catalyst back, cooling, the
 /// intercooler, the diverter valve, the ECU.
 fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
     let in_engine = |s: usize| in_engine(catalogue, s);
@@ -876,7 +876,7 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
             .unwrap_or_else(|| panic!("no head {}", product.id));
         // Its valvetrain inside, the intake and exhaust manifolds on its ports.
         debug_assert_eq!(HEAD_SLOTS, [PORTING, CAMSHAFTS, VALVE_SPRINGS, CAM_PHASERS]);
-        let slots = vec![
+        let mut slots = vec![
             in_engine(PORTING),
             mounted(in_engine(CAMSHAFTS), family),
             mounted(in_engine(VALVE_SPRINGS), family),
@@ -887,6 +887,11 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
                 &exhaust_mount(family),
             ),
         ];
+        if product.data.direct {
+            slots.extend(
+                [DIRECT_INJECTORS, HIGH_PRESSURE_PUMP].map(|s| mounted(in_engine(s), family)),
+            );
+        }
         let does = Does::Head { family: f, head: h };
         let def = made(catalogue, product, Kind::Head, does)
             .on(&head_mount(family))
@@ -939,9 +944,11 @@ fn engine_parts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut
         add(engine_part(catalogue, product).wears(Wear::HeadGasket));
     }
     for product in &contents.intake_manifolds {
-        let throttle = mounted(in_engine(THROTTLE_BODY), &product.data.family);
-        let injectors = mounted(in_engine(INJECTORS), &product.data.family);
-        add(engine_part(catalogue, product).slots(vec![throttle, injectors]));
+        let mut slots = vec![mounted(in_engine(THROTTLE_BODY), &product.data.family)];
+        if product.data.bosses {
+            slots.push(mounted(in_engine(INJECTORS), &product.data.family));
+        }
+        add(engine_part(catalogue, product).slots(slots));
     }
     for product in &contents.throttle_bodies {
         add(engine_part(catalogue, product));

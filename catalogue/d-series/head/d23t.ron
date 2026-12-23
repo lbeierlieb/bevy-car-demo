@@ -7,6 +7,7 @@ Head(
     data: (
         family: "d-series",
         bore: 87.5, // mm: the block it's made for
+        direct: true, // bores for injectors into the chambers
         valves: (
             cams: Dohc,
             count: 4, // a cylinder

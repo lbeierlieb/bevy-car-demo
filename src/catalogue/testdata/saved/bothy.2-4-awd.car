@@ -1,5 +1,5 @@
 # car-sim car
-version 20
+version 21
 fuel 21.5 95
 part	0	-	bothy	khaki	0
 part	1	Front bumper	bothy.front-bumper	khaki	0
@@ -119,6 +119,7 @@ tune
 engine Bothy
 cylinders 4
 injectors 260 0.900
+direct_injectors 900 0.300
 knock_control 1
 egt_protection 1
 displacement 0.0023540927
@@ -136,6 +137,7 @@ knock_most 10
 egt_limit 1303
 map_sensor 105000
 boost_spring 0
+rail_pressure 200
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
@@ -324,4 +326,26 @@ values 0 0 0 0 0 0
 values 0 0 0 0 0 0
 values 0 0 0 0 0 0
 values 0 0 0 0 0 0
+table direct_share
+axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
+axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
+values 0 0 0 0 0 0 0 0 0 0 0
 intake 0.0029452236 0.06 0.00014137074 0.45 0.0035342686 0.002356179

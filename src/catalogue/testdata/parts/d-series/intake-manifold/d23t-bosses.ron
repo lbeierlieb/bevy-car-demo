@@ -1,0 +1,12 @@
+// The factory's with bosses for injectors in its runners, to add port injection.
+IntakeManifold(
+    maker: "cars-muscle",
+    name: "D23T intake manifold with injector bosses",
+    packed: (0.5, 0.3, 0.25),
+    mass: 4.0,
+    data: (
+        family: "d-series",
+        runners: 400.0, // mm, plenum to valve
+        plenum: 3.394453, // l, with the runners
+    ),
+)

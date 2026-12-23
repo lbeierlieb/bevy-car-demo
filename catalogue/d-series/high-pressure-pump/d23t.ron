@@ -1,0 +1,14 @@
+// Four lobes on the exhaust cam.
+HighPressurePump(
+    maker: "engine-electronics",
+    name: "D23T high-pressure pump",
+    packed: (0.14, 0.1, 0.1),
+    mass: 0.8,
+    price: 38000, // cents
+    data: (
+        family: "d-series",
+        lobes: 4, // strokes a turn of the cam
+        stroke: 275.0, // mm³ each
+        pressure: 250.0, // bar
+    ),
+)

@@ -62,7 +62,7 @@ switching).
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
   primaries' length and bore, collector and how it is made, whether there is a turbo, the head's `Ports`,
-  the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors, the fuel pump,
+  the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors, direct injection, the fuel pump,
   the lambda, knock and intake pressure sensors, the EGT probe, a carburettor's knobs, the pistons' speed limit, the
   valvetrain's friction, everything on the turbo's side.
 - **Re-bake rule**: any edit to `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs`
@@ -117,7 +117,7 @@ switching).
     and a tune without them keeps what the ECU had (`Ecu::read_text`).
   - `EcuModel` is the box's feature list, data of its file: what it reads, what it drives, how
     far its maps reach (`pressure`, `revs`), whether it logs. A sensor or part does something
-    only if the ECU has the feature for it. Kinds of injectors, flex fuel, launch control and
+    only if the ECU has the feature for it. Flex fuel, launch control and
     the flat-shift cut are listed without a function yet.
   - A factory ECU (`EcuModel::flashed`) is flashed at a dyno, never tuned from a laptop
     (user's decision): the same tune, within its features. Until then it runs its own maps on
@@ -163,6 +163,22 @@ switching).
     1. On a test bench there is none, and fuel is never short. A carburettor's float bowl asks for
     hardly any pressure. Worked out from the state, no state of its own; the ECU logs, the dyno's
     screen and its injectors page show it. Not modelled: volts, the pump's wear or heat, a sensor.
+  - **Direct injection** (`direct.rs`, `EngineHardware::direct`, `Engine::fed_directly`,
+    `Ecu::direct`): all live, the baked maps are a port-injected engine's. `Actuators::direct` is
+    the share of the fuel injected into the cylinders: 0 or 1 by the ECU's kind of injection, a
+    table by rpm and load for one that drives both. Only the engine's own share is injected
+    through the ports.
+    - It cools the charge in the cylinder (`Engine::chilled`, state), never what the ECU's sensor
+      reads (`Engine::charge_temperature`): a little more air, and knock later by a term of its own
+      (`direct::knock_shift`), which counts only the fuel that burns at λ = 1, since
+      `mixture_knock_shift` already has the rest. That term is set from measurements
+      (`NOTES-reference.md`, "Direct injection"): never tune it to reach a car's figures.
+    - `direct::Evaporating` is the fuel's side of it (heat, mixture): another fuel is another one.
+    - Three limits: the high-pressure pump's flow at the cam's speed (past it the rail's pressure
+      falls, and the injectors flow less), the time there is to inject (`direct::window`), and the
+      tank's pump, which feeds it at `direct::FEED` whatever the boost. The engine runs lean past
+      any of them; within all of them the share is exactly 1.
+    - Its rail pressure is a setting of the tune, held to what the pump's valve takes.
   - Transient fuelling (`Ecu::manifold_ahead`, every injected ECU): the ECU runs its own
     model of the intake (`Ecu::intake`) and fuels and fires for the manifold as the step
     will leave it. The model's pressures run free, never set from the sensor, so a settled

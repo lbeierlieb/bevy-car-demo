@@ -6,6 +6,7 @@ Ecu(
     data: (
         tuned_for: "T16T",
         cylinders: 3,
+        injection: Direct,
         phasers: true,
         knock: true,
         egt: true,

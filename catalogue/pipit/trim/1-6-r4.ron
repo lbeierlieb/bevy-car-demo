@@ -38,7 +38,7 @@ Trim(
         RearDiscs: "pipit.brake.rear-disc.disc",
         RearPads: "pipit.brake.rear-disc.pads",
         FuelTank: "pipit.fuel-tank",
-        FuelPump: "fuel-pump.180-l-h",
+        FuelPump: "fuel-pump.140-l-h",
         MasterCylinder: "pipit.brake.master-cylinder",
         BrakeBooster: "pipit.brake.booster",
         FrontKnuckles: "pipit.knuckle.front",

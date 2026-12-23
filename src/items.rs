@@ -9,8 +9,10 @@
 //! paint), for the shops that still change cars that way. Where a tree says more than a
 //! `CarBuild` can (another spring on the right than on the left), the left one counts.
 
-use crate::catalogue::{Catalogue, Clutch};
-use crate::catalogue::{EGT_PROBE, INTERCOOLER, RADIATOR};
+use crate::catalogue::{
+    Catalogue, Clutch, DIRECT_INJECTORS, EGT_PROBE, EcuDef, HIGH_PRESSURE_PUMP, INJECTORS,
+    INTERCOOLER, RADIATOR, THROTTLE_BODY,
+};
 use crate::chassis::{
     BRAKE_BALANCES, CarBuild, EngineBay, Gearbox, GearboxKind, Misfit, PRESSURES, RollBar, Shifts,
 };
@@ -20,6 +22,7 @@ use crate::physics::cooling::{
 };
 use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, SHAFTS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
+use crate::physics::engine::ecu::Injection;
 use crate::physics::engine::hardware::Manifold;
 use crate::physics::engine::parts::{Effect, Fitted, Header, Parts};
 use crate::physics::exhaust::{Boss, Piping, Stage};
@@ -1629,6 +1632,14 @@ impl Item {
         self.find_all(catalogue, kind).into_iter().next()
     }
 
+    /// Whether anything in the tree has a slot of `kind`, filled or not.
+    pub fn offers(&self, catalogue: &Catalogue, kind: Kind) -> bool {
+        (self.all().into_iter()).any(|item| {
+            (catalogue.defs.get(item.def))
+                .is_some_and(|def| def.slots.iter().any(|slot| slot.kind == kind))
+        })
+    }
+
     /// Every item in the tree, this one first.
     pub fn all(&self) -> Vec<&Item> {
         let mut all = Vec::new();
@@ -1837,6 +1848,16 @@ impl Item {
             let kind = Kind::EnginePart(slot);
             let Some(part) = (block.find(catalogue, kind)).or_else(|| self.find(catalogue, kind))
             else {
+                // (Nor is there a factory's where the head or the manifold fitted has no place for
+                // one, or where one with bosses is left without port injectors on a head with
+                // direct injection.)
+                let direct = block.offers(catalogue, Kind::EnginePart(DIRECT_INJECTORS));
+                if INJECTING.contains(&slot)
+                    && (!block.offers(catalogue, kind) || slot == INJECTORS && direct)
+                    && let Some(none) = catalogue.slots[slot].none
+                {
+                    *chosen = none;
+                }
                 continue;
             };
             let Does::EnginePart { part, .. } = part.def(catalogue).does else {
@@ -1948,21 +1969,26 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
 /// exhaust manifold's, which it runs without, loudly; the car's own engine part slots and the ECU), pistons not made for the block or not
 /// its oversize (`bores_mismatch`), an ECU that can't fire all its cylinders.
 pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
-    fn missing<'a>(catalogue: &'a Catalogue, item: &Item) -> Option<&'a SlotDef> {
+    fn missing<'a>(catalogue: &'a Catalogue, item: &Item, spare: &[Kind]) -> Option<&'a SlotDef> {
         let def = catalogue.defs.get(item.def)?;
         (def.slots.iter().zip(&item.slots))
-            .filter(|(slot, _)| !matches!(slot.kind, Kind::Gearbox | Kind::Clutch | Kind::Manifold))
+            .filter(|(slot, _)| !spare.contains(&slot.kind))
             .find_map(|(slot, fitted)| match fitted {
                 None => slot.required.then_some(slot),
-                Some(child) => missing(catalogue, child),
+                Some(child) => missing(catalogue, child, spare),
             })
     }
     let block = powertrain(catalogue, car).find(catalogue, Kind::LongBlock)?;
+    let mut spare = vec![Kind::Gearbox, Kind::Clutch, Kind::Manifold];
+    // (With direct injection it runs without any in the ports.)
+    if block.offers(catalogue, Kind::EnginePart(DIRECT_INJECTORS)) {
+        spare.push(Kind::EnginePart(INJECTORS));
+    }
     let shell = &car.def(catalogue).slots;
     let own = (shell.iter().zip(&car.slots))
         .filter(|(slot, _)| matches!(slot.kind, Kind::EnginePart(_) | Kind::Ecu))
         .find_map(|(slot, fitted)| (slot.required && fitted.is_none()).then_some(slot));
-    if let Some(slot) = missing(catalogue, block).or(own) {
+    if let Some(slot) = missing(catalogue, block, &spare).or(own) {
         // (The ECU and the Roots blower keep their capitals.)
         let name = match slot.kind {
             Kind::Ecu => slot.name.clone(),
@@ -1988,9 +2014,51 @@ pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
         .map(|ecu| &ecu.def(catalogue).does);
     if let Some(&Does::Ecu(e)) = ecu
         && let Some(ecu) = catalogue.ecus.get(e)
-        && cylinders > ecu.model.cylinders
     {
-        return Some(format!("The {} can't fire {cylinders} cylinders", ecu.name));
+        if cylinders > ecu.model.cylinders {
+            return Some(format!("The {} can't fire {cylinders} cylinders", ecu.name));
+        }
+        return injection_lacks(catalogue, block, ecu);
+    }
+    None
+}
+
+/// The engine slots a head or an intake manifold has or hasn't: what injects the fuel.
+const INJECTING: [usize; 3] = [INJECTORS, DIRECT_INJECTORS, HIGH_PRESSURE_PUMP];
+
+/// What keeps `ecu` from injecting any fuel into the engine of `block` (its tree) at all.
+fn injection_lacks(catalogue: &Catalogue, block: &Item, ecu: &EcuDef) -> Option<String> {
+    let head = match block.find(catalogue, Kind::Head)?.def(catalogue).does {
+        Does::Head { family, head } => catalogue.families.get(family)?.heads.get(head)?,
+        _ => return None,
+    };
+    let there = |slot: usize| {
+        let part = block.find(catalogue, Kind::EnginePart(slot));
+        part.is_some_and(|part| !part.def(catalogue).absent)
+    };
+    let drives = ecu.model.injection;
+    if head.direct {
+        if drives == Injection::Port {
+            return Some(format!(
+                "The {} doesn't drive direct injectors, which the {} injects with",
+                ecu.name, head.name
+            ));
+        }
+        if !there(DIRECT_INJECTORS) {
+            return Some("The engine has no direct injectors".into());
+        }
+        if !there(HIGH_PRESSURE_PUMP) {
+            return Some("The engine has no high-pressure pump for its direct injectors".into());
+        }
+    } else if drives == Injection::Direct {
+        return Some(format!(
+            "The {} only drives direct injectors, and the {} has no place for any",
+            ecu.name, head.name
+        ));
+    } else if !block.offers(catalogue, Kind::EnginePart(INJECTORS))
+        && block.offers(catalogue, Kind::EnginePart(THROTTLE_BODY))
+    {
+        return Some("The intake manifold has no place for injectors, and the head none".into());
     }
     None
 }

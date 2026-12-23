@@ -16,6 +16,7 @@ pub mod carburettor;
 #[cfg(any(test, server))]
 pub mod cycle;
 pub mod damage;
+pub mod direct;
 pub mod ecu;
 pub mod families;
 pub mod hardware;
@@ -30,11 +31,12 @@ pub mod thermal;
 pub mod turbo;
 
 use crate::maths;
-use crate::physics::fuel::{DENSITY, Feed};
+use crate::physics::fuel::{DENSITY, Feed, RAIL};
 use std::f32::consts::PI;
 
 use crate::physics::intake::bay_warmth;
 use damage::{Damage, Strain};
+use direct::DirectFeed;
 use ecu::{Actuators, Ecu, EcuState, Sensors};
 use hardware::{EngineHardware, Intake, Intercooler};
 use maps::EngineMaps;
@@ -234,6 +236,9 @@ pub struct Engine {
     /// `MIXTURE_LAG` by the fuel film on the ports' walls (a tip-in's lean step, the ECU a
     /// step behind the manifold, doesn't knock by itself).
     pub charge_lambda: f32,
+    /// How much what's injected directly cools the charge in the cylinders under `charge_temperature`
+    /// (K, `direct::cooling`; 0 with all of it injected into the ports), as of the last step.
+    pub chilled: f32,
     /// The knock in the last step (degrees past the knock limit), for the knock sensor.
     pub knock: f32,
     /// The exhaust manifold's and turbine housings' metal (K, `manifold`): what the
@@ -285,6 +290,10 @@ pub struct Cycle {
     pub mixture_knock: f32,
     /// Highest cylinder pressure, without the knock's pressure waves (Pa).
     pub peak_pressure: f32,
+    /// How much what's injected directly cools the charge in the cylinder (K), and how much of the
+    /// knock limit that moved (`direct::knock_shift`).
+    pub cooled: f32,
+    pub direct_knock: f32,
 }
 
 impl Default for Engine {
@@ -309,6 +318,7 @@ impl Default for Engine {
             fuel_flow: 0.0,
             exhaust_lambda: 1.0,
             charge_lambda: 1.0,
+            chilled: 0.0,
             air: AMBIENT_TEMPERATURE,
             knock: 0.0,
             exhaust_metal: manifold::WARM_METAL,
@@ -445,6 +455,7 @@ impl Engine {
         self.fuel_flow = cycle.fuel * cycles;
         self.exhaust_lambda = cycle.lambda;
         self.knock = cycle.knock;
+        self.chilled = cycle.cooled;
         // (Without fuel the film stays as it was.)
         if cycle.lambda.is_finite() {
             let lambda = cycle
@@ -705,7 +716,11 @@ impl Engine {
             a.exhaust_phase,
         );
         let float = self.valve_float(&build.hardware, rpm);
-        ve * (1.0 - FLOAT_LOSS * float).max(FLOAT_LEAST)
+        let ve = ve * (1.0 - FLOAT_LOSS * float).max(FLOAT_LEAST);
+        match self.chilled > 0.0 {
+            true => ve * direct::breathing(self.chilled, self.charge_temperature),
+            false => ve,
+        }
     }
 
     /// Air the cylinders draw (kg/s) at `rpm` with the intake manifold at `intake` (Pa).
@@ -721,10 +736,29 @@ impl Engine {
         let hardware = &build.hardware;
         let pump = hardware.fuel_pump?;
         let rpm = rpm.abs();
-        let asked = injected(build, &self.actuators, rpm) * hardware.cylinders as f32;
-        let wants = asked * rpm / 120.0 / DENSITY * 3600.0;
+        let port = injected(build, &self.actuators, rpm);
         let boost = (self.intake_pressure - AMBIENT_PRESSURE) / 1e5;
-        Some(pump.feeds(wants, boost, hardware.carburettor.is_some()))
+        let directly = self.fed_directly(build, rpm).map(|feed| feed.fuel);
+        let wants = |fuel: f32| fuel * hardware.cylinders as f32 * rpm / 120.0 / DENSITY * 3600.0;
+        Some(match directly {
+            // (With injectors in the ports too it holds their pressure as well.)
+            Some(fuel) if self.actuators.direct < 1.0 => {
+                pump.feeds(wants(port + fuel), boost.max(direct::FEED - RAIL), false)
+            }
+            Some(fuel) => pump.feeds_pump(wants(fuel)),
+            None => pump.feeds(wants(port), boost, hardware.carburettor.is_some()),
+        })
+    }
+
+    /// What the high-pressure pump and the direct injectors give at `rpm` of what the ECU has them
+    /// inject; none on an engine without a place for them.
+    pub fn fed_directly(&self, build: &EngineBuild, rpm: f32) -> Option<DirectFeed> {
+        let (hardware, control) = (&build.hardware, &build.ecu.direct);
+        let fuel = self.actuators.fuel * self.actuators.direct;
+        hardware.direct.map(|there| {
+            let (told, cylinders) = (&control.injectors, hardware.cylinders);
+            there.feeds(fuel, control.rail, told, cylinders, rpm)
+        })
     }
 
     /// What one cycle does at `rpm` in the current state.
@@ -737,13 +771,26 @@ impl Engine {
         let displacement = hardware.displacement();
         let air = ve * p / (R_AIR * self.charge_temperature) * displacement;
         let load = air / (ambient_density() * displacement);
+        // (Per cylinder: into the port, and straight in.)
+        let port = injected(build, a, rpm);
+        let straight = self.fed_directly(build, rpm).map_or(0.0, |feed| feed.fuel);
         let fuel = if self.firing {
-            injected(build, a, rpm)
+            (port + straight)
                 * hardware.cylinders as f32
                 * self.fuel_supply
                 * self.fed(build, rpm).map_or(1.0, |feed| feed.share)
         } else {
             0.0
+        };
+        // What the part of it injected straight in does to the charge there.
+        let (cooled, direct_knock) = if straight > 0.0 && fuel > 0.0 {
+            let injected = fuel / air * straight / (port + straight);
+            (
+                direct::cooling(&direct::PETROL, injected),
+                direct::knock_shift(&direct::PETROL, injected),
+            )
+        } else {
+            (0.0, 0.0)
         };
         let cylinders = hardware.cylinders as usize;
         let firing = self.damage.firing(cylinders);
@@ -766,7 +813,7 @@ impl Engine {
             let (charge, coolant) = (self.charge_temperature, self.thermal.coolant);
             let shift = maps::knock_limit_shift(charge, coolant, build.octane);
             let mixture = mixture_knock_shift(self.charge_lambda);
-            let limit = maps.knock_limit(profile, rpm, load);
+            let limit = maps.knock_limit(profile, rpm, load) + direct_knock;
             let knock = (a.spark - limit - shift - mixture).max(0.0);
             let rise = PEAK_MOST * maths::tanh(PEAK_PER_DEGREE * offset / PEAK_MOST);
             let peak = maps.peak_pressure(profile, rpm, load) * (1.0 + rise);
@@ -799,6 +846,8 @@ impl Engine {
             knock_limit,
             mixture_knock,
             peak_pressure: peak,
+            cooled,
+            direct_knock,
         }
     }
 }
@@ -810,7 +859,7 @@ fn mixture_knock_shift(lambda: f32) -> f32 {
     MIXTURE_KNOCK * (1.0 - lambda).clamp(-MIXTURE_KNOCK_MOST, MIXTURE_KNOCK_MOST)
 }
 
-/// Fuel (kg) each cylinder gets a cycle at `rpm` from what the ECU commanded: a
+/// Fuel (kg) each cylinder gets a cycle at `rpm` through its ports from what the ECU commanded: a
 /// carburettor's all the ECU worked out; injectors' what they deliver in the pulse, held
 /// open at most the whole cycle (two revolutions); none without either.
 fn injected(build: &EngineBuild, a: &Actuators, rpm: f32) -> f32 {
@@ -825,7 +874,7 @@ fn injected(build: &EngineBuild, a: &Actuators, rpm: f32) -> f32 {
     if a.pulse <= cycle && fitted == build.ecu.injectors {
         // The injectors the ECU worked the pulse out for: what it meant (the same sum
         // back, without its rounding).
-        a.fuel
+        a.fuel * (1.0 - a.direct)
     } else {
         fitted.delivers(a.pulse.min(cycle))
     }
@@ -927,6 +976,7 @@ crate::snapshot::snapshot!(Engine {
     diverted,
     throttle,
     charge_lambda,
+    chilled,
     knock,
     exhaust_metal,
     egt,
@@ -1743,17 +1793,15 @@ mod tests {
         }
         let own = EngineBuild::of_parts(&parts::Parts::factory("D23T").unwrap());
         let mut small = own.clone();
-        let injectors = hardware::Injectors {
-            flow: 310.0,
-            dead: 0.95e-3,
-        };
-        small.hardware.injectors = Some(injectors);
-        small.ecu.injectors = injectors;
+        let direct = small.hardware.direct.as_mut().unwrap();
+        let injectors = direct.injectors.as_mut().unwrap();
+        injectors.flow *= 0.4;
+        small.ecu.direct.injectors = *injectors;
         let rpm = 6000.0;
         let (fed, lean) = (run_flat_out(&own, rpm, 4.0), run_flat_out(&small, rpm, 4.0));
         let (fed, lean) = (fed.cycle(&own, rpm), lean.cycle(&small, rpm));
         println!(
-            "D23T at {rpm} rpm: λ {:.2}, knock {:.2}° on its own; λ {:.2}, knock {:.2}° on 310s",
+            "D23T at {rpm} rpm: λ {:.2}, knock {:.2}° on its own; λ {:.2}, knock {:.2}° on small ones",
             fed.lambda, fed.knock, lean.lambda, lean.knock
         );
         assert_eq!(fed.knock, 0.0);
@@ -1825,9 +1873,9 @@ mod tests {
         assert!(near(power.0, 92.0), "{power:?}");
         assert!((6000.0..=6700.0).contains(&power.1), "{power:?}");
         let (torque, power, curve) = peaks("T16T");
-        assert!(near(power.0, 180.0), "{power:?}");
+        assert!(near(power.0, 199.0), "{power:?}");
         assert!((6250.0..=6900.0).contains(&power.1), "{power:?}");
-        assert!((275.0..=305.0).contains(&torque.0), "{torque:?}");
+        assert!((308.0..=338.0).contains(&torque.0), "{torque:?}");
         assert!((3250.0..=4750.0).contains(&torque.1), "{torque:?}");
         let most = curve.iter().map(|p| p.3).fold(0.0, f32::max);
         let at = |rpm: f32| *curve.iter().find(|p| p.0 == rpm).unwrap();
@@ -1896,21 +1944,21 @@ mod tests {
         };
         let near = |value: f32, target: f32| (value - target).abs() <= 0.05 * target;
         let (torque, power, curve) = peaks("S36");
-        assert!(near(torque.0, 390.0), "{torque:?}");
+        assert!(near(torque.0, 423.0), "{torque:?}");
         assert!((4250.0..=5500.0).contains(&torque.1), "{torque:?}");
-        assert!(near(power.0, 260.0), "{power:?}");
+        assert!(near(power.0, 280.0), "{power:?}");
         assert!((6500.0..=7400.0).contains(&power.1), "{power:?}");
         assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
         let (torque, power, curve) = peaks("S40");
-        assert!((460.0..=500.0).contains(&torque.0), "{torque:?}");
+        assert!((498.0..=538.0).contains(&torque.0), "{torque:?}");
         assert!((5000.0..=7000.0).contains(&torque.1), "{torque:?}");
-        assert!(near(power.0, 385.0), "{power:?}");
+        assert!(near(power.0, 403.0), "{power:?}");
         assert!((8000.0..=8900.0).contains(&power.1), "{power:?}");
         assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
         let (torque, power, curve) = peaks("S37T");
-        assert!(near(power.0, 480.0), "{power:?}");
+        assert!(near(power.0, 518.0), "{power:?}");
         assert!((6500.0..=7100.0).contains(&power.1), "{power:?}");
-        assert!((700.0..=760.0).contains(&torque.0), "{torque:?}");
+        assert!((751.0..=811.0).contains(&torque.0), "{torque:?}");
         let at = |rpm: f32| *curve.iter().find(|p| p.0 == rpm).unwrap();
         assert!(at(4000.0).1 > 0.9 * torque.0, "{:?}", at(4000.0));
         assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
@@ -2063,11 +2111,10 @@ mod tests {
         assert!(near(power.0, 343.0), "{power:?}");
         assert!((6500.0..=7500.0).contains(&power.1), "{power:?}");
         let (torque, power, curve) = peaks("D23T");
-        assert!((power.0 - 230.0).abs() <= 0.06 * 230.0, "{power:?}");
+        assert!((power.0 - 253.0).abs() <= 0.06 * 253.0, "{power:?}");
         assert!((5500.0..=6500.0).contains(&power.1), "{power:?}");
-        // About 390 N·m from 3500 to 4500 rpm, the boost coming in at 3000 (later since
-        // the manifold cools its gas, see the backlog).
-        assert!((355.0..=400.0).contains(&torque.0), "{torque:?}");
+        // About 420 N·m from 3500 to 5000 rpm, the boost coming in at 3000.
+        assert!((411.0..=456.0).contains(&torque.0), "{torque:?}");
         assert!((3000.0..=4500.0).contains(&torque.1), "{torque:?}");
         let most = curve.iter().map(|p| p.3).fold(0.0, f32::max);
         let at = |rpm: f32| *curve.iter().find(|p| p.0 == rpm).unwrap();
@@ -2221,11 +2268,17 @@ mod tests {
                 );
                 // Naturally aspirated engines make 70 (a sixties pushrod V8 on its carburettor,
                 // net) to 125 N·m a litre, turbo and supercharged engines on their stock boost
-                // a good deal more; power peaks in the upper half.
+                // a good deal more, with direct injection either makes up to a tenth more; power
+                // peaks in the upper half.
                 let per_litre = torque / litres;
                 let boosted =
                     build.hardware.turbo.is_some() || build.hardware.supercharger.is_some();
-                let expected = if boosted { 125.0..200.0 } else { 70.0..125.0 };
+                let expected = match (boosted, build.hardware.direct.is_some()) {
+                    (true, false) => 125.0..200.0,
+                    (true, true) => 140.0..215.0,
+                    (false, false) => 70.0..125.0,
+                    (false, true) => 80.0..135.0,
+                };
                 assert!(
                     expected.contains(&per_litre),
                     "{}: {per_litre} N·m/l",
@@ -2434,6 +2487,7 @@ mod tests {
         let engine = run_flat_out(&strong, 5500.0, 20.0);
         assert!(engine.damage.worst(4) < 0.05, "{:?}", engine.damage);
     }
+
     /// A turbo fitted alone (no intercooler, no diverter valve) boosts, hotter than with the
     /// small intercooler, and the engine runs on.
     #[test]
@@ -2920,7 +2974,7 @@ mod tests {
         most
     }
 
-    /// Every factory engine on its own injectors makes the power it makes on injectors
+    /// Every factory engine with injectors in its ports makes the power it makes on injectors
     /// that never run out (within 0.5 %), holding them open at most about 85 % of the time.
     #[test]
     fn factory_engines_have_injectors_to_spare() {
@@ -2930,6 +2984,11 @@ mod tests {
                 let parts = parts::Parts::factory(&version.code).unwrap();
                 let build = EngineBuild::of_parts(&parts);
                 if build.hardware.carburettor.is_some() {
+                    assert!(build.hardware.injectors.is_none(), "{}", version.code);
+                    continue;
+                }
+                // (Direct injection's: `factory_direct_injection_has_some_to_spare`.)
+                if build.hardware.direct.is_some() {
                     assert!(build.hardware.injectors.is_none(), "{}", version.code);
                     continue;
                 }

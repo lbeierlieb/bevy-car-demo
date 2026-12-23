@@ -162,6 +162,10 @@ line in its `wheel.cfg`) and tap `KeyQ`.
   `ecu/`, `map-sensor/` and `boost-control/` (`src/catalogue/testdata/parts`) added, `TRIM=5,0
   STEP=0.05 PLACE="-2601,-3784,150" FITIDS="map-sensor.3-bar,boost-control.solenoid,ecu.programmable-4"
   TAPS="Enter@230;ArrowRight@300;ArrowDown*10@310"`, 390 frames.
+- Direct injection: `TRIM=5,0` at the dyno as above, `TAPS="Enter@230;ArrowRight@300;ArrowRight@306;
+  ArrowRight@312"`, 390 frames (rail pressure, the pump, the injectors). An ECU sharing the fuel out
+  between both kinds: the tests' `d-series/` parts added to the `CATALOGUE` too, and first in `FITIDS`
+  `d-series.intake-manifold.d23t-bosses,d-series.throttle-body.d23t,d-series.injectors.630-cc-min`.
 - The dyno waiting for the server's maps of a cam change: `STEP=0.05
   PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowRight@236;ArrowRight@240"
   LOGS="cams=5@246"`, 249 frames ("Working out the engine… 0 s"; 262 frames: "Fitted.").

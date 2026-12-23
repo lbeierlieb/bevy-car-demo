@@ -24,7 +24,7 @@ Block(
             crankshaft: "s-series.crankshaft.s37t",
             connecting_rods: "s-series.connecting-rods.s37t",
             pistons: "s-series.pistons.s37t",
-            head_gasket: "s-series.head-gasket.stock",
+            head_gasket: "s-series.head-gasket.multi-layer",
             // The head and what's in it.
             head: "s-series.head.s37t",
             camshafts: "s-series.camshafts.s37t",
@@ -34,7 +34,8 @@ Block(
             // The intake.
             intake_manifold: "s-series.intake-manifold.s37t",
             throttle_body: "s-series.throttle-body.s37t",
-            injectors: "s-series.injectors.750-cc-min",
+            direct_injectors: "s-series.direct-injectors.1650-cc-min",
+            high_pressure_pump: "s-series.high-pressure-pump.s37t",
             // The exhaust side.
             exhaust_manifold: "s-series.exhaust-manifold.cast-turbo",
             turbo: "turbo.53-mm",

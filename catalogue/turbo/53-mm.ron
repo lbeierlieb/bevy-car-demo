@@ -11,7 +11,7 @@ Turbo(
         ),
         turbine: (
             diameter: 57.428185, // mm
-            area: 678.60004, // mm²
+            area: 610.74, // mm²
             efficiency: 0.70355195,
         ),
         inertia: 0.000034009216, // kg·m², the shaft with both wheels

@@ -73,7 +73,9 @@ with options:
       and drives as before to the bit);
    9. ECUs, pressure sensors, boost control and flashing (built: "ECUs" in
       `src/catalogue/CLAUDE.md`, "Engine model" in `src/physics/engine/CLAUDE.md`);
-   10. direct injection;
+   10. direct injection (built, its physics too, all but the H50's, see the backlog: "Direct injection" in
+      `src/physics/engine/CLAUDE.md` and `src/catalogue/CLAUDE.md`; every other car drives as before
+      to the bit);
    11. E85 and flex fuel;
    12. body, aero, seats and mirrors.
 6. **Tuning parts added back one at a time,** each tested by the user for fit and function.
@@ -395,8 +397,7 @@ are. A test that would need a looser bound or another scenario is a question for
   now: the ECU fuels for the set it's told of.
 - **Later:** a fuel pressure regulator (base pressure, rising with boost), and other
   fuels such as E85.
-- **Direct injection:** the parts are planned now; the physics is a project of its own
-  after the rework.
+- **Direct injection:** its parts and its physics are step 5.10 (user's decision).
   - **Parts:**
     - a head's injection is port or direct; a DI head is its own product, with
       injector bores;

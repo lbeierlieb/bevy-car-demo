@@ -134,6 +134,9 @@ pub struct HeadDef {
     pub rollers: bool,
     pub valvetrain: ValveLayout,
     pub ports: Ports,
+    /// It has bores for injectors into its chambers, and a lobe on a cam for their pump
+    /// (`direct`).
+    pub direct: bool,
 }
 
 impl HeadDef {
@@ -147,6 +150,7 @@ impl HeadDef {
             ..hardware.valves
         };
         hardware.ports = self.ports;
+        hardware.direct = self.direct.then(super::direct::Direct::default);
         let mut layout = self.valvetrain;
         if self.bore != hardware.bore {
             let k = self.bore / hardware.bore;

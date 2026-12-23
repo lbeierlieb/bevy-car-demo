@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 
 use crate::geometry::Solid;
+use crate::physics::engine::direct::{FEED, FEED_LEAST};
 
 /// Density of petrol (kg/L).
 pub const DENSITY: f32 = 0.745;
@@ -160,6 +161,26 @@ impl Pump {
             wants,
             limit,
             rail: rail * share * share,
+            share,
+        }
+    }
+
+    /// It feeding a high-pressure pump that wants `wants` (l/h, `engine::direct`): whatever the boost
+    /// is it works against `direct::FEED`; short of that much the pressure falls, and once it's down
+    /// to where the other pump draws vapour no more comes.
+    pub fn feeds_pump(&self, wants: f32) -> Feed {
+        let limit = self.delivers(FEED);
+        let (rail, share) = if wants <= limit {
+            (FEED, 1.0)
+        } else {
+            let falls = self.most * (1.0 - wants / self.delivers(0.0).max(1e-6));
+            let share = self.delivers(FEED_LEAST) / wants;
+            (falls.max(FEED_LEAST), share.min(1.0))
+        };
+        Feed {
+            wants,
+            limit,
+            rail,
             share,
         }
     }

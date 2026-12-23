@@ -3,6 +3,7 @@
 
 use super::carburettor::Carburettor;
 use super::damage::TURBINE_LIMIT;
+use super::direct;
 use super::hardware::{EngineHardware, Injectors, Intake};
 use super::maps::{self, EngineMaps};
 use super::table::{self, Table};
@@ -121,7 +122,7 @@ pub struct EcuModel {
     pub flat_shift: bool,
 }
 
-/// The kinds of injectors an ECU drives (all there are inject into the ports so far).
+/// The kinds of injectors an ECU drives.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Injection {
@@ -141,6 +142,15 @@ impl Injection {
             Injection::Both => "port and direct injectors",
         }
     }
+
+    /// It drives injectors into the ports, and into the cylinders.
+    pub fn port(self) -> bool {
+        self != Injection::Direct
+    }
+
+    pub fn direct(self) -> bool {
+        self != Injection::Port
+    }
 }
 
 impl EcuModel {
@@ -158,7 +168,7 @@ impl EcuModel {
         pressure: 300,
         revs: 9500,
         logging: false,
-        injection: Injection::Port,
+        injection: Injection::Both,
         flex: false,
         launch: false,
         flat_shift: false,
@@ -281,7 +291,39 @@ pub struct Actuators {
     /// to its spring), and how much of the time it holds the solenoid open (0..1).
     pub boost_target: f32,
     pub boost_duty: f32,
+    /// The share of `fuel` it has injected straight into the cylinders (`DirectControl`; `pulse` is
+    /// the port injectors' for the rest).
+    pub direct: f32,
 }
+
+/// Direct injection (`EcuModel::injection`): the injectors it drives and their rail's pressure. An
+/// ECU for direct injectors alone injects everything with them; one that drives both kinds as much
+/// as its table says, the rest with the port injectors.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirectControl {
+    /// The direct injectors it works its pulses out for (flow at `direct::RATED_AT`).
+    pub injectors: Injectors,
+    /// The pressure it holds the rail at (bar), as far as the pump on the head goes.
+    pub rail: f32,
+    /// The share of the fuel injected directly (0..1), by rpm and manifold pressure.
+    pub share: Table,
+}
+
+impl DirectControl {
+    /// What a factory sets it to for `hardware`, with its share in `share`.
+    fn of(hardware: &EngineHardware, share: Table) -> Self {
+        let there = hardware.direct.unwrap_or_default();
+        Self {
+            injectors: there.injectors.unwrap_or(direct::UNTOLD_INJECTORS),
+            rail: there.pump.map_or(direct::UNTOLD_RAIL, |pump| pump.pressure),
+            share,
+        }
+    }
+}
+
+/// Where an ECU with both kinds of injectors keeps the direct ones to: so much of the most they (or
+/// their pump) give goes through them, what's over that through the port ones.
+const DIRECT_UP_TO: f32 = 0.9;
 
 /// Boost control (`EcuModel::boost`, with a boost control solenoid fitted and an intake pressure
 /// sensor to see the boost by): with the pedal down it makes the boost its targets say for the
@@ -428,7 +470,7 @@ const MOST_ROWS: usize = 40;
 /// What the cells of a tune's maps hold, in the order of `Ecu::tables`, and its settings in
 /// that of `Ecu::settings`: what's past them is no tune.
 type Held = (&'static str, std::ops::RangeInclusive<f32>);
-const TABLES: [Held; 9] = [
+const TABLES: [Held; 10] = [
     ("ve", 0.0..=3.0),
     ("lambda", 0.5..=2.0),
     ("spark", -40.0..=80.0),
@@ -438,8 +480,9 @@ const TABLES: [Held; 9] = [
     ("lambda_high", 0.5..=2.0),
     ("spark_high", -40.0..=80.0),
     ("boost_target", 0.0..=MOST_BOOST),
+    ("direct_share", 0.0..=1.0),
 ];
-const SETTINGS: [Held; 15] = [
+const SETTINGS: [Held; 16] = [
     ("displacement", 1e-4..=2e-2),
     ("idle_rpm", 300.0..=3000.0),
     ("rev_limit", 1000.0..=20_000.0),
@@ -455,6 +498,7 @@ const SETTINGS: [Held; 15] = [
     ("egt_limit", EgtProtection::LIMITS),
     ("map_sensor", MAP_SENSORS),
     ("boost_spring", 0.0..=MOST_BOOST),
+    ("rail_pressure", direct::RAIL_PRESSURES),
 ];
 
 impl EcuModel {
@@ -509,9 +553,28 @@ pub struct Ecu {
     pub egt: EgtProtection,
     /// Boost control, used if the model has it and a solenoid is fitted.
     pub boost: BoostControl,
+    /// Direct injection, used if the model drives direct injectors.
+    pub direct: DirectControl,
     /// The intake behind the throttle as the ECU was calibrated for it (throttle and idle
     /// valve sizes, plenum volume): its model of how the manifold fills (`manifold_ahead`).
     pub intake: Intake,
+}
+
+/// The share of `fuel` (kg a cylinder and cycle at `rpm`) that an ECU driving `injection` has the
+/// direct injectors of `hardware` inject, as the factory has it: none where there are none, all of it
+/// without injectors in the ports, else as much as they and their pump give with something in hand.
+fn direct_share(hardware: &EngineHardware, injection: Injection, fuel: f32, rpm: f32) -> f32 {
+    match &hardware.direct {
+        Some(there) if injection.direct() => match hardware.injectors {
+            Some(_) if injection.port() => {
+                let rail = there.rail(f32::MAX);
+                let most = there.most(rail, hardware.cylinders, rpm);
+                (DIRECT_UP_TO * most / fuel).min(1.0)
+            }
+            _ => 1.0,
+        },
+        _ => 0.0,
+    }
 }
 
 /// The factory's idle speed for `hardware`: wild cams (on the profile it idles on) run too
@@ -641,6 +704,7 @@ impl Ecu {
             egt: EgtProtection::FACTORY,
             intake: hardware.intake.calibrated(),
             boost: BoostControl::of(hardware),
+            direct: DirectControl::of(hardware, table()),
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -711,6 +775,14 @@ impl Ecu {
             )
         };
         let load = |ve: f32, map: f32| ve * map / (R_AIR * charge(map)) / super::ambient_density();
+        // What's injected straight into the cylinders where they draw `ve`: the share of the fuel,
+        // and what it is for each kg of air.
+        let share = |ve: f32, rpm: f32, map: f32| {
+            let air = load(ve, map) * super::ambient_density() * displacement;
+            let fuel = air / hardware.cylinders as f32 / (STOICHIOMETRIC * lambda(map));
+            direct_share(hardware, model.injection, fuel, rpm)
+        };
+        let injected = |share: f32, lambda: f32| share / (STOICHIOMETRIC * lambda);
         // The exhaust's flow (kg/s) at a load, and what the manifold cools it from `port`
         // (K) to by its end (the turbine's inlet).
         let flow = |load: f32, rpm: f32, lambda: f32| {
@@ -729,6 +801,11 @@ impl Ecu {
                 let mut ve = 0.0;
                 for _ in 0..3 {
                     ve = maps.ve(profile, rpm, map, exhaust / map, intake, exhaust_phase);
+                    let share = share(ve, rpm, map);
+                    if share > 0.0 {
+                        let cooled = direct::cooling(&direct::PETROL, injected(share, lambda(map)));
+                        ve *= direct::breathing(cooled, charge(map));
+                    }
                     let flow = flow(load(ve, map), rpm, lambda(map));
                     let port = maps.exhaust_temperature(profile, rpm, load(ve, map));
                     let temperature = collector(flow, port);
@@ -738,9 +815,13 @@ impl Ecu {
             });
             let spark = Table::bake(axes(), |p| {
                 let (rpm, map) = (p[0], p[1]);
+                let direct = share(ve.get(p), rpm, map);
                 let load = load(ve.get(p), map);
                 let shift = maps::knock_limit_shift(charge(map), 363.0, octane);
-                let knock = maps.knock_limit(profile, rpm, load) + shift;
+                let mut knock = maps.knock_limit(profile, rpm, load) + shift;
+                if direct > 0.0 {
+                    knock += direct::knock_shift(&direct::PETROL, injected(direct, lambda(map)));
+                }
                 maps.mbt(profile, rpm, load).min(knock) - 2.0
             });
             let lambda = Table::bake(axes(), |p| {
@@ -766,9 +847,12 @@ impl Ecu {
         } else {
             (ve.clone(), spark.clone(), lambda.clone())
         };
+        // (Of both profiles' air the most: their pump and injectors have to keep up with either.)
+        let directly = Table::bake(axes(), |p| share(ve.get(p).max(cams.ve.get(p)), p[0], p[1]));
         Self {
             model,
             cams,
+            direct: DirectControl::of(hardware, directly),
             displacement: hardware.displacement(),
             cylinders: hardware.cylinders,
             lambda,
@@ -837,6 +921,8 @@ impl Ecu {
             && self.rev_limit > self.idle_rpm
             && INJECTOR_FLOWS.contains(&self.injectors.flow)
             && INJECTOR_DEAD_TIMES.contains(&self.injectors.dead)
+            && INJECTOR_FLOWS.contains(&self.direct.injectors.flow)
+            && INJECTOR_DEAD_TIMES.contains(&self.direct.injectors.dead)
             && (1..=model.cylinders).contains(&self.cylinders)
             && intake.iter().all(|x| (1e-6..=2.0).contains(x));
         (fine.then_some(())).ok_or_else(|| "The tune's settings are out of range".into())
@@ -1115,9 +1201,14 @@ impl Ecu {
             Some(carb) => drawn / (STOICHIOMETRIC * carb.mixture(rpm, map, throttle)),
             None => air / (STOICHIOMETRIC * target) * (1.0 + state.trim),
         };
+        let direct = match (carburettor, self.model.injection) {
+            (Some(_), _) | (_, Injection::Port) => 0.0,
+            (_, Injection::Direct) => 1.0,
+            (_, Injection::Both) => self.direct.share.get(&point).clamp(0.0, 1.0),
+        };
         let pulse = match carburettor {
             Some(_) => 0.0,
-            None => self.injectors.pulse(fuel),
+            None => self.injectors.pulse(fuel * (1.0 - direct)),
         };
         // Knock control: pull the spark back when the sensor hears knock, a step at once
         // and again while it goes on; give it back slowly once it's quiet.
@@ -1165,6 +1256,7 @@ impl Ecu {
             reads,
             boost_target,
             boost_duty,
+            direct,
         }
     }
 }
@@ -1256,7 +1348,7 @@ macro_rules! by_key {
 pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<String> {
     use super::parts::bar;
     let model = &ecu.model;
-    let mut said = Vec::new();
+    let mut said: Vec<String> = direct_mismatches(hardware, ecu, name).into_iter().collect();
     let mut say = |so: bool, what: &dyn Fn() -> String| {
         if so {
             said.push(what());
@@ -1348,6 +1440,42 @@ pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<Strin
     said
 }
 
+/// The same of the injectors into the ports and into the cylinders.
+fn direct_mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Option<String> {
+    if ecu.model.carburettor {
+        return None;
+    }
+    let drives = ecu.model.injection;
+    let shares = ecu.direct.share.values();
+    let some_in_ports = drives == Injection::Both && shares.iter().any(|share| *share < 1.0);
+    match (&hardware.direct, hardware.injectors) {
+        (Some(_), Some(_)) if !drives.port() => Some(format!(
+            "The {name} doesn't drive the injectors in the intake manifold: only the direct ones \
+             inject."
+        )),
+        (Some(_), None) if some_in_ports => Some(format!(
+            "The {name}'s tune has injectors in the ports inject some of the fuel, but there are \
+             none: it runs lean."
+        )),
+        (None, _) if drives == Injection::Both && shares.iter().any(|s| *s > 0.0) => {
+            Some(format!(
+                "The {name}'s tune has direct injectors inject some of the fuel, but the engine has \
+                 none: it runs lean."
+            ))
+        }
+        (Some(there), _) => (there.pump)
+            .filter(|pump| drives.direct() && ecu.direct.rail > pump.pressure + 0.5)
+            .map(|pump| {
+                format!(
+                    "The {name} asks for {:.0} bar in the direct injectors' rail, but its pump holds \
+                     {:.0} at most.",
+                    ecu.direct.rail, pump.pressure
+                )
+            }),
+        _ => None,
+    }
+}
+
 /// What a manifold at `pressure` (Pa) is too much for: the sensor (which reads up to `range`),
 /// else the maps.
 pub fn short_of(ecu: &Ecu, range: f32, pressure: f32, name: &str) -> Option<String> {
@@ -1378,7 +1506,9 @@ pub fn short_of(ecu: &Ecu, range: f32, pressure: f32, name: &str) -> Option<Stri
 /// that have it.
 impl Ecu {
     pub fn to_text(&self, engine: &str, ecu: &str) -> String {
-        self.write_text(engine, ecu, self.model.cam_control(), self.model.boost)
+        let model = &self.model;
+        let has = [model.cam_control(), model.boost, model.injection.direct()];
+        self.write_text(engine, ecu, has)
     }
 
     /// As `to_text`, with the cam control's settings and maps whatever the ECU, and the
@@ -1394,10 +1524,13 @@ impl Ecu {
             intake.tract_volume,
         ];
         let words: Vec<String> = figures.iter().map(f32::to_string).collect();
-        self.write_text(engine, "", true, true) + &format!("intake {}\n", words.join(" "))
+        self.write_text(engine, "", [true; 3]) + &format!("intake {}\n", words.join(" "))
     }
 
-    fn write_text(&self, engine: &str, ecu: &str, cams: bool, boost: bool) -> String {
+    /// With the settings and maps of the cam control, the boost control and the direct injection as
+    /// the ECU `has` them.
+    fn write_text(&self, engine: &str, ecu: &str, has: [bool; 3]) -> String {
+        let [cams, boost, direct] = has;
         let mut text = format!("# car-sim ECU tune\nengine {engine}\n");
         if !ecu.is_empty() {
             text += &format!("ecu {ecu}\n");
@@ -1405,11 +1538,16 @@ impl Ecu {
         text += &format!("cylinders {}\n", self.cylinders);
         let injectors = &self.injectors;
         text += &format!("injectors {} {:.3}\n", injectors.flow, injectors.dead * 1e3);
+        if direct {
+            let Injectors { flow, dead } = self.direct.injectors;
+            text += &format!("direct_injectors {flow} {:.3}\n", dead * 1e3);
+        }
         text += &format!("knock_control {}\n", u8::from(self.knock.on));
         text += &format!("egt_protection {}\n", u8::from(self.egt.on));
         for (key, value) in self.settings() {
             let there = match key {
                 "boost_spring" => boost,
+                "rail_pressure" => direct,
                 _ => cams || !key.starts_with("cam_"),
             };
             if there {
@@ -1419,6 +1557,7 @@ impl Ecu {
         for (name, table) in self.tables() {
             let there = match name {
                 "boost_target" => boost,
+                "direct_share" => direct,
                 _ => cams || !(name.ends_with("_phase") || name.ends_with("_high")),
             };
             if there {
@@ -1442,7 +1581,7 @@ impl Ecu {
                 "knock_control" => self.knock.on = value != "0",
                 "egt_protection" => self.egt.on = value != "0",
                 // Flow (cc/min) and dead time (ms).
-                "injectors" => {
+                "injectors" | "direct_injectors" => {
                     let numbers: Vec<f32> = (value.split_whitespace())
                         .filter_map(|word| word.parse().ok())
                         .collect();
@@ -1452,7 +1591,11 @@ impl Ecu {
                         && INJECTOR_FLOWS.contains(&flow)
                         && INJECTOR_DEAD_TIMES.contains(&dead)
                     {
-                        self.injectors = Injectors { flow, dead };
+                        let told = match key {
+                            "injectors" => &mut self.injectors,
+                            _ => &mut self.direct.injectors,
+                        };
+                        *told = Injectors { flow, dead };
                     }
                 }
                 // (Only a saved car's text has it.)
@@ -1489,6 +1632,7 @@ impl Ecu {
         knock.most = within(knock.most, KnockControl::MOSTS);
         self.egt.limit = within(self.egt.limit, EgtProtection::LIMITS);
         self.sensor = within(self.sensor, MAP_SENSORS);
+        self.direct.rail = within(self.direct.rail, direct::RAIL_PRESSURES);
         // (And maps only as far as this ECU's reach.)
         let model = self.model;
         for (name, axes, values) in tables {
@@ -1502,7 +1646,7 @@ impl Ecu {
         origin
     }
 
-    by_key!(settings, setting, f32, 15, {
+    by_key!(settings, setting, f32, 16, {
         "displacement" => displacement,
         "idle_rpm" => idle_rpm,
         "rev_limit" => rev_limit,
@@ -1518,9 +1662,10 @@ impl Ecu {
         "egt_limit" => egt.limit,
         "map_sensor" => sensor,
         "boost_spring" => boost.spring,
+        "rail_pressure" => direct.rail,
     });
 
-    by_key!(tables, table, Table, 9, {
+    by_key!(tables, table, Table, 10, {
         "ve" => ve,
         "lambda" => lambda,
         "spark" => spark,
@@ -1530,6 +1675,7 @@ impl Ecu {
         "lambda_high" => cams.lambda,
         "spark_high" => cams.spark,
         "boost_target" => boost.target,
+        "direct_share" => direct.share,
     });
 }
 
@@ -1566,6 +1712,7 @@ crate::snapshot::snapshot!(Actuators {
     reads,
     boost_target,
     boost_duty,
+    direct,
 });
 
 #[cfg(test)]

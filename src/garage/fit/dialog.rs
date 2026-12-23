@@ -103,7 +103,11 @@ pub(super) fn ware_screen(
                 | Does::PropShaft(_)
                 | Does::Piping(_)
                 | Does::EnginePart {
-                    slot: crate::catalogue::FLYWHEEL | crate::catalogue::INJECTORS,
+                    slot:
+                        crate::catalogue::FLYWHEEL
+                        | crate::catalogue::INJECTORS
+                        | crate::catalogue::DIRECT_INJECTORS
+                        | crate::catalogue::HIGH_PRESSURE_PUMP,
                     ..
                 } => facts_of(ui, bench, d, 0),
                 Does::Fans(_)

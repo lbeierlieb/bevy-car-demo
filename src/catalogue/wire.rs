@@ -22,7 +22,8 @@ use crate::physics::cooling::{
 };
 use crate::physics::drivetrain::{Coupler, Differential, Drive, Facing, MAX_GEARS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::ecu::{BoostControl, EgtProtection, KnockControl};
+use crate::physics::engine::direct::{Direct, HighPressurePump};
+use crate::physics::engine::ecu::{BoostControl, DirectControl, EgtProtection, KnockControl};
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -442,10 +443,18 @@ fields!(EngineHardware {
     egt_probe,
     map_sensor,
     boost_solenoid,
+    direct,
 });
+fields!(Direct { injectors, pump });
+fields!(HighPressurePump { sweeps, pressure } check |pump| pump.fine());
 fields!(Injectors { flow, dead });
 fields!(EgtProtection { on, limit });
 fields!(BoostControl { spring, target });
+fields!(DirectControl {
+    injectors,
+    rail,
+    share
+});
 fields!(KnockControl {
     on,
     sensitivity,
@@ -507,6 +516,7 @@ fields!(HeadDef {
     rollers,
     valvetrain,
     ports,
+    direct,
 } check |head| head.valve_mass > 0.0
     && head.cam_side_mass >= 0.0
     && (0.5..=3.0).contains(&head.rocker_ratio));
@@ -571,6 +581,8 @@ tagged!(Effect {
     15 => Radiator(radiator),
     16 => MapSensor(range),
     17 => BoostSolenoid,
+    18 => DirectInjectors(injectors),
+    19 => HighPressurePump(pump),
 });
 
 fields!(Part { id as LongText, name as LongText, effects });

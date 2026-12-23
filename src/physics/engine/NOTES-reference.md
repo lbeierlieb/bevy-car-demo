@@ -2,7 +2,7 @@
 
 Reference for `src/physics/engine/CLAUDE.md`: the heads as `head_flow_bench` prints
 them and the engines' peaks (for calibrating `cycle.rs` and `ports.rs`), what wears
-what in the damage model, the factory injector sets, the R-series V10's specs. The
+what in the damage model, the factory injector sets, direct injection's sources, the R-series V10's specs. The
 printers are listed in `src/physics/NOTES-reference.md`, "Measuring tools"; re-run them
 rather than trust a number here after a change to the bake.
 
@@ -32,7 +32,7 @@ and idling.
 (The K20S has the K20R's head.) Peaks (`factory_engines_on_their_manifolds`): B16
 155 N·m, 67 kW at 4500; B20 192, 79 at 4500; B16R 171, 127 at 8000; R80 639, 303 at
 5000; K20 211, 117 at 6500; K20R 216, 153 at 7500; K24 244, 121 at 5500; K20S 278, 219
-at 8000; D23T 393, 225 at 6000; H50 549, 340 at 7000; F47 351, 134 at 4500; N16 137, 87
+at 8000; D23T 433, 253 at 6250; H50 549, 340 at 7000; F47 351, 134 at 4500; N16 137, 87
 at 6500; W20 205, 117 at 6500; B16T 236, 106 at 5000. Built K20R 216 N·m, 190 kW at 9000
 (limit 10,100); built N16 191 N·m, 136 kW at 7500 (limit 7900).
 
@@ -67,6 +67,24 @@ What wears each part (`damage.rs`; rates and thresholds are its constants):
 Each version's set is in its block's file (`catalogue/<family>/block/`), the sets with their dead
 times in `catalogue/<family>/injectors/`; the rule they were picked by is in "ECUs"
 (`src/catalogue/CLAUDE.md`).
+
+## Direct injection
+
+What `direct.rs` is set from (read as abstracts and summaries, not the full papers):
+
+- Cooling: a fuel's heat of evaporation taken from the charge alone would be about 20 K for petrol
+  at λ = 1 and 25 K rich. Measured, about 70 % of the most possible is realised, 14 K for petrol
+  and 49 K for E85 (SAE 2012-01-1275): `REALISED`.
+- Knock: that cooling was worth 5 octane numbers with petrol, 18 with E85 (Kasseris and Heywood,
+  SAE 2012-01-1284; Kasseris' thesis, MIT 2011): 0.36 octane numbers a kelvin for either
+  (`OCTANE_PER_KELVIN`), at the degrees an octane number is worth in `knock_limit_shift`, so it
+  scales with the model's own octane response. That response is steeper than some modern engines'
+  (Remmert et al., SAE 2014-01-1397). In all under 8° at full load for petrol.
+- Breathing: up to 9 % more air on one engine that went from port to direct injection (Wyszynski,
+  Stone and Kalghatgi, SAE 2002-01-0839), which also loses the ports' vapour and wall film; the
+  game gives only what the cooling itself draws in time (`IN_TIME`), about 3 %.
+- High-pressure pumps: 200 bar for the first generations, 250 to 350 for newer ones (makers' data
+  sheets). `WINDOW`, the pump's losses and the injectors' dead times are estimates.
 
 ## The R-series V10
 

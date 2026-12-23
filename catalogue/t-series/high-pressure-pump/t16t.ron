@@ -1,0 +1,14 @@
+// Three lobes on the exhaust cam, one for each cylinder.
+HighPressurePump(
+    maker: "engine-electronics",
+    name: "T16T high-pressure pump",
+    packed: (0.14, 0.1, 0.1),
+    mass: 0.8,
+    price: 38000, // cents
+    data: (
+        family: "t-series",
+        lobes: 3, // strokes a turn of the cam
+        stroke: 260.0, // mm³ each
+        pressure: 250.0, // bar
+    ),
+)

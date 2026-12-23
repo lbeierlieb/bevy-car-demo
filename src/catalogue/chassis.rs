@@ -594,7 +594,7 @@ mod tests {
         assert_eq!(made.gears, [3.66, 2.43, 1.69, 1.32, 1.0, 0.65]);
         assert!((50.0..60.0).contains(&made.mass));
         // The H50 makes ~558 N·m (`the_pony_engines_make_their_numbers`, up to its 570
-        // target), the D23T ~375.
+        // target), the D23T ~430.
         let clutch = crate::car::CarSetup::named("harlow.5-0")
             .engine
             .clutch_torque;

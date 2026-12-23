@@ -50,6 +50,9 @@ pub(super) fn slot_screen(
                 "lambda-sensor",
                 "egt-probe",
                 "cam-phasers",
+                "injectors",
+                "direct-injectors",
+                "high-pressure-pump",
             ]
             .contains(&slot.role.as_str())
         }),

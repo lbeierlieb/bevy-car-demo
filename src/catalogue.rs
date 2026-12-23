@@ -84,6 +84,9 @@ pub const MAP_SENSOR: usize = 21;
 /// And for the boost control solenoid (there too).
 #[cfg(any(test, server))]
 pub const BOOST_CONTROL: usize = 22;
+/// And for direct injection, on a head with bores for it: the injectors, and their pump.
+pub const DIRECT_INJECTORS: usize = 23;
+pub const HIGH_PRESSURE_PUMP: usize = 24;
 #[cfg(test)]
 pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]

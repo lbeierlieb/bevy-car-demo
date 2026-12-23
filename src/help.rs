@@ -129,12 +129,13 @@ enum Hint {
     Slipping,
     Synchro,
     SensorStuck,
+    RailFalls,
     TurboHot,
     TurboFast,
 }
 
 impl Hint {
-    const ALL: [Hint; 26] = [
+    const ALL: [Hint; 27] = [
         Hint::MapEdge,
         Hint::NoEngine,
         Hint::Lacking,
@@ -159,6 +160,7 @@ impl Hint {
         Hint::Slipping,
         Hint::Synchro,
         Hint::SensorStuck,
+        Hint::RailFalls,
         Hint::TurboHot,
         Hint::TurboFast,
     ];
@@ -202,6 +204,8 @@ const TURBO_HOT_MARGIN: f32 = 30.0;
 const TURBO_FAST_SHARE: f32 = 0.98;
 /// So much more pressure than the intake pressure sensor reads counts (Pa).
 const SENSOR_PAST: f32 = 3e3;
+/// Direct injection giving less than this share of what the ECU wants counts as short.
+const RAIL_SHORT: f32 = 0.97;
 /// The rev limiter counts from this far below its limit (rpm): it cuts and lets the revs
 /// drop a little each time.
 const LIMITER_BAND: f32 = 250.0;
@@ -288,6 +292,12 @@ fn hints(
         && hardware.carburettor.is_none()
         && (hardware.map_sensor)
             .is_some_and(|range| drivetrain.engine.intake_pressure > range + SENSOR_PAST);
+    // The high-pressure pump or the direct injectors at their end: less fuel than the ECU wants.
+    let rail_falls = running
+        && drivetrain
+            .engine
+            .fed_directly(&engine.build, drivetrain.rpm)
+            .is_some_and(|feed| feed.wants > 0.0 && feed.share < RAIL_SHORT);
     // A broken shaft on the way to an axle the car drives.
     let broken =
         |shaft: usize, axle: usize| gas && drivetrain.broken(shaft) && engine.drive.drives(axle);
@@ -333,6 +343,7 @@ fn hints(
         Hint::Slipping => slipping,
         Hint::Synchro => synchro,
         Hint::SensorStuck => sensor_stuck,
+        Hint::RailFalls => rail_falls,
         Hint::TurboHot => turbo_hot,
         Hint::TurboFast => turbo_fast,
     };
@@ -648,6 +659,13 @@ fn text(
             "The engine runs lean: more boost than its pressure sensor reads".into(),
             "Ease off: it knocks and wears. It needs an intake pressure sensor that reads further, \
              and a dyno to tell the ECU of it."
+                .into(),
+        ),
+        Hint::RailFalls => (
+            "The engine runs lean: its direct injection can't keep up".into(),
+            "Ease off: it knocks and wears. The high-pressure pump on the engine is at its limit, or \
+             the injectors have no time left at these revs: it needs a bigger pump, bigger \
+             injectors, or less boost."
                 .into(),
         ),
         Hint::TurboFast => (

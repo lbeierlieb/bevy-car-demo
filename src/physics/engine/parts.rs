@@ -9,6 +9,7 @@
 //! rest act live.
 
 use super::carburettor::Carburettor;
+use super::direct::HighPressurePump;
 use super::families::{Family, Version, relative_size, usual_throttle};
 use super::hardware::{
     CamProfile, Diverter, EngineHardware, Injectors, Intercooler, Manifold, Turbo,
@@ -130,6 +131,10 @@ pub enum Effect {
     MapSensor(f32),
     /// A boost control solenoid.
     BoostSolenoid,
+    /// A set of injectors into the cylinders, their flow at `direct::RATED_AT`, and the pump the
+    /// camshaft drives for them: nothing on a head without bores for them.
+    DirectInjectors(Injectors),
+    HighPressurePump(HighPressurePump),
     /// Work on the head's ports and valves (see `Porting`).
     Porting(Porting),
 }
@@ -405,6 +410,16 @@ impl Effect {
             Effect::EgtProbe => h.egt_probe = true,
             Effect::MapSensor(range) => h.map_sensor = Some(*range),
             Effect::BoostSolenoid => h.boost_solenoid = true,
+            Effect::DirectInjectors(injectors) => {
+                if let Some(direct) = &mut h.direct {
+                    direct.injectors = Some(*injectors);
+                }
+            }
+            Effect::HighPressurePump(pump) => {
+                if let Some(direct) = &mut h.direct {
+                    direct.pump = Some(*pump);
+                }
+            }
             Effect::Porting(porting) => porting.apply(h),
         }
     }
@@ -435,10 +450,13 @@ pub enum Readout {
     Injectors,
     /// How far the intake pressure sensor reads.
     MapSensor,
+    /// A direct injector's flow and dead time, and a high-pressure pump's stroke and pressure.
+    DirectInjectors,
+    HighPressurePump,
 }
 
 impl Readout {
-    pub const ALL: [Readout; 15] = [
+    pub const ALL: [Readout; 17] = [
         Readout::Nothing,
         Readout::Compression,
         Readout::Crank,
@@ -454,6 +472,8 @@ impl Readout {
         Readout::FlowBench,
         Readout::Injectors,
         Readout::MapSensor,
+        Readout::DirectInjectors,
+        Readout::HighPressurePump,
     ];
 
     /// E.g. "92 mm, 2.1 l" for a crank.
@@ -509,6 +529,11 @@ impl Readout {
                 Some(range) => format!("up to {}", bar(range)),
                 None => String::new(),
             },
+            Readout::DirectInjectors => (h.direct.and_then(|direct| direct.injectors))
+                .map_or("none".into(), |set| direct_label(&set)),
+            Readout::HighPressurePump => {
+                (h.direct.and_then(|direct| direct.pump)).map_or("none".into(), |pump| pump.label())
+            }
         }
     }
 }
@@ -523,6 +548,16 @@ pub fn injectors_label(injectors: &Injectors) -> String {
     format!(
         "{:.0} cc/min, {:.2} ms dead time",
         injectors.flow,
+        injectors.dead * 1e3
+    )
+}
+
+/// What's on a direct injector's box: "900 cc/min at 100 bar, 0.30 ms dead time".
+pub fn direct_label(injectors: &Injectors) -> String {
+    format!(
+        "{:.0} cc/min at {:.0} bar, {:.2} ms dead time",
+        injectors.flow,
+        super::direct::RATED_AT,
         injectors.dead * 1e3
     )
 }

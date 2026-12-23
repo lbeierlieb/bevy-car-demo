@@ -6,6 +6,7 @@ Ecu(
     data: (
         tuned_for: "S37T",
         cylinders: 6,
+        injection: Direct,
         phasers: true,
         knock: true,
         egt: true,

@@ -86,13 +86,20 @@ pub enum Channel {
     /// Boost control: the boost it's after, and the solenoid's duty.
     BoostTarget = 36,
     BoostDuty = 37,
+    /// Direct injection: the share of the fuel injected directly, its rail's pressure, what's asked
+    /// of its pump as a share of the most it gives, and how much of the time there is its injectors
+    /// are open.
+    DirectShare = 38,
+    RailPressure = 39,
+    HighPumpShare = 40,
+    WindowShare = 41,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 38] = [
+    pub const ALL: [Channel; 42] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -131,6 +138,10 @@ impl Channel {
         Channel::PressureRead,
         Channel::BoostTarget,
         Channel::BoostDuty,
+        Channel::DirectShare,
+        Channel::RailPressure,
+        Channel::HighPumpShare,
+        Channel::WindowShare,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -177,6 +188,10 @@ impl Channel {
             Channel::PressureRead => "Intake pressure read",
             Channel::BoostTarget => "Boost target",
             Channel::BoostDuty => "Boost solenoid duty",
+            Channel::DirectShare => "Fuel injected directly",
+            Channel::RailPressure => "High-pressure rail",
+            Channel::HighPumpShare => "High-pressure pump of its limit",
+            Channel::WindowShare => "Direct injectors of their time",
         }
     }
 
@@ -190,8 +205,11 @@ impl Channel {
             | Channel::EgtProtection
             | Channel::TurboShare
             | Channel::PumpShare
+            | Channel::DirectShare
+            | Channel::HighPumpShare
+            | Channel::WindowShare
             | Channel::BoostDuty => "%",
-            Channel::FuelPressure => "bar",
+            Channel::FuelPressure | Channel::RailPressure => "bar",
             Channel::IntakePressure | Channel::PressureRead => "kPa",
             Channel::Boost | Channel::BoostTarget => "kPa",
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil | Channel::Egt => "°C",
@@ -221,10 +239,21 @@ impl Channel {
     pub fn group(self) -> usize {
         match self as u8 {
             0..=5 | 35 => 0,
-            6..=11 | 30 | 31 | 33 | 34 => 1,
+            6..=11 | 30 | 31 | 33 | 34 | 38..=41 => 1,
             12..=16 | 28 | 29 => 2,
             _ => 3,
         }
+    }
+
+    /// Whether 100 % is a limit: over it something can't keep up.
+    pub fn has_limit(self) -> bool {
+        matches!(
+            self,
+            Channel::InjectorDuty
+                | Channel::PumpShare
+                | Channel::HighPumpShare
+                | Channel::WindowShare
+        )
     }
 
     /// Whether it only takes whole numbers (a gear, a cam profile, on or off).
@@ -246,11 +275,13 @@ impl Channel {
             Channel::Throttle
             | Channel::IdleValve
             | Channel::EgtProtection
+            | Channel::DirectShare
             | Channel::BoostDuty => (0.0, 100.0),
             Channel::Egt => (0.0, 1600.0),
             Channel::TurboShare => (0.0, 150.0),
             Channel::FuelPressure => (0.0, 10.0),
-            Channel::PumpShare => (0.0, 300.0),
+            Channel::RailPressure => (0.0, 400.0),
+            Channel::PumpShare | Channel::HighPumpShare | Channel::WindowShare => (0.0, 300.0),
             Channel::IntakePressure | Channel::PressureRead => (0.0, 500.0),
             Channel::IntakeTemperature | Channel::Coolant | Channel::Oil => (-50.0, 250.0),
             Channel::InjectorPulse => (0.0, 120.0),
@@ -337,6 +368,13 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
                 model.boost && hardware.boost_solenoid && hardware.turbo.is_some()
             }
             Channel::FuelPressure | Channel::PumpShare => hardware.fuel_pump.is_some(),
+            Channel::InjectorPulse | Channel::InjectorDuty => {
+                hardware.injectors.is_some() || hardware.direct.is_none()
+            }
+            Channel::DirectShare => hardware.direct.is_some() && hardware.injectors.is_some(),
+            Channel::RailPressure | Channel::HighPumpShare | Channel::WindowShare => {
+                hardware.direct.is_some()
+            }
             _ => true,
         })
         .collect()
@@ -352,6 +390,7 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
     let rpm = drivetrain.rpm;
     let actuators = &engine.actuators;
     let map = engine.intake_pressure;
+    let directly = || engine.fed_directly(build, rpm);
     let shares = car.setup.engine.drive.shares();
     let wheel = |i: usize| {
         let corner = &car.corners[i];
@@ -407,6 +446,10 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
         Channel::PressureRead => engine.ecu_reads() / 1000.0,
         Channel::BoostTarget => actuators.boost_target / 1000.0,
         Channel::BoostDuty => actuators.boost_duty * 100.0,
+        Channel::DirectShare => actuators.direct * 100.0,
+        Channel::RailPressure => directly().map_or(0.0, |feed| feed.rail),
+        Channel::HighPumpShare => directly().map_or(0.0, |feed| feed.of_limit() * 100.0),
+        Channel::WindowShare => directly().map_or(0.0, |feed| feed.of_window * 100.0),
     }
 }
 
@@ -819,7 +862,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::BoostDuty as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::WindowShare as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }

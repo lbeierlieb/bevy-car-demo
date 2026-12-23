@@ -1369,6 +1369,8 @@ mod countersteer;
 #[cfg(test)]
 mod crashes;
 #[cfg(test)]
+mod direct;
+#[cfg(test)]
 mod dual_clutch;
 #[cfg(test)]
 mod fuel;

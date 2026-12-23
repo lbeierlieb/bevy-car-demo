@@ -44,7 +44,7 @@ use crate::physics::tubes::Shape;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 20;
+const VERSION: u32 = 21;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -826,9 +826,12 @@ mod tests {
                 // A programmable ECU with a tune of its own,
                 // a painted bonnet, some wear and fuel burnt.
                 if programmable {
-                    let cylinders = spec.parts.hardware().cylinders;
+                    let hardware = spec.parts.hardware();
                     spec.parts.ecu = (catalogue.ecus.iter())
-                        .position(|e| !e.model.flashed && e.model.cylinders >= cylinders)
+                        .position(|e| {
+                            let drives = e.model.injection.direct() || hardware.direct.is_none();
+                            !e.model.flashed && e.model.cylinders >= hardware.cylinders && drives
+                        })
                         .unwrap();
                     spec.ecu.model = spec.parts.ecu_model();
                     spec.car = crate::items::assemble(
@@ -1017,7 +1020,7 @@ mod tests {
     }
 
     /// A car saved before a required engine part's slot was there gets its engine's
-    /// factory part (a long block's own injectors).
+    /// factory part (a long block's own injectors and their pump).
     #[test]
     fn a_new_required_slot_is_filled_with_the_factory_part() {
         let catalogue = crate::catalogue::builtin();
@@ -1028,11 +1031,15 @@ mod tests {
         let spec = CarSpec::of(&setup);
         let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
         let text = write(&catalogue, &spec, &Condition::of(&car));
-        let new = ["\tInjectors\t", "\tKnock sensor\t"];
+        let new = [
+            "\tDirect injectors\t",
+            "\tHigh-pressure pump\t",
+            "\tKnock sensor\t",
+        ];
         let before: Vec<&str> = (text.lines())
             .filter(|line| !new.iter().any(|slot| line.contains(slot)))
             .collect();
-        assert_eq!(before.len() + 2, text.lines().count());
+        assert_eq!(before.len() + 3, text.lines().count());
         let (read, _) = read(&catalogue, &(before.join("\n") + "\n")).expect("a car");
         assert_eq!(read, spec);
     }

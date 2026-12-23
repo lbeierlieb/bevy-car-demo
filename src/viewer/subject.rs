@@ -155,7 +155,13 @@ fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
         }
         Kind::EnginePart(slot) => {
             // (What `mechanicals` draws of an engine by what's fitted.)
-            let drawn = ["intake-manifold", "throttle-body", "supercharger"];
+            let drawn = [
+                "intake-manifold",
+                "throttle-body",
+                "supercharger",
+                "direct-injectors",
+                "high-pressure-pump",
+            ];
             let role = catalogue.slots.get(slot).map(|slot| slot.role.as_str());
             match role.is_some_and(|role| drawn.contains(&role)) {
                 true => {

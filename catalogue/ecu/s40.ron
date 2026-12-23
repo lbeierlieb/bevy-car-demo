@@ -6,6 +6,7 @@ Ecu(
     data: (
         tuned_for: "S40",
         cylinders: 6,
+        injection: Direct,
         switching: true,
         phasers: true,
         knock: true,

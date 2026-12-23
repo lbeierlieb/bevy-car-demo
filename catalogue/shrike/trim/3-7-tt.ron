@@ -57,7 +57,7 @@ Trim(
         FrontSubframe: "shrike.front-subframe.wide",
         EngineMounts: "shrike.engine-mounts.s-series",
         RearSubframe: "shrike.rear-subframe.wide",
-        Clutch: "clutch-pack.s-series-850",
+        Clutch: "clutch-pack.s-series-950",
         Gearbox: "gearbox.s-8-speed-dual-clutch-awd-transaxle",
         Differential: "differential.s-series.viscous",
         CentreCoupling: "centre.s-series",
