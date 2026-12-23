@@ -415,7 +415,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   of its own on the shell or the engine lies along the car. Two gearboxes fitted on
   purpose are still refused.
 - **What a swap leaves to watch**: the ECU stays with the car on a whole-engine swap,
-  so the new engine runs on the old one's (often locked) maps until its own ECU is
+  so the new engine runs on the old one's maps until its own ECU is
   fitted. `engine.k20s` comes without a gearbox (the Skerry's is on the shell).
 - **Every swap drives or is a known gap**: `fitting::tests::every_swap_drives` (a test
   per chassis; `every_chassis_is_here` keeps the list whole) swaps (`swaps::swapped`, the
@@ -815,18 +815,20 @@ A programmable digital cluster is for later (the backlog).
 ## ECUs
 
 `Catalogue::ecus` (`EcuDef`, `EcuModel`), `ecu/*.ron`: what each can do. A factory one says
-the engine it's `tuned_for`, and is locked; programmable ones are only the tests'
+the engine it's `tuned_for`, and is only flashed at a dyno; programmable ones are only the tests'
 (`testdata/parts/ecu`): no car can have one now. A stock ECU's tune is made from the baked
 maps of the factory build when the catalogue is made (`engines::ecus`): the catalogue
 carries it, so the web client needn't bake.
-- **A locked ECU runs its tune on whatever engine**; the dyno shows no editor for it
-  and `Work::Tune` on it is refused. An ECU firing fewer cylinders than the engine has
+- **A factory ECU runs its own tune on whatever engine** until it's flashed (`Work::Tune` at a
+  dyno). The tune is the car's (`CarSpec::ecu`), not the box's: another ECU fitted, a factory one
+  comes with its own maps, so a flash is lost with the box taken off. A carburettor has no maps
+  (`Work::Tune` on it is refused). An ECU firing fewer cylinders than the engine has
   leaves it dead. `Parts::is_factory` ignores the ECU.
 - Programmable ECUs record logs (see "ECU logs"); stock ECUs and carburettors don't.
 - **Injectors** are made for a family's rail (`docs/parts.md`, "Fuel system"; the tests' sets go on
   any), each factory version with the set nearest its need: held open about 80 % of the time where it
-  burns the most fuel flat out. A stock ECU always thinks its version's set is fitted; a
-  programmable one's factory tune (`Ecu::calibrated`) takes what's fitted. Fitting new
+  burns the most fuel flat out. A stock ECU thinks its version's set is fitted until it's
+  flashed; a programmable one's factory tune (`Ecu::calibrated`) takes what's fitted. Fitting new
   injectors keeps the tune (the ECU isn't told). See "Engine model".
 - **Knock sensors**: from the factory on all but the 8-valve B series, the N16, the R80 and
   the F47; their stock ECUs have `EcuModel::knock`, the programmable ones too.
@@ -837,7 +839,7 @@ carries it, so the web client needn't bake.
 - **Carburettors** (user's decision: the sixties engines' factory "ECU" is a
   carburettor and distributor, jets and advance set at the dyno, injection with a
   programmable ECU): `EcuModel::carburettor`, the F47's. Its knobs (`items::carburettor_knobs`) are `Parts::carburettor`, sent
-  as knob works like the cams. Its locked tune is the injected engine's calibration:
+  as knob works like the cams. Its tune is the injected engine's calibration:
   only its idle speed and rev limit count, and a programmable ECU fitted in its place
   starts from it.
 

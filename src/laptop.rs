@@ -138,7 +138,7 @@ fn window(
             kit::scoped(ui, "tuning", |ui| {
                 ecu_ui::tuning(ui, &mut laptop.panel, car, &mut connection);
             });
-            if !model.locked {
+            if !model.flashed {
                 kit::scoped(ui, "knock", |ui| ecu_ui::knock(ui, car));
                 kit::scoped(ui, "egt", |ui| ecu_ui::egt(ui, car));
             }

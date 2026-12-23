@@ -138,8 +138,8 @@ impl EngineBuild {
 }
 
 impl EngineBuild {
-    /// The engine `parts` make, with its ECU's tune: a locked ECU's own, else a factory
-    /// tune for the engine.
+    /// The engine `parts` make, with its ECU's tune: a factory ECU's own, else a
+    /// factory tune for the engine.
     /// Not on the web, which never bakes; the game only ever builds engines on maps it has
     /// (`on_maps`).
     /// An engine that can't run (`Parts::runs`) is built on blank maps, never baked.
@@ -152,12 +152,12 @@ impl EngineBuild {
     }
 
     /// The engine `parts` make, running on `maps` (their hardware's, from wherever they
-    /// came), with its ECU's tune: a locked ECU's own, else a factory tune on them.
+    /// came), with its ECU's tune: a factory ECU's own, else a factory tune on them.
     pub fn on_maps(parts: &parts::Parts, maps: EngineMaps) -> Self {
         let def = parts.ecu_def();
         let hardware = parts.hardware();
         let ecu = match &def.tune {
-            Some(tune) if def.model.locked => tune.clone(),
+            Some(tune) if def.model.flashed => tune.clone(),
             _ => Ecu::calibrated(&hardware, &maps, parts.octane(), def.model),
         };
         Self {
@@ -1295,7 +1295,7 @@ mod tests {
     }
 
     /// Peak torque (N·m), peak power (kW), the speed of the peak power and the rev limit of
-    /// a factory engine with its own (locked) ECU.
+    /// a factory engine with its own (factory) ECU.
     fn factory_peaks(code: &str) -> (f32, f32, f32, f32) {
         let parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
         let build = EngineBuild::of_parts(&parts);
@@ -1552,7 +1552,7 @@ mod tests {
             let parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
             parts.ecu_model()
         };
-        assert!(ecu("K20R").switching && ecu("K20R").phasers && ecu("K20R").locked);
+        assert!(ecu("K20R").switching && ecu("K20R").phasers && ecu("K20R").flashed);
         assert!(!ecu("K20").cam_control() && !ecu("K24").cam_control());
         // The K20R's ECU advances the intake cam under load, and puts the wild cam in
         // high up.
@@ -1574,7 +1574,7 @@ mod tests {
         assert_eq!(engine.actuators.cam_profile, 1);
     }
 
-    /// A factory engine flat out with its own (locked) ECU every `step` rpm from 1500 to
+    /// A factory engine flat out with its own (factory) ECU every `step` rpm from 1500 to
     /// its rev limit, a turbo given time to spool: (rpm, torque N·m, power kW, boost bar,
     /// spark °, knock °).
     fn factory_curve(code: &str, step: f32) -> Vec<(f32, f32, f32, f32, f32, f32)> {
@@ -1959,14 +1959,14 @@ mod tests {
 
     /// The F47's carburettor and distributor: richer than injection at full load and a
     /// little down on power against a programmable ECU's injection (whose factory tune
-    /// the carburettor's locked one is); bigger jets richer; more advance than the
+    /// the carburettor's own is); bigger jets richer; more advance than the
     /// factory's knocks; on the overrun it keeps feeding (no fuel cut).
     #[test]
     fn the_carburettor_feeds_and_fires_the_classic_v8() {
         use crate::physics::engine::parts::Parts;
         let catalogue = crate::catalogue::with_every_variant();
         let carb = Parts::factory("F47").unwrap();
-        assert!(carb.ecu_model().carburettor && carb.ecu_model().locked);
+        assert!(carb.ecu_model().carburettor && carb.ecu_model().flashed);
         let build = EngineBuild::of_parts(&carb);
         assert_eq!(build.hardware.carburettor, Some(Carburettor::FACTORY));
         let (_, carb_power, _) = peaks(&build);
@@ -2074,7 +2074,7 @@ mod tests {
     }
 
     /// The B16R as agreed with the user (2026-11-27): about 129 kW at 7500 to 8000 rpm (limit
-    /// 8200), its locked ECU putting the wild cam in between 5000 and 6000 rpm.
+    /// 8200), its factory ECU putting the wild cam in between 5000 and 6000 rpm.
     #[test]
     fn the_b16r_switches_to_its_wild_cam() {
         let b16r = factory_peaks("B16R");
@@ -2086,7 +2086,7 @@ mod tests {
         let build = EngineBuild::of_parts(&parts);
         assert!(EngineMaps::stock(&build.hardware).is_some(), "baked maps");
         let model = parts.ecu_model();
-        assert!(model.switching && model.locked);
+        assert!(model.switching && model.flashed);
         let switch = build.ecu.cams.switch_rpm;
         println!("switches at {switch} rpm");
         assert!((5000.0..=6000.0).contains(&switch), "{switch} rpm");
@@ -2566,7 +2566,8 @@ mod tests {
         r80_boosted(id, turbo, 0.6)
     }
 
-    /// Likewise with the wastegate's spring at `boost` (bar).
+    /// Likewise with the wastegate's spring at `boost` (bar), the ECU the R80's own but with
+    /// maps that reach the boost.
     fn r80_boosted(id: &str, turbo: usize, boost: f32) -> EngineBuild {
         let mut parts = parts::Parts::factory("R80").unwrap();
         parts.manifold = (parts.family().manifolds.iter())
@@ -2582,7 +2583,11 @@ mod tests {
             parts.chosen[crate::catalogue::INJECTORS] =
                 crate::catalogue::injectors_part("1000 cc/min");
         }
-        EngineBuild::new(parts.hardware(), parts.ecu_model())
+        let model = ecu::EcuModel {
+            pressure: 300,
+            ..parts.ecu_model()
+        };
+        EngineBuild::new(parts.hardware(), model)
     }
 
     /// Boost (bar) and torque (N·m) flat out after `seconds` at each of `rpms`.

@@ -9,5 +9,6 @@ Ecu(
         phasers: true,
         knock: true,
         egt: true,
+        pressure: 3.0, // bar absolute
     ),
 )

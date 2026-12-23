@@ -44,7 +44,7 @@ use crate::physics::tubes::Shape;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 17;
+const VERSION: u32 = 18;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -761,13 +761,13 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
     let (build, parts) = car
         .resolve(catalogue)
         .map_err(|e| format!("not a car: {}", e.0))?;
-    let mut ecu = Ecu::blank(&parts.hardware(), parts.ecu_model());
-    ecu.read_text(tune);
+    // (A factory ECU's own maps are what it has where the text says nothing.)
+    let mut ecu = match &parts.ecu_def().tune {
+        Some(tune) => tune.clone(),
+        None => Ecu::blank(&parts.hardware(), parts.ecu_model()),
+    };
     ecu.model = parts.ecu_model();
-    // A locked ECU runs its own maps.
-    if let (true, Some(tune)) = (ecu.model.locked, &parts.ecu_def().tune) {
-        ecu = tune.clone();
-    }
+    ecu.read_text(tune);
     let spec = CarSpec {
         car,
         build,
@@ -823,12 +823,12 @@ mod tests {
                 (0..made.engines.len()).flat_map(|o| [(o, false), (o, true)])
             {
                 let (mut spec, mut car) = car_in(&catalogue, chassis, option);
-                // A programmable ECU with a tune of its own (a locked one runs its own maps),
+                // A programmable ECU with a tune of its own,
                 // a painted bonnet, some wear and fuel burnt.
                 if programmable {
                     let cylinders = spec.parts.hardware().cylinders;
                     spec.parts.ecu = (catalogue.ecus.iter())
-                        .position(|e| !e.model.locked && e.model.cylinders >= cylinders)
+                        .position(|e| !e.model.flashed && e.model.cylinders >= cylinders)
                         .unwrap();
                     spec.ecu.model = spec.parts.ecu_model();
                     spec.car = crate::items::assemble(

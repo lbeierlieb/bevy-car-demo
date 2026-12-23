@@ -287,10 +287,10 @@ impl Channel {
     }
 }
 
-/// Whether an ECU of `model` can record a log: a programmable one (not locked: no stock
+/// Whether an ECU of `model` can record a log: one made to (`EcuModel::logging`: no stock
 /// ECU, no carburettor).
 pub fn can_log(model: EcuModel) -> bool {
-    !model.locked && !model.carburettor
+    model.logging && !model.carburettor
 }
 
 /// What a car can't log, if it can't: why, for the menus.

@@ -605,7 +605,12 @@ Engines and parts:
   the Bothy's rear, the Pipit's), and clutch-type and helical ones, whose physics is there and
   tested (`Slip::Plates`, `Slip::Helical`) ("Drivetrains made of parts").
 - Programmable ECUs (ECU logs and the laptop's tuning need one) and injection for the
-  carburetted engines ("ECUs", "ECU logs").
+  carburetted engines ("ECUs", "ECU logs"). Until one is sold, only a dyno changes a tune and
+  nobody can log or tune from the laptop.
+- Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
+  `EcuModel::flat_shift`) without a function or a product yet.
+- A flashed tune is the car's, not the box's (`CarSpec::ecu`): a factory ECU taken off and put
+  back on another visit, or sold, has the factory's maps again ("ECUs").
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
   the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
   low-drag wing), wider arches for every car, lowering springs, sport and track

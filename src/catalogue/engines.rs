@@ -360,6 +360,17 @@ pub fn ecus(catalogue: &Catalogue, contents: &Contents) -> Result<Vec<EcuDef>, S
 mod tests {
     use crate::catalogue::{TURBO, builtin, with_every_variant};
 
+    /// Every ECU's own tune is one a dyno would flash it with.
+    #[test]
+    fn every_factory_tune_goes_on_its_ecu() {
+        for ecu in &with_every_variant().ecus {
+            if let Some(tune) = &ecu.tune {
+                assert_eq!(tune.fine(), Ok(()), "{}", ecu.id);
+                assert_eq!(tune.model, ecu.model, "{}", ecu.id);
+            }
+        }
+    }
+
     #[test]
     fn blocks_are_what_they_say() {
         let catalogue = builtin();
@@ -416,7 +427,8 @@ mod tests {
 
     /// The programmable ECUs switch cams and drive phasers, the 10 for up to ten
     /// cylinders (the V8s' phasers and any switching cams), the fuel injection conversion for
-    /// eight; the stock ones (and the carburettors) are locked.
+    /// eight; the stock ones (and the carburettors) only a dyno
+    /// flashes.
     #[test]
     fn the_programmable_ecus_control_the_cams() {
         let catalogue = with_every_variant();
@@ -429,9 +441,9 @@ mod tests {
             let ecu = (catalogue.ecus.iter()).find(|e| e.id == id).unwrap();
             let model = ecu.model;
             assert!(model.switching && model.phasers && model.wideband, "{id}");
-            assert!(!model.locked && model.cylinders == cylinders, "{id}");
+            assert!(!model.flashed && model.cylinders == cylinders, "{id}");
         }
-        assert!((catalogue.ecus.iter()).all(|e| e.factory.is_none() || e.model.locked));
+        assert!((catalogue.ecus.iter()).all(|e| e.factory.is_none() || e.model.flashed));
     }
 
     #[test]

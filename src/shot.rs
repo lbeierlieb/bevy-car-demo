@@ -824,7 +824,7 @@ fn dress(
     let before = &car.setup.engine.build.ecu;
     let ecu = match (crate::workshop::at_hand(&hardware), &def.tune) {
         (Some(maps), _) => EngineBuild::on_maps(&parts, maps).ecu,
-        (None, Some(tune)) if def.model.locked => tune.clone(),
+        (None, Some(tune)) if def.model.flashed => tune.clone(),
         (None, _) if before.cylinders == hardware.cylinders => Ecu {
             model: def.model,
             ..before.clone()

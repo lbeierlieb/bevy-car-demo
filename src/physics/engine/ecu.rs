@@ -76,24 +76,63 @@ fn narrowband_volts(lambda: f32) -> f32 {
     0.45 + 0.4 * maths::tanh((1.0 - lambda) / 0.01)
 }
 
-/// What an ECU's hardware can do: how many cylinders it fires, whether it switches cams
-/// and drives phasers, reads a wideband lambda sensor, and whether its maps are locked
-/// (a stock ECU's, the factory's for one engine); or whether it's a carburettor and
-/// distributor (the fuel and spark theirs, see `carburettor`; locked too: it keeps only
-/// its idle speed and rev limit); and whether it reads a knock sensor (knock control).
-/// The catalogue names them (`EcuDef`).
+/// What an ECU can do: the features its box is made with, whatever the engine. A sensor or
+/// an actuator does something only if the ECU has the feature for it. The catalogue names
+/// them (`EcuDef`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EcuModel {
+    /// The most it fires.
     pub cylinders: u32,
+    /// It switches cams (to the second cam profile), and drives cam phasers.
     pub switching: bool,
     pub phasers: bool,
+    /// It reads a wideband lambda sensor.
     pub wideband: bool,
-    pub locked: bool,
+    /// A factory's: its maps only change by flashing it, at a dyno (`Ecu::fine` says with
+    /// what). Any other is tuned from a laptop too.
+    pub flashed: bool,
+    /// It's a carburettor and distributor (the fuel and spark theirs, see `carburettor`): it
+    /// keeps only its idle speed and rev limit, and has no maps to change.
     pub carburettor: bool,
+    /// It reads a knock sensor (`KnockControl`).
     pub knock: bool,
     /// It reads an EGT probe, if one is fitted, and protects the turbine
     /// (`EgtProtection`): the programmable ECUs and the turbo engines' own.
     pub egt: bool,
+    /// The manifold pressure (kPa) and the revs (rpm) its maps reach; its rev limiter goes no
+    /// higher either.
+    pub pressure: u32,
+    pub revs: u32,
+    /// It records logs (`logs`).
+    pub logging: bool,
+    /// The injectors it drives.
+    pub injection: Injection,
+    /// It reads a flex fuel sensor; it has launch control, and cuts the ignition for a shift
+    /// with the throttle open. None of the three does anything yet.
+    pub flex: bool,
+    pub launch: bool,
+    pub flat_shift: bool,
+}
+
+/// The kinds of injectors an ECU drives (all there are inject into the ports so far).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub enum Injection {
+    #[default]
+    Port,
+    Direct,
+    Both,
+}
+
+impl Injection {
+    pub const ALL: [Injection; 3] = [Injection::Port, Injection::Direct, Injection::Both];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Injection::Port => "port injectors",
+            Injection::Direct => "direct injectors",
+            Injection::Both => "port and direct injectors",
+        }
+    }
 }
 
 impl EcuModel {
@@ -103,10 +142,17 @@ impl EcuModel {
         switching: false,
         phasers: false,
         wideband: false,
-        locked: false,
+        flashed: false,
         carburettor: false,
         knock: false,
         egt: false,
+        pressure: 300,
+        revs: 9500,
+        logging: false,
+        injection: Injection::Port,
+        flex: false,
+        launch: false,
+        flat_shift: false,
     };
     /// The same, with cam switching, phasers, a wideband sensor and knock control.
     pub const PROGRAMMABLE: Self = Self {
@@ -115,12 +161,36 @@ impl EcuModel {
         wideband: true,
         knock: true,
         egt: true,
+        logging: true,
         ..Self::STOCK
     };
 
     /// It drives cam switching (to the second cam profile) or the cam phasers.
     pub fn cam_control(self) -> bool {
         self.switching || self.phasers
+    }
+
+    /// What it reads and what it drives besides injectors and spark, for people.
+    pub fn features(self) -> [Vec<&'static str>; 2] {
+        let some = |all: &[(bool, &'static str)]| {
+            (all.iter().filter(|(has, _)| *has))
+                .map(|(_, what)| *what)
+                .collect()
+        };
+        [
+            some(&[
+                (self.wideband, "wideband lambda sensor"),
+                (self.knock, "knock sensor"),
+                (self.egt, "EGT probe"),
+                (self.flex, "flex fuel sensor"),
+            ]),
+            some(&[
+                (self.switching, "cam switching"),
+                (self.phasers, "cam phasers"),
+                (self.launch, "launch control"),
+                (self.flat_shift, "flat-shift cut"),
+            ]),
+        ]
     }
 }
 
@@ -271,6 +341,50 @@ impl KnockControl {
 /// ring as loud: it grows with the square of the revs.
 fn engine_noise(rpm: f32) -> f32 {
     KNOCK_NOISE * maths::powi(rpm / 7000.0, 2)
+}
+
+/// The most rows and columns of an ECU's map.
+const MOST_ROWS: usize = 40;
+
+/// What the cells of a tune's maps hold, in the order of `Ecu::tables`, and its settings in
+/// that of `Ecu::settings`: what's past them is no tune.
+type Held = (&'static str, std::ops::RangeInclusive<f32>);
+const TABLES: [Held; 8] = [
+    ("ve", 0.0..=3.0),
+    ("lambda", 0.5..=2.0),
+    ("spark", -40.0..=80.0),
+    ("intake_phase", 0.0..=90.0),
+    ("exhaust_phase", 0.0..=90.0),
+    ("ve_high", 0.0..=3.0),
+    ("lambda_high", 0.5..=2.0),
+    ("spark_high", -40.0..=80.0),
+];
+const SETTINGS: [Held; 13] = [
+    ("displacement", 1e-4..=2e-2),
+    ("idle_rpm", 300.0..=3000.0),
+    ("rev_limit", 1000.0..=20_000.0),
+    ("limiter_cut", 0.0..=1.0),
+    ("limiter_fuel", 0.0..=1.0),
+    ("trim_limit", 0.0..=0.5),
+    ("cam_switch_rpm", 0.0..=20_000.0),
+    ("cam_switch_map", 0.0..=1e6),
+    ("knock_sensitivity", KnockControl::SENSITIVITIES),
+    ("knock_step", KnockControl::STEPS),
+    ("knock_recovery", KnockControl::RECOVERIES),
+    ("knock_most", KnockControl::MOSTS),
+    ("egt_limit", EgtProtection::LIMITS),
+];
+
+impl EcuModel {
+    /// Whether `table` is one its maps can be: by rpm and manifold pressure, as far as they
+    /// reach and with only so many cells.
+    fn reaches(&self, table: &Table) -> bool {
+        let within = |axis: &[f32], most: f32| {
+            axis.len() <= MOST_ROWS && axis.iter().all(|x| (0.0..=most).contains(x))
+        };
+        matches!(table.axes(), [rpm, map]
+            if within(rpm, self.revs as f32) && within(map, self.pressure as f32 * 1e3))
+    }
 }
 
 /// An ECU: speed-density fuelling from rpm, manifold pressure and intake air temperature,
@@ -460,7 +574,8 @@ impl Ecu {
         model: EcuModel,
     ) -> Self {
         let boosted = hardware.turbo.is_some() || hardware.supercharger.is_some();
-        let top = if boosted { 30 } else { 11 };
+        // (No further than the ECU's maps reach.)
+        let top = (if boosted { 30 } else { 11 }).min(model.pressure / 10);
         let axes = || {
             let rpm = (0..19).map(|i| i as f32 * 500.0).collect();
             let map = (1..=top).map(|i| i as f32 * 10e3).collect();
@@ -570,6 +685,54 @@ impl Ecu {
             egt: EgtProtection::FACTORY,
             intake: hardware.intake.calibrated(),
         }
+    }
+
+    /// Whether the tune can go on an ECU of its model, whose maps reach only so far and whose
+    /// settings only go so far: why not, if not. What a player's game sends is held to it.
+    pub fn fine(&self) -> Result<(), String> {
+        let model = &self.model;
+        for ((name, table), (_, values)) in self.tables().into_iter().zip(TABLES) {
+            if !model.reaches(table) {
+                return Err(format!(
+                    "The tune's {name} map isn't one this ECU holds: it takes maps of up to \
+                     {MOST_ROWS} by {MOST_ROWS} cells, to {} rpm and {} kPa",
+                    model.revs, model.pressure
+                ));
+            }
+            if !table.values().iter().all(|value| values.contains(value)) {
+                return Err(format!(
+                    "The tune's {name} map has values no engine runs on ({} to {} at most)",
+                    values.start(),
+                    values.end()
+                ));
+            }
+        }
+        for ((name, &value), (_, range)) in self.settings().into_iter().zip(SETTINGS) {
+            if !range.contains(&value) {
+                return Err(format!(
+                    "The tune's {} is out of range ({} to {})",
+                    name.replace('_', " "),
+                    range.start(),
+                    range.end()
+                ));
+            }
+        }
+        let intake = &self.intake;
+        let intake = [
+            intake.filter_area,
+            intake.throttle_diameter,
+            intake.idle_valve_area,
+            intake.runner_length,
+            intake.plenum_volume,
+            intake.tract_volume,
+        ];
+        let fine = self.rev_limit <= model.revs as f32
+            && self.rev_limit > self.idle_rpm
+            && INJECTOR_FLOWS.contains(&self.injectors.flow)
+            && INJECTOR_DEAD_TIMES.contains(&self.injectors.dead)
+            && (1..=model.cylinders).contains(&self.cylinders)
+            && intake.iter().all(|x| (1e-6..=2.0).contains(x));
+        (fine.then_some(())).ok_or_else(|| "The tune's settings are out of range".into())
     }
 
     /// The fuel (VE), target λ and spark maps on cam profile `profile`.
@@ -916,10 +1079,20 @@ impl Ecu {
         self.write_text(engine, ecu, self.model.cam_control())
     }
 
-    /// As `to_text`, with the cam control's settings and maps whatever the ECU (a saved
-    /// car's ECU comes back exactly as it was).
+    /// As `to_text`, with the cam control's settings and maps whatever the ECU, and the
+    /// intake it was calibrated for (a saved car's ECU comes back exactly as it was).
     pub fn to_text_whole(&self, engine: &str) -> String {
-        self.write_text(engine, "", true)
+        let intake = &self.intake;
+        let figures = [
+            intake.filter_area,
+            intake.throttle_diameter,
+            intake.idle_valve_area,
+            intake.runner_length,
+            intake.plenum_volume,
+            intake.tract_volume,
+        ];
+        let words: Vec<String> = figures.iter().map(f32::to_string).collect();
+        self.write_text(engine, "", true) + &format!("intake {}\n", words.join(" "))
     }
 
     fn write_text(&self, engine: &str, ecu: &str, cams: bool) -> String {
@@ -972,6 +1145,20 @@ impl Ecu {
                         self.injectors = Injectors { flow, dead };
                     }
                 }
+                // (Only a saved car's text has it.)
+                "intake" => {
+                    let numbers: Vec<f32> = (value.split_whitespace())
+                        .filter_map(|word| word.parse().ok())
+                        .collect();
+                    if let [filter, throttle, idle, runner, plenum, tract] = numbers[..]
+                        && numbers.iter().all(|x| (1e-6..=2.0).contains(x))
+                    {
+                        let intake = &mut self.intake;
+                        (intake.filter_area, intake.throttle_diameter) = (filter, throttle);
+                        (intake.idle_valve_area, intake.runner_length) = (idle, runner);
+                        (intake.plenum_volume, intake.tract_volume) = (plenum, tract);
+                    }
+                }
                 _ => {
                     let value = value.parse::<f32>().ok().filter(|v| v.is_finite());
                     if let (Some(field), Some(value)) = (self.setting(key), value) {
@@ -991,10 +1178,13 @@ impl Ecu {
         knock.recovery = within(knock.recovery, KnockControl::RECOVERIES);
         knock.most = within(knock.most, KnockControl::MOSTS);
         self.egt.limit = within(self.egt.limit, EgtProtection::LIMITS);
+        // (And maps only as far as this ECU's reach.)
+        let model = self.model;
         for (name, axes, values) in tables {
-            if let (Some(target), Some(table)) =
-                (self.table(&name), Table::from_parts(axes, values))
-            {
+            if let (Some(target), Some(table)) = (
+                self.table(&name),
+                Table::from_parts(axes, values).filter(|table| model.reaches(table)),
+            ) {
                 *target = table;
             }
         }
@@ -1162,6 +1352,18 @@ mod tests {
         assert_eq!(read.model, EcuModel::STOCK);
         assert_eq!(read.cams.switch_rpm, 6123.0);
         assert_eq!(read.cams.exhaust_phase.cell(&[12, 8]), 17.0);
+    }
+
+    /// The lists of what a tune holds are in the order of the tune's own.
+    #[test]
+    fn a_tunes_limits_are_its_maps_and_settings() {
+        let ecu = EngineBuild::default().ecu;
+        assert_eq!(
+            ecu.tables().map(|(name, _)| name),
+            TABLES.map(|(name, _)| name)
+        );
+        let named = SETTINGS.map(|(name, _)| name);
+        assert_eq!(ecu.settings().map(|(name, _)| name), named);
     }
 
     #[test]

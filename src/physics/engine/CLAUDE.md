@@ -115,9 +115,16 @@ switching).
   - The second cam profile has its own fuel, λ and spark maps (`Ecu::maps_on`) with no
     fallback to the first's: a saved car's text always has them (`Ecu::to_text_whole`),
     and a tune without them keeps what the ECU had (`Ecu::read_text`).
-  - A locked stock ECU whose model has `switching` or `phasers` runs the factory cam
-    control frozen in its tune; a plain stock ECU leaves them on the first profile, at
-    rest.
+  - `EcuModel` is the box's feature list, data of its file: what it reads, what it drives, how
+    far its maps reach (`pressure`, `revs`), whether it logs. A sensor or part does something
+    only if the ECU has the feature for it. Kinds of injectors, flex fuel, launch control and
+    the flat-shift cut are listed without a function yet.
+  - A factory ECU (`EcuModel::flashed`) is flashed at a dyno, never tuned from a laptop
+    (user's decision): the same tune, within its features. Until then it runs its own maps on
+    whatever engine; one with `switching` or `phasers` has the factory cam control in them, a
+    plain one leaves the cams on the first profile, at rest.
+  - `Ecu::fine` is what the server holds any tune sent to: `TABLES` and `SETTINGS` say how far
+    each map and setting goes (a new key goes there too, in the lists' order).
   - The factory calibration (`Ecu::calibrated`) richens where the turbine inlet would
     come within `TURBINE_MARGIN` of its limit; without that a turbo engine loses its
     turbo in minutes of hard driving.

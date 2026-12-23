@@ -484,6 +484,52 @@ fn cooling_facts(effect: &crate::physics::engine::parts::Effect) -> Vec<(&'stati
     }
 }
 
+/// What an ECU can do, as rows for people. (What a feature is good for needs the part it reads or
+/// drives.)
+fn ecu_facts(ecu: &crate::catalogue::EcuDef) -> Vec<(&'static str, String)> {
+    let model = ecu.model;
+    if model.carburettor {
+        return vec![
+            (
+                "Feeds",
+                format!("{} cylinders, by its jets", model.cylinders),
+            ),
+            ("Set", "at a dyno: jets and advance".into()),
+        ];
+    }
+    let listed = |all: Vec<&str>| match all.is_empty() {
+        true => "nothing more".to_string(),
+        false => all.join(", "),
+    };
+    let [reads, drives] = model.features();
+    let made = match &ecu.factory {
+        Some(engine) => format!("for the {engine}; a dyno flashes it"),
+        None => "for any engine; at a dyno or from a laptop".into(),
+    };
+    vec![
+        ("Fires", format!("up to {} cylinders", model.cylinders)),
+        ("Tuned", made),
+        (
+            "Maps reach",
+            format!(
+                "{:.1} bar absolute, {} rpm",
+                model.pressure as f32 / 100.0,
+                model.revs
+            ),
+        ),
+        ("Reads", listed(reads)),
+        (
+            "Drives",
+            listed(
+                std::iter::once(model.injection.name())
+                    .chain(drives)
+                    .collect(),
+            ),
+        ),
+        ("Logs", if model.logging { "yes" } else { "no" }.to_string()),
+    ]
+}
+
 /// What a part of the wheels, the brakes or the suspension is, in its size, as rows for people (a
 /// wheel's: its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
@@ -556,6 +602,7 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             ("Fade from", format!("{:.0} °C", pads.fade - 273.15)),
             ("Last", format!("{:.0} MJ of braking", pads.life)),
         ],
+        Does::Ecu(e) => (catalogue.ecus.get(e)).map_or_else(Vec::new, ecu_facts),
         Does::MasterCylinder(master) => vec![
             ("Bore", format!("{} mm", master.bore)),
             (

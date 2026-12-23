@@ -290,6 +290,17 @@ pub(super) fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             }
         }
         Does::EngineSubframe(_) => "Carries an engine behind the seats".into(),
+        Does::Ecu(e) => {
+            let ecu = catalogue.ecus.get(e)?;
+            match &ecu.factory {
+                Some(engine) if ecu.model.carburettor => format!("The {engine}'s, set at a dyno"),
+                Some(engine) => format!("The {engine}'s own; a dyno flashes it with other maps"),
+                None => format!(
+                    "For any engine of up to {} cylinders; tuned at a dyno or from a laptop",
+                    ecu.model.cylinders
+                ),
+            }
+        }
         Does::Horn(horn) => horn.about().into(),
         Does::Cluster(ref cluster) => cluster.about(),
         Does::Deadening(share) if share < 1.0 => {

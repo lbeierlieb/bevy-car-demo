@@ -135,7 +135,7 @@ pub struct Catalogue {
     fingerprint: u64,
 }
 
-/// An ECU: its hardware (`EcuModel`) and, if its maps are locked, the tune it runs (the
+/// An ECU: what it can do (`EcuModel`) and, if it's a factory's, the tune it comes with (the
 /// factory's for the engine version `factory`, whatever engine it's fitted to).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EcuDef {

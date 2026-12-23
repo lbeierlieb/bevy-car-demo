@@ -64,7 +64,7 @@ fn a_laptop_tune_goes_on_the_car_as_it_drives() {
 }
 
 #[test]
-fn without_a_laptop_or_with_a_locked_ecu_the_server_says_no() {
+fn without_a_laptop_or_with_a_factory_ecu_the_server_says_no() {
     let spec = programmable(false);
     let limit = spec.ecu.rev_limit;
     let (ours, theirs, why) = anna_retunes(spec);

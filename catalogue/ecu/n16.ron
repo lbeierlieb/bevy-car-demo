@@ -6,5 +6,6 @@ Ecu(
     data: (
         tuned_for: "N16",
         cylinders: 4,
+        pressure: 1.1, // bar absolute
     ),
 )

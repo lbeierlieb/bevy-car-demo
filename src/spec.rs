@@ -10,7 +10,9 @@ use crate::items::Item;
 use crate::net::wire::{Reader, Wire, fields, tagged};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::ecu::{CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
+use crate::physics::engine::ecu::{
+    CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS, Injection,
+};
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Header, Parts};
 use crate::physics::engine::table::Table;
@@ -115,17 +117,17 @@ impl Wire for CarSpec {
                     .all(|click| within(*click, &build.click_range(axle)))
         }) && within(build.caster, &build.caster_range())
             && within(build.brake_balance.unwrap_or(0.0), &BRAKE_BALANCES);
-        // A locked ECU runs its own maps; any other a tune for the engine's cylinders. An
-        // engine that can't run keeps whatever tune it had (`fitting::Bench::finish`).
+        // A tune is for the engine's cylinders, or it's a factory ECU's own, which runs on
+        // whatever engine until it's flashed. An engine that can't run keeps whatever tune it had
+        // (`fitting::Bench::finish`).
         let def = parts.ecu_def();
         let cylinders = parts.hardware().cylinders;
         let tune = !parts.runs()
             || ecu.model == def.model
                 && cylinders <= def.model.cylinders
-                && match &def.tune {
-                    Some(tune) if def.model.locked => ecu == *tune,
-                    _ => ecu.cylinders == cylinders,
-                };
+                && (ecu.cylinders == cylinders
+                    || def.model.flashed
+                        && (def.tune.as_ref()).is_some_and(|tune| ecu.cylinders == tune.cylinders));
         let parts_fine = within(parts.intake_timing, &(-10.0..=10.0))
             && within(parts.exhaust_timing, &(-10.0..=10.0))
             && within(parts.boost, &(0.3..=1.5));
@@ -212,13 +214,25 @@ fields!(EcuModel {
     switching,
     phasers,
     wideband,
-    locked,
+    flashed,
     carburettor,
     knock,
     egt,
+    pressure,
+    revs,
+    logging,
+    injection,
+    flex,
+    launch,
+    flat_shift,
 } check |model| {
     let most = crate::physics::engine::damage::MAX_CYLINDERS as u32;
     (1..=most).contains(&model.cylinders)
+});
+tagged!(Injection {
+    0 => Port,
+    1 => Direct,
+    2 => Both,
 });
 
 fields!(Ecu {

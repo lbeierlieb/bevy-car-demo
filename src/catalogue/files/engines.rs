@@ -21,7 +21,7 @@ use crate::catalogue::items::{
 };
 use crate::items::{Size, pistons_for};
 use crate::physics::engine::damage::MAX_CYLINDERS;
-use crate::physics::engine::ecu::EcuModel;
+use crate::physics::engine::ecu::{EcuModel, Injection};
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::hardware::{
     CamDrive, CamProfile, Compressor, Diverter, Injectors as Set, Made, Turbine, Turbo as Fitted,
@@ -994,9 +994,9 @@ one_form!(Fans, |made| unless(
     "fans are 50 to 1000 mm wide, draw some air, and switch off no hotter than they switch on"
 ));
 
-/// An ECU: what it can do (`ecu::EcuModel`). A factory one (`tuned_for`: the engine's code) is
-/// locked on the tune worked out from its engine's maps as the server starts; the others are
-/// tuned by their owners.
+/// An ECU: what it can do (`ecu::EcuModel`, which says more of each feature). A factory one
+/// (`tuned_for`: the engine's code) comes with the tune worked out from its engine's maps as the
+/// server starts, and only a dyno flashes it with another; the others are tuned by their owners.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ecu {
@@ -1022,6 +1022,28 @@ pub struct Ecu {
     /// It's a carburettor and distributor, set by its jets and advance.
     #[serde(default)]
     pub carburettor: bool,
+    /// The manifold pressure (bar absolute) and the revs (rpm) its maps reach.
+    pub pressure: f64,
+    #[serde(default = "usual_revs")]
+    pub revs: u32,
+    /// Records logs.
+    #[serde(default)]
+    pub logging: bool,
+    /// The injectors it drives (`Port`, `Direct` or `Both`).
+    #[serde(default)]
+    pub injection: Injection,
+    /// Reads a flex fuel sensor; has launch control; cuts the ignition for a shift with the
+    /// throttle open.
+    #[serde(default)]
+    pub flex: bool,
+    #[serde(default)]
+    pub launch: bool,
+    #[serde(default)]
+    pub flat_shift: bool,
+}
+
+fn usual_revs() -> u32 {
+    9000
 }
 
 impl Ecu {
@@ -1031,17 +1053,28 @@ impl Ecu {
             switching: self.switching,
             phasers: self.phasers,
             wideband: self.wideband,
-            locked: self.tuned_for.is_some(),
+            flashed: self.tuned_for.is_some(),
             carburettor: self.carburettor,
             knock: self.knock,
             egt: self.egt,
+            pressure: (self.pressure * 100.0).round() as u32,
+            revs: self.revs,
+            logging: self.logging,
+            injection: self.injection,
+            flex: self.flex,
+            launch: self.launch,
+            flat_shift: self.flat_shift,
         }
     }
 }
 one_form!(Ecu, |ecu| unless(
     (1..=MAX_CYLINDERS as u32).contains(&ecu.cylinders),
     "an ECU fires a cylinder at least, and only so many"
-));
+)
+.or_else(|| unless(
+    (1.0..=5.0).contains(&ecu.pressure) && (3000..=15_000).contains(&ecu.revs),
+    "an ECU's maps reach 1 to 5 bar absolute and 3000 to 15000 rpm"
+)));
 
 /// Engine mounts, made for a chassis' front subframe (`interfaces`) on one side and an engine
 /// family on the other: they carry the engine.

@@ -239,9 +239,9 @@ impl MapKind {
         }
     }
 
-    /// The ECU has this map: the cam maps need cam control.
+    /// The ECU has this map: the cam maps are the phasers'.
     fn available(self, model: EcuModel) -> bool {
-        !matches!(self, Self::IntakeCam | Self::ExhaustCam) || model.cam_control()
+        !matches!(self, Self::IntakeCam | Self::ExhaustCam) || model.phasers
     }
 
     /// The map, on the second cam profile if `high`.
@@ -311,17 +311,33 @@ pub fn tuning(
         readings(ui, car);
     }
     let ecu = car.setup.engine.parts.ecu_def();
-    if ecu.model.locked {
-        let engine = ecu.factory.as_deref().unwrap_or("engine it was made for");
+    if ecu.model.flashed && panel.laptop {
         kit::note(
             ui,
             &format!(
-                "The {} is locked: it runs the factory's maps for the {engine}, whatever \
-                 engine it's on. A programmable ECU can be tuned.",
+                "The {} takes new maps only at a dyno, where they flash it. An ECU made to be \
+                 tuned can be, from the laptop, on the road.",
                 ecu.name
             ),
         );
         return;
+    }
+    if ecu.model.flashed {
+        let engine = ecu.factory.as_deref().unwrap_or("engine it was made for");
+        let own = ecu.tune.as_ref() == Some(&car.setup.engine.build.ecu);
+        let runs = match own {
+            true => format!("It runs the factory's maps for the {engine}."),
+            false => "It's flashed with maps of your own.".to_string(),
+        };
+        kit::note(
+            ui,
+            &format!(
+                "{runs} Here the {} is flashed with what you change, up to {:.1} bar and {} rpm.",
+                ecu.name,
+                ecu.model.pressure as f32 / 100.0,
+                ecu.model.revs
+            ),
+        );
     }
     // Each part in an id scope of its own (`kit::scoped`): a row that comes and goes in one (a
     // warning, a status) doesn't shift the ids of the widgets after it.
@@ -452,12 +468,10 @@ pub fn lambda_sensor(car: &Car) -> String {
 }
 
 /// The injectors page: what the pump gives of its most, what's fitted, what the ECU thinks is, the pulse and duty now;
-/// on a programmable ECU, telling it the injectors' flow and dead time (what's on their
-/// box).
+/// telling it the injectors' flow and dead time (what's on their box).
 pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
     use crate::physics::engine::hardware::duty;
     use crate::physics::engine::parts::injectors_label;
-    let def = car.setup.engine.parts.ecu_def().clone();
     let (rpm, actuators) = (car.drivetrain.rpm, car.drivetrain.engine.actuators);
     let build = &mut car.setup.engine.build;
     let fed = car.drivetrain.engine.fed(build, rpm);
@@ -482,8 +496,8 @@ pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
     if build.hardware.carburettor.is_some() {
         kit::note(
             ui,
-            "The carburettor feeds this engine: injectors do nothing until a programmable \
-             ECU is fitted in its place.",
+            "The carburettor feeds this engine: injectors do nothing until an ECU is fitted in \
+             its place.",
         );
         return;
     }
@@ -499,23 +513,10 @@ pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
     } else {
         kit::info(ui, "Now", &reading);
     }
-    if def.model.locked {
-        let engine = def.factory.as_deref().unwrap_or("engine it was made for");
-        kit::note(
-            ui,
-            &format!(
-                "The {} is locked: it always thinks the {engine}'s factory injectors are \
-                 fitted. Bigger ones run it rich (the closed loop takes off up to its trim \
-                 at part throttle); a programmable ECU can be told of them.",
-                def.name
-            ),
-        );
-        return;
-    }
     injector_figures(ui, build);
 }
 
-/// The injectors on the ECU's tuning page (a programmable ECU on an injected engine):
+/// The injectors on the ECU's tuning page (an injected engine):
 /// what's fitted, what the ECU is told, and telling it. A swap of injectors puts the
 /// whole fuel map off until the ECU knows of them.
 fn ecu_injectors(ui: &mut egui::Ui, car: &mut Car) {
@@ -542,7 +543,7 @@ fn told_otherwise(told: &Injectors, fitted: &Injectors) -> bool {
     (told.flow - fitted.flow).abs() > 0.5 || (told.dead - fitted.dead).abs() > 0.005e-3
 }
 
-/// Telling a programmable ECU the injectors' flow and dead time, with a warning and a
+/// Telling the ECU the injectors' flow and dead time, with a warning and a
 /// shortcut while it's told other figures than the fitted injectors' (under the sliders:
 /// coming and going, it doesn't move their ids).
 fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::EngineBuild) {
@@ -586,7 +587,7 @@ fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::Engin
 }
 
 /// The knock sensor and knock control: whether there's a sensor and an ECU that listens,
-/// what it does now; on a programmable ECU, its settings.
+/// what it does now, its settings.
 pub fn knock(ui: &mut egui::Ui, car: &mut Car) {
     use crate::physics::engine::ecu::KnockControl;
     let def = car.setup.engine.parts.ecu_def().clone();
@@ -623,21 +624,6 @@ pub fn knock(ui: &mut egui::Ui, car: &mut Car) {
         &format!("{heard}, spark pulled back {:.1}°", actuators.retard),
     );
     let knock = &mut build.ecu.knock;
-    if def.model.locked {
-        kit::note(
-            ui,
-            &format!(
-                "The {} runs the factory's knock control: {:.0}° back at once when it hears \
-                 knock, again while it goes on, at most {:.0}°, given back {:.1}° every half \
-                 second once it's quiet.",
-                def.name,
-                knock.step,
-                knock.most,
-                knock.recovery / 2.0
-            ),
-        );
-        return;
-    }
     kit::toggle(ui, "Knock control", &mut knock.on);
     let range = |r: std::ops::RangeInclusive<f32>| *r.start()..=*r.end();
     kit::slider(
@@ -681,7 +667,7 @@ pub fn knock(ui: &mut egui::Ui, car: &mut Car) {
 }
 
 /// The EGT probe and the ECU's EGT protection: what it reads, whether the ECU guards the
-/// turbine and what it does now; on a programmable ECU, its settings.
+/// turbine and what it does now, its settings.
 pub fn egt(ui: &mut egui::Ui, car: &mut Car) {
     use crate::physics::engine::ecu::EgtProtection;
     let def = car.setup.engine.parts.ecu_def().clone();
@@ -723,18 +709,6 @@ pub fn egt(ui: &mut egui::Ui, car: &mut Car) {
     };
     kit::info(ui, "Now", &now);
     let egt = &mut build.ecu.egt;
-    if def.model.locked {
-        kit::note(
-            ui,
-            &format!(
-                "The {} guards the turbine from {:.0} °C: it richens the mixture, then opens \
-                 the wastegate early, and lights the EGT lamp while it does.",
-                def.name,
-                egt.limit - 273.15
-            ),
-        );
-        return;
-    }
     kit::toggle(ui, "EGT protection", &mut egt.on);
     let range = EgtProtection::LIMITS;
     let mut limit = egt.limit - 273.15;
@@ -755,6 +729,7 @@ pub fn egt(ui: &mut egui::Ui, car: &mut Car) {
 
 /// Rev limiter, idle speed, and going back to the factory tune.
 fn settings(ui: &mut egui::Ui, car: &mut Car) {
+    let factory = car.setup.engine.parts.ecu_def().tune.clone();
     let build = &mut car.setup.engine.build;
     let ecu = &mut build.ecu;
     kit::section(ui, "Limits and idle");
@@ -762,7 +737,7 @@ fn settings(ui: &mut egui::Ui, car: &mut Car) {
         ui,
         "Rev limit",
         &mut ecu.rev_limit,
-        3000.0..=9500.0,
+        3000.0..=ecu.model.revs as f32,
         50.0,
         |v| format!("{v:.0} rpm"),
     );
@@ -794,13 +769,14 @@ fn settings(ui: &mut egui::Ui, car: &mut Car) {
         |v| format!("±{v:.0} %"),
     );
     ecu.trim_limit = trim / 100.0;
-    if ecu.model.cam_control() {
+    if ecu.model.switching {
+        let revs = ecu.model.revs as f32;
         let cams = &mut ecu.cams;
         kit::slider(
             ui,
             "Second cam profile above",
             &mut cams.switch_rpm,
-            1000.0..=9500.0,
+            1000.0..=revs,
             50.0,
             |v| format!("{v:.0} rpm"),
         );
@@ -814,8 +790,13 @@ fn settings(ui: &mut egui::Ui, car: &mut Car) {
             "Only for switching cams: with fixed cams there is no second profile.",
         );
     }
-    if kit::button(ui, "Factory tune (for 95 octane)").clicked() {
+    if kit::button(ui, "Maps worked out for this engine (95 octane)").clicked() {
         *ecu = Ecu::calibrated(&build.hardware, &build.maps, 95.0, ecu.model);
+    }
+    if let Some(factory) = factory
+        && kit::button(ui, "Back to the factory's own maps").clicked()
+    {
+        *ecu = factory;
     }
 }
 

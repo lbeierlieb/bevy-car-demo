@@ -885,6 +885,10 @@ pub struct Bench<'a> {
     uncooled: Option<String>,
     pub car: Item,
     pub ecu: Ecu,
+    /// The ECU that was in the car (its definition's place), whose tune `ecu` is, and whether
+    /// a tune was put on at this dyno.
+    had: Option<usize>,
+    tuned: bool,
     pub cargo: Vec<Item>,
     /// What the shop holds for the player.
     pub held: Vec<Item>,
@@ -928,6 +932,8 @@ impl<'a> Bench<'a> {
             uncooled: crate::items::cooling_misfit(catalogue, &spec.car),
             car: spec.car.clone(),
             ecu: spec.ecu.clone(),
+            had: (spec.car.fitted(catalogue, Kind::Ecu).next()).map(|ecu| ecu.def),
+            tuned: false,
             cargo: spec.cargo.clone(),
             held: held.to_vec(),
             off: Vec::new(),
@@ -1038,13 +1044,21 @@ impl<'a> Bench<'a> {
                     return Err("Tunes are loaded at a dyno".into());
                 }
                 let fitted = self.car.fitted(catalogue, Kind::Ecu).next();
-                if let Some(Does::Ecu(e)) = fitted.map(|ecu| &ecu.def(catalogue).does)
-                    && let Some(def) = catalogue.ecus.get(*e)
-                    && def.model.locked
-                {
-                    return Err(format!("The {} is locked to its own maps", def.name));
+                let Some(Does::Ecu(e)) = fitted.map(|ecu| &ecu.def(catalogue).does) else {
+                    return Err("There's no ECU to put a tune on".into());
+                };
+                let def = catalogue.ecus.get(*e).ok_or("No such ECU")?;
+                if def.model.carburettor {
+                    return Err(format!(
+                        "The {} has jets and an advance to set, no maps",
+                        def.name
+                    ));
                 }
-                self.ecu = (**ecu).clone();
+                let mut ecu = (**ecu).clone();
+                ecu.model = def.model;
+                ecu.fine()?;
+                self.ecu = ecu;
+                self.tuned = true;
             }
             Work::MakeWheel(supply) => {
                 if !kind.does(Job::Wheels) || !matches!(supply, Supply::Wheel(..)) {
@@ -1439,22 +1453,26 @@ impl<'a> Bench<'a> {
         {
             return Err(why);
         }
+        // Another ECU of a factory's comes with that one's maps; the one that was there keeps
+        // what it was flashed with.
+        let there = self.car.fitted(catalogue, Kind::Ecu).next();
+        if let Some(there) = there.filter(|ecu| !self.tuned && self.had != Some(ecu.def))
+            && let Does::Ecu(e) = there.def(catalogue).does
+            && let Some(tune) = &catalogue.ecus[e].tune
+        {
+            self.ecu = tune.clone();
+        }
         // The tune goes with the ECU of an engine that runs; one that doesn't keeps the
         // tune it had (an ECU that can't fire all its cylinders, no ECU at all, or no
         // injectors for an injected one leave it dead or unable to start).
         if parts.runs() {
             let ecu = parts.ecu_def();
             let cylinders = parts.hardware().cylinders;
-            match &ecu.tune {
-                // A locked ECU runs its own maps.
-                Some(tune) if ecu.model.locked => self.ecu = tune.clone(),
-                // Another ECU runs the same tune as far as it goes.
-                _ => {
-                    self.ecu.model = ecu.model;
-                    if self.ecu.cylinders != cylinders {
-                        return Err("The tune is for another number of cylinders".into());
-                    }
-                }
+            // (A programmable ECU runs the tune that was there as far as it goes; a factory's
+            // its own on whatever engine, until it's flashed.)
+            self.ecu.model = ecu.model;
+            if self.ecu.cylinders != cylinders && (self.tuned || !ecu.model.flashed) {
+                return Err("The tune is for another number of cylinders".into());
             }
         }
         let mut thrown = Vec::new();
@@ -2722,11 +2740,11 @@ mod tests {
         assert_eq!(done.spec.build.gearbox().id, "gearbox.5-speed-transverse");
     }
 
-    /// A stock ECU is locked to its factory's maps, on whatever engine; a programmable one
-    /// takes a tune; neither fires more cylinders than it's made for (the engine is dead
-    /// with it, the tune kept).
+    /// A stock ECU runs its factory's maps on whatever engine until a dyno flashes it; a
+    /// programmable one takes over the tune that was there; neither fires more cylinders than
+    /// it's made for (the engine is dead with it, the tune kept).
     #[test]
-    fn stock_ecus_are_locked_and_ecus_fire_their_cylinders() {
+    fn stock_ecus_are_flashed_and_ecus_fire_their_cylinders() {
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
         let before = spec_in(&catalogue, 0);
@@ -2736,9 +2754,20 @@ mod tests {
         let mut tuned = before.ecu.clone();
         tuned.rev_limit -= 500.0;
         let tune = Work::Tune(Box::new(tuned.clone()));
-        let err = run(&catalogue, &dyno, &before, std::slice::from_ref(&tune)).unwrap_err();
-        assert!(err.contains("locked"), "{err}");
         let workshop = shop(ShopKind::named("car"), &["*"]);
+        // Only at a dyno; it keeps its maps while other works are done on the car.
+        let err = run(&catalogue, &workshop, &before, std::slice::from_ref(&tune)).unwrap_err();
+        assert!(err.contains("dyno"), "{err}");
+        let flashed = run(&catalogue, &dyno, &before, std::slice::from_ref(&tune))
+            .unwrap()
+            .spec;
+        assert_eq!(flashed.ecu, tuned);
+        assert!(flashed.ecu.model.flashed);
+        let later = run(&catalogue, &workshop, &flashed, &[]).unwrap().spec;
+        assert_eq!(later.ecu, tuned);
+        let (bytes, shared) = (crate::net::wire::encode(&flashed), Some(&catalogue));
+        let sent = crate::net::wire::decode_with::<CarSpec>(&bytes, shared);
+        assert_eq!(sent.as_ref(), Some(&flashed));
         let fit = |id: &str| Work::Fit {
             slots: vec![ecu_slot.clone()],
             supply: new(&catalogue, id),
@@ -2774,7 +2803,7 @@ mod tests {
             .unwrap()
             .spec;
         assert!(triple.parts.runs() && triple.ecu.cylinders == 3);
-        assert!(!triple.ecu.model.locked);
+        assert!(!triple.ecu.model.flashed);
         let short = run(&catalogue, &workshop, &before, &[fit("ecu.t15")])
             .unwrap()
             .spec;
@@ -2810,6 +2839,46 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// What a game sends to flash is held to what the ECU's maps reach and to what engines
+    /// run on, for an engine of the cylinders it has; a carburettor has no maps.
+    #[test]
+    fn a_flash_is_held_to_the_ecus_limits() {
+        use crate::physics::engine::table::Table;
+        let catalogue = crate::catalogue::with_every_variant();
+        let before = spec_in(&catalogue, 0);
+        let dyno = shop(ShopKind::Dyno, &[]);
+        let refused = |change: &dyn Fn(&mut Ecu)| {
+            let mut ecu = before.ecu.clone();
+            change(&mut ecu);
+            run(&catalogue, &dyno, &before, &[Work::Tune(Box::new(ecu))]).unwrap_err()
+        };
+        // Maps up to 3 bar absolute on an ECU whose maps reach 1.1, and too fine ones.
+        let axes = |rows: usize, top: f32| {
+            let axis = |most: f32| (0..rows).map(|i| most * i as f32 / rows as f32).collect();
+            vec![axis(9000.0), axis(top)]
+        };
+        let why = refused(&|ecu| ecu.spark = Table::bake(axes(20, 300e3), |_| 10.0));
+        assert!(why.contains("110 kPa"), "{why}");
+        let why = refused(&|ecu| ecu.ve = Table::bake(axes(60, 100e3), |_| 0.8));
+        assert!(why.contains("40 by 40"), "{why}");
+        let why = refused(&|ecu| ecu.lambda.set_cell(&[2, 2], 40.0));
+        assert!(why.contains("no engine"), "{why}");
+        refused(&|ecu| ecu.rev_limit = 9900.0);
+        refused(&|ecu| ecu.limiter_fuel = f32::NAN);
+        refused(&|ecu| ecu.intake.plenum_volume = 0.0);
+        let why = refused(&|ecu| ecu.cylinders = 3);
+        assert!(why.contains("cylinders"), "{why}");
+        // The features are the box's, whatever the tune says.
+        let mut ecu = before.ecu.clone();
+        ecu.model = crate::physics::engine::ecu::EcuModel::PROGRAMMABLE;
+        let done = run(&catalogue, &dyno, &before, &[Work::Tune(Box::new(ecu))]).unwrap();
+        assert_eq!(done.spec.ecu.model, before.ecu.model);
+        let corwin = CarSpec::of(&CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap());
+        let tune = Work::Tune(Box::new(corwin.ecu.clone()));
+        let why = run(&catalogue, &dyno, &corwin, &[tune]).unwrap_err();
+        assert!(why.contains("jets"), "{why}");
     }
 
     /// The sixties V8's carburettor gives way to the fuel injection conversion; without

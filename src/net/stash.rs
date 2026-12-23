@@ -764,8 +764,14 @@ fn laptop_refuses(
         return Some("There's no laptop in the car".into());
     }
     let model = spec.parts.ecu_def();
-    if model.model.locked || model.model.carburettor {
+    if model.model.carburettor {
         return Some(format!("The {} can't be tuned", model.name));
+    }
+    if model.model.flashed {
+        return Some(format!(
+            "The {} is only flashed at a dyno: from a laptop it can't be tuned",
+            model.name
+        ));
     }
     let fitted = &spec.ecu;
     if ecu.model != fitted.model
@@ -773,6 +779,9 @@ fn laptop_refuses(
         || ecu.displacement != fitted.displacement
     {
         return Some("That tune isn't for the car's ECU and engine".into());
+    }
+    if let Err(why) = ecu.fine() {
+        return Some(why);
     }
     if now - peer.retuned < RETUNE_GAP {
         return Some("Too many tunes at once".into());

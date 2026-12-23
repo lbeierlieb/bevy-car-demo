@@ -69,7 +69,7 @@ pub fn whole_engine(catalogue: &Catalogue, code: &str) -> Option<usize> {
 /// `before` with the factory engine `code` swapped in at a car workshop selling everything
 /// (standing for the parts bought and brought): the family's engine mounts unless the car
 /// has them (then the car's gearbox stays where it bolts, `choices`' defaults), the engine,
-/// the gearbox of `route`, and the engine's own stock ECU (the car's is locked to the old
+/// the gearbox of `route`, and the engine's own stock ECU (the car's is tuned for the old
 /// engine). Route 0 is the gearbox the swap leaves, each further one another factory gearbox
 /// of the kind the slot takes (the shell's, else the engine's bellhousing) that bolts, in
 /// the catalogue's order. None past the last route; else the car, the gearbox's name and the

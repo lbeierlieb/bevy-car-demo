@@ -11,5 +11,6 @@ Ecu(
         tuned_for: "F47",
         cylinders: 8,
         carburettor: true,
+        pressure: 1.1, // bar absolute
     ),
 )
