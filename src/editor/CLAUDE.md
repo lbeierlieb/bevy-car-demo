@@ -154,8 +154,9 @@ wide (they want a `width` tag).
 **Buildings' real shapes** (`tools/bake/src/lod2.rs`, `tools/bake/src/shapes.rs`, their
 headers have the rules; drawn by `src/buildings/shaped.rs`; details in the reference,
 "The survey's buildings"). User's decisions: OSM is in charge of what exists and what it
-is (kind, colours, levels); the survey's LoD2 only gives the shape; an OSM building
-without one keeps the fitted box, a survey building without an OSM one is left out.
+is (kind, colours, levels) where it says so; the survey's LoD2 gives the shape, and the
+kind where OSM says none ("What each building is"); an OSM building without one keeps
+the fitted box, a survey building without an OSM one is left out.
 Plots, gardens, things, lanterns and trees keep the OSM outlines.
 - **The boil-down** (`lod2.rs`): per 2 km tile once, into
   `tools/bake/cache/lod2_<e>_<n>.bin` (kept while `VERSION` is the same). Every
@@ -190,6 +191,27 @@ in the obstacle grid.
   off the ground level (`fences::layered`) near any way mapped as a bridge or tunnel.
   No hand deletions in the map file are needed.
 
+**What each building is** (`tools/bake/src/purpose.rs`, its header has the rules; kinds are
+`houses`' numbers, the game's `BuildingKind`): the map's tags where they tell something,
+else the survey's purpose (`lod2::Purpose`), part by part: a home's barn, garage or carport
+under one outline is a part of its own kind.
+- The survey's "business" is one code for barns, workshops, sheds, shops and inns:
+  `business` tells them apart by size, eave, pitch, industrial land, an address, and
+  whether a home stands beside it outside an old core (a small one is its garage).
+- The plots see a building through `houses::for_plots`: the survey's barns and halls are
+  `OUTLYING` (no plot of their own, with the nearest house's; `plots::FARM_BARNS` of them
+  make it a farm), small ones untold as before. Look at both when adding a kind.
+- **Gates** (`purpose::gates`): each barn's, hall's and garage's wall for its gate, chosen
+  once plots, drives and fences are known (room before it, its drive, hard ground in the
+  photo, its home, the road), written as `ShapePart::way`; none where no wall will do.
+  Things keep off the ground before it.
+
+**Roofs' tones** (`tools/bake/src/roofs.rs`, its header has the method): what the aerial
+photo shows of every roof, sorted into `format::looks`' few tones, which the game draws in
+its own colours (`RoofTone`): never the photo's colour itself. The flights differ in haze
+and white balance, so a colour only means something against the tile's darkest shadows and
+the roads near. An unsure roof takes its building's or its neighbours' (`settle`).
+
 **Plots** (`tools/bake/src/plots.rs`, its header has the rules; after the mapped
 barriers are settled): every house with a road for cars near gets a plot, as German
 village parcels lie (user's decisions): a strip at right angles to its street, side
@@ -219,7 +241,7 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   (the front fences too); a side or rear border whose ends meet nothing is dropped.
   `no_two_fences_run_alongside_each_other` checks Gerach (the bake's fences carry
   `Fence::generated`: the map's own walls and guard rails stand in pairs).
-- Small untagged buildings (`OUTBUILDING_AREA`), garages and sheds near a house are its
+- Small untold buildings (`OUTBUILDING_AREA`), garages, sheds and barns near a house are its
   outbuildings: no plot of their own. Plain buildings (shops, schools, industry) and
   churches get none; a house over `BIG_HOUSE` one without a drive (decided by Claude, to
   confirm).

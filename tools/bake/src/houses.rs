@@ -12,7 +12,7 @@ use crate::roads::Road;
 pub fn kind(tags: &crate::Tags) -> u8 {
     let tag = |k: &str| tags.get(k).map(String::as_str);
     if tag("amenity") == Some("place_of_worship") {
-        return 4;
+        return CHURCH;
     }
     if tag("building") == Some("transformer_tower") {
         return TRANSFORMER_TOWER;
@@ -21,17 +21,35 @@ pub fn kind(tags: &crate::Tags) -> u8 {
         return STATION;
     }
     match tag("building").unwrap_or("yes") {
-        "garage" | "garages" | "carport" => 1,
-        "barn" | "farm_auxiliary" | "stable" | "cowshed" | "sty" | "silo" | "hangar" => 2,
-        "shed" | "hut" | "kiosk" | "roof" | "greenhouse" | "allotment_house" => 3,
-        "church" | "chapel" | "cathedral" | "shrine" => 4,
-        "school" | "commercial" | "industrial" | "retail" | "warehouse" | "office" | "public"
-        | "hospital" | "kindergarten" | "civic" | "government" | "university" | "college"
-        | "supermarket" | "manufacture" | "service" | "sports_hall" | "fire_station"
-        | "train_station" | "hotel" | "transportation" => 5,
-        _ => 0,
+        "garage" | "garages" => GARAGE,
+        "carport" | "roof" => CARPORT,
+        "barn" | "farm_auxiliary" | "stable" | "cowshed" | "sty" | "silo" | "hangar" => BARN,
+        "shed" | "hut" | "kiosk" | "greenhouse" | "allotment_house" => SHED,
+        "church" | "chapel" | "cathedral" | "shrine" => CHURCH,
+        "industrial" | "warehouse" | "manufacture" => HALL,
+        "school" | "commercial" | "retail" | "office" | "public" | "hospital" | "kindergarten"
+        | "civic" | "government" | "university" | "college" | "supermarket" | "service"
+        | "sports_hall" | "fire_station" | "train_station" | "hotel" | "transportation" => PLAIN,
+        _ => HOUSE,
     }
 }
+
+/// What the tags say a building is, if they say anything but that it's one (then the
+/// survey tells, `purpose.rs`).
+pub fn tagged(tags: &crate::Tags) -> Option<u8> {
+    let kind = kind(tags);
+    let told = tags.get("building").is_some_and(|b| b != "yes");
+    (kind != HOUSE || told).then_some(kind)
+}
+
+/// The kinds.
+pub const HOUSE: u8 = 0;
+pub const GARAGE: u8 = 1;
+pub const BARN: u8 = 2;
+pub const SHED: u8 = 3;
+pub const CHURCH: u8 = 4;
+/// Shops, schools, offices.
+pub const PLAIN: u8 = 5;
 
 /// An old transformer tower ("Turmstation"), and a transformer station's or substation's
 /// small building: no windows, a steel door (the plots take them as untagged buildings,
@@ -39,19 +57,37 @@ pub fn kind(tags: &crate::Tags) -> u8 {
 pub const TRANSFORMER_TOWER: u8 = 6;
 pub const STATION: u8 = 7;
 
-/// The kind the plots and gardens see a building as: the power's buildings as untagged
-/// ones, as before they had kinds of their own.
-pub fn for_plots(kind: u8) -> u8 {
-    if matches!(kind, TRANSFORMER_TOWER | STATION) {
-        0
-    } else {
-        kind
+/// A works' or farm's hall; a roof on posts.
+pub const HALL: u8 = 8;
+pub const CARPORT: u8 = 9;
+pub const KINDS: usize = 10;
+
+/// For the plots and gardens alone: a barn or hall the survey tells of (a tagged one is a
+/// `BARN`): with its home's plot, a farm's if there's enough of them (`plots::FARM_BARNS`).
+pub const OUTLYING: u8 = 100;
+
+/// An untagged building this small (m²) is an outbuilding, whatever it's for.
+const SMALL: f64 = 45.0;
+
+/// The kind the plots and gardens see a building as: `tag` as its tags say, `kind` as the
+/// survey tells too, `area` (m²). Small sheds stay untold (0: one by a drive becomes its
+/// garage), as do the power's buildings; a carport is a garage.
+pub fn for_plots(tag: Option<u8>, kind: u8, area: f64) -> u8 {
+    match (tag, kind) {
+        (_, TRANSFORMER_TOWER | STATION) => HOUSE,
+        (_, CARPORT) => GARAGE,
+        (Some(_), HALL) => PLAIN,
+        (Some(kind), _) => kind,
+        (None, BARN | HALL | SHED) if area < SMALL => HOUSE,
+        (None, BARN | HALL) => OUTLYING,
+        (None, kind) => kind,
     }
 }
 
-/// Whether a kind is a farm building (a plot with one gets a yard, no front garden).
+/// Whether a kind is a farm building by its tags (a plot near one gets a yard, no front
+/// garden).
 pub fn farm(kind: u8) -> bool {
-    kind == 2
+    kind == BARN
 }
 
 /// `roof:shape` as the game numbers them (`buildings::RoofShape::from_byte`; 0 untagged or

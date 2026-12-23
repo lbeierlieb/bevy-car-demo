@@ -42,8 +42,10 @@ mod photo;
 mod plots;
 mod power;
 mod profile;
+mod purpose;
 mod rails;
 mod roads;
+mod roofs;
 mod shapes;
 mod sidewalks;
 mod smooth;
@@ -545,8 +547,10 @@ struct Building {
     points: Vec<Point>,
     /// A piece of a split outline: the game gives it a flat roof.
     piece: bool,
-    /// What it is (`houses::kind`), its tagged roof shape and colours (sRGB).
+    /// What it is as its tags say (`houses::kind`; `tagged`: they do; `purpose.rs` has the
+    /// last word); its tagged roof shape and colours (sRGB).
     kind: u8,
+    tagged: Option<u8>,
     roof: u8,
     roof_colour: Option<[u8; 3]>,
     wall_colour: Option<[u8; 3]>,
@@ -554,7 +558,148 @@ struct Building {
     garden: bool,
 }
 
-/// A building's id as the game hashes it: a way's, or a relation's with bit 62 set.
+/// Per building, what the survey says its biggest building with its middle in the outline is
+/// for. `origin`: UTM of the local metres' origin.
+fn under_outlines(
+    survey: &[lod2::Lod2],
+    buildings: &[Building],
+    origin: Point,
+) -> Vec<Option<lod2::Purpose>> {
+    let cell = |p: Point| ((p.0 / 32.0).floor() as i64, (p.1 / 32.0).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<(Point, f64, lod2::Purpose)>> = HashMap::new();
+    for b in survey {
+        let Some(ring) = b.grounds.iter().filter_map(|g| g.rings.first()).next() else {
+            continue;
+        };
+        let ring: Vec<Point> = (ring.iter())
+            .map(|p| (p[0] - origin.0, origin.1 - p[1]))
+            .collect();
+        let n = ring.len().max(1) as f64;
+        let c = ring
+            .iter()
+            .fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n));
+        let found = (c, shapes::area(&ring), b.purpose);
+        grid.entry(cell(c)).or_default().push(found);
+    }
+    (buildings.iter())
+        .map(|b| {
+            let (lo, hi) = shapes::bounds(&b.points);
+            let (a, z) = (cell(lo), cell(hi));
+            (a.0..=z.0)
+                .flat_map(|x| (a.1..=z.1).map(move |y| (x, y)))
+                .flat_map(|c| grid.get(&c).into_iter().flatten())
+                .filter(|(c, ..)| shapes::inside_ring(&b.points, *c))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|&(_, _, purpose)| purpose)
+        })
+        .collect()
+}
+
+/// Every roof's tone (`roofs.rs`): sets the parts', gives the buildings' (their biggest
+/// part's; a fitted box's by its outline).
+fn roof_tones(
+    shapes: &mut [shapes::Shape],
+    owners: &[Vec<usize>],
+    (buildings, kinds): (&[Building], &[u8]),
+    roads: &[Road],
+    frame: &Frame,
+    seen: &surfaces::Seen,
+) -> Result<Vec<u8>, Error> {
+    let mut list: Vec<roofs::Roof> = Vec::new();
+    let mut told: Vec<roofs::Told> = Vec::new();
+    // Homes, farm buildings and halls, the small ones: roofs alike.
+    let sort = |kind: u8| match kind {
+        houses::BARN | houses::SHED => 1,
+        houses::HALL | houses::PLAIN => 2,
+        houses::GARAGE | houses::CARPORT => 3,
+        _ => 0,
+    };
+    let middle = |ring: &[Point]| {
+        let n = ring.len().max(1) as f64;
+        ring.iter()
+            .fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n))
+    };
+    let mut shaped = vec![false; buildings.len()];
+    for (shape, owners) in shapes.iter().zip(owners) {
+        for &b in &shape.covers {
+            shaped[b] = true;
+        }
+        for (part, &building) in shape.parts.iter().zip(owners) {
+            list.push(roofs::Roof {
+                faces: (part.faces.iter().filter(|f| f.roof))
+                    .map(|f| {
+                        (f.points.iter())
+                            .map(|p| [p[0], p[1], p[2] - part.ground])
+                            .collect()
+                    })
+                    .collect(),
+            });
+            told.push(roofs::Told {
+                at: middle(&part.footprint[0]),
+                building,
+                sort: sort(part.kind),
+                tone: None,
+            });
+        }
+    }
+    let parts = list.len();
+    // (A box's roof some 5 m up.)
+    let boxes: Vec<usize> = (0..buildings.len()).filter(|&b| !shaped[b]).collect();
+    for &b in &boxes {
+        let points = &buildings[b].points;
+        list.push(roofs::Roof {
+            faces: vec![points.iter().map(|p| [p.0, p.1, 5.0]).collect()],
+        });
+        told.push(roofs::Told {
+            at: middle(points),
+            building: b,
+            sort: sort(kinds[b]),
+            tone: None,
+        });
+    }
+    if !matches!(seen.blocks, (0, 0)) {
+        let samples: Vec<Point> = (roads.iter())
+            .filter(|r| r.kind == RoadKind::Asphalt && r.drivable() && !r.path && !r.bridge)
+            .flat_map(|r| r.points.iter().step_by(2).copied())
+            .collect();
+        let measured = roofs::tones(&list, &samples, (frame.east, frame.north), &|p| {
+            seen.lean(p)
+        })?;
+        for (t, tone) in told.iter_mut().zip(measured) {
+            t.tone = tone;
+        }
+    }
+    let unsure = told.iter().filter(|t| t.tone.is_none()).count();
+    let settled = roofs::settle(&told);
+    let mut of_tone = [0; format::looks::TONES];
+    for &t in &settled {
+        of_tone[usize::from(t)] += 1;
+    }
+    let mut of_kind = [0; houses::KINDS];
+    let mut tones = vec![format::looks::NO_TONE; buildings.len()];
+    let mut biggest = vec![0.0; buildings.len()];
+    let mut k = 0;
+    for (shape, owners) in shapes.iter_mut().zip(owners) {
+        for (part, &owner) in shape.parts.iter_mut().zip(owners) {
+            part.tone = settled[k];
+            of_kind[usize::from(part.kind)] += 1;
+            if part.area() > biggest[owner] {
+                biggest[owner] = part.area();
+                tones[owner] = part.tone;
+            }
+            k += 1;
+        }
+    }
+    for (&b, &tone) in boxes.iter().zip(&settled[parts..]) {
+        tones[b] = tone;
+        of_kind[usize::from(kinds[b])] += 1;
+    }
+    eprintln!(
+        "buildings and parts by kind (`houses`' numbers): {of_kind:?}; roofs by tone (untold, red, weathered, brown, grey, dark, metal): {of_tone:?}, {unsure} of them unsure, taken from beside"
+    );
+    Ok(tones)
+}
+
 /// The plots, their front gardens and the generated borders and front fences (one per
 /// shared edge, none standing alone), among the mapped `barriers`.
 fn plots_and_borders(
@@ -625,6 +770,7 @@ fn lines_after(
     yards.chain(fences).chain(drives).collect()
 }
 
+/// A building's id as the game hashes it: a way's, or a relation's with bit 62 set.
 fn building_id(source: Source) -> u64 {
     match source {
         Source::Way(id) => id as u64,
@@ -664,6 +810,7 @@ fn add_building(
             points,
             piece: count > 1,
             kind: houses::kind(tags),
+            tagged: houses::tagged(tags),
             roof: houses::roof_shape(tags),
             roof_colour: houses::colour(tags.get("roof:colour")),
             wall_colour: houses::colour(tags.get("building:colour")),
@@ -671,6 +818,12 @@ fn add_building(
         });
     }
     count
+}
+
+/// Whether an area is industry's or trade's land.
+fn works_land(tags: &Tags) -> bool {
+    (tags.get("landuse"))
+        .is_some_and(|l| matches!(l.as_str(), "industrial" | "commercial" | "retail"))
 }
 
 struct Area {
@@ -681,6 +834,8 @@ struct Area {
     orchard: bool,
     /// A farmyard (`landuse=farmyard`: the plots read its yard from the photo more readily).
     farmyard: bool,
+    /// Industry or trade (`purpose.rs`: no barns there).
+    works: bool,
     /// Closed rings (outer and inner alike; filled with the even-odd rule).
     rings: Vec<Vec<Point>>,
     /// It reaches into the box the map file was first imported for (`Osm::bounds`' first):
@@ -1419,6 +1574,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 id,
                 orchard: tags.get("landuse").is_some_and(|l| l == "orchard"),
                 farmyard: tags.get("landuse").is_some_and(|l| l == "farmyard"),
+                works: works_land(tags),
                 rings: vec![points],
                 first: in_first(refs) || members_in_first.contains(&id),
                 lot: lot.is_some(),
@@ -1590,6 +1746,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 id,
                 orchard: tags.get("landuse").is_some_and(|l| l == "orchard"),
                 farmyard: tags.get("landuse").is_some_and(|l| l == "farmyard"),
+                works: works_land(tags),
                 rings,
                 first: relation_in_first(relation),
                 lot: lot.is_some(),
@@ -1613,6 +1770,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             id,
             orchard: false,
             farmyard: false,
+            works: false,
             rings: vec![ring.clone()],
             first: false,
             lot: false,
@@ -1751,7 +1909,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
     // The survey's buildings (`lod2.rs`, boiled down once per tile and cached) give the
     // map's buildings their real shapes (`shapes.rs`); Bavaria's only.
-    let (mut shapes, unmatched, survey_houses) = if matches!(region, Region::Bavaria) {
+    let (mut shapes, unmatched, survey_houses, purposes) = if matches!(region, Region::Bavaria) {
         let survey = lod2::buildings(&lod2::tiles(&survey::reach(&chunks, &frame, 0.0)))?;
         let pieces: Vec<(u64, &[Point])> = (buildings.iter())
             .map(|b| (building_id(b.source), b.points.as_slice()))
@@ -1794,10 +1952,18 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     })
             })
             .collect();
-        (shapes, unmatched, survey_houses)
+        // What the survey has under every outline (its biggest building there), for those
+        // that get no shape.
+        let purposes = under_outlines(&survey, &buildings, (east, north));
+        (shapes, unmatched, survey_houses, purposes)
     } else {
         eprintln!("no 3D buildings for {region:?}: every house is its fitted box");
-        (Vec::new(), Vec::new(), Vec::new())
+        (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec![None; buildings.len()],
+        )
     };
     // The survey's trees, bushes and hedges (`canopy.rs`, boiled down once per tile and
     // cached; the map's houses masked), on the map's chunks, in local metres; Bavaria's
@@ -2269,16 +2435,42 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     } else {
         surfaces::Seen::none()
     };
+    // What every building and part of a shape is, and its roof's tone.
+    let outlines_told: Vec<purpose::Outline> = (buildings.iter().zip(&purposes))
+        .map(|(b, &survey)| purpose::Outline {
+            points: &b.points,
+            tag: b.tagged,
+            survey,
+        })
+        .collect();
+    let owners = purpose::owners(&shapes, &outlines_told);
+    let house_kinds = {
+        let works: Vec<&Vec<Vec<Point>>> =
+            areas.iter().filter(|a| a.works).map(|a| &a.rings).collect();
+        purpose::kinds(&mut shapes, &owners, &outlines_told, &cores, &|p| {
+            (works.iter())
+                .any(|rings| rings.iter().filter(|r| terrain::inside(r, p)).count() % 2 == 1)
+        })
+    };
+    drop(outlines_told);
+    let tones = roof_tones(
+        &mut shapes,
+        &owners,
+        (&buildings, &house_kinds),
+        &roads,
+        &frame,
+        &seen,
+    )?;
     // (`BAKE_SURFACES`' pictures: the fences by rule alone.)
     let mut lines_before: Vec<surfaces::Line> = Vec::new();
 
     // Plots, their borders and drives, and their front gardens (after the mapped barriers
     // are settled: they keep off them); lawns and farms' yards on the land use grid.
-    let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts))
-        .map(|(b, front)| gardens::House {
+    let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts).zip(&house_kinds))
+        .map(|((b, front), &kind)| gardens::House {
             id: building_id(b.source),
             outline: &b.points,
-            kind: houses::for_plots(b.kind),
+            kind: houses::for_plots(b.tagged, kind, shapes::area(&b.points)),
             may: b.garden && !b.piece,
             front: *front,
         })
@@ -2353,6 +2545,30 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .with_ground(&ground_at)
         .with_farmyards(&in_farmyard);
         let (plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);
+        // The outbuildings the drives lead to are garages; then every gate's wall.
+        for (shape, owners) in shapes.iter_mut().zip(&owners) {
+            for (part, owner) in shape.parts.iter_mut().zip(owners) {
+                if part.kind == houses::SHED && plots.garages.contains(owner) {
+                    part.kind = houses::GARAGE;
+                }
+            }
+        }
+        let before_gates = {
+            let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
+            let (before, without) = purpose::gates(
+                &mut shapes,
+                &owners,
+                &house_kinds,
+                &map,
+                &plots.drives,
+                &fences,
+            );
+            eprintln!(
+                "{} barns, halls and garages with a place for their gate, {without} with none",
+                before.len() / 2
+            );
+            before
+        };
         let all: Vec<plots::Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
         if std::env::var("BAKE_SURFACES").is_ok() {
             // (For the pictures: the same by rule alone.)
@@ -2600,7 +2816,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&survey.plants))
             .map(|p| gardens::Plant { ..*p })
             .collect();
-        let things = things::things(&map, &plots, &fences, &plants, &wayside.things);
+        let things = things::things(
+            &map,
+            &plots,
+            &fences,
+            &plants,
+            &wayside.things,
+            &before_gates,
+        );
         // The street lanterns, clear of all that.
         let placed: Vec<things::Thing> = (things.things.iter().chain(&wayside.things))
             .copied()
@@ -3273,7 +3496,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // the photo has nothing or the class isn't tinted,
     // then per chunk on the map (as the tint) whether it has a layer of the villages'
     // ground u8 (0 or 1; `surfaces.rs`, `format::village`) and if so its (chunk cells ·
-    // `SUB`)² cells, two a byte (the even x in the low nibble), rows along x.
+    // `SUB`)² cells, two a byte (the even x in the low nibble), rows along x,
+    // then per building its roof's tone u8 (`format::looks`, `roofs.rs`), and per shape per
+    // part its kind u8 (as the buildings'), its roof's tone u8, and the way its gate or
+    // garage doors face u8 (`format::looks::byte_of_way`; 0: none; `purpose.rs`).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -3304,7 +3530,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&47u32.to_le_bytes());
+    put(&48u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -3450,9 +3676,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&[building.piece as u8]);
         put(&building_id(building.source).to_le_bytes());
         let kind = if garages.contains(&k) {
-            1
+            houses::GARAGE
         } else {
-            building.kind
+            house_kinds[k]
         };
         put(&[kind, building.roof]);
         for colour in [building.roof_colour, building.wall_colour] {
@@ -3716,6 +3942,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
     put(&layer_bytes);
+    // What every roof and part looks like.
+    put(&tones);
+    for part in shapes.iter().flat_map(|s| &s.parts) {
+        let way = (part.way).map_or(0, |w| format::looks::byte_of_way(w.1.atan2(w.0)));
+        put(&[part.kind, part.tone, way]);
+    }
     eprintln!(
         "the villages' ground: {} layers, {} KiB raw, {} KiB deflated alone",
         village_layers.len(),

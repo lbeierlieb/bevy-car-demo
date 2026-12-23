@@ -30,7 +30,7 @@
 use std::collections::HashMap;
 
 use crate::Point;
-use crate::lod2::{Lod2, P3, Surface};
+use crate::lod2::{Lod2, P3, Purpose, Surface};
 
 /// Overlap is measured on a grid this fine (m; coarser for big footprints, `MOST_SAMPLES`).
 const STEP: f64 = 0.25;
@@ -61,6 +61,45 @@ pub struct Part {
     /// The survey's ground over the reference (m).
     pub ground: f64,
     pub faces: Vec<Face>,
+    /// What the survey says it's for, and whether it has an address of its own.
+    pub purpose: Purpose,
+    pub address: bool,
+    /// What it's drawn as (`houses`' kinds), its roof's tone (`roofs.rs`) and which way
+    /// its door or gate faces: set once all of them are known (`purpose.rs`).
+    pub kind: u8,
+    pub tone: u8,
+    pub way: Option<Point>,
+}
+
+impl Part {
+    /// Its footprint's area (m²).
+    pub fn area(&self) -> f64 {
+        area(&self.footprint[0])
+    }
+
+    /// Its roof faces' points: over the ground (m).
+    pub fn heights(&self) -> impl Iterator<Item = f64> + '_ {
+        (self.faces.iter().filter(|f| f.roof))
+            .flat_map(|f| &f.points)
+            .map(|p| p[2] - self.ground)
+    }
+
+    /// Its lowest eave over the ground (m).
+    pub fn eave(&self) -> f64 {
+        self.heights().fold(f64::MAX, f64::min).min(100.0)
+    }
+
+    /// Its roof's pitch (degrees): the mean over its faces by their area.
+    pub fn pitch(&self) -> f64 {
+        let (mut sum, mut all) = (0.0, 0.0);
+        for f in self.faces.iter().filter(|f| f.roof) {
+            let n = newell(&f.points);
+            let size = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+            sum += (n[2].abs() / size).acos().to_degrees() * size;
+            all += size;
+        }
+        sum / f64::max(all, 1e-9)
+    }
 }
 
 /// A building's real shape.
@@ -86,6 +125,8 @@ pub struct Counts {
 
 /// A survey building in local metres.
 struct Local {
+    purpose: Purpose,
+    address: bool,
     footprint: Vec<Vec<Point>>,
     ground: f64,
     walls: Vec<Surface>,
@@ -137,6 +178,8 @@ pub fn shapes(
                 hi = (hi.0.max(p.0), hi.1.max(p.1));
             }
             Some(Local {
+                purpose: b.purpose,
+                address: b.address,
                 footprint,
                 ground: b.ground(),
                 walls: b.walls.iter().map(to_local).collect(),
@@ -359,7 +402,7 @@ fn segment_distance(p: Point, a: Point, b: Point) -> f64 {
     dist(p, (a.0 + dx * t, a.1 + dz * t))
 }
 
-fn ring_distance(ring: &[Point], p: Point) -> f64 {
+pub fn ring_distance(ring: &[Point], p: Point) -> f64 {
     (0..ring.len())
         .map(|i| segment_distance(p, ring[i], ring[(i + 1) % ring.len()]))
         .fold(f64::MAX, f64::min)
@@ -377,6 +420,11 @@ fn part(b: &Local, ground: &dyn Fn(Point) -> f64) -> Part {
         footprint: b.footprint.clone(),
         ground: b.ground - reference,
         faces,
+        purpose: b.purpose,
+        address: b.address,
+        kind: 0,
+        tone: 0,
+        way: None,
     }
 }
 
@@ -592,7 +640,7 @@ fn earcut(ring: &[Point], idx: &[usize]) -> Option<Vec<[usize; 3]>> {
     (!out.is_empty()).then_some(out)
 }
 
-fn signed(ring: &[Point]) -> f64 {
+pub fn signed(ring: &[Point]) -> f64 {
     let n = ring.len();
     (0..n)
         .map(|i| ring[i].0 * ring[(i + 1) % n].1 - ring[(i + 1) % n].0 * ring[i].1)
@@ -600,7 +648,7 @@ fn signed(ring: &[Point]) -> f64 {
         / 2.0
 }
 
-fn area(ring: &[Point]) -> f64 {
+pub fn area(ring: &[Point]) -> f64 {
     signed(ring).abs()
 }
 
@@ -608,7 +656,7 @@ fn dist(a: Point, b: Point) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
-fn bounds(ring: &[Point]) -> (Point, Point) {
+pub fn bounds(ring: &[Point]) -> (Point, Point) {
     ring.iter().fold(
         ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
         |(lo, hi), p| {
@@ -620,7 +668,7 @@ fn bounds(ring: &[Point]) -> (Point, Point) {
     )
 }
 
-fn inside_ring(ring: &[Point], p: Point) -> bool {
+pub fn inside_ring(ring: &[Point], p: Point) -> bool {
     let n = ring.len();
     let mut odd = false;
     for i in 0..n {
@@ -706,6 +754,7 @@ mod tests {
                     [x0, 4.0, 109.0],
                 ]],
             }],
+            ..Default::default()
         };
         let survey = vec![
             house(2.0),

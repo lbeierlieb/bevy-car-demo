@@ -288,9 +288,15 @@ settled with the user.
   patches show the fine cells' straight edges (visuals skill, "Water").
 - Houses: ground-floor windows follow the highest corner, so on a slope they float on
   the low side (`buildings.rs`).
-- Houses: roofs and walls don't look wet in rain; flat roofs are one light tone; dormers'
-  and porches' small roofs don't hang over (`surface::SMALL`); a low neighbour against part
-  of an eave takes the whole one's overhang and gutter (`Neighbours::built` knows no height).
+- Houses: roofs and walls don't look wet in rain; dormers'
+  and porches' small roofs don't hang over (`surface::SMALL`).
+- Houses: an outline split into boxes (no survey shape) has flat roofs in its roof's
+  colour, and a church so split a tower on every piece (`House::tower`; Baunach's).
+- Buildings' purposes (`purpose.rs`): a barn made into a home the survey still has as a
+  business looks like a barn; an inn without an address of its own too; shops in the old
+  towns without a tag are homes.
+- Roofs' tones (`roofs.rs`): one tone a part, so a roof with a red and a grey side is one
+  of them; under trees or panels the neighbours decide.
 - Villages: sidewalks run round curbed corners without a crossing; a long path bridge is
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
@@ -407,7 +413,7 @@ Map, water, scenery:
   grass (only meadows looking ploughed are marked in the conflicts file); tracks across
   fields aren't a class (only the tint shows them); the crops' canopy isn't tinted
   (one colour per crop); conifers vs broadleaves and dead trees from the photo's crown
-  colour (`country::CONIFER_DROP`) not tried; roofs' colours from the photo not tried.
+  colour (`country::CONIFER_DROP`) not tried.
 - The only working wind turbine (OSM node 12660891537) stands about 1.5 km north of
   Gerach's chunks: none on the map until chunks are added there; a substation's yard
   (fence, transformers, gantries) is only tried in a bake test, none on Gerach's chunks

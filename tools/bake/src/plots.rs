@@ -14,12 +14,12 @@
 //!   wall, `TOUCHING`): no plot cuts a house.
 //! - A corner house (a road for cars beside it) gets only `CORNER_REAR` behind it; a
 //!   house farther than `DEEPEST` from its road a rectangle `FAR` round it, no drive.
-//! - Outbuildings: an untagged building under `OUTBUILDING_AREA`, a garage or a shed,
+//! - Outbuildings: an untold building under `OUTBUILDING_AREA`, a garage, shed or barn,
 //!   within `OUTBUILDING_REACH` of a house, belongs to the nearest one's plot and has
 //!   none of its own. Plain buildings (shops, schools, industry), churches and barns
 //!   have no plot; a house over `BIG_HOUSE` (a block of flats) has one, but no drive.
-//! - Farms (a farm building within `FARM_REACH`, or a farmyard the photo shows,
-//!   `farmyards`) have a plot for the cuts, but no borders and no drive: their gravel
+//! - Farms (a tagged farm building within `FARM_REACH`, `FARM_BARNS` m² of the survey's
+//!   barns, or a farmyard the photo shows, `farmyards`) have a plot for the cuts, but no borders and no drive: their gravel
 //!   yard (`gardens.rs`) is their drive.
 //!
 //! The aerial photo (`Map::ground`: `surfaces::Seen::class`, read before the plots)
@@ -86,6 +86,11 @@ const OUTBUILDING_REACH: f64 = 12.0;
 const BIG_HOUSE: f64 = 300.0;
 /// A farm building this near makes the plot a farm (m).
 pub const FARM_REACH: f64 = 25.0;
+/// Barns and halls the survey tells of (`houses::OUTLYING`) go to the nearest house's plot
+/// within `OUTBUILDING_REACH`, and count to it out to this far (m); this much of them (m²)
+/// makes it a farm: a barn behind a home is just that.
+const BARN_REACH: f64 = 25.0;
+pub const FARM_BARNS: f64 = 200.0;
 /// A border stands this far off a road's edge (m): the AI drivers' racing lines keep
 /// `KEEP_OFF` (1.8 m) from obstacles, and fences nearer took the room to pass...
 pub const OFF_ROAD: f64 = 1.8;
@@ -847,15 +852,21 @@ pub fn plots(map: &Map) -> Plots {
     // Outbuildings: to the nearest house with a plot within reach.
     let mut outbuildings: Vec<Vec<usize>> = vec![Vec::new(); seeds.len()];
     let mut owner: HashMap<usize, usize> = HashMap::new();
+    let mut barns = vec![0.0; seeds.len()];
     for o in 0..houses.len() {
-        let small =
-            matches!(houses[o].kind, 1 | 3) || (houses[o].kind == 0 && areas[o] < OUTBUILDING_AREA);
+        let barn = houses[o].kind == crate::houses::OUTLYING;
+        let small = barn
+            || matches!(houses[o].kind, 1 | 3)
+            || (houses[o].kind == 0 && areas[o] < OUTBUILDING_AREA);
         if !small || seed_of.contains_key(&o) {
             continue;
         }
         let mut best: Option<(f64, usize)> = None;
-        for dx in -2..=2 {
-            for dz in -2..=2 {
+        // (Houses are found by their outlines within 8 m of the points looked at.)
+        let reach = if barn { BARN_REACH } else { OUTBUILDING_REACH };
+        let span = if barn { 5 } else { 2 };
+        for dx in -span..=span {
+            for dz in -span..=span {
                 let p = (
                     centres[o].0 + dx as f64 * 8.0,
                     centres[o].1 + dz as f64 * 8.0,
@@ -868,13 +879,19 @@ pub fn plots(map: &Map) -> Plots {
                             (0..o.len()).map(move |i| to_segment(p, o[i], o[(i + 1) % o.len()]))
                         })
                         .fold(f64::MAX, f64::min);
-                    if gap <= OUTBUILDING_REACH && best.is_none_or(|(g, b)| (gap, k) < (g, b)) {
+                    if gap <= reach && best.is_none_or(|(g, b)| (gap, k) < (g, b)) {
                         best = Some((gap, k));
                     }
                 }
             }
         }
-        if let Some((_, k)) = best {
+        if let Some((gap, k)) = best {
+            if barn {
+                barns[k] += areas[o];
+            }
+            if gap > OUTBUILDING_REACH {
+                continue;
+            }
             outbuildings[k].push(o);
             owner.insert(o, k);
         }
@@ -905,7 +922,7 @@ pub fn plots(map: &Map) -> Plots {
         );
         let depth = edge.map_or(f64::MAX, |(e, _)| house_span.2 - e);
         let far = depth > DEEPEST;
-        let near_farm = farm_near(centres[h]);
+        let near_farm = farm_near(centres[h]) || barns[k] >= FARM_BARNS;
         let farm = near_farm || yards.buildings.contains(&h);
         yard_farms += usize::from(farm && !near_farm);
         let big = areas[h] > BIG_HOUSE;

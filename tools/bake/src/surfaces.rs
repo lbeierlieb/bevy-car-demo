@@ -187,13 +187,13 @@ struct Tile {
 
 /// The photo's tiles at hand, by (e, n) km.
 #[derive(Default)]
-struct Photo {
+pub(crate) struct Photo {
     tiles: HashMap<(i64, i64), Arc<Tile>>,
 }
 
 impl Photo {
     /// Holds just these tiles (those not here yet read, on several threads).
-    fn hold(&mut self, wanted: &BTreeSet<(i64, i64)>) -> Result<(), Error> {
+    pub(crate) fn hold(&mut self, wanted: &BTreeSet<(i64, i64)>) -> Result<(), Error> {
         self.tiles.retain(|t, _| wanted.contains(t));
         let missing: Vec<(i64, i64)> = (wanted.iter())
             .filter(|t| !self.tiles.contains_key(t))
@@ -240,7 +240,7 @@ impl Photo {
     }
 
     /// The pixel UTM (e, n) is in.
-    fn nearest(&self, (e, n): Point) -> Option<[f32; 4]> {
+    pub(crate) fn nearest(&self, (e, n): Point) -> Option<[f32; 4]> {
         self.pixel((e / PIXEL).floor() as i64, (-n / PIXEL).floor() as i64)
     }
 
@@ -286,7 +286,7 @@ impl Photo {
 }
 
 /// The tiles (km) a UTM box reaches into.
-fn tiles_of(lo: Point, hi: Point, into: &mut BTreeSet<(i64, i64)>) {
+pub(crate) fn tiles_of(lo: Point, hi: Point, into: &mut BTreeSet<(i64, i64)>) {
     let km = |v: f64| (v / 1000.0).floor() as i64;
     for e in km(lo.0)..=km(hi.0) {
         for n in km(lo.1)..=km(hi.1) {
@@ -1020,7 +1020,7 @@ impl Seen {
     }
 }
 
-fn threads() -> usize {
+pub(crate) fn threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get())
 }
 
