@@ -337,3 +337,69 @@ fn an_alignment_shop_refuses_a_height_that_puts_the_tires_in_the_wells() {
     assert_eq!(connection_of(&anna).refused, None);
     assert_eq!(car(&mut anna).setup.build.perches[0], Some(10.0));
 }
+
+/// At a fabrication shop the server finds a way for a pipe of tube and the player has it made of the
+/// plan; nobody else makes one.
+#[test]
+fn a_pipe_is_laid_made_and_fitted_at_a_fabrication_shop() {
+    use crate::geometry::exhaust::making::Wanted;
+    use crate::physics::exhaust::Stage;
+    let catalogue = crate::catalogue::builtin();
+    let kind = Kind::Exhaust(Stage::Front);
+    let made = |anna: &mut App| {
+        let tree = car(anna).setup.car.clone();
+        tree.find(&catalogue, kind)
+            .and_then(|item| item.shape.clone())
+    };
+    let mut shape = None;
+    for word in ["fabrication", "car"] {
+        let shop = crate::shops::ShopKind::named(word);
+        let (mut server, mut anna) = at_a(shop, catalogue.clone());
+        let at = path_of(&catalogue, &car(&mut anna).setup.car, kind).unwrap();
+        let wanted = Wanted {
+            place: Some(at[0]),
+            bore: 50.0,
+            length: 0.0,
+        };
+        let mut connection = anna.world_mut().resource_mut::<Connection>();
+        connection.lay(wanted);
+        let mut answer = None;
+        for _ in 0..600 {
+            run(&mut [&mut server, &mut anna], 5);
+            let mut connection = anna.world_mut().resource_mut::<Connection>();
+            if !connection.laying() {
+                answer = connection.laid();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let answer = answer.expect("an answer");
+        if word == "fabrication" {
+            shape = Some(answer.unwrap().shape());
+        } else {
+            assert_eq!(answer, Err("Nobody bends tubes here".into()));
+        }
+        let shape = shape.clone().unwrap();
+        let def = (catalogue.defs.iter())
+            .position(|def| def.made() && def.kind == kind)
+            .unwrap();
+        let work = Work::Fit {
+            slots: vec![at],
+            supply: Supply::Made {
+                def: def as u16,
+                shape: Box::new(shape.clone()),
+            },
+            keep: Vec::new(),
+        };
+        ask(&mut server, &mut anna, vec![work]);
+        let refused = connection_of(&anna).refused.clone().map(|(why, _)| why);
+        if word == "fabrication" {
+            assert_eq!(refused, None);
+            assert_eq!(made(&mut anna).as_deref(), Some(&shape));
+        } else {
+            let why = "Only a fabrication shop makes parts of tube";
+            assert_eq!(refused.as_deref(), Some(why));
+            assert_eq!(made(&mut anna), None);
+        }
+    }
+}

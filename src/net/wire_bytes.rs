@@ -868,6 +868,14 @@ fn samples() -> Vec<Sample> {
     );
     down("Done", ToClient::Done { id: 99 });
     down(
+        "Laid",
+        ToClient::Laid {
+            id: 8,
+            plan: None,
+            why: "That's no place for a pipe".into(),
+        },
+    );
+    down(
         "Tried",
         ToClient::Tried {
             id: 7,
@@ -1099,6 +1107,17 @@ fn samples() -> Vec<Sample> {
             }),
         );
     }
+    data(
+        "ToServer.Lay",
+        Message::Up(ToServer::Lay {
+            id: 8,
+            wanted: crate::geometry::exhaust::making::Wanted {
+                place: Some(20),
+                bore: 57.0,
+                length: 0.0,
+            },
+        }),
+    );
     data(
         "ToServer.Try",
         Message::Up(ToServer::Try {

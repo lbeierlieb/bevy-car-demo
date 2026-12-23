@@ -283,7 +283,7 @@ pub struct Placed<'a> {
     /// The slots to it from the car.
     pub path: Vec<u8>,
     pub pose: Pose,
-    pub geometry: &'a Geometry,
+    pub geometry: Arc<Geometry>,
     /// The part it's joined to (its place in the list): the one with its slot, or whose point holds
     /// it. None on the shell, but where the shell has a point for it.
     joined: Option<usize>,
@@ -435,9 +435,19 @@ fn put<'a>(
             | Kind::DriveShafts
             | Kind::PropShaft
     );
-    let geometry = (catalogue.geometry.in_size(item.def, item.variant))
-        .filter(|_| !rides)
-        .map(Arc::as_ref);
+    // (What's made of tube takes the room its own shape does; a header is with the engine's:
+    // `exhaust::collectors`.)
+    let made = (item.shape.as_ref()).filter(|_| item.def(catalogue).kind != Kind::Manifold);
+    let geometry = match made {
+        Some(shape) => {
+            let kind = item.def(catalogue).kind;
+            Some(Arc::new(exhaust::geometry(&shape.part, kind)))
+        }
+        None => (catalogue.geometry.in_size(item.def, item.variant))
+            .filter(|_| !rides)
+            .cloned(),
+    };
+    let geometry = geometry.as_ref();
     let corner = crate::items::corner_of(catalogue, car, &path);
     if let Some(held) = geometry.and_then(|geometry| geometry.held.as_ref()) {
         // Those nearest it in the tree first (a tire's own wheel's rim), and of several of one
@@ -475,7 +485,7 @@ fn put<'a>(
             item,
             path: path.clone(),
             pose,
-            geometry,
+            geometry: Arc::clone(geometry),
             joined,
             corner: corner.filter(|_| at_a_corner(catalogue, item)),
         });

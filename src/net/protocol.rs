@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 270;
+pub const PROTOCOL: u32 = 271;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -110,6 +110,12 @@ pub enum ToServer {
     /// What would come of such works on our car, nothing done (a shop's dialog asks before we do):
     /// answered with `Tried`.
     Try { id: u32, works: Vec<Work> },
+    /// Find a way for a pipe or a header made of tube in our car, at the shop it's at that makes them:
+    /// answered with `Laid`, some seconds later. A newer one takes the place of one waiting.
+    Lay {
+        id: u32,
+        wanted: crate::geometry::exhaust::making::Wanted,
+    },
     /// A car from the car dealer we're at: the catalogue's trim `trim`; the car we drove
     /// goes into the garage, or is traded in (gone, with what's in its trunk).
     Buy { trim: u16, trade_in: bool },
@@ -322,6 +328,12 @@ pub enum ToClient {
         id: u32,
         why: Option<String>,
         hits: Vec<crate::geometry::Collision>,
+    },
+    /// The way found for what we asked for (`ToServer::Lay`), or why there's none.
+    Laid {
+        id: u32,
+        plan: Option<crate::geometry::exhaust::making::Plan>,
+        why: String,
     },
     /// What the shop that trades we're at has, after we asked (`ToServer::Trade`).
     Stock(Box<Stock>),
@@ -560,6 +572,7 @@ tagged!(ToServer {
     28 => Travel { to },
     29 => TripReady,
     30 => Try { id, works: crate::fitting::read_works },
+    31 => Lay { id, wanted },
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -609,6 +622,7 @@ tagged!(ToClient {
     48 => Weather(told),
     49 => Fit(fit),
     50 => Tried { id, why, hits },
+    51 => Laid { id, plan, why },
 });
 
 fields!(NameTag { name, color });

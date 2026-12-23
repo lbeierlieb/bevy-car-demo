@@ -547,6 +547,9 @@ pub struct Connection {
     next_trial: u32,
     /// What was last tried out (`try_out`).
     trial: Option<Trial>,
+    /// What's being laid of tube for us (its number), and what came of it (`lay`, `laid`).
+    laying: Option<u32>,
+    laid: Option<Result<crate::geometry::exhaust::making::Plan, String>>,
     /// What the shop that trades we're at has, as the server last said.
     pub stock: Option<crate::trade::Stock>,
     /// The offers at the marketplace, as the server last said.
@@ -664,6 +667,25 @@ impl Connection {
             .filter(|trial| same(trial))?
             .answer
             .as_ref()
+    }
+
+    /// Asks the server to find a way for a part made of tube in our car, at the shop it's at.
+    pub fn lay(&mut self, wanted: crate::geometry::exhaust::making::Wanted) {
+        let id = self.next_trial;
+        self.next_trial = id.wrapping_add(1);
+        self.laid = None;
+        self.laying = Some(id);
+        self.say(&ToServer::Lay { id, wanted });
+    }
+
+    /// Whether the server hasn't answered that yet.
+    pub fn laying(&self) -> bool {
+        self.laying.is_some()
+    }
+
+    /// What came of it, once.
+    pub fn laid(&mut self) -> Option<Result<crate::geometry::exhaust::making::Plan, String>> {
+        self.laid.take()
     }
 
     /// Asks the server for settings of our car (`works`: knobs, paint, the tune) that a
@@ -834,6 +856,8 @@ impl Connection {
             refused: None,
             fit: Default::default(),
             trial: None,
+            laying: None,
+            laid: None,
             next_trial: 0,
             stock: None,
             market: None,
@@ -1468,6 +1492,12 @@ fn receive(
                     && trial.id == id
                 {
                     trial.answer = Some((why, hits));
+                }
+            }
+            ToClient::Laid { id, plan, why } => {
+                if connection.laying == Some(id) {
+                    connection.laying = None;
+                    connection.laid = Some(plan.ok_or(why));
                 }
             }
             ToClient::Stock(stock) => connection.stock = Some(*stock),

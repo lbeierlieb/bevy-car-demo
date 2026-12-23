@@ -1080,7 +1080,8 @@ mod tests {
         assert_eq!(
             parse("gas 1 2 90 Pumps\n# a comment\n\nbakery 3 4 0 Bread").unwrap_err(),
             "line 4: bakery isn't a kind of shop (showroom, alignment, paint, gas, dyno, garage, \
-             used, usedcars, market, car, chassis, engine, tire, tuning)"
+             used, usedcars, market, car, chassis, engine, fabrication, tire, \
+             tuning)"
         );
         assert_eq!(
             parse("gas 1 2 90 Pumps\n\ngas 1 2 Pumps").unwrap_err(),

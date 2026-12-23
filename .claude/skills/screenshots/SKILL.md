@@ -100,7 +100,7 @@ offered the shop ("Press Enter to go into …"); `Enter@190` goes straight into 
 scene (onto the lift, up to the pump…; the dealers: their window), and `Escape` there
 leaves to the prompt. Points: gas `-2603,-1736`, car dealer `-1476,-1213`, alignment
 `-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`, tuning shop `-1950,-3160`,
-tire shop `-2502,-1763`, engine shop `120,2700`, dyno `-2601,-3784`, garage park
+tire shop `-2502,-1763`, fabrication shop `-1700,-1300`, engine shop `120,2700`, dyno `-2601,-3784`, garage park
 `-2680,-1793`, used parts `-2560,-1700`, used cars
 `-1380,-1150`, marketplace `100,2450`.
 

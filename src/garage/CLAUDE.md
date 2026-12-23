@@ -203,6 +203,14 @@ out).
     `facts::spring_set`): of the shop's, or brought for a single corner, the ones the car stands
     nearest to its height now on. Each corner's and each spring's set-up is built for that, so it's
     worked out once for what's asked (`Fitter::springs`), not every frame.
+  - **Made of tube** (`Screen::Tubes`, `fit/tubes.rs`; shops with `Job::Tubes`: the fabrication shop):
+    the server lays the pipe or header (`Connection::lay`, `ToServer::Lay`; "Laying tube" in
+    `src/geometry/CLAUDE.md`) and the player turns a few figures of the plan (`making::Plan`: bores,
+    length, a bend or the collector moved from where it was laid, the merge, an EGT boss, the metal),
+    never a coordinate. The game works out the shape and draws it in the place of what's there
+    (`Fitter::drawn`, `bay::show_made`); what it hits is the server's word (`try_out`), the last one
+    staying while the next is on its way. Only the shape is asked for (`Supply::Made`). A plan is for
+    the car as it stood: any change of the car lays it afresh.
   - **What's in something's way** (`Connection::fit`, the server's word: `src/geometry/CLAUDE.md`):
     named at the top of the window (what was just refused over the list, `Panel::notice`, however far
     down that's scrolled) and drawn in red on the car on the lift, whose lids come off

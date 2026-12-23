@@ -590,7 +590,7 @@ pipe, catalyst, middle pipe, silencer, tailpipe), all on the car's `<car>.exhaus
 - **Without a manifold** the engine runs on open ports (`Header::Open`, `End::Port`): each port is an outlet
   nothing meets. See "Open ports" in `src/physics/engine/CLAUDE.md`.
 - **An engine swapped in** has its outlets elsewhere than the car's front pipe: it runs open there until
-  a pipe is made for it.
+  a pipe is made for it at a fabrication shop.
 - **Made of tube** (`physics::tubes`; user's decision: any shape, nothing rounded): one-of-a-kind
   headers and pipes are `Item`s of a definition a place or an engine family (`made.…`,
   `Does::MadePipe`, `Does::MadeHeader`, `PartDef::made`) with a `Shape` of their own, which is all they

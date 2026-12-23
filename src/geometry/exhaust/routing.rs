@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use super::Solid;
 use super::carried;
-use super::making::{HeaderPlan, Joins, LEAD, PipePlan, Tube, ends, engine_pose};
+use super::making::{HeaderPlan, Joins, LEAD, PipePlan, Plan, Tube, Wanted, ends, engine_pose};
 use crate::car::CarSetup;
 use crate::catalogue::Shared;
 use crate::geometry::Pieces;
@@ -221,26 +221,45 @@ pub fn header(catalogue: &Shared, car: &Item, plan: &HeaderPlan) -> Result<Heade
 }
 
 /// Numbers at random, the same every time.
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
     /// -1 to 1, more often small.
-    fn roll(&mut self) -> f32 {
+    pub(super) fn roll(&mut self) -> f32 {
         let x = self.even();
         x * x * x
     }
 
     /// -1 to 1.
-    fn even(&mut self) -> f32 {
+    pub(super) fn even(&mut self) -> f32 {
         self.0 = (self.0.wrapping_mul(6_364_136_223_846_793_005))
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 40) as f32 / (1u64 << 23) as f32 - 1.0
     }
 }
 
-/// A plan for a pipe `bore` (mm) wide in the slot at `slot` of `car`'s own, or why there's none.
+/// What's `wanted` for `car`, laid as it stands, or why there's none.
+pub fn plan(catalogue: &Shared, car: &Item, wanted: &Wanted) -> Result<Plan, String> {
+    if let Some(slot) = wanted.place {
+        let plan = laid(catalogue, car, slot.into(), wanted.bore)?;
+        return Ok(Plan::Pipe(plan));
+    }
+    let setup = CarSetup::looked_at(catalogue, car, &[]).ok_or("That isn't a whole car")?;
+    let hardware = setup.engine.parts.hardware();
+    let plan = HeaderPlan::proposed(catalogue, setup.build.chassis(), car, &hardware);
+    let mut plan = plan.ok_or("There's no engine for it")?;
+    if wanted.bore > 0.0 {
+        plan.bore = wanted.bore.clamp(24.0, 60.0);
+    }
+    if wanted.length > 0.0 {
+        plan.length = wanted.length.clamp(200.0, 1200.0);
+    }
+    header(catalogue, car, &plan).map(Plan::Header)
+}
+
+/// A plan for a pipe `bore` (mm; 0: as wide as what's before it) wide in the slot at `slot` of `car`'s own, or why there's none.
 pub fn laid(catalogue: &Shared, car: &Item, slot: usize, bore: f32) -> Result<PipePlan, String> {
-    if !(20.0..=120.0).contains(&bore) {
+    if bore != 0.0 && !(20.0..=120.0).contains(&bore) {
         return Err("Nobody bends a tube that wide or that narrow".into());
     }
     let place = car.def(catalogue).slots.get(slot).map(|slot| slot.kind);
@@ -251,6 +270,10 @@ pub fn laid(catalogue: &Shared, car: &Item, slot: usize, bore: f32) -> Result<Pi
     let chassis = setup.build.chassis();
     let hardware = setup.engine.parts.hardware();
     let (mut from, mut to) = ends(catalogue, chassis, car, &hardware, stage)?;
+    let bore = match bore {
+        0.0 => from[0].bore.clamp(30.0, 110.0).round(),
+        bore => bore,
+    };
     let points = crate::geometry::fit::hangers(catalogue, car);
     if to.is_empty() {
         // Into the open: out of the bumper's openings, as many as there are pipes for.
@@ -462,5 +485,76 @@ mod tests {
         }
         println!("the slowest took {slowest:.1} s");
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A K20 swapped into the Vireo runs open where its own front pipe isn't; a front pipe made for it
+    /// closes the exhaust again, and a header made for it with a pipe from there on does too.
+    #[test]
+    fn a_swapped_engine_gets_an_exhaust_of_tube() {
+        let catalogue = crate::catalogue::with_every_variant();
+        let saved = include_str!("../../catalogue/testdata/saved/vireo.1-6.k20.car");
+        let car = crate::saved::read(&catalogue, saved).unwrap().0.car;
+        let open = |car: &Item| {
+            let setup = CarSetup::looked_at(&catalogue, car, &[]).unwrap();
+            setup.engine.parts.exhaust.unwrap().open
+        };
+        let said = |car: &Item| -> Vec<String> {
+            check(&catalogue, car)
+                .iter()
+                .map(|hit| hit.says())
+                .collect()
+        };
+        let front = Kind::Exhaust(Stage::Front);
+        let slot = (car.def(&catalogue).slots.iter())
+            .position(|slot| slot.kind == front)
+            .unwrap();
+        let with_pipe = |mut car: Item, bore: f32| {
+            let wanted = Wanted {
+                place: Some(slot as u8),
+                bore,
+                length: 0.0,
+            };
+            let plan = plan(&catalogue, &car, &wanted).unwrap();
+            let def = (catalogue.defs.iter())
+                .position(|def| def.made() && def.kind == front)
+                .unwrap();
+            car.slots[slot] = Some(Item::made(&catalogue, def, plan.shape()));
+            car
+        };
+        assert!(open(&car) > 0.0);
+        let before = said(&car);
+        println!("as it's swapped in: {before:?}");
+        let piped = with_pipe(car.clone(), 0.0);
+        // (Pushed up it's in the body's way, and it's said.)
+        let mut pushed = piped.clone();
+        let made = pushed.slots[slot]
+            .as_mut()
+            .and_then(|item| item.shape.as_mut());
+        for pipe in &mut made.unwrap().part.pipes {
+            for at in pipe.path.iter_mut().filter(|at| at[1] < 200.0) {
+                at[1] += 290.0;
+            }
+        }
+        let now = said(&pushed);
+        assert!(now.iter().any(|hit| hit.contains("firewall")), "{now:?}");
+        assert_eq!(open(&piped), 0.0);
+        let now = said(&piped);
+        assert!(now.iter().all(|hit| before.contains(hit)), "{now:?}");
+
+        let wanted = Wanted {
+            place: None,
+            bore: 45.0,
+            length: 600.0,
+        };
+        let plan = plan(&catalogue, &car, &wanted).unwrap();
+        let header = super::super::making::tests::with_header(&catalogue, &car, plan.shape());
+        let whole = with_pipe(header, 57.0);
+        assert_eq!(open(&whole), 0.0);
+        let now = said(&whole);
+        assert!(now.iter().all(|hit| before.contains(hit)), "{now:?}");
+        let setup = CarSetup::looked_at(&catalogue, &whole, &[]).unwrap();
+        let made = setup.engine.parts.hardware().exhaust.manifold;
+        assert!((made.primary_bore - 45.0).abs() < 1e-3);
+        assert!(made.primary_length > 0.3, "{}", made.primary_length);
     }
 }

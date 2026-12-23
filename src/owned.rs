@@ -319,7 +319,6 @@ fn drive_facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)
     }
 }
 
-/// What an exhaust part is, as rows for people.
 /// What a part made to a shape of its own is.
 pub fn made_facts(
     shape: &crate::physics::tubes::Shape,
@@ -360,6 +359,7 @@ pub fn made_facts(
     rows
 }
 
+/// What an exhaust part is, as rows for people.
 fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static str, String)> {
     use crate::physics::exhaust::{Boss, Inside};
     let each = if part.inlets() > 1 { ", each side" } else { "" };

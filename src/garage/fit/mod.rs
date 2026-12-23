@@ -23,6 +23,7 @@ mod facts;
 mod list;
 mod slot;
 mod tree;
+mod tubes;
 mod wheels;
 
 use bevy_egui::egui;
@@ -53,6 +54,7 @@ use facts::*;
 use list::*;
 use slot::*;
 use tree::*;
+use tubes::*;
 use wheels::*;
 
 /// The works that put springs on, and what those are, for people.
@@ -77,6 +79,8 @@ pub enum Screen {
     /// A loose part (`[IN_TRUNK, i]` or `[HELD, i]`): its slots the shop works on (engine
     /// shops: an engine or long block brought).
     Loose(Path),
+    /// A part made of tube for the slot at a path (fabrication shops).
+    Tubes(Path),
     /// The block at a path bored over (engine shops).
     Rebore(Path),
 }
@@ -121,6 +125,9 @@ pub struct Fitter {
     springs: Option<(Vec<Work>, Item, SpringSet)>,
     /// What would hit what if the part in the dialog were fitted, as the server says.
     pub would: Vec<crate::geometry::Collision>,
+    /// The part being made of tube, and how it's drawn in the car (in the body's design frame).
+    making: Option<Making>,
+    pub drawn: Vec<crate::geometry::Solid>,
     /// The tree's parts opened or closed by the player (by path; others as `open_at_first`).
     open: std::collections::HashMap<Path, bool>,
 }
@@ -152,6 +159,8 @@ impl Default for Fitter {
             at: None,
             springs: None,
             would: Vec::new(),
+            making: None,
+            drawn: Vec::new(),
             open: std::collections::HashMap::new(),
         }
     }
@@ -467,7 +476,10 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, mut bench: Bench) {
         fitter.picks_for = Some(screen.clone());
     }
     fitter.at = match &screen {
-        Screen::Slot(path) | Screen::NewWheel(path) | Screen::Rebore(path)
+        Screen::Slot(path)
+        | Screen::NewWheel(path)
+        | Screen::Rebore(path)
+        | Screen::Tubes(path)
             if !path.is_empty() && !loose(path) =>
         {
             Some(path.clone())
@@ -477,6 +489,7 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, mut bench: Bench) {
         _ => None,
     };
     fitter.would.clear();
+    fitter.drawn.clear();
     let mut ask = None;
     let mut asks = None;
     let mut go = None;
@@ -491,12 +504,13 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, mut bench: Bench) {
         Screen::MakeWheel => make_wheel_screen(ui, fitter, &bench, &mut ask),
         Screen::Loose(path) => loose_screen(ui, &bench, path, &mut go),
         Screen::Rebore(path) => rebore_screen(ui, fitter, &bench, path, &mut asks),
+        Screen::Tubes(path) => tube_screen(ui, fitter, &mut bench, path, &mut asks),
     }
     let works = ask.map(|work| vec![work]).or(asks);
     if let Some(works) = works {
         let done_with = matches!(
             screen,
-            Screen::Ware(..) | Screen::NewWheel(_) | Screen::Rebore(_)
+            Screen::Ware(..) | Screen::NewWheel(_) | Screen::Rebore(_) | Screen::Tubes(_)
         );
         bench.connection.refused = None;
         bench.connection.fit.refused.clear();

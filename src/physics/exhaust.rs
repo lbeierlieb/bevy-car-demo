@@ -311,13 +311,26 @@ impl ExhaustPart {
         (self.pipes.iter()).any(|pipe| pipe.shell.is_some_and(|shell| shell.is == inside))
     }
 
-    /// Its effective flow area on its own (mm²), its lines side by side (a crossover between two is in
-    /// neither's way).
+    /// Its effective flow area on its own (mm²), its pipes one after the other or side by side as they
+    /// are; what's lost where it lets the gas out is another's.
     pub fn flow(&self) -> f32 {
-        let through = (self.pipes.iter()).filter(|pipe| pipe.ends != [End::Weld; 2]);
-        let one: f64 = through.map(Pipe::resistance).sum();
-        let side_by_side = self.inlets().max(1) as f64;
-        (side_by_side * (side_by_side / one.max(1e-30)).sqrt()) as f32
+        let inlets: Vec<Opening> = (self.pipes.iter().map(|pipe| pipe.end(0)))
+            .filter(|end| end.end != End::Weld)
+            .map(|end| Opening {
+                to: end.to.map(|x| -x),
+                ..end
+            })
+            .collect();
+        let Some(line) = reduce(&inlets, &[self]) else {
+            return 0.0;
+        };
+        let ends = self.pipes.iter().map(|pipe| pipe.end(1));
+        let out: f64 = (ends.filter(|end| end.end != End::Weld))
+            .map(|end| area(f64::from(end.bore)))
+            .sum();
+        let whole = f64::from(line.pipe) * 1e6;
+        let lost = 1.0 / (whole * whole) - LEAVING / (out * out);
+        (1.0 / lost.max(1e-30)).sqrt() as f32
     }
 }
 
@@ -810,5 +823,37 @@ mod tests {
         assert!(of(&[[0.0; 3], [0.0, 0.0, 1000.0]], 50.0) > 1.3 * straight);
         let bent = [[0.0; 3], [0.0, 0.0, 1000.0], [1000.0, 0.0, 1000.0]];
         assert!(of(&bent, 50.0) < 0.95 * straight);
+    }
+
+    /// What's cut up and welded together again flows as what it was.
+    #[test]
+    fn a_part_flows_as_its_pipes_one_after_the_other() {
+        let ends = [End::Flange, End::Flange];
+        let whole = part(vec![pipe(
+            &[[0.0; 3], [0.0, 0.0, 300.0], [0.0, 0.0, 1000.0]],
+            50.0,
+            ends,
+        )]);
+        let cut = part(vec![
+            pipe(
+                &[[0.0; 3], [0.0, 0.0, 300.0]],
+                50.0,
+                [End::Flange, End::Weld],
+            ),
+            pipe(
+                &[[0.0, 0.0, 300.0], [0.0, 0.0, 700.0]],
+                50.0,
+                [End::Weld; 2],
+            ),
+            pipe(
+                &[[0.0, 0.0, 700.0], [0.0, 0.0, 1000.0]],
+                50.0,
+                [End::Weld, End::Flange],
+            ),
+        ]);
+        let (one, three) = (whole.flow(), cut.flow());
+        assert!((one / three - 1.0).abs() < 1e-3, "{one} {three}");
+        let alone = (1.0 / whole.pipes[0].resistance()).sqrt() as f32;
+        assert!((one / alone - 1.0).abs() < 1e-3, "{one} {alone}");
     }
 }

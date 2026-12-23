@@ -170,6 +170,10 @@ pub(super) fn slot_screen(
         if kit::submenu(ui, "A new wheel: rim and tire").clicked() {
             *go = Some(Screen::NewWheel(path.clone()));
         }
+    } else if bench.shop.kind.does(Job::Tubes) && of_tube(kind) && !loose(path) {
+        if kit::submenu(ui, "Made of tube, for this car").clicked() {
+            *go = Some(Screen::Tubes(path.clone()));
+        }
     } else if made.is_empty() {
         kit::note(ui, "Nothing for this here.");
     }

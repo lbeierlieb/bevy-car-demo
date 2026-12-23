@@ -72,8 +72,10 @@ impl Plugin for BayPlugin {
         scene::room::<Bay>(app)
             .add_systems(
                 Update,
-                scene::update::<Bay, _>((show, (refit, look_closer), show_misfits).chain())
-                    .run_if(resource_exists::<Garage>),
+                scene::update::<Bay, _>(
+                    (show, (refit, look_closer), (show_misfits, show_made)).chain(),
+                )
+                .run_if(resource_exists::<Garage>),
             )
             .add_systems(
                 EguiPrimaryContextPass,
@@ -95,6 +97,8 @@ struct Bay {
     tires_for: Option<[Wheel; 2]>,
     /// The misfits drawn on the car.
     misfits_for: Fit,
+    /// The part being made of tube, as it's drawn.
+    drawn_for: Vec<Solid>,
     /// The fitting window's screens.
     fitter: Fitter,
     /// The part looked at closer (the slot picked in the window, on the car as it's built), and
@@ -1000,6 +1004,14 @@ fn show(
     } else if let Some(at) = &bay.fitter.at {
         looks.car = spot::uncovered(&looks.build.catalogue, &looks.car, at);
     }
+    // What's being made of tube is seen in the place of what's there.
+    if !bay.fitter.drawn.is_empty()
+        && let Some((&last, holder)) = (bay.fitter.at.as_ref()).and_then(|at| at.split_last())
+        && let Some(holder) = crate::fitting::item_mut(&mut looks.car, holder)
+        && let Some(place) = holder.slots.get_mut(usize::from(last))
+    {
+        *place = None;
+    }
     for model in &mut models {
         scene::show_model(model, model_at(&bay, &looks), &looks, motion);
     }
@@ -1110,6 +1122,43 @@ fn show_misfits(
         ));
     }
     bay.misfits_for = fit;
+}
+
+/// The part being made of tube (`Fitter::drawn`), over the car on the lift.
+#[derive(Component)]
+struct Drawn;
+
+/// Draws it as it's turned, in the place of how the one there runs.
+fn show_made(
+    mut commands: Commands,
+    mut bay: ResMut<Bay>,
+    shown: Query<Entity, With<Drawn>>,
+    mut routes: Query<&mut Visibility, With<Routed>>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+) {
+    let made = !bay.fitter.drawn.is_empty();
+    for mut route in &mut routes {
+        route.set_if_neq(match made {
+            true => Visibility::Hidden,
+            false => Visibility::Inherited,
+        });
+    }
+    if bay.drawn_for == bay.fitter.drawn {
+        return;
+    }
+    for entity in &shown {
+        commands.entity(entity).despawn();
+    }
+    if made {
+        commands.spawn((
+            InScene::Workshop,
+            Drawn,
+            Mesh3d(meshes.add(view::mesh(&bay.fitter.drawn, [1.0; 3]))),
+            MeshMaterial3d(materials.add(view::through(view::MADE))),
+            Transform::from_translation(bay.scene.origin + Vec3::Y * RAISE),
+        ));
+    }
+    bay.drawn_for = bay.fitter.drawn.clone();
 }
 
 /// Makes the lift afresh for another chassis, the stand's engine for other engine parts

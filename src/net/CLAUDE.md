@@ -113,7 +113,7 @@ parameters, purchases).
   `BakedMaps` for everyone, and with `--maps-dir` into files within a size limit, found again after a
   restart (`run-local.sh` and the Nix module give one).
 - The game runs no server (in no build): `server`, `shadow`, `spots`, `stash`,
-  `trading`, `trials`, `bakes`, `logging`, `server_app`/`run_server`, `db` and the events' games
+  `trading`, `trials`, `bakes`, `laying`, `logging`, `server_app`/`run_server`, `db` and the events' games
   are built only with the `server` feature, natively (and in tests): `cfg(any(test,
   server))` (see "Apps" in the root note).
 - **Prediction** (`predict.rs`): `reconcile` (Update, after `receive`) takes up a

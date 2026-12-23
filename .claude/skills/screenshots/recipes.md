@@ -82,6 +82,11 @@ must bake maps for a few seconds later).
 - A gearbox at the car workshop: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200;Enter@210`, 38
   `ArrowDown`s 3 frames apart from 216, `Enter` (the automatic's dialog, which offers it with its
   converter). Which row a part is: the ignored `rows_of_the_parts_list`.
+- Tube at the fabrication shop: `TRIM=0,0 PLACE="-1700.5,-1300.2,150,94.5" PLACE_EXACT=1`,
+  `Enter@200;ArrowDown*2@210;Enter@222` (the front pipe; `ArrowDown*1` the header), 300 frames;
+  `ArrowDown*3@280;ArrowRight*12@292` then moves its bend up (red where it hits), 370 frames. With a
+  swapped engine: a `CATALOGUE` with `src/catalogue/testdata/parts/vireo/engine-mounts/k-series.ron` in
+  `vireo/engine-mounts/` and `FITIDS="vireo.engine-mounts.k-series,engine.k20,ecu.k20"`.
 - A shaft too short, refused in red: `TRIM=9,0`, the same with 75 `ArrowDown`s (the wide front
   subframe), then two more and `Enter`, 25 frames after it.
 - A spring at the car workshop: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200`, 18 `ArrowDown`s 3

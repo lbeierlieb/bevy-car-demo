@@ -555,10 +555,16 @@ Engines and parts:
   shaft, a shaft's intermediate one, the engine rocking its shafts, clutches inside their bellhousing but for the diameter.
 - The factory exhausts' layouts are Claude's guesses (one line or two, where they run, the crossovers, the
   silencers' places: `src/geometry/exhaust/cars.rs`), and so are the parts' masses, the same for every car. The
-  Skerry's tip comes out under its wing: its model has no opening for one.
+  Skerry's tip comes out under its wing: its model has no opening for one. The Shrike's silencers hang visibly
+  below its bumper: its model's underside is flat there, so they can't go higher without hitting it
+  (a new body comes later).
 - Exhausts: how a crossover sounds, a leak at a joint, heat on what a pipe goes by, pipes swinging on
-  their hangers, wear; the volume (`Line::volume`) is worked out and used by nothing. An engine out of a car's own set
-  runs open at the front pipe until fabrication makes one ("Exhausts" in `src/catalogue/CLAUDE.md`).
+  their hangers, wear; the volume (`Line::volume`) is worked out and used by nothing.
+- Made of tube ("Made of tube" in `src/garage/CLAUDE.md`): one already made can't be changed, only made
+  anew; bends are moved by sliders, not dragged on the car; no primary is laid on its own, so they
+  aren't of equal length where the ports are far apart; no headers for an engine that's out of the
+  car, no mounts for a turbo, no bosses in the pipes after a header, no shafts to measure. Not tried by a person yet, nor
+  priced (`Prices::tube`).
 - A clutch and a flywheel weigh nothing of their own in a whole car (the engine's mass has them), and a
   flywheel's inertia is with its crankshaft's.
 - A part that didn't fit the car already goes back where it was only until the player leaves the game:

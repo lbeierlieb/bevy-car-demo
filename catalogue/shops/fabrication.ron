@@ -1,0 +1,17 @@
+// A fabrication shop bends and welds tube: headers and exhaust pipes to any shape, made for the car
+// that's here, and fits them.
+(
+    title: "Fabrication shop",
+    color: (240, 130, 60),
+    scene: Lift,
+    // From behind the car and to its left, low: what's made here runs under it (m).
+    view: (eye: (-3.6, 0.2, 5.0), target: (0.0, 1.7, 0.0)),
+    routes: true,
+    trades: Fits([Exhaust]),
+    jobs: [Tubes],
+    opens_at: [Exhaust],
+    // Work in cents: `tube` is for each metre of it.
+    prices: (parts: 100, fitting: 0, taking_off: 0, wheel: 0, rebore: 0, tube: 0),
+    about: "Headers and pipes are made here for the car as it stands. What's more than a tube (catalysts, silencers, turbos and what they bolt to) is bought elsewhere.",
+    elsewhere: "That's bent and welded at a fabrication shop",
+)

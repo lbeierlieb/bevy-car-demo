@@ -14,6 +14,8 @@ pub mod drafting;
 #[cfg(any(test, server))]
 pub mod follow;
 pub mod following;
+#[cfg(any(test, server))]
+pub mod laying;
 pub mod link;
 #[cfg(any(test, server))]
 pub mod logging;

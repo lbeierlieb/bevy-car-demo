@@ -95,6 +95,9 @@ pub const RED: Color = Color::srgba(1.0, 0.1, 0.06, 0.55);
 /// How a tube runs (`through`).
 pub const ROUTE: Color = Color::srgba(1.0, 0.72, 0.1, 0.5);
 
+/// What's being made of tube (`through`).
+pub const MADE: Color = Color::srgba(0.35, 0.8, 1.0, 0.6);
+
 /// `car` as it's shown with something to see in its bay: without the lids over it.
 pub fn opened(catalogue: &Catalogue, car: &Item) -> Item {
     let mut car = car.clone();

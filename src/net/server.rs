@@ -119,6 +119,7 @@ impl Plugin for ServerPlugin {
             .init_resource::<Lines>()
             .init_resource::<Traffic>()
             .init_resource::<BakedMaps>()
+            .init_resource::<super::laying::Laying>()
             .init_resource::<Tick>()
             .init_resource::<Daytime>()
             .init_resource::<crate::weather::Realms>()
@@ -139,7 +140,7 @@ impl Plugin for ServerPlugin {
                     market,
                     super::logging::answers,
                     run_shadows,
-                    super::trials::run,
+                    (super::trials::run, super::laying::run).chain(),
                     build_lines,
                     run_rounds,
                     list_bots,
@@ -844,7 +845,7 @@ fn accept(
 fn receive(
     mut commands: Commands,
     (mut server, terrain, tick): (ResMut<Server>, Res<Terrain>, Res<Tick>),
-    mut baked: ResMut<BakedMaps>,
+    (mut baked, mut laying): (ResMut<BakedMaps>, ResMut<super::laying::Laying>),
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     time: Res<Time<Real>>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
@@ -1057,6 +1058,11 @@ fn receive(
                 }
                 ToServer::Try { id, works } => {
                     super::stash::try_out(&mut peer, id, &works, &server.shops, &catalogue.0);
+                }
+                ToServer::Lay { id, wanted } => {
+                    let asked = (id, wanted);
+                    let (shops, laying) = (&server.shops, &mut laying);
+                    super::laying::ask(&mut peer, entity, asked, laying, shops, &catalogue.0);
                 }
                 ToServer::BakeFor { parts } => {
                     super::trials::ask(&mut peer, &parts, &mut baked);

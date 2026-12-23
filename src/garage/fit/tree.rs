@@ -375,6 +375,21 @@ pub(super) fn car_screen(
     if kit::submenu(ui, "Parts sold here").clicked() {
         *go = Some(Screen::Parts);
     }
+    // What's made here, from the engine back.
+    if bench.shop.kind.does(Job::Tubes) {
+        kit::section(ui, "Made of tube, for this car");
+        kit::scoped(ui, "tube", |ui| {
+            let mut places = all_slots(catalogue, bench.worn);
+            places.retain(|(_, slot, _)| of_tube(slot.kind) && fits_into(&bench.shop.kind, slot));
+            places.sort_by_key(|(_, slot, _)| slot.kind != Kind::Manifold);
+            for (path, slot, fitted) in places {
+                let fitted = fitted_name(catalogue, fitted);
+                if kit::submenu_with(ui, &slot.name, &fitted).clicked() {
+                    *go = Some(Screen::Tubes(path));
+                }
+            }
+        });
+    }
     tree_screen(ui, fitter, bench, go);
     // Parts brought with slots this shop works on (an engine or long block at an engine
     // shop).

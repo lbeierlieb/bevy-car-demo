@@ -109,6 +109,15 @@ takes, as simple solids. What a car is like to drive never depends on it.
     (`How::Beside`).
   - **A header made of tube** is in the engine's frame and moves with it (`exhaust::carried`): one made for
     ports elsewhere is refused. Its pipes are checked against the block, gearbox and shafts too.
+  - **Laying tube** (`exhaust/making.rs`, the game's too; `exhaust/routing.rs`, only the server's): a plan
+    has the two ends (the engine's outlets or the part before, the part after or the bumper's opening) and
+    the bends between, by random search from a few straight starts, the same every time, clear of
+    everything `fit::low_down` gives and near a hanger. A header's plan is figures (how long, where its
+    collectors are, which way the primaries go to be so long), searched likewise; one that doesn't go in
+    as long as asked is laid shorter. Two banks join, or one goes into two, at a bend of the first.
+    It takes up to half a second for a factory car, so the server does it on threads of its own
+    (`net::laying`: two at once, one waiting a player); a plan is no promise, the shape is checked as
+    any part when it's fitted.
   - **Another route, manifold or collector**: the ways are given roughly in `exhaust/cars.rs`, and the
     ignored `lay_the_factory_exhausts` (`exhaust/laying.rs`, `LAY` for one car's) pushes them clear of
     everything, finds bores that flow what the engine's own exhaust did **to the bit** (some handling

@@ -61,10 +61,10 @@ with options:
    5. shops as data, with the generic blocks (built: "Kinds of shop" and "The shops" in
       `src/garage/CLAUDE.md`; the shops do what they did, and every factory car drives as before to
       the bit);
-   6. exhaust, its missing parts and the fabrication shop (built, the first half: the exhaust as
-      pipes that meet or don't, and gaps along it: "Exhausts" in `src/catalogue/CLAUDE.md`, "The
-      exhaust" in `src/geometry/CLAUDE.md`; every factory car drives as before to the bit. To do:
-      the bake with the header's diameter and open ports, and the fabrication with its shop);
+   6. exhaust, its missing parts and the fabrication shop (built: "Exhausts" in
+      `src/catalogue/CLAUDE.md`, "The exhaust" in `src/geometry/CLAUDE.md`, "Open ports" in
+      `src/physics/engine/CLAUDE.md`, "Made of tube" in `src/garage/CLAUDE.md`, "One queue for all
+      bakes" in `src/net/CLAUDE.md`; every factory car drives as before to the bit);
    7. cooling and the fuel system;
    8. intake and its missing parts;
    9. ECUs, pressure sensors, boost control and flashing;
@@ -349,9 +349,7 @@ are. A test that would need a looser bound or another scenario is a question for
   - The bake sees the primaries' length, their diameter (user's decision) and the
     collector; bends act as a live restriction. Length and gas temperature set when a
     wave comes back; the diameter sets the pulses' strength and the gas column's inertia,
-    so it moves the tuned rpm too. Today `cycle.rs` takes the pipe's area from the exhaust
-    ports: it becomes the header's own figure, stated for the factory headers as what the
-    ports give now.
+    so it moves the tuned rpm too (built).
   - Bakes for players go through one queue with a limit for the whole server, one waiting
     bake per player and a daily limit (user's decision). A bake that's no longer wanted
     is cancelled, and finished maps are kept on disk, within a size limit.
@@ -512,7 +510,7 @@ are. A test that would need a looser bound or another scenario is a question for
   - bolt-on swaps where the joints match; slip joints give a few centimetres of play;
   - ready-made products for the car;
   - taking any part off and putting it back.
-- **A new fabrication shop:** new tube shapes, changes to an exhaust's layout, inserting
+- **A new fabrication shop** (built, but for inserting parts): new tube shapes, changes to an exhaust's layout, inserting
   parts where the lengths don't match. It fits what it makes.
 - **Tuning shops** only sell, as now. **The engine shop** keeps the engine's insides;
   headers are fitted at a workshop.
@@ -520,7 +518,7 @@ are. A test that would need a looser bound or another scenario is a question for
   alignment and paint shops stay code for now): scene, trades, views and prices.
   - They're put together from generic blocks in the game: zoom to the selected part,
     collisions in red, a route view, the parts list, the fitting dialog (built), and a fabrication
-    form (step 5.6: a `shops::Job` and a `Screen` of its own).
+    form (built).
   - No scripting for now. Scripts could come later, on top of the same blocks.
 
 ## The catalogue viewer

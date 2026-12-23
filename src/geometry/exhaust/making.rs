@@ -11,7 +11,7 @@ use crate::catalogue::Catalogue;
 use crate::chassis::Chassis;
 use crate::geometry::Pose;
 use crate::items::{Item, Kind};
-use crate::net::wire::fields;
+use crate::net::wire::{fields, tagged};
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::exhaust::{Boss, End, ExhaustPart, Opening, Pipe, Stage};
 use crate::physics::tubes::{Metal, Shape};
@@ -163,6 +163,31 @@ impl PipePlan {
                         .all(|end| fine(&end.at) && fine(&end.to))
             })
             && (15.0..=200.0).contains(&self.bore)
+    }
+}
+
+/// What's to be laid: a pipe for a place of the exhaust (the car's slot), or a header (none).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wanted {
+    pub place: Option<u8>,
+    /// How wide inside, and a header's primaries' length (mm; 0: as it's usual there).
+    pub bore: f32,
+    pub length: f32,
+}
+
+/// What the server found.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Plan {
+    Pipe(PipePlan),
+    Header(HeaderPlan),
+}
+
+impl Plan {
+    pub fn shape(&self) -> Shape {
+        match self {
+            Plan::Pipe(plan) => plan.shape(),
+            Plan::Header(plan) => plan.shape(),
+        }
     }
 }
 
@@ -397,6 +422,13 @@ pub fn engine_pose(catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Opti
     Some(frame(&chassis.body, &chassis.wheels(), bay, seat))
 }
 
+fields!(Wanted { place, bore, length } check |wanted| {
+    [wanted.bore, wanted.length].iter().all(|mm| (0.0..=5000.0).contains(mm))
+});
+tagged!(Plan {
+    0 => Pipe(plan),
+    1 => Header(plan),
+});
 fields!(Tube { from, to, bends });
 fields!(Joins { bend, parts });
 fields!(HeaderPlan {
