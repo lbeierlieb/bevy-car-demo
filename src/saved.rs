@@ -39,16 +39,20 @@ use crate::physics::engine::ecu::Ecu;
 use crate::physics::engine::parts::Effect;
 use crate::physics::fuel::Fuel;
 use crate::physics::tire::RIBS;
+use crate::physics::tubes::Shape;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 13;
+const VERSION: u32 = 14;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
 
 /// A required slot left empty is a field `empty=<slot>` after a part's knobs (and wear).
 const EMPTY: &str = "empty";
+
+/// A made part's own shape is a field `shape=…` after its knobs (`tubes::Shape::text`).
+const SHAPE: &str = "shape";
 
 /// Where the loose parts carried begin.
 const CARGO: &str = "cargo";
@@ -431,6 +435,10 @@ impl Parts {
                 read.empty.push(value.to_string());
                 continue;
             }
+            if name == SHAPE && made.made() {
+                item.shape = Shape::parse(value).map(Box::new);
+                continue;
+            }
             if name == WEAR && made.knobs.iter().all(|k| k.name != WEAR) {
                 let values = value.split(',').map(|w| w.parse().unwrap_or(0.0)).collect();
                 item.wear = if !made.wear.is_empty() {
@@ -442,7 +450,12 @@ impl Parts {
             }
             set_knob(catalogue, &mut item, name, value);
         }
-        read.item = Some(item);
+        // (A made part without a shape it can have is none.)
+        if item.shape_fits(catalogue) {
+            read.item = Some(item);
+        } else {
+            bevy::log::warn!("A saved part {id} has no shape it could be made to");
+        }
         self.stack.push(read);
         Ok(())
     }
@@ -660,6 +673,9 @@ fn write_item(catalogue: &Catalogue, item: &Item, depth: usize, slot: &str, text
     if !item.wear.is_empty() {
         let wear: Vec<String> = item.wear.iter().map(f32::to_string).collect();
         *text += &format!("\t{WEAR}={}", wear.join(","));
+    }
+    if let Some(shape) = &item.shape {
+        *text += &format!("\t{SHAPE}={}", shape.text());
     }
     // A required slot left empty stays so (not filled as one new since: `fill_new_slots`).
     for (slot, fitted) in def.slots.iter().zip(&item.slots) {

@@ -47,6 +47,9 @@
 //! who is the SQLite file's default user whatever name they give, their cars kept there
 //! (the file made if it isn't there).
 //!
+//! `--maps-dir` is a folder where the engine maps it works out for the players' engines are kept, within
+//! a size (`net::bakes`), so they aren't again after a restart.
+//!
 //! Without a certificate it makes a throwaway one: only the native game joins that, with
 //! `CAR_SIM_INSECURE=1` (for development).
 //!
@@ -63,6 +66,7 @@ const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key
     [--ai-cars 24] [--day-minutes 120] [--day-start 9:00] [--weather cycle|clear|fog|rain|…]\n       \
     [--catalogue DIR] [--map map.terrain] [--map-url URL] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off] [--alone alone.db]\n       \
+    [--maps-dir DIR]\n       \
     server --database URL user add|password|remove NAME | user list\n       \
     server [--map map.terrain] split DIR";
 
@@ -171,6 +175,13 @@ fn main() {
         options.traffic,
         true,
     );
+    if let Some(folder) = &options.maps_dir {
+        let mut baked = app.world_mut().resource_mut::<net::bakes::BakedMaps>();
+        if let Err(e) = baked.keep_in(folder) {
+            eprintln!("--maps-dir: {e}");
+            std::process::exit(1);
+        }
+    }
     app.add_systems(Update, (report, timing));
     if let Some(telegram) = telegram {
         telegram.send("The server started".to_string());
@@ -223,6 +234,8 @@ struct Options {
     guests: bool,
     /// One player, kept in this SQLite file whatever name they give (`--alone`).
     alone: Option<std::path::PathBuf>,
+    /// Where the engine maps baked are kept (`--maps-dir`).
+    maps_dir: Option<std::path::PathBuf>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -252,6 +265,7 @@ impl Options {
             database: None,
             guests: false,
             alone: None,
+            maps_dir: None,
         };
         fn number<T: std::str::FromStr>(arg: &str, value: Option<String>) -> Result<T, String> {
             let value = value.ok_or(format!("{arg} needs a value"))?;
@@ -322,6 +336,9 @@ impl Options {
                 }
                 "--alone" => {
                     options.alone = Some(args.next().ok_or("--alone needs a file")?.into())
+                }
+                "--maps-dir" => {
+                    options.maps_dir = Some(args.next().ok_or("--maps-dir needs a folder")?.into())
                 }
                 "--database-file" => {
                     let file = args.next().ok_or("--database-file needs a file")?;

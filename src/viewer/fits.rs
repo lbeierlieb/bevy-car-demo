@@ -404,7 +404,7 @@ fn places(catalogue: &Catalogue, root: &Item, all: &[Slot]) -> Vec<Place> {
             fitted: fitted
                 .filter(|item| !item.def(catalogue).absent)
                 .map(|item| (item.def, item.variant)),
-            made: (catalogue.defs.iter()).any(|def| !def.absent && slot.takes(def)),
+            made: (catalogue.defs.iter()).any(|def| !def.absent && !def.made() && slot.takes(def)),
             tries: Vec::new(),
         };
         out.push((called, place));
@@ -497,7 +497,7 @@ fn tries(
     let mut out = Vec::new();
     for (d, def) in catalogue.defs.iter().enumerate() {
         // (A bare block is no engine: whole ones are tried below.)
-        if def.kind != place.kind || def.absent || def.kind == Kind::LongBlock {
+        if def.kind != place.kind || def.absent || def.made() || def.kind == Kind::LongBlock {
             continue;
         }
         // (A block's variants are its bores, a new one's always the first; pistons' go with

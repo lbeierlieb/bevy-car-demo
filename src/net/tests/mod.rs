@@ -7,9 +7,9 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
+use super::bakes::Baking;
 use super::client::{RemoteCar, Tag};
 use super::link::LoopbackListener;
-use super::shadow::Baking;
 use super::*;
 use crate::car::{Car, CarSetup};
 use crate::looks::{Looks, Motion};

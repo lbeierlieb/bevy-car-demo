@@ -4,9 +4,10 @@
 use bevy::prelude::*;
 
 use super::accounts::{Accounts, Belongings, GARAGE, held_at};
+use super::bakes::BakedMaps;
 use super::protocol::ToClient;
 use super::server::Peer;
-use super::shadow::{BakedMaps, Spot};
+use super::shadow::Spot;
 use crate::car::CarSetup;
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
@@ -476,6 +477,17 @@ fn try_work(
     if same {
         return Ok((None, 0));
     }
+    // So many engines a day a player has the server work out.
+    let counted = peer.counted();
+    let hardware = done.spec.parts.hardware();
+    let same_engine = (peer.shadow.spec()).is_some_and(|spec| spec.parts == done.spec.parts);
+    if done.spec.parts.runs()
+        && !same_engine
+        && !baked.at_hand(&hardware)
+        && let Some(why) = baked.too_many(counted.as_deref())
+    {
+        return Err(why.into());
+    }
     // The car is as worn as the parts in it now: a new part is new, one brought as worn
     // as it was (the server says so, not the game).
     let condition = condition.map(|condition| {
@@ -492,6 +504,7 @@ fn try_work(
         }
         peer.owned.touch();
     }
+    peer.shadow.counted = counted;
     peer.shadow.set_spec(done.spec, baked);
     if let Some(condition) = condition {
         peer.shadow.set_condition(condition);
@@ -505,10 +518,14 @@ fn try_work(
         ));
     }
     if baking {
-        said.push(
-            "The engine's maps are being worked out: it runs as it was until they're done"
-                .to_string(),
-        );
+        let queue = match peer.shadow.bakes_before(baked) {
+            0 => String::new(),
+            1 => " (one other comes first)".to_string(),
+            before => format!(" ({before} others come first)"),
+        };
+        said.push(format!(
+            "The engine's maps are being worked out{queue}: it runs as it was until they're done"
+        ));
     }
     Ok(((!said.is_empty()).then(|| said.join(". ")), price))
 }

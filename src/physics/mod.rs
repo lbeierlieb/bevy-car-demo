@@ -13,6 +13,7 @@ pub mod springs;
 pub mod surface;
 pub mod suspension;
 pub mod tire;
+pub mod tubes;
 
 /// Gravity's acceleration (m/s²), and as a vector (y up).
 pub const G: f32 = 9.81;

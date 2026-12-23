@@ -17,12 +17,18 @@ use crate::physics::engine::ports::exhaust_bore;
 #[cfg(any(test, server))]
 use crate::physics::exhaust::Boss;
 use crate::physics::exhaust::{End, ExhaustPart, Inside, Line, Opening, Pipe, Stage, WALL, reduce};
+use crate::physics::tubes::Shape;
 
 /// A turbo's turbine snail's radius over its turbine wheel's diameter, and its outlet's bore.
 const SNAIL: f32 = 1.465;
 const OUTLET: f32 = 1.25;
 /// How far under the middle of the snail its outlet's flange is, past its radius (m).
 const UNDER_SNAIL: f32 = 0.01;
+/// How far a made header's primary may be from its port for its flange to go on (m).
+#[cfg(any(test, server))]
+const ON_PORT: f32 = 0.012;
+/// What a made header is called.
+pub const HEADER: &str = "header";
 /// How far an inline engine's collector is from its middle (by the block's length), and from its
 /// head (m): between a transverse one's drive shaft and the steering rack.
 const ASIDE: f32 = 0.2;
@@ -72,6 +78,17 @@ impl Headers {
             share: manifold.primary_length / family.primaries,
             branches: manifold.branches,
             turbos: snail.map_or(Vec::new(), |snail| vec![snail; turbos]),
+        }
+    }
+
+    /// Tubes on an engine of `family` with `banks` of cylinders, each bank's gathered alone, no turbo.
+    fn of_tubes(banks: u32) -> Self {
+        Self {
+            cast: false,
+            paired: false,
+            share: 1.0,
+            branches: banks.max(2),
+            turbos: Vec::new(),
         }
     }
 
@@ -221,9 +238,11 @@ pub fn under_turbine(at: Vec3, radius: f32) -> Vec3 {
 }
 
 /// What an engine's gas is gathered in, in its car: its manifold as a part and as it's made (none:
-/// its ports are open), each bank's side.
+/// its ports are open), or the header made for it; each bank's side; and where the engine is.
 struct Side<'a> {
     manifold: Option<(&'a Item, &'a ManifoldDef)>,
+    header: Option<(&'a Item, &'a Shape)>,
+    placed: Pose,
     banks: Vec<Gathered>,
 }
 
@@ -253,7 +272,65 @@ fn side<'a>(
     let placed = frame(&chassis.body, &chassis.wheels(), bay, seat);
     let cylinders = hardware.cylinders.max(1) as usize;
     let banks = headers.gathered(&measured, &placed, cylinders);
-    Some(Side { manifold, banks })
+    let header = (block.find(catalogue, Kind::Manifold))
+        .and_then(|item| Some((item, item.header(catalogue)?)));
+    Some(Side {
+        manifold,
+        header,
+        placed,
+        banks,
+    })
+}
+
+/// A header's `shape` with its engine at `placed`: its pipes in the body's design frame.
+pub fn carried(shape: &Shape, placed: &Pose) -> ExhaustPart {
+    let mut part = shape.part.clone();
+    for point in part.pipes.iter_mut().flat_map(|pipe| &mut pipe.path) {
+        *point = (placed.point(at(*point)) * 1000.0).to_array();
+    }
+    part
+}
+
+/// The header made for the engine of `car`, if it has one, where its pipes are in the car.
+pub fn header<'a>(
+    catalogue: &'a Catalogue,
+    chassis: &'a Chassis,
+    car: &'a Item,
+    hardware: &EngineHardware,
+) -> Option<(&'a Item, ExhaustPart)> {
+    let side = side(catalogue, chassis, car, hardware)?;
+    let (item, shape) = side.header?;
+    Some((item, carried(shape, &side.placed)))
+}
+
+/// How far the primaries of a header made for the engine of `car` are from its ports, where that's
+/// too far to bolt it on (m): it's made for another engine of the family. With the worst's two places.
+#[cfg(any(test, server))]
+pub fn off_its_ports<'a>(
+    catalogue: &'a Catalogue,
+    chassis: &'a Chassis,
+    car: &'a Item,
+    hardware: &EngineHardware,
+) -> Option<(&'a Item, f32, [Vec3; 2])> {
+    let side = side(catalogue, chassis, car, hardware)?;
+    let (item, shape) = side.header?;
+    let ports: Vec<Vec3> = side
+        .banks
+        .iter()
+        .flat_map(|bank| bank.ports.clone())
+        .collect();
+    let far = (shape.ports().iter())
+        .map(|made| {
+            let made = side.placed.point(at(made.at));
+            let near = (ports.iter()).min_by(|a, b| {
+                a.distance_squared(made)
+                    .total_cmp(&b.distance_squared(made))
+            });
+            let near = near.copied().unwrap_or(made);
+            (made.distance(near), [made, near])
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
+    (far.0 > ON_PORT).then_some((item, far.0, far.1))
 }
 
 /// Where the engine of `car` lets its gas out: its manifold's flanges, or its turbines', or its open
@@ -267,6 +344,11 @@ pub fn outlets(
     let Some(side) = side(catalogue, chassis, car, hardware) else {
         return Vec::new();
     };
+    if let Some((_, header)) = side.header {
+        let laid = carried(header, &side.placed);
+        let out = laid.pipes.iter().filter(|pipe| pipe.ends[1] != End::Weld);
+        return out.map(|pipe| pipe.end(1)).collect();
+    }
     let Some((_, made)) = side.manifold else {
         let bore = exhaust_bore(hardware) as f32;
         let ports = (side.banks.iter()).flat_map(|bank| bank.ports.iter().map(|at| (at, bank.out)));
@@ -310,6 +392,14 @@ pub fn collectors<'a>(
     let Some(side) = side(catalogue, chassis, car, hardware) else {
         return Vec::new();
     };
+    if let Some((item, shape)) = side.header {
+        let laid = carried(shape, &side.placed);
+        return laid
+            .pipes
+            .iter()
+            .map(|pipe| (item, HEADER, solid(pipe)))
+            .collect();
+    }
     let Some((item, made)) = side.manifold else {
         return Vec::new();
     };
@@ -356,10 +446,7 @@ pub fn parts<'a>(
             let (Kind::Exhaust(stage), Some(item)) = (slot.kind, item) else {
                 return None;
             };
-            match &item.def(catalogue).does {
-                Does::Exhaust(part) => Some((stage, n, item, part)),
-                _ => None,
-            }
+            Some((stage, n, item, item.exhaust(catalogue)?))
         })
         .collect();
     all.sort_by_key(|(stage, n, ..)| (*stage, *n));
@@ -376,7 +463,12 @@ pub fn line(
 ) -> Option<Line> {
     let laid = parts(catalogue, car);
     let laid: Vec<&ExhaustPart> = laid.iter().map(|(.., part)| *part).collect();
-    reduce(&outlets(catalogue, chassis, car, hardware), &laid)
+    let line = reduce(&outlets(catalogue, chassis, car, hardware), &laid)?;
+    let header = (car.find(catalogue, Kind::Manifold)).and_then(|item| item.header(catalogue));
+    Some(match header {
+        Some(header) => line.after(header.gathers().resistance),
+        None => line,
+    })
 }
 
 /// Where the exhaust of `car`, which comes to `line`, lets the gas out before its tips, and why: the
@@ -487,7 +579,7 @@ pub fn solid(pipe: &Pipe) -> Solid {
 /// room it takes, in the body's design frame, where it's laid.
 #[cfg(any(test, server))]
 pub fn geometry(part: &ExhaustPart, kind: Kind) -> super::Geometry {
-    use super::{Point, Shape};
+    use super::Point;
     let Kind::Exhaust(stage) = kind else {
         return super::Geometry::default();
     };
@@ -523,7 +615,7 @@ pub fn geometry(part: &ExhaustPart, kind: Kind) -> super::Geometry {
                 opening: None,
             });
         }
-        made.shapes.push(Shape {
+        made.shapes.push(super::Shape {
             name: name(stage, pipe).into(),
             solid: solid(pipe),
             margin: 0.0,
@@ -545,6 +637,25 @@ pub fn name(stage: Stage, pipe: &Pipe) -> &'static str {
         },
     }
 }
+
+/// The engine of `car` (which comes to `hardware`): its family, its rough shape, its cylinders.
+fn gathered_by<'a>(
+    catalogue: &'a Catalogue,
+    car: &Item,
+    hardware: &EngineHardware,
+) -> Option<(&'a Family, Measured, usize)> {
+    let block = car.find(catalogue, Kind::LongBlock)?;
+    let Does::Block { family, .. } = block.def(catalogue).does else {
+        return None;
+    };
+    let family = &catalogue.families[family];
+    let measured = Measured::of(family, hardware);
+    Some((family, measured, hardware.cylinders.max(1) as usize))
+}
+
+pub mod making;
+#[cfg(any(test, server))]
+pub mod routing;
 
 /// Laying the factory's exhausts (tests only: it writes their files).
 #[cfg(test)]

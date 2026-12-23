@@ -394,7 +394,9 @@ fn fitted_name(catalogue: &Catalogue, item: Option<&Item>) -> String {
 /// A new part's name, in the size picked.
 fn ware_name(catalogue: &Catalogue, ware: &Supply) -> String {
     match ware {
-        Supply::Part { def, .. } => catalogue.defs[usize::from(*def)].name.clone(),
+        Supply::Part { def, .. } | Supply::Made { def, .. } => {
+            catalogue.defs[usize::from(*def)].name.clone()
+        }
         Supply::Assembly(a) => catalogue.assemblies[usize::from(*a)].name.clone(),
         _ => String::new(),
     }
@@ -690,7 +692,7 @@ fn all_slots<'a>(
 /// The definition a ware is (an assembly's: what it's put together on).
 fn ware_def<'a>(catalogue: &'a Catalogue, ware: &Supply) -> Option<&'a crate::items::PartDef> {
     match *ware {
-        Supply::Part { def, .. } => catalogue.defs.get(usize::from(def)),
+        Supply::Part { def, .. } | Supply::Made { def, .. } => catalogue.defs.get(usize::from(def)),
         Supply::Assembly(a) => Some(
             catalogue
                 .assemblies
@@ -705,6 +707,9 @@ fn ware_def<'a>(catalogue: &'a Catalogue, ware: &Supply) -> Option<&'a crate::it
 /// The new part `supply` says (one of the shop's), as it comes.
 fn ware_item(catalogue: &Catalogue, supply: &Supply) -> Option<Item> {
     match *supply {
+        Supply::Made { def, ref shape } => {
+            Some(Item::made(catalogue, usize::from(def), (**shape).clone()))
+        }
         Supply::Part {
             def,
             variant,

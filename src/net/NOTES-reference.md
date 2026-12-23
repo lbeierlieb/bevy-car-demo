@@ -43,7 +43,7 @@ The tests are in `net/tests/` by area (grep their names). Ignored runs and tools
 - Checking a deployed server from outside: `CAR_SIM_SERVER=host cargo test --profile
   release-dev join_a_real_server -- --ignored --nocapture`.
 - Trial bakes in tests are finished by hand with blank maps (`bakes_by_hand`,
-  `Trials::with_start`); the one real bake on the server, end to end, is
+  `BakedMaps::started_by`); the one real bake on the server, end to end, is
   `the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`.
 
 ## Multiplayer: deployment

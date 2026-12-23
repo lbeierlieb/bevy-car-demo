@@ -320,6 +320,46 @@ fn drive_facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)
 }
 
 /// What an exhaust part is, as rows for people.
+/// What a part made to a shape of its own is.
+pub fn made_facts(
+    shape: &crate::physics::tubes::Shape,
+    header: bool,
+) -> Vec<(&'static str, String)> {
+    use crate::physics::exhaust::Boss;
+    let mut rows = if header {
+        let made = shape.gathers();
+        let into = match made.outlets {
+            1 => "one collector".to_string(),
+            n => format!("{n} collectors"),
+        };
+        vec![
+            (
+                "Primaries",
+                format!(
+                    "{:.0} mm, {:.1} mm wide inside",
+                    made.length * 1000.0,
+                    made.bore
+                ),
+            ),
+            ("Into", into),
+        ]
+    } else {
+        exhaust_facts(&shape.part)
+    };
+    rows.push(("Made of", shape.metal.name().into()));
+    let bosses: Vec<&str> = [
+        (Boss::Lambda, "a lambda sensor"),
+        (Boss::Egt, "an EGT probe"),
+    ]
+    .into_iter()
+    .filter_map(|(boss, name)| shape.has(boss).then_some(name))
+    .collect();
+    if header && !bosses.is_empty() {
+        rows.push(("Bosses for", bosses.join(", ")));
+    }
+    rows
+}
+
 fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static str, String)> {
     use crate::physics::exhaust::{Boss, Inside};
     let each = if part.inlets() > 1 { ", each side" } else { "" };
@@ -452,6 +492,11 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
         }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
         Does::Exhaust(ref part) => exhaust_facts(part),
+        Does::MadePipe | Does::MadeHeader { .. } => {
+            item.shape.as_deref().map_or(Vec::new(), |shape| {
+                made_facts(shape, item.header(catalogue).is_some())
+            })
+        }
         Does::Gearbox(_)
         | Does::Clutch(_)
         | Does::AxleDrive(_)

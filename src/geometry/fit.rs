@@ -780,6 +780,19 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             let named = ["exhaust collector", "turbine housing"];
             (part.shapes.first()).is_some_and(|(name, ..)| named.contains(&name.as_str()))
         };
+        // (A header made for the car is where its maker laid it: it minds the engine's block, the
+        // gearbox and the shafts, not the head it's on.)
+        let header =
+            |part: &Part| (part.shapes.first()).is_some_and(|(name, ..)| name == exhaust::HEADER);
+        if header(a) && header(b) {
+            return true;
+        }
+        if header(a) && a.engine.is_some() && a.engine == b.engine {
+            return !matches!(
+                b.kind,
+                Kind::LongBlock | Kind::Gearbox | Kind::DriveShafts | Kind::PropShaft
+            );
+        }
         if gathers(a) && a.engine.is_some() && a.engine == b.engine {
             return !matches!(b.kind, Kind::DriveShafts | Kind::PropShaft);
         }
@@ -840,6 +853,18 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
         over_travel(catalogue, setup, corners, drive, &turning, &mut hits);
         reaches(catalogue, setup, (&all, &turning), drive, &mut hits);
         hung(catalogue, car, &all, &mut hits);
+        let hardware = setup.engine.parts.hardware();
+        let off = exhaust::off_its_ports(catalogue, setup.build.chassis(), car, &hardware);
+        if let Some((item, far, [made, port])) = off {
+            let ball = |at: Vec3| Solid::cuboid(at, Vec3::splat(0.04));
+            hits.push(Hit::of_a_wheel(
+                (item.def, exhaust::HEADER.into()),
+                (car.def, "exhaust ports of this engine".into()),
+                far,
+                How::Short,
+                [ball(made), ball(port)],
+            ));
+        }
     }
     hits.sort_by(|a, b| b.short.total_cmp(&a.short));
     hits
@@ -1072,6 +1097,7 @@ pub fn key(catalogue: &Catalogue, car: &Item) -> u64 {
     use std::hash::{Hash, Hasher};
     fn walk(catalogue: &Catalogue, item: &Item, hasher: &mut impl Hasher) {
         (item.def, item.variant).hash(hasher);
+        (item.shape.as_ref()).map(|shape| shape.key()).hash(hasher);
         let moves = match item.def(catalogue).kind {
             Kind::Knuckle => item.knobs.first().copied(),
             Kind::Damper => item.knob(catalogue, crate::items::PERCH),
@@ -1143,7 +1169,7 @@ pub fn line(hits: &[Hit]) -> Option<String> {
 
 /// What of `car` is lower than `under` (m), with what it's called and the room it needs: what an
 /// exhaust is laid round. (Not what the gas comes out of, nor the exhaust itself.)
-#[cfg(test)]
+#[cfg(any(test, server))]
 pub(super) fn low_down(catalogue: &Shared, car: &Item, under: f32) -> Vec<(String, Solid, f32)> {
     let setup = CarSetup::looked_at(catalogue, car, &[]).unwrap();
     let drive = shafts::drive(catalogue, setup.build.chassis(), car);
@@ -1169,6 +1195,19 @@ pub(super) fn low_down(catalogue: &Shared, car: &Item, under: f32) -> Vec<(Strin
     }
     all.retain(|(_, solid, _)| solid.bounds()[0].y < under);
     all
+}
+
+/// Where the exhaust hangs on the shell of `car`, and which of them are by an opening for a tailpipe
+/// (their places are the opening's middle).
+#[cfg(any(test, server))]
+pub(super) fn hangers(catalogue: &Shared, car: &Item) -> Vec<(Vec3, bool)> {
+    let all = placed(catalogue, car);
+    let points = all.iter().flat_map(|part| {
+        (part.geometry.points.iter())
+            .filter(|point| point.name.starts_with("exhaust "))
+            .map(|point| (part.pose.then(&point.pose).at, point.opening.is_some()))
+    });
+    points.collect()
 }
 
 /// A car's bay to look at (the catalogue viewer's): the room taken in and under its body, what its

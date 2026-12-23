@@ -99,6 +99,7 @@ pub fn key(car: &Item) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     fn walk(item: &Item, hasher: &mut impl Hasher) {
         (item.def, item.paint, item.variant).hash(hasher);
+        (item.shape.as_ref()).map(|shape| shape.key()).hash(hasher);
         for slot in &item.slots {
             match slot {
                 Some(child) => walk(child, hasher),
@@ -690,6 +691,7 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
         _ => None,
     });
     let made = made.map_or(engine.stock.exhaust.manifold, |made| made.manifold);
+    let header = manifold.and_then(|item| item.header(catalogue));
     let mounted = manifold.map_or(0, |item| item.fitted(catalogue, Kind::Turbo).count());
     let headers = Headers::of(family, &made, mounted, hardware);
     // How thick its tubes are, or a cast one's stubs.
@@ -699,6 +701,11 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
         inside + 0.02,
     );
     let banks = headers.gathered(&measured, &placed, cylinders);
+    // (One made for the car is drawn as it was made.)
+    if let Some(header) = header {
+        exhaust_part(b, Stage::Front, &exhaust::carried(header, &placed));
+    }
+    let manifold = manifold.filter(|_| header.is_none());
     let turbos: Vec<(Vec3, f32)> = (banks.iter())
         .filter_map(|bank| Some((bank.end, bank.turbine?)))
         .collect();

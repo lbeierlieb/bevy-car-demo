@@ -34,6 +34,7 @@ use crate::physics::fuel::Tank;
 use crate::physics::shafts::{AxleCase, AxleDrive, DriveShafts, PropShaft};
 use crate::physics::springs::{Damper, Spring, Sprung, Thread};
 use crate::physics::tire::Compound;
+use crate::physics::tubes::{Metal, Shape};
 use crate::rims::{RimLook, Style};
 use crate::wheels::{Category, Construction, Material, Rating, SpeedIndex, WheelRoom};
 
@@ -644,6 +645,8 @@ tagged!(Does {
     33 => Bushings(factor: give),
     34 => TopMounts(plates),
     35 => Cluster(cluster),
+    44 => MadePipe,
+    45 => MadeHeader { family },
 });
 
 // An instrument cluster: sane scales; the look's sizes finite (the game keeps them in the
@@ -756,7 +759,11 @@ fields!(Pipe {
     shell,
     bosses
 });
-fields!(ExhaustPart { pipes } check |part| part.fine());
+// (Whether its pipes can be a part's is its definition's or its item's to say.)
+fields!(ExhaustPart { pipes });
+listed!(Metal, Metal::ALL);
+fields!(crate::physics::exhaust::Opening { at, to, bore, end });
+fields!(Shape { part, metal } check |shape| shape.bounded());
 tagged!(Slip {
     0 => Open,
     1 => Viscous { coupling, limit },
@@ -854,6 +861,7 @@ impl Wire for Item {
         self.knobs.put(out);
         self.slots.put(out);
         self.wear.put(out);
+        self.shape.as_deref().cloned().put(out);
     }
 
     /// Read only into a tree that's right for the reader's catalogue (`Item::fine`).
@@ -885,6 +893,7 @@ fn read_item(r: &mut Reader, depth: usize) -> Option<Item> {
     let worn =
         wear.len() <= crate::items::MOST_WEAR && wear.iter().all(|w| (0.0..=1.0).contains(w));
     worn.then_some(())?;
+    let shape: Option<Shape> = r.get()?;
     Some(Item {
         def,
         paint,
@@ -892,6 +901,7 @@ fn read_item(r: &mut Reader, depth: usize) -> Option<Item> {
         knobs,
         slots,
         wear,
+        shape: shape.map(Box::new),
     })
 }
 
@@ -928,7 +938,8 @@ impl Item {
             });
         let needs = !(whole && def.kind == Kind::Chassis)
             || crate::items::unmet_need(catalogue, self).is_none();
-        knobs && paint && slots && needs && self.variant < def.variant_count()
+        let shape = self.shape_fits(catalogue);
+        knobs && paint && slots && needs && shape && self.variant < def.variant_count()
     }
 }
 
@@ -1036,6 +1047,8 @@ impl Catalogue {
             Does::EnginePart { slot, part } => {
                 (self.slots.get(slot)).is_some_and(|s| part < s.parts.len())
             }
+            Does::Exhaust(ref part) => part.fine(),
+            Does::MadeHeader { family } => family < self.families.len(),
             Does::Manifold { family, manifold } => {
                 (self.families.get(family)).is_some_and(|f| manifold < f.manifolds.len())
             }

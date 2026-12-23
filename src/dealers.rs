@@ -110,7 +110,6 @@ fn refusal(connection: &Connection, time: &Time<Real>) -> Option<String> {
 
 /// A part's rows: what it is, how worn, its mass and size.
 fn part_rows(ui: &mut bevy_egui::egui::Ui, catalogue: &Catalogue, item: &Item) {
-    let def = item.def(catalogue);
     kit::info(ui, "Part", &name(catalogue, item));
     for (what, value) in crate::owned::facts(catalogue, item) {
         kit::info(ui, what, &value);
@@ -121,7 +120,7 @@ fn part_rows(ui: &mut bevy_egui::egui::Ui, catalogue: &Catalogue, item: &Item) {
         "Mass",
         &format!("{:.0} kg", crate::cargo::mass(catalogue, item)),
     );
-    let [l, w, h] = def.size.map(|m| (m * 100.0).round());
+    let [l, w, h] = item.packed(catalogue).map(|m| (m * 100.0).round());
     kit::info(ui, "Size", &format!("{l} × {w} × {h} cm"));
 }
 

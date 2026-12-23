@@ -248,7 +248,7 @@ pub fn packed_size(catalogue: &Catalogue, item: &Item) -> [f32; 3] {
         size
     };
     (item.all().into_iter())
-        .map(|part| sorted(part.def(catalogue).size))
+        .map(|part| sorted(part.packed(catalogue)))
         .fold([0.0; 3], |most, size| {
             [
                 most[0].max(size[0]),

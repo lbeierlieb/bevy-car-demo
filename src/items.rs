@@ -9,6 +9,7 @@
 //! paint), for the shops that still change cars that way. Where a tree says more than a
 //! `CarBuild` can (another spring on the right than on the left), the left one counts.
 
+use crate::catalogue::EGT_PROBE;
 use crate::catalogue::{Catalogue, Clutch};
 use crate::chassis::{
     BRAKE_BALANCES, CarBuild, EngineBay, Gearbox, GearboxKind, Misfit, PRESSURES, RollBar, Shifts,
@@ -16,8 +17,10 @@ use crate::chassis::{
 use crate::physics::brakes::{Caliper, Disc, Pads};
 use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, SHAFTS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
+use crate::physics::engine::hardware::Manifold;
 use crate::physics::engine::parts::{Effect, Fitted, Header, Parts};
-use crate::physics::exhaust::{ExhaustPart, Stage};
+use crate::physics::exhaust::{Boss, ExhaustPart, Stage};
+use crate::physics::tubes::Shape;
 use crate::physics::{shafts, springs};
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
 
@@ -383,6 +386,12 @@ pub enum Does {
     },
     PropShaft(shafts::PropShaft),
     Exhaust(ExhaustPart),
+    /// A pipe made for one car (`physics::tubes`): what it does is its item's own shape's.
+    MadePipe,
+    /// A header made for one car, on the engine family's (by its place) exhaust ports.
+    MadeHeader {
+        family: usize,
+    },
     DriveShafts(shafts::DriveShafts),
     /// A centre coupling: the share of the torque it sends to the axle its gearbox drives
     /// (`front`: the front axle, or a rear transaxle's rear one), and how it moves torque
@@ -1171,6 +1180,8 @@ pub struct Item {
     /// How worn it is, as its definition's `wear` says (0 new, 1 failed; a value per
     /// cylinder or rib, trailing zeros left out: none, new).
     pub wear: Vec<f32>,
+    /// A made part's own shape (`PartDef::made`; none: any other part's).
+    pub shape: Option<Box<Shape>>,
 }
 
 /// Why a tree doesn't make a car.
@@ -1187,6 +1198,11 @@ impl From<Misfit> for Unfit {
 pub const CORNERS: [&str; 4] = ["front left", "front right", "rear left", "rear right"];
 
 impl PartDef {
+    /// It's only made to a shape (`Item::shape`), never sold as it is.
+    pub fn made(&self) -> bool {
+        matches!(self.does, Does::MadePipe | Does::MadeHeader { .. })
+    }
+
     /// The sizes it comes in, with their places, if it's a tire.
     pub fn tires(&self) -> impl Iterator<Item = (usize, TireSize)> {
         (self.variants.iter().enumerate()).filter_map(|(at, variant)| match variant.size {
@@ -1287,7 +1303,59 @@ impl Item {
             knobs: made.knobs.iter().map(|knob| knob.default).collect(),
             slots: vec![None; made.slots.len()],
             wear: Vec::new(),
+            shape: None,
         }
+    }
+
+    /// A part made to `shape`, of `def` (`PartDef::made`).
+    pub fn made(catalogue: &Catalogue, def: usize, shape: Shape) -> Self {
+        Self {
+            shape: Some(Box::new(shape)),
+            ..Self::new(catalogue, def, 0)
+        }
+    }
+
+    /// Whether it has a shape of its own exactly where its definition has none, and one that can be
+    /// what it is.
+    pub fn shape_fits(&self, catalogue: &Catalogue) -> bool {
+        let def = self.def(catalogue);
+        match (&self.shape, &def.does) {
+            (Some(shape), Does::MadePipe) => shape.is_exhaust(),
+            (Some(shape), Does::MadeHeader { .. }) => shape.is_header(def.cylinders.into()),
+            (shape, _) => shape.is_none() && !def.made(),
+        }
+    }
+
+    /// Its pipes, if it's a part of the exhaust after the manifold: its own or its definition's.
+    pub fn exhaust<'a>(&'a self, catalogue: &'a Catalogue) -> Option<&'a ExhaustPart> {
+        match &self.def(catalogue).does {
+            Does::Exhaust(part) => Some(part),
+            Does::MadePipe => self.shape.as_ref().map(|shape| &shape.part),
+            _ => None,
+        }
+    }
+
+    /// Its shape, if it's a header made for one car.
+    pub fn header(&self, catalogue: &Catalogue) -> Option<&Shape> {
+        match self.def(catalogue).does {
+            Does::MadeHeader { .. } => self.shape.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// It, as much of the shapes made for it as others see.
+    pub fn reduce_shapes(&mut self) {
+        if let Some(shape) = &mut self.shape {
+            **shape = shape.reduced();
+        }
+        for item in self.slots.iter_mut().flatten() {
+            item.reduce_shapes();
+        }
+    }
+
+    /// The box it's packed in on its own (m).
+    pub fn packed(&self, catalogue: &Catalogue) -> [f32; 3] {
+        (self.shape.as_ref()).map_or(self.def(catalogue).size, |shape| shape.packed())
     }
 
     pub fn def<'a>(&self, catalogue: &'a Catalogue) -> &'a PartDef {
@@ -1312,7 +1380,10 @@ impl Item {
 
     /// What it weighs on its own (kg).
     pub fn mass(&self, catalogue: &Catalogue) -> f32 {
-        self.def(catalogue).mass_of(self.variant)
+        (self.shape.as_ref()).map_or_else(
+            || self.def(catalogue).mass_of(self.variant),
+            |shape| shape.mass(),
+        )
     }
 
     /// What its size is, if it comes in sizes.
@@ -1561,19 +1632,27 @@ impl Item {
         }
         let manifold = block.find(catalogue, Kind::Manifold);
         if let Some(manifold) = manifold {
-            let Does::Manifold {
-                family: made_for,
-                manifold: m,
-            } = manifold.def(catalogue).does
-            else {
-                return Err(Unfit("not an exhaust manifold".into()));
+            let made_for = match manifold.def(catalogue).does {
+                Does::Manifold {
+                    family,
+                    manifold: m,
+                } => {
+                    parts.manifold = m;
+                    family
+                }
+                Does::MadeHeader { family } => {
+                    let shape = manifold.header(catalogue);
+                    let shape = shape.ok_or_else(|| Unfit("a header without a shape".into()))?;
+                    parts.header = Header::Made(Manifold::made(&shape.gathers()));
+                    family
+                }
+                _ => return Err(Unfit("not an exhaust manifold".into())),
             };
             if made_for != family {
                 return Err(Unfit(
                     "the exhaust manifold is made for another engine".into(),
                 ));
             }
-            parts.manifold = m;
         } else {
             parts.header = Header::Open;
         }
@@ -1600,6 +1679,13 @@ impl Item {
                 return Err(Unfit("not an engine part".into()));
             };
             *chosen = part;
+        }
+        // (Without a boss for it, an EGT probe has nowhere to go into the pipe.)
+        if let Some(shape) = manifold.and_then(|manifold| manifold.header(catalogue))
+            && !shape.has(Boss::Egt)
+            && let Some(none) = catalogue.slots[EGT_PROBE].none
+        {
+            parts.chosen[EGT_PROBE] = none;
         }
         let mut parts = build.install(parts)?;
         // The exhaust, as it's laid from this engine's outlets on.

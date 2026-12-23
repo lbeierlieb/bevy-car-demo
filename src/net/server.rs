@@ -27,12 +27,13 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 
 use super::accounts::{AccountId, Accounts, Admitted};
+use super::bakes::BakedMaps;
 use super::daytime::{Daytime, GameClock, TELL_EVERY};
 use super::link::{Link, Listener};
 use super::protocol::{
     CarId, CarState, MapPlayer, NameTag, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
 };
-use super::shadow::{BakedMaps, Shadow, Spot, Tick};
+use super::shadow::{Shadow, Spot, Tick};
 use super::spots::join_spot;
 use super::wire::{decode_with, encode};
 use super::{NEAR, RATES, SEND_RATE, now};
@@ -118,7 +119,6 @@ impl Plugin for ServerPlugin {
             .init_resource::<Lines>()
             .init_resource::<Traffic>()
             .init_resource::<BakedMaps>()
-            .init_resource::<super::trials::Trials>()
             .init_resource::<Tick>()
             .init_resource::<Daytime>()
             .init_resource::<crate::weather::Realms>()
@@ -597,6 +597,12 @@ impl Peer {
         self.at_marker.and_then(|(_, shop)| shop)
     }
 
+    /// Who the engine maps baked for them are counted for (`BakedMaps::too_many`).
+    pub(super) fn counted(&self) -> Option<String> {
+        let named = || self.name.as_ref().map(|name| format!("name {name}"));
+        (self.account.map(|account| format!("account {account:?}"))).or_else(named)
+    }
+
     /// Adds `delta` cents to their wallet (taking: the server has checked there's enough),
     /// and with an account saves it with everything they own now, in one go: what changed
     /// with it is what the money paid for.
@@ -838,7 +844,7 @@ fn accept(
 fn receive(
     mut commands: Commands,
     (mut server, terrain, tick): (ResMut<Server>, Res<Terrain>, Res<Tick>),
-    (mut baked, mut trials): (ResMut<BakedMaps>, ResMut<super::trials::Trials>),
+    mut baked: ResMut<BakedMaps>,
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     time: Res<Time<Real>>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
@@ -1053,7 +1059,7 @@ fn receive(
                     super::stash::try_out(&mut peer, id, &works, &server.shops, &catalogue.0);
                 }
                 ToServer::BakeFor { parts } => {
-                    super::trials::ask(&mut peer, &parts, &baked, &mut trials);
+                    super::trials::ask(&mut peer, &parts, &mut baked);
                 }
                 ToServer::Maps { fingerprint } => {
                     // The stock ones, or those baked here for a player's car.
@@ -2254,10 +2260,11 @@ fn send(
             if told.revision != car.revision {
                 told.revision = car.revision;
                 messages.push(match car.looks.get() {
-                    Ok(looks) => ToClient::Looks {
-                        car: car.id,
-                        looks: Box::new(looks.clone()),
-                    },
+                    Ok(looks) => {
+                        let mut looks = Box::new(looks.clone());
+                        looks.car.reduce_shapes();
+                        ToClient::Looks { car: car.id, looks }
+                    }
                     Err(rig) => ToClient::Rig {
                         car: car.id,
                         rig: Box::new(rig.clone()),

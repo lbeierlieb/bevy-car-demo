@@ -72,12 +72,14 @@ pub const RADIATOR: usize = 13;
 /// Its slot for the flywheel, which the clutch is on.
 pub const FLYWHEEL: usize = 14;
 pub const DIVERTER: usize = 17;
+/// And for a header's exhaust gas temperature probe.
+pub const EGT_PROBE: usize = 21;
 #[cfg(test)]
 pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]
 pub use parts::{
-    CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, PISTONS,
-    ROOTS_BLOWER, SUPERCHARGER, TURBO,
+    CONNECTING_RODS, CRANKSHAFT, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, PISTONS, ROOTS_BLOWER,
+    SUPERCHARGER, TURBO,
 };
 #[cfg(test)]
 pub use tuning::{

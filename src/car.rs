@@ -173,7 +173,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
             .filter_map(|(_, item)| item.as_ref())
             .map(|item| tree(catalogue, item))
             .sum();
-        def.mass + inside
+        item.shape.as_ref().map_or(def.mass, |shape| shape.mass()) + inside
     }
     // A supercharger's intercooler is in the engine's mass (`Family::built_mass`).
     let charger =
@@ -360,7 +360,7 @@ fn engine_tree_mass(catalogue: &Catalogue, item: &Item) -> f32 {
         .filter_map(|(_, item)| item.as_ref())
         .map(|item| engine_tree_mass(catalogue, item))
         .sum();
-    def.mass + inside
+    item.shape.as_ref().map_or(def.mass, |shape| shape.mass()) + inside
 }
 
 /// What the body of a car of `chassis` as it leaves the factory carries (see
@@ -404,14 +404,17 @@ impl CarSetup {
         // lacking a part it needs by what's fitted to its block (`lacking_mass`).
         let holder = crate::items::powertrain(catalogue, &car);
         let engine_mass = match parts.fitted {
-            // (Its exhaust manifold's in it: without one it weighs that less.)
-            Fitted::Whole if parts.header == Header::Open => {
+            // (Its exhaust manifold's in it: without one it weighs that less, with one made for it
+            // that one's.)
+            Fitted::Whole if parts.header != Header::Bought => {
                 let own = Does::Manifold {
                     family: parts.family,
                     manifold: parts.manifold,
                 };
                 let manifold = catalogue.defs.iter().find(|def| def.does == own);
+                let made = holder.find(catalogue, Kind::Manifold);
                 parts.family().built_mass(&engine.hardware) - manifold.map_or(0.0, |def| def.mass)
+                    + made.map_or(0.0, |made| made.mass(catalogue))
             }
             Fitted::Whole => parts.family().built_mass(&engine.hardware),
             Fitted::Lacking => (holder.find(catalogue, Kind::LongBlock)).map_or(0.0, |block| {

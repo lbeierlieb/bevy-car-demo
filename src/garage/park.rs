@@ -346,7 +346,7 @@ fn build_hall(
     for item in parts.iter().take(MOST_SHOWN) {
         let def = item.def(catalogue);
         // Lying flat, its longest side along the shelf.
-        let mut size = def.size;
+        let mut size = item.packed(catalogue);
         size.sort_by(|a, b| b.total_cmp(a));
         let size = Vec3::new(size[0], size[2], size[1].min(SHELF_DEPTH - 0.05));
         if x + size.x > right - 0.2 {

@@ -410,7 +410,9 @@ pub struct Ware {
 pub fn used_parts(catalogue: &Catalogue, shop: &Shop, seed: u64, first_id: u32) -> Vec<Ware> {
     let mut dice = Dice::new(seed);
     let mut kinds: Vec<Option<usize>> = (catalogue.defs.iter().enumerate())
-        .filter(|(_, def)| !def.absent && def.kind != Kind::Chassis && shop.sells(&def.id))
+        .filter(|(_, def)| {
+            !def.absent && !def.made() && def.kind != Kind::Chassis && shop.sells(&def.id)
+        })
         .map(|(def, _)| Some(def))
         .collect();
     let assemblies: Vec<usize> = (catalogue.assemblies.iter().enumerate())

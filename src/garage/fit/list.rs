@@ -5,6 +5,7 @@ use super::*;
 /// Whether two wares are the same part (sizes and paints aside).
 pub(super) fn same_ware(a: &Supply, b: &Supply) -> bool {
     match (a, b) {
+        (Supply::Made { def: a, .. }, Supply::Made { def: b, .. }) => a == b,
         (Supply::Part { def: a, .. }, Supply::Part { def: b, .. }) => a == b,
         (Supply::Assembly(a), Supply::Assembly(b)) => a == b,
         _ => false,
@@ -99,6 +100,7 @@ pub(super) fn sold(catalogue: &Catalogue, shop: &Shop) -> Vec<Supply> {
     let parts = (catalogue.defs.iter().enumerate())
         .filter(|(_, def)| {
             !def.absent
+                && !def.made()
                 && def.kind != Kind::Chassis
                 && def.does != Does::Wheel
                 && shop.sells(&def.id)
@@ -140,6 +142,7 @@ pub(super) fn parts_list(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<
     let holders: Vec<(usize, bool)> = (catalogue.defs.iter().enumerate())
         .filter(|(i, def)| {
             !def.absent
+                && !def.made()
                 && !def.slots.is_empty()
                 && def.kind != Kind::Chassis
                 && !fitted.contains(i)

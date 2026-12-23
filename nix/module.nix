@@ -500,6 +500,11 @@ in
               ))
             ]
             ++ databaseArgs
+            # The engine maps it worked out (in the service's own folder, too).
+            ++ [
+              "--maps-dir"
+              "%S/car-sim/maps"
+            ]
             ++ lib.optionals hasDatabase [
               "--guests"
               (if cfg.guests then "on" else "off")
@@ -518,7 +523,7 @@ in
               "telegram-chat:${cfg.telegram.chatIdFile}"
             ]
             ++ lib.optional (cfg.databaseFile != null) "database:${cfg.databaseFile}";
-          # The SQLite file's home (/var/lib/car-sim).
+          # The SQLite file's home, and the engine maps' (/var/lib/car-sim).
           StateDirectory = "car-sim";
           StateDirectoryMode = "0750";
           Restart = "on-failure";

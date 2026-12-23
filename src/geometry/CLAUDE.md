@@ -107,6 +107,8 @@ takes, as simple solids. What a car is like to drive never depends on it.
     the engine. What's refused is what's in the way, a hanger out of reach (`BRACKET`; silencers and
     longer parts, a front pipe hangs on the engine) and a tip outside the bumper's opening
     (`How::Beside`).
+  - **A header made of tube** is in the engine's frame and moves with it (`exhaust::carried`): one made for
+    ports elsewhere is refused. Its pipes are checked against the block, gearbox and shafts too.
   - **Another route, manifold or collector**: the ways are given roughly in `exhaust/cars.rs`, and the
     ignored `lay_the_factory_exhausts` (`exhaust/laying.rs`, `LAY` for one car's) pushes them clear of
     everything, finds bores that flow what the engine's own exhaust did **to the bit** (some handling

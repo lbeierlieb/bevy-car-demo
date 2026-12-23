@@ -32,18 +32,17 @@
 //! move.
 //!
 //! A car built of an engine whose maps don't come with the game, nor were baked before,
-//! is baked on a thread of its own at the lowest priority (seconds, the physics going
-//! first: a small server has one slow core). Meanwhile a car that's already driving goes
+//! waits for the server to bake them (`bakes`; seconds). Meanwhile a car that's already driving goes
 //! on as it was (`pending`), and the player is told the new one once it's built
 //! (`take_switched`); the maps are kept by their fingerprint and given to games that ask.
 
 use crate::maths;
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
+use super::bakes::{BakedMaps, Ticket};
 use super::protocol::{RocketState, Yours};
 use super::steps_after;
 use crate::car::{Button, Car, DriverInput, ResetRule, Taken, heading};
@@ -110,51 +109,6 @@ const TRAVEL_SHOP: &str = "Not from inside a shop.";
 #[derive(Resource, Default)]
 pub struct Tick(pub u32);
 
-/// Engine maps the server has baked for players' cars, by their hardware's fingerprint,
-/// with their text packed for the games that ask (`store::packed`'s form); and those
-/// being baked ahead of a car built of them (an AI driver's, picked in a race's lobby).
-#[derive(Resource, Default)]
-pub struct BakedMaps(HashMap<u64, (EngineMaps, Vec<u8>)>, HashMap<u64, Baking>);
-
-impl BakedMaps {
-    /// Whether a car built of `hardware` (with the fingerprint `print`) has its engine's
-    /// maps: stock, baked here, or (baking them from now on if they aren't yet) not yet.
-    pub fn ready(
-        &mut self,
-        print: u64,
-        hardware: &crate::physics::engine::hardware::EngineHardware,
-    ) -> bool {
-        if self.0.contains_key(&print) || crate::physics::engine::store::is_stock(hardware) {
-            return true;
-        }
-        let baking = self.1.entry(print).or_insert_with(|| {
-            info!("Baking the maps of an AI driver's engine ({print:016x})");
-            bake(hardware.clone())
-        });
-        let Some(maps) = baking.lock().ok().and_then(|mut done| done.take()) else {
-            return false;
-        };
-        info!("Baked the maps of an AI driver's engine ({print:016x})");
-        self.1.remove(&print);
-        self.0.insert(print, maps);
-        true
-    }
-
-    /// Maps baked (with their text packed) for the hardware with `fingerprint`.
-    pub(super) fn insert(&mut self, fingerprint: u64, maps: (EngineMaps, Vec<u8>)) {
-        self.0.insert(fingerprint, maps);
-    }
-
-    /// The packed text of the maps with `fingerprint`, if they were baked here.
-    pub fn packed(&self, fingerprint: u64) -> Option<Vec<u8>> {
-        self.0.get(&fingerprint).map(|(_, packed)| packed.clone())
-    }
-
-    fn maps(&self, fingerprint: u64) -> Option<EngineMaps> {
-        self.0.get(&fingerprint).map(|(maps, _)| maps.clone())
-    }
-}
-
 /// A player's car as the server drives it.
 #[derive(Default)]
 pub struct Shadow {
@@ -164,8 +118,10 @@ pub struct Shadow {
     /// `spec` meanwhile), and whether it was built so since the player was last told.
     pending: Option<CarSpec>,
     switched: bool,
-    /// Its engine's maps being baked (by their fingerprint), there when done.
-    baking: Option<(u64, Baking)>,
+    /// Its engine's maps being baked (`BakedMaps`), there when done; and who they're counted for
+    /// (`Peer::counted`; none: nobody's asked for them).
+    baking: Option<Ticket>,
+    pub counted: Option<String>,
     /// The car (none until it's started), and the last step it was driven through.
     car: Option<Car>,
     done: u32,
@@ -322,19 +278,22 @@ impl Shadow {
         let maps = (spec.stock_maps()).or_else(|| baked.maps(print));
         if maps.is_none() && self.car.is_some() && self.spec.is_some() {
             // The car drives on as it is until the new engine's maps are baked.
-            if self.baking.as_ref().is_none_or(|(p, _)| *p != print) {
-                info!("Baking the maps of a player's engine ({print:016x})");
-                self.baking = Some((print, bake(hardware)));
+            if self
+                .baking
+                .as_ref()
+                .is_none_or(|baking| baking.print != print)
+            {
+                self.baking = Some(baked.want(&hardware, self.counted.as_deref()));
             }
             self.pending = Some(spec);
             return;
         }
         self.pending = None;
-        self.build(spec, maps, print);
+        self.build(spec, maps, baked);
     }
 
     /// The car is built of `spec` from now on: with `maps`, or once they're baked.
-    fn build(&mut self, spec: CarSpec, maps: Option<EngineMaps>, print: u64) {
+    fn build(&mut self, spec: CarSpec, maps: Option<EngineMaps>, baked: &mut BakedMaps) {
         // The new car goes where the old one is.
         if let Some(car) = &self.car {
             self.anchor = Some(Spot {
@@ -352,8 +311,7 @@ impl Shadow {
         match maps {
             Some(maps) => self.built = Some(spec_car(&spec, maps)),
             None => {
-                info!("Baking the maps of a player's engine ({print:016x})");
-                self.baking = Some((print, bake(spec.parts.hardware())));
+                self.baking = Some(baked.want(&spec.parts.hardware(), self.counted.as_deref()));
             }
         }
         self.spec = Some(spec);
@@ -368,6 +326,13 @@ impl Shadow {
         if let Some(spec) = &mut self.spec {
             spec.ecu = ecu;
         }
+    }
+
+    /// How many bakes come before the one its change waits for.
+    pub fn bakes_before(&self, baked: &BakedMaps) -> usize {
+        self.baking
+            .as_ref()
+            .map_or(0, |baking| baked.before(baking))
     }
 
     /// Whether a change waits for its engine's maps (the car driving on as it was).
@@ -808,7 +773,7 @@ impl Shadow {
     pub fn lend(
         &mut self,
         spec: CarSpec,
-        baked: &BakedMaps,
+        baked: &mut BakedMaps,
         terrain: &Terrain,
         spot: Spot,
     ) -> Option<CarSpec> {
@@ -1144,15 +1109,12 @@ impl Shadow {
     }
 
     fn finish_baking(&mut self, baked: &mut BakedMaps) {
-        let Some((print, baking)) = &self.baking else {
+        let Some(print) = self.baking.as_ref().map(|baking| baking.print) else {
             return;
         };
-        let Some(maps) = baking.lock().ok().and_then(|mut done| done.take()) else {
+        let Some(maps) = baked.maps(print) else {
             return;
         };
-        info!("Baked the maps of a player's engine ({print:016x})");
-        let print = *print;
-        baked.0.insert(print, maps.clone());
         self.baking = None;
         if let Some(spec) = self.pending.take() {
             if fingerprint(&spec.parts.hardware()) == print {
@@ -1162,14 +1124,14 @@ impl Shadow {
                     condition.fuel = car.fuel.litres();
                     condition.octane = car.fuel.octane();
                 }
-                self.build(spec, Some(maps.0), print);
+                self.build(spec, Some(maps), baked);
                 self.switched = true;
             } else {
                 // Changed again meanwhile: the other engine's turn.
                 self.set_spec(spec, baked);
             }
         } else if let Some(spec) = &self.spec {
-            self.built = Some(spec_car(spec, maps.0));
+            self.built = Some(spec_car(spec, maps));
         }
     }
 
@@ -1246,45 +1208,6 @@ fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) ->
 /// A car of `spec` with `maps`, anywhere (`start` puts it somewhere).
 fn spec_car(spec: &CarSpec, maps: EngineMaps) -> Car {
     Car::new(spec.setup_with(maps), Vec3::ZERO, Quat::IDENTITY)
-}
-
-/// Maps being baked on a thread of their own, with their text packed: there once done.
-pub(super) type Baking = Arc<Mutex<Option<(EngineMaps, Vec<u8>)>>>;
-
-/// Bakes `hardware`'s maps on a thread of its own, at the lowest priority.
-pub(super) fn bake(hardware: crate::physics::engine::hardware::EngineHardware) -> Baking {
-    let baking = Baking::default();
-    let done = baking.clone();
-    std::thread::spawn(move || {
-        lowest_priority();
-        crate::physics::engine::maps::bakes_here();
-        let maps = EngineMaps::bake(&hardware);
-        let packed = crate::physics::engine::store::pack(&maps.to_text(&hardware));
-        if let Ok(mut done) = done.lock() {
-            *done = Some((maps, packed));
-        }
-    });
-    baking
-}
-
-/// This thread (and those it starts) at the lowest priority: they get what the server's
-/// cars leave of the processor.
-fn lowest_priority() {
-    #[cfg(target_os = "linux")]
-    {
-        unsafe extern "C" {
-            fn setpriority(which: i32, who: u32, prio: i32) -> i32;
-        }
-        const PRIO_PROCESS: i32 = 0;
-        // On Linux the nice value is the thread's, and `who` 0 is the calling thread; the
-        // threads it starts inherit it.
-        // SAFETY: setpriority takes plain integers and changes nothing in this process'
-        // memory.
-        let result = unsafe { setpriority(PRIO_PROCESS, 0, 19) };
-        if result != 0 {
-            warn!("Couldn't lower the baking thread's priority");
-        }
-    }
 }
 
 #[cfg(test)]

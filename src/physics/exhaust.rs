@@ -204,23 +204,34 @@ impl Pipe {
         (across * f64::from(self.length()) / 1e6) as f32
     }
 
+    /// How many right angles it turns by in all, as far as what's lost in bends goes.
+    fn bends(&self) -> f64 {
+        (self.path.windows(3))
+            .map(|p| {
+                let (a, b) = (way(sub(p[1], p[0])), way(sub(p[2], p[1])));
+                turned(f64::from(dot(a, b)))
+            })
+            .sum()
+    }
+
+    /// What its bends alone lose, as `resistance`: of a header's pipes, whose length and bore are in
+    /// the engine's maps.
+    pub(super) fn bends_resistance(&self) -> f64 {
+        let across = area(self.mean_bore());
+        BEND * self.bends() / (across * across)
+    }
+
     /// Its resistance (1/mm⁴): the pressure it loses is that times ṁ²/(2ρ).
     pub fn resistance(&self) -> f64 {
         if let Some(shell) = self.shell {
             return 1.0 / (shell.flow * shell.flow);
         }
-        let bends: f64 = (self.path.windows(3))
-            .map(|p| {
-                let (a, b) = (way(sub(p[1], p[0])), way(sub(p[2], p[1])));
-                turned(f64::from(dot(a, b)))
-            })
-            .sum();
         let bore = self.mean_bore();
-        let lost = FRICTION * f64::from(self.length()) / bore + BEND * bends;
+        let lost = FRICTION * f64::from(self.length()) / bore + BEND * self.bends();
         lost / (area(bore) * area(bore))
     }
 
-    fn end(&self, n: usize) -> Opening {
+    pub fn end(&self, n: usize) -> Opening {
         let last = self.path.len() - 1;
         let (at, to) = match n {
             0 => (self.path[0], sub(self.path[0], self.path[1])),
@@ -234,7 +245,7 @@ impl Pipe {
         }
     }
 
-    fn fine(&self) -> bool {
+    pub(super) fn fine(&self) -> bool {
         let shell = self.shell.is_none_or(|shell| {
             shell.size.iter().all(|mm| (20.0..=600.0).contains(mm))
                 && (10.0..=100_000.0).contains(&shell.flow)
@@ -401,6 +412,19 @@ pub struct Line {
     /// Where it leaves that isn't a tip, by the share that does, and that share of all of it.
     pub gaps: Vec<Gap>,
     pub open: f32,
+}
+
+impl Line {
+    /// With `resistance` (1/mm⁴) more before all of it: a made header's bends.
+    pub fn after(mut self, resistance: f64) -> Self {
+        let more = |across: f32| {
+            let across = f64::from(across) * 1e6;
+            (1.0 / (1.0 / (across * across) + resistance).sqrt() / 1e6) as f32
+        };
+        self.pipe = more(self.pipe);
+        self.banks.iter_mut().for_each(|bank| *bank = more(*bank));
+        self
+    }
 }
 
 /// The exhaust from the engine's `outlets` through `parts` (none where a place is empty). None without

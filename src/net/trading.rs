@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use super::accounts::{Accounts, CAR, MarketReply, OfferRow, PART};
+use super::bakes::BakedMaps;
 use super::protocol::ToClient;
 use super::server::Peer;
-use super::shadow::BakedMaps;
 use super::stash::{bought, drive, spec_of_trim, tell};
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};

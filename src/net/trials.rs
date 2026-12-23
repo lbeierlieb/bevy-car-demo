@@ -1,64 +1,22 @@
 //! The dyno's trial builds (`ToServer::BakeFor`): a player tries other settings of their
 //! car's engine (cam timing, boost, a carburettor's) on the rollers, and the server bakes
-//! the maps the game needs for them, as it bakes a car's (the game never bakes). One wish
-//! a player (a newer replaces a waiting one), at most `MOST_RUNNING` bakes at once over
-//! all players at the lowest priority, the rest waiting in the order asked; baked maps go
-//! into `BakedMaps`, so anyone trying the same build gets them at once.
-
-use std::collections::HashMap;
+//! the maps the game needs for them, as it bakes a car's (the game never bakes): in the
+//! same queue (`bakes`), one wish a player (a newer replaces the one before).
 
 use bevy::prelude::*;
 
+use super::bakes::{BakedMaps, Ticket};
 use super::protocol::ToClient;
 use super::server::Peer;
-use super::shadow::{BakedMaps, Baking};
 use super::wire::Blob;
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::maps;
 use crate::physics::engine::parts::Parts;
 use crate::spec::CarSpec;
 
-/// Trial bakes running at once, over all players.
-pub const MOST_RUNNING: usize = 2;
-
-/// What starts a bake (`shadow::bake`; tests put in one they finish by hand).
-pub type Start = Box<dyn Fn(EngineHardware) -> Baking + Send + Sync>;
-
-/// The trial bakes running, by fingerprint, and the count of wishes so far (their order).
-#[derive(Resource)]
-pub struct Trials {
-    running: HashMap<u64, Baking>,
-    asked: u64,
-    start: Start,
-}
-
-impl Default for Trials {
-    fn default() -> Self {
-        Self::with_start(Box::new(super::shadow::bake))
-    }
-}
-
-impl Trials {
-    /// Trial bakes started by `start`.
-    pub fn with_start(start: Start) -> Self {
-        Self {
-            running: HashMap::new(),
-            asked: 0,
-            start,
-        }
-    }
-
-    /// How many bakes are running.
-    pub fn running(&self) -> usize {
-        self.running.len()
-    }
-}
-
-/// A player's wish: the hardware to bake, its fingerprint, when it was asked (in order).
+/// A player's wish.
 pub struct Wish {
-    print: u64,
-    hardware: EngineHardware,
-    asked: u64,
+    baking: Ticket,
 }
 
 /// The answer to a wish the maps are there for: shipped with the server or baked here.
@@ -96,7 +54,7 @@ fn trial_hardware(spec: Option<&CarSpec>, parts: &Parts) -> Result<EngineHardwar
 
 /// A player asks for the maps of their engine built of `parts`: answered at once if the
 /// maps are there or the parts are refused, else wished for (replacing a wish waiting).
-pub fn ask(peer: &mut Peer, parts: &Parts, baked: &BakedMaps, trials: &mut Trials) {
+pub fn ask(peer: &mut Peer, parts: &Parts, baked: &mut BakedMaps) {
     let hardware = match trial_hardware(peer.shadow.spec(), parts) {
         Ok(hardware) => hardware,
         Err(why) => {
@@ -115,47 +73,32 @@ pub fn ask(peer: &mut Peer, parts: &Parts, baked: &BakedMaps, trials: &mut Trial
         peer.tell(&answer);
         return;
     }
-    trials.asked += 1;
-    peer.trial = Some(Wish {
-        print,
-        hardware,
-        asked: trials.asked,
-    });
+    let counted = peer.counted();
+    if !baked.at_hand(&hardware)
+        && let Some(why) = baked.too_many(counted.as_deref())
+    {
+        peer.trial = None;
+        peer.tell(&ToClient::BakedFor {
+            fingerprint: print,
+            text: None,
+            why,
+        });
+        return;
+    }
+    let baking = baked.want(&hardware, counted.as_deref());
+    peer.trial = Some(Wish { baking });
 }
 
-/// Between server frames: bakes done go into `BakedMaps`, the players who wished for
-/// them are told, and the next wishes start baking while fewer than `MOST_RUNNING` run.
-pub fn run(mut trials: ResMut<Trials>, mut baked: ResMut<BakedMaps>, mut peers: Query<&mut Peer>) {
-    let done: Vec<u64> = (trials.running.iter())
-        .filter_map(|(&print, baking)| {
-            let maps = baking.lock().ok()?.take()?;
-            info!("Baked the maps of a trial build ({print:016x})");
-            baked.insert(print, maps);
-            Some(print)
-        })
-        .collect();
-    for print in done {
-        trials.running.remove(&print);
-    }
+/// Between server frames: the bakes go on, and the players who wished for maps done are told.
+pub fn run(mut baked: ResMut<BakedMaps>, mut peers: Query<&mut Peer>) {
+    baked.go_on();
     for mut peer in &mut peers {
         let Some(wish) = &peer.trial else {
             continue;
         };
-        if let Some(answer) = answer(wish.print, &baked) {
+        if let Some(answer) = answer(wish.baking.print, &baked) {
             peer.trial = None;
             peer.tell(&answer);
         }
-    }
-    while trials.running.len() < MOST_RUNNING {
-        let next = (peers.iter())
-            .filter_map(|peer| peer.trial.as_ref())
-            .filter(|wish| !trials.running.contains_key(&wish.print))
-            .min_by_key(|wish| wish.asked);
-        let Some(wish) = next else {
-            break;
-        };
-        info!("Baking the maps of a trial build ({:016x})", wish.print);
-        let baking = (trials.start)(wish.hardware.clone());
-        trials.running.insert(wish.print, baking);
     }
 }

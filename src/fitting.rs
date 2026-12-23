@@ -43,6 +43,7 @@ use crate::items::{Craft, Does, Item, Kind, PartDef, SlotDef};
 use crate::net::wire::{Reader, Wire, tagged};
 use crate::owned::{SHOP_HOLD, name};
 use crate::physics::engine::ecu::Ecu;
+use crate::physics::tubes::Shape;
 use crate::shops::{Job, Prices, Shop, ShopKind, Trades};
 use crate::spec::CarSpec;
 use crate::wheels::Wheel;
@@ -80,6 +81,11 @@ pub enum Supply {
     Held(u16),
     /// A wheel made of a rim and a tire (at a tire shop).
     Wheel(Box<Supply>, Box<Supply>),
+    /// Made here to `shape` (a definition that's only made: `PartDef::made`), of tube.
+    Made {
+        def: u16,
+        shape: Box<Shape>,
+    },
 }
 
 impl Supply {
@@ -87,7 +93,7 @@ impl Supply {
     /// for every place asked for.
     pub fn is_new(&self) -> bool {
         match self {
-            Supply::Part { .. } | Supply::Assembly(_) => true,
+            Supply::Part { .. } | Supply::Assembly(_) | Supply::Made { .. } => true,
             Supply::Trunk(_) | Supply::Held(_) => false,
             Supply::Wheel(rim, tire) => rim.is_new() && tire.is_new(),
         }
@@ -351,7 +357,7 @@ pub fn mounts(catalogue: &Catalogue, tree: (&Item, &[Item], &[Item]), path: &[u8
 /// places.
 pub fn wares(catalogue: &Catalogue, shop: &Shop, slot: &SlotDef) -> Vec<Supply> {
     let parts = (catalogue.defs.iter().enumerate())
-        .filter(|(_, def)| slot.takes(def) && !def.absent && shop.sells(&def.id))
+        .filter(|(_, def)| slot.takes(def) && !def.absent && !def.made() && shop.sells(&def.id))
         .map(|(def, _)| Supply::Part {
             def: def as u16,
             variant: 0,
@@ -818,6 +824,12 @@ pub fn price(catalogue: &Catalogue, kind: &ShopKind, works: &[Work]) -> i64 {
                     .sum()
             }),
             Supply::Trunk(_) | Supply::Held(_) => 0,
+            // (By the metre of tube.)
+            Supply::Made { shape, .. } => {
+                return (shape.part.pipes.iter())
+                    .map(|pipe| (pipe.length() / 1000.0 * prices.tube as f32) as i64)
+                    .sum();
+            }
             Supply::Wheel(rim, tire) => {
                 return new(catalogue, prices, rim)
                     + new(catalogue, prices, tire)
@@ -1042,7 +1054,10 @@ impl<'a> Bench<'a> {
                 block.variant = size;
             }
             Work::Buy { supply, to } => {
-                if !matches!(supply, Supply::Part { .. } | Supply::Assembly(_)) {
+                if !matches!(
+                    supply,
+                    Supply::Part { .. } | Supply::Assembly(_) | Supply::Made { .. }
+                ) {
                     return Err("Only new parts are bought".into());
                 }
                 let part = self.take(supply)?;
@@ -1121,7 +1136,7 @@ impl<'a> Bench<'a> {
             } => {
                 let d = usize::from(*def);
                 let made = catalogue.defs.get(d).ok_or("No such part")?;
-                if made.absent || !self.shop.sells(&made.id) {
+                if made.absent || made.made() || !self.shop.sells(&made.id) {
                     return Err(format!("{} doesn't sell that", self.shop.name));
                 }
                 if made.kind == Kind::Chassis {
@@ -1158,6 +1173,25 @@ impl<'a> Bench<'a> {
                 let i = usize::from(*i);
                 self.held.get(i).ok_or("That's gone already")?;
                 Ok(self.held.remove(i))
+            }
+            Supply::Made { def, shape } => {
+                if !self.shop.kind.does(Job::Tubes) {
+                    let who = (catalogue.shops.iter()).find(|shop| shop.does(Job::Tubes));
+                    return Err(match who {
+                        Some(shop) => {
+                            format!("Only a {} makes parts of tube", shop.title.to_lowercase())
+                        }
+                        None => "Nobody makes parts of tube here".into(),
+                    });
+                }
+                let d = usize::from(*def);
+                let made = catalogue.defs.get(d).filter(|def| def.made());
+                made.ok_or("No such part")?;
+                let item = Item::made(catalogue, d, (**shape).clone());
+                if !item.shape_fits(catalogue) {
+                    return Err("That can't be bent and welded of tube".into());
+                }
+                Ok(item)
             }
             Supply::Wheel(rim, tire) => {
                 if !self.shop.kind.does(Job::Wheels) {
@@ -1216,6 +1250,15 @@ impl<'a> Bench<'a> {
                 (Some(one), None) if !one.elsewhere.is_empty() => one.elsewhere.clone(),
                 _ => format!("{} don't fit that", kind.plural()),
             });
+        }
+        // (A probe wants a boss to go into.)
+        if slot.kind == Kind::EnginePart(crate::catalogue::EGT_PROBE)
+            && !part.def(catalogue).absent
+            && let Some((_, holder)) = path.split_last()
+            && (self.at(holder).and_then(|holder| holder.header(catalogue)))
+                .is_some_and(|shape| !shape.has(crate::physics::exhaust::Boss::Egt))
+        {
+            return Err("The header was made without a boss for an EGT probe".into());
         }
         // Welded in for good: once, in the car's paint.
         if slot.welded() {
@@ -1509,6 +1552,10 @@ impl Wire for Supply {
             Supply::Assembly(a) => (1u8, *a).put(out),
             Supply::Trunk(i) => (2u8, *i).put(out),
             Supply::Held(i) => (3u8, *i).put(out),
+            Supply::Made { def, shape } => {
+                (5u8, *def).put(out);
+                shape.put(out);
+            }
             Supply::Wheel(rim, tire) => {
                 4u8.put(out);
                 rim.put(out);
@@ -1535,6 +1582,10 @@ fn read_supply(r: &mut Reader, depth: usize) -> Option<Supply> {
         4 if depth == 0 => {
             Supply::Wheel(Box::new(read_supply(r, 1)?), Box::new(read_supply(r, 1)?))
         }
+        5 => Supply::Made {
+            def: r.get()?,
+            shape: r.get()?,
+        },
         _ => return None,
     })
 }

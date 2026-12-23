@@ -433,8 +433,8 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   which `Parts::bore` adds to the hardware's bore, so the maps change. `Work::Rebore`
   only goes bigger; new blocks come only with the stock bore.
 - It holds few engines per player (its file's `engines_kept`, `ShopKind::room_for`).
-- **The server bakes** (`shadow.rs`): maps neither stock nor in `BakedMaps` bake on a
-  thread at the lowest priority. A car already driving goes on as it was
+- **The server bakes**: maps neither stock nor in `BakedMaps` wait in its queue ("One queue for all
+  bakes" in `src/net/CLAUDE.md`). A car already driving goes on as it was
   (`Shadow::pending`), then is built anew and the player told.
 
 ### Parts with physics
@@ -591,6 +591,16 @@ pipe, catalyst, middle pipe, silencer, tailpipe), all on the car's `<car>.exhaus
   nothing meets. See "Open ports" in `src/physics/engine/CLAUDE.md`.
 - **An engine swapped in** has its outlets elsewhere than the car's front pipe: it runs open there until
   a pipe is made for it.
+- **Made of tube** (`physics::tubes`; user's decision: any shape, nothing rounded): one-of-a-kind
+  headers and pipes are `Item`s of a definition a place or an engine family (`made.…`,
+  `Does::MadePipe`, `Does::MadeHeader`, `PartDef::made`) with a `Shape` of their own, which is all they
+  are: mass, size in a trunk, restriction, and a header's primaries (`Gathers`: the bake has their length
+  and width as they are; the bends only count in `Line`). Nobody sells one: `Supply::Made` has the shape,
+  at a shop with `Job::Tubes`.
+  - `Shape::is_header`, `is_exhaust` bound what's read off the wire or a save, before anything is worked
+    out of it: a new figure goes in there too. Others get `Shape::reduced`.
+  - What a tube isn't (a cat, a silencer, a mount for a turbo) stays a bought part.
+  - A header holds only sensors its shape has bosses for.
 - Factory parts are laid by a tool: "The exhaust" in `src/geometry/CLAUDE.md`. The layouts are guesses
   (`docs/backlog.md`). Others to try: `src/catalogue/testdata/parts/vireo/exhaust/`.
 

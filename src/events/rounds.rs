@@ -26,9 +26,10 @@ use super::{Event, EventKind, marker_spot, start_spot};
 use crate::car::{CarSetup, ResetRule, heading};
 use crate::catalogue::Current;
 use crate::heli::{Chase, HeliPose};
+use crate::net::bakes::BakedMaps;
 use crate::net::protocol::{CarState, PlayerId, ToClient};
 use crate::net::server::{Peer, Server};
-use crate::net::shadow::{BakedMaps, Shadow, Spot};
+use crate::net::shadow::{Shadow, Spot};
 use crate::physics::collision::Obstacles;
 use crate::physics::engine::hardware::EngineHardware;
 use crate::spec::CarSpec;
@@ -1323,7 +1324,9 @@ pub fn run_rounds(
                             .map(|(spec, ..)| spec.clone());
                         match lent {
                             Some(spec) => {
-                                if let Some(lent) = peer.shadow.lend(spec, &baked, &terrain, spot) {
+                                if let Some(lent) =
+                                    peer.shadow.lend(spec, &mut baked, &terrain, spot)
+                                {
                                     peer.tell(&ToClient::YourCar(Box::new(lent)));
                                     // (Staged by the lent car's length.)
                                     if let Some((at, yaw)) = stage(&peer.shadow) {

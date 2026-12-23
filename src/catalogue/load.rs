@@ -1074,8 +1074,10 @@ mod tests {
             if let Some(maker) = def.maker {
                 makes[maker] = true;
             }
-            // (A wheel is only a rim with its tire, a "None" nothing.)
-            let made = def.kind != crate::items::Kind::Wheel && !def.absent;
+            // (A wheel is only a rim with its tire, a "None" nothing, what's made of tube
+            // the shop's own work.)
+            let bought = !def.absent && !def.made();
+            let made = def.kind != crate::items::Kind::Wheel && bought;
             assert!(!made || def.maker.is_some(), "{} has no maker", def.id);
         }
         assert!(makes.iter().all(|makes| *makes), "{:?}", catalogue.makers);

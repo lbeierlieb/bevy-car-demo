@@ -165,18 +165,19 @@ impl Spot {
 fn route(looks: &Looks, motion: &Motion, path: &[u8], kind: Kind) -> Option<Route> {
     let (build, car) = (&looks.build, &looks.car);
     let (catalogue, chassis) = (&build.catalogue, build.chassis());
-    let does = item_at(car, path).map(|item| &item.def(catalogue).does);
+    let there = item_at(car, path);
+    let does = there.map(|item| &item.def(catalogue).does);
     let pose = |n: usize| looks.corner_pose(n, &motion.wheels);
     let in_body = |line: Vec<Vec3>| -> Vec<Vec3> {
         line.into_iter().map(|p| p - looks.body_offset).collect()
     };
     match (kind, does) {
         // (An empty place shows the rest of the line, to see where the gap is.)
-        (Kind::Exhaust(_), does) => {
+        (Kind::Exhaust(_), _) => {
             let parts = exhaust::parts(catalogue, car);
-            let shown: Vec<_> = match does {
-                Some(Does::Exhaust(part)) => vec![part],
-                _ => parts.iter().map(|(.., part)| *part).collect(),
+            let shown: Vec<_> = match there.and_then(|item| item.exhaust(catalogue)) {
+                Some(part) => vec![part],
+                None => parts.iter().map(|(.., part)| *part).collect(),
             };
             let pipes = shown.iter().flat_map(|part| &part.pipes);
             Some(Route {

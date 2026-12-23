@@ -25,6 +25,7 @@ use crate::items::{
 use crate::physics::engine::families::Family;
 use crate::physics::engine::hardware::CamDrive;
 use crate::physics::engine::parts::{Change, Effect, Field, Part};
+use crate::physics::exhaust::Stage;
 use crate::physics::shafts::AxleDrive;
 use crate::wheels::{Rim, TireSize};
 
@@ -346,6 +347,48 @@ fn exhausts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def
             Kind::Exhaust(product.data.place),
             does,
         ));
+    }
+}
+
+/// What's made to a shape of its own (`Item::shape`), one a kind: a pipe for each place of the exhaust,
+/// a header for each engine family. After all that's sold, so nothing takes one for a stock part.
+fn made_parts(catalogue: &Catalogue, add: &mut impl FnMut(Def)) {
+    for stage in Stage::ALL {
+        let name = match stage {
+            Stage::Catalyst => "Pipe for the catalyst's place",
+            Stage::Silencer => "Pipe for the silencer's place",
+            Stage::Front => "Made front pipe",
+            Stage::Middle => "Made middle pipe",
+            Stage::Tail => "Made tailpipe",
+        };
+        let id = format!("made.{}", stage.name().replace(' ', "-"));
+        // (Its mass and its size are its shape's.)
+        let kind = Kind::Exhaust(stage);
+        add(Def::new(
+            &id,
+            name,
+            kind,
+            Does::MadePipe,
+            [1.0, 0.2, 0.2],
+            0.0,
+        ));
+    }
+    for (f, family) in catalogue.families.iter().enumerate() {
+        let id = format!("made.header.{}", family.id);
+        let sensors = [LAMBDA_SENSOR, EGT_PROBE].map(|slot| in_engine(catalogue, slot));
+        let does = Does::MadeHeader { family: f };
+        let cylinders = family.versions.first().map_or(0, |v| v.block.cylinders);
+        add(Def::new(
+            &id,
+            "Made header",
+            Kind::Manifold,
+            does,
+            [0.6, 0.4, 0.3],
+            0.0,
+        )
+        .on(&exhaust_mount(&family.id))
+        .for_cylinders(cylinders as usize)
+        .slots(sensors.into()));
     }
 }
 
@@ -980,6 +1023,7 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
     driveline(catalogue, contents, &mut add);
     exhausts(catalogue, contents, &mut add);
     engine_parts(catalogue, contents, &mut add);
+    made_parts(catalogue, &mut add);
     #[cfg(test)]
     if all {
         super::tuning::defs(catalogue, contents, &mut add);
@@ -1054,7 +1098,8 @@ mod tests {
     use crate::items::{Item, Kind};
 
     /// The built-in catalogue is the factory's: every part is in a trim or a factory engine,
-    /// but the universal sensors, gauges and laptop, and what stands for nothing (put in when a part comes off).
+    /// but the universal sensors, gauges and laptop, what stands for nothing (put in when a part comes off), and what's made of tube to a shape
+    /// (`PartDef::made`: nobody sells it).
     #[test]
     fn every_part_is_the_factorys() {
         use super::super::parts::{EGT_PROBE, KNOCK_SENSOR, LAMBDA_SENSOR};
@@ -1078,7 +1123,7 @@ mod tests {
                     def.kind,
                     Kind::Gadget(_) | Kind::EnginePart(LAMBDA_SENSOR | KNOCK_SENSOR | EGT_PROBE)
                 );
-                !**fitted && !universal && !def.absent
+                !**fitted && !universal && !def.absent && !def.made()
             })
             .map(|(def, _)| def.id.as_str())
             .collect();

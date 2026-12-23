@@ -101,6 +101,8 @@ pub enum Job {
     Engines,
     /// Blocks bored over.
     Rebores,
+    /// Headers and exhaust pipes made of tube, to a shape the player asks for (`physics::tubes`).
+    Tubes,
 }
 
 /// What it asks for (cents, but for `parts`).
@@ -119,6 +121,9 @@ pub struct Prices {
     /// A wheel made of its rim and tire, or taken apart.
     pub wheel: u32,
     pub rebore: u32,
+    /// A metre of tube bent and welded into a part.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub tube: u32,
 }
 
 impl PartsShop {
@@ -145,7 +150,7 @@ impl PartsShop {
 }
 
 listed!(Backdrop, [Backdrop::Lift]);
-listed!(Job, [Job::Wheels, Job::Engines, Job::Rebores]);
+listed!(Job, [Job::Wheels, Job::Engines, Job::Rebores, Job::Tubes]);
 tagged!(Trades {
     0 => Fits(crafts),
     1 => Sells(crafts),
@@ -156,7 +161,8 @@ fields!(Prices {
     fitting,
     taking_off,
     wheel,
-    rebore
+    rebore,
+    tube
 });
 fields!(PartsShop {
     word as LongText,

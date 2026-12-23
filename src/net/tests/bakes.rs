@@ -69,7 +69,7 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
     assert!(
         server
             .world()
-            .resource::<crate::net::shadow::BakedMaps>()
+            .resource::<crate::net::bakes::BakedMaps>()
             .packed(print)
             .is_some()
     );
@@ -82,13 +82,13 @@ fn cam_advanced(app: &mut App, degrees: f32) -> crate::physics::engine::parts::P
     parts
 }
 
-/// Trial bakes on `server` that a test finishes by hand (`finish_bake`): each one
+/// Bakes on `server` that a test finishes by hand (`finish_bake`): each one
 /// started, with what it bakes.
 fn bakes_by_hand(server: &mut App) -> Arc<Mutex<Vec<(EngineHardware, Baking)>>> {
     let started: Arc<Mutex<Vec<(EngineHardware, Baking)>>> = Arc::default();
     let start = started.clone();
-    server.insert_resource(crate::net::trials::Trials::with_start(Box::new(
-        move |hardware| {
+    server.insert_resource(crate::net::bakes::BakedMaps::started_by(Box::new(
+        move |hardware, _| {
             let baking = Baking::default();
             start.lock().unwrap().push((hardware, baking.clone()));
             baking
@@ -145,7 +145,7 @@ fn the_server_bakes_a_trial_build_once_for_everyone() {
     let trials = |server: &App| {
         server
             .world()
-            .resource::<crate::net::trials::Trials>()
+            .resource::<crate::net::bakes::BakedMaps>()
             .running()
     };
     let tried = cam_advanced(&mut anna, 4.0);
@@ -160,7 +160,7 @@ fn the_server_bakes_a_trial_build_once_for_everyone() {
     assert_eq!(answered, print);
     assert!(maps.is_ok());
     assert_eq!(trials(&server), 0);
-    let baked = server.world().resource::<crate::net::shadow::BakedMaps>();
+    let baked = server.world().resource::<crate::net::bakes::BakedMaps>();
     assert!(baked.packed(print).is_some());
     // Ben tries the same: sent at once, nothing baked again.
     let same = cam_advanced(&mut ben, 4.0);
@@ -213,7 +213,7 @@ fn the_server_bakes_two_trial_builds_at_a_time() {
     run(&mut apps, 3);
     let running = |apps: &[&mut App]| {
         (apps[0].world())
-            .resource::<crate::net::trials::Trials>()
+            .resource::<crate::net::bakes::BakedMaps>()
             .running()
     };
     assert_eq!(running(&apps), 2);

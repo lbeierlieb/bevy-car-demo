@@ -292,7 +292,9 @@ impl On<'_> {
         );
         ui.add_space(6.0);
         let parts = (catalogue.defs.iter())
-            .filter(|def| !def.absent && !matches!(def.kind, Kind::Chassis | Kind::Wheel))
+            .filter(|def| {
+                !def.absent && !def.made() && !matches!(def.kind, Kind::Chassis | Kind::Wheel)
+            })
             .count();
         for (name, count) in [
             ("Cars", catalogue.chassis.len()),

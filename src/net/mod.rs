@@ -6,6 +6,8 @@
 //! `Connection` resource.
 
 pub mod accounts;
+#[cfg(any(test, server))]
+pub mod bakes;
 pub mod client;
 pub mod daytime;
 pub mod drafting;

@@ -1135,7 +1135,7 @@ mod tests {
     fn what_the_shops_sell_is_in_the_catalogue() {
         let catalogue = crate::catalogue::builtin();
         let ids: Vec<&str> = (catalogue.defs.iter())
-            .filter(|def| !def.absent)
+            .filter(|def| !def.absent && !def.made())
             .map(|def| def.id.as_str())
             .chain(catalogue.trims.iter().map(|trim| trim.id.as_str()))
             .chain(catalogue.assemblies.iter().map(|a| a.id.as_str()))
@@ -1227,7 +1227,7 @@ mod tests {
         let mut nowhere = Vec::new();
         for shop in list.iter().filter(|shop| shop.kind.only_sells()) {
             for def in catalogue.defs.iter().filter(|def| shop.sells(&def.id)) {
-                if !def.absent && !fitted(def) {
+                if !def.absent && !def.made() && !fitted(def) {
                     nowhere.push(format!("{}: {}", shop.name, def.id));
                 }
             }
@@ -1306,7 +1306,11 @@ mod tests {
             .collect();
         let mut missing = Vec::new();
         let mut nowhere = Vec::new();
-        for def in catalogue.defs.iter().filter(|def| !def.absent) {
+        for def in catalogue
+            .defs
+            .iter()
+            .filter(|def| !def.absent && !def.made())
+        {
             if def.kind == Kind::Chassis {
                 continue;
             }

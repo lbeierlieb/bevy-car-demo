@@ -408,6 +408,17 @@ pub struct Manifold {
 }
 
 impl Manifold {
+    /// A header made of tube that comes to `made`.
+    pub fn made(made: &crate::physics::tubes::Gathers) -> Self {
+        Self {
+            primary_length: made.length,
+            primary_bore: made.bore,
+            collector: Collector::Tuned,
+            branches: made.outlets,
+            made: Made::Tubes,
+        }
+    }
+
     /// None: the exhaust leaves straight out of the ports of an engine with `cylinders`. What's
     /// left of the primaries is the ports themselves (`cycle.rs` has them as wide as they are).
     pub fn none(cylinders: u32) -> Self {

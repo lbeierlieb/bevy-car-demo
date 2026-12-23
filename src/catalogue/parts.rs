@@ -24,6 +24,8 @@ pub const TURBO: usize = 10;
 pub const SUPERCHARGER: usize = 11;
 /// The diverter valve's slot: it only matters with a turbo.
 pub use super::DIVERTER;
+/// The EGT probe's slot (on the exhaust manifold).
+pub use super::EGT_PROBE;
 /// The radiator's slot (in the car).
 pub use super::RADIATOR;
 /// The intercooler's slot: it only matters with a turbo or a supercharger.
@@ -36,8 +38,6 @@ pub const INJECTORS: usize = 18;
 pub const KNOCK_SENSOR: usize = 19;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
 pub const ROOTS_BLOWER: usize = 20;
-/// The EGT probe's slot (on the exhaust manifold).
-pub const EGT_PROBE: usize = 21;
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
 const PLACES: [(usize, &str); 22] = [

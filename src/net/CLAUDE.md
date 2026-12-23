@@ -103,11 +103,17 @@ parameters, purchases).
   for the car's own engine set otherwise (cam timing, boost, a carburettor's knobs);
   anything else is refused with the reason (`ToClient::BakedFor`). Maps at hand answer at
   once; otherwise the player's one wish (`Peer::trial`, a newer replaces it) waits for a
-  bake, at most `trials::MOST_RUNNING` at a time over all players. The maps go into
-  `BakedMaps` for everyone. A wish isn't dropped when the player leaves the dyno. The
+  bake (below). A wish isn't dropped when the player leaves the dyno. The
   game keeps the answer in `Connection::baked_for` and caches it.
+- **One queue for all bakes** (`bakes.rs`, user's decision: a limit for the whole server, one waiting a
+  player, so many a day): the players' cars', their trials', the AI drivers'. Whoever wants maps keeps a
+  `Ticket`; without one left the bake is dropped, a running one stopped. A player's day is counted by
+  account (`Peer::counted`; a guest by the connection), and works past it are refused as they're asked
+  for (`stash`), never a car already built. The player is told how many come before theirs. Maps go into
+  `BakedMaps` for everyone, and with `--maps-dir` into files within a size limit, found again after a
+  restart (`run-local.sh` and the Nix module give one).
 - The game runs no server (in no build): `server`, `shadow`, `spots`, `stash`,
-  `trading`, `trials`, `logging`, `server_app`/`run_server`, `db` and the events' games
+  `trading`, `trials`, `bakes`, `logging`, `server_app`/`run_server`, `db` and the events' games
   are built only with the `server` feature, natively (and in tests): `cfg(any(test,
   server))` (see "Apps" in the root note).
 - **Prediction** (`predict.rs`): `reconcile` (Update, after `receive`) takes up a

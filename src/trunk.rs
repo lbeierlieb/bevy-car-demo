@@ -219,7 +219,6 @@ fn window(
                         up = true;
                         return;
                     };
-                    let def = item.def(catalogue);
                     kit::info(ui, "Part", &name(catalogue, item));
                     for (what, value) in crate::owned::facts(catalogue, item) {
                         kit::info(ui, what, &value);
@@ -228,7 +227,7 @@ fn window(
                     kit::info(ui, "Mass", &format!("{mass:.0} kg"));
                     let condition = crate::trade::condition(catalogue, item);
                     kit::info_toned(ui, "Condition", &condition, tone(item));
-                    let [l, w, h] = def.size.map(|m| (m * 100.0).round());
+                    let [l, w, h] = item.packed(catalogue).map(|m| (m * 100.0).round());
                     kit::info(ui, "Size", &format!("{l} × {w} × {h} cm"));
                     let item = i as u16;
                     match (from, garage) {
