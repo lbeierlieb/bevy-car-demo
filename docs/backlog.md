@@ -614,8 +614,6 @@ Engines and parts:
   that drives it ("ECUs").
 - Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
   `EcuModel::flat_shift`) without a function or a product yet.
-- A flashed tune is the car's, not the box's (`CarSpec::ecu`): a factory ECU taken off and put
-  back on another visit, or sold, has the factory's maps again ("ECUs").
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
   the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
   low-drag wing), wider arches for every car, lowering springs, sport and track

@@ -820,9 +820,10 @@ the engine it's `tuned_for`, and is only flashed at a dyno; programmable ones ar
 maps of the factory build when the catalogue is made (`engines::ecus`): the catalogue
 carries it, so the web client needn't bake.
 - **A factory ECU runs its own tune on whatever engine** until it's flashed (`Work::Tune` at a
-  dyno). The tune is the car's (`CarSpec::ecu`), not the box's: another ECU fitted, a factory one
-  comes with its own maps, so a flash is lost with the box taken off. A carburettor has no maps
-  (`Work::Tune` on it is refused). An ECU firing fewer cylinders than the engine has
+  dyno). The tune, with every table in it, is the car's (`CarSpec::ecu`), not the box's (user's
+  decision: tunes are a lot of data, and an account's cars are easier to limit than its ECUs):
+  another ECU fitted, a factory one comes with its own maps, so a flash is lost with the box taken
+  off. A carburettor has no maps (`Work::Tune` on it is refused). An ECU firing fewer cylinders than the engine has
   leaves it dead. `Parts::is_factory` ignores the ECU.
 - Programmable ECUs record logs (see "ECU logs"); stock ECUs and carburettors don't.
 - **Injectors** are made for a family's rail (`docs/parts.md`, "Fuel system"; the tests' sets go on
