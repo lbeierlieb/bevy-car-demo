@@ -14,7 +14,7 @@ pub const HEAD_GASKET: usize = 3;
 pub const CAMSHAFTS: usize = 4;
 pub const VALVE_SPRINGS: usize = 5;
 pub const CAM_PHASERS: usize = 6;
-pub const PORTING: usize = 18;
+pub const PORTING: usize = 15;
 /// The intake manifold's, the air filter's and the throttle body's slots.
 pub const INTAKE_MANIFOLD: usize = 7;
 pub const AIR_FILTER: usize = 8;
@@ -28,24 +28,19 @@ pub use super::DIVERTER;
 pub use super::RADIATOR;
 /// The intercooler's slot: it only matters with a turbo or a supercharger.
 pub use super::{FLYWHEEL, INTERCOOLER};
-/// The exhaust's after the manifold (in the car).
-pub const CATALYST: usize = super::EXHAUST[0];
-pub const SILENCER: usize = super::EXHAUST[1];
-pub const EXHAUST_PIPE: usize = super::EXHAUST[2];
-/// The flywheel's slot (on the block).
 /// The lambda sensor's slot (on the exhaust manifold).
-pub const LAMBDA_SENSOR: usize = 19;
+pub const LAMBDA_SENSOR: usize = 16;
 /// The injectors' slot (on the intake manifold).
-pub const INJECTORS: usize = 21;
+pub const INJECTORS: usize = 18;
 /// The knock sensor's slot (on the block).
-pub const KNOCK_SENSOR: usize = 22;
+pub const KNOCK_SENSOR: usize = 19;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
-pub const ROOTS_BLOWER: usize = 23;
+pub const ROOTS_BLOWER: usize = 20;
 /// The EGT probe's slot (on the exhaust manifold).
-pub const EGT_PROBE: usize = 24;
+pub const EGT_PROBE: usize = 21;
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
-const PLACES: [(usize, &str); 25] = [
+const PLACES: [(usize, &str); 22] = [
     (PISTONS, "pistons"),
     (CRANKSHAFT, "crankshaft"),
     (CONNECTING_RODS, "connecting-rods"),
@@ -59,9 +54,6 @@ const PLACES: [(usize, &str); 25] = [
     (TURBO, "turbo"),
     (SUPERCHARGER, "supercharger"),
     (INTERCOOLER, "intercooler"),
-    (CATALYST, "catalyst"),
-    (SILENCER, "silencer"),
-    (EXHAUST_PIPE, "exhaust-pipe"),
     (RADIATOR, "radiator"),
     (FLYWHEEL, "flywheel"),
     (PORTING, "porting"),
@@ -94,7 +86,6 @@ fn none(role: &str, name: &str, about: &str, readout: Readout) -> Slot {
             id: format!("{role}.none"),
             name: "None".into(),
             effects: match role {
-                "catalyst" => vec![Effect::Remove(Field::CatArea)],
                 "diverter-valve" => vec![Effect::Remove(Field::DiverterArea)],
                 _ => Vec::new(),
             },
@@ -205,24 +196,6 @@ pub fn slots() -> Vec<Slot> {
                 Readout::Nothing,
             )
         },
-        none(
-            "catalyst",
-            "Catalyst",
-            "The catalytic converter's restriction",
-            Readout::Nothing,
-        ),
-        slot(
-            "silencer",
-            "Silencer",
-            "The silencer's restriction",
-            Readout::Nothing,
-        ),
-        slot(
-            "exhaust-pipe",
-            "Exhaust pipe",
-            "Pipe diameter after the manifold",
-            Readout::Pipe,
-        ),
         slot(
             "radiator",
             "Radiator",
@@ -323,9 +296,6 @@ pub fn rough_size(slot: usize) -> ([f32; 3], f32) {
         TURBO | SUPERCHARGER | ROOTS_BLOWER => ([0.35, 0.3, 0.3], 9.0),
         INTERCOOLER => ([0.7, 0.2, 0.1], 5.0),
         DIVERTER => ([0.12, 0.1, 0.1], 0.4),
-        CATALYST => ([0.5, 0.2, 0.2], 5.0),
-        SILENCER => ([0.6, 0.35, 0.2], 7.0),
-        EXHAUST_PIPE => ([1.5, 0.15, 0.15], 6.0),
         RADIATOR => ([0.7, 0.1, 0.45], 6.0),
         FLYWHEEL => ([0.3, 0.3, 0.05], 8.0),
         PORTING => ([0.3, 0.2, 0.1], 0.5),

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use super::exhaust;
 use super::suspension::{Fitted, bar_end, plated, room, top_mount};
 use super::{
     Collision, Geometry, Pieces, Point, Pose, Shape, Solid, apart, length, shafts, suspension,
@@ -17,6 +18,7 @@ use crate::car::CarSetup;
 use crate::catalogue::{Catalogue, Shared};
 use crate::items::{Does, Item, Kind};
 use crate::physics::drivetrain::PROP_SHAFT;
+use crate::physics::exhaust::{End, Inside, Stage};
 use crate::physics::suspension::{AxleSetup, CornerPose, TRAVEL_LIMIT};
 
 /// How much deeper than before a part that didn't fit may be in the other for it to be the same
@@ -534,6 +536,8 @@ pub enum How {
     Short,
     /// A shaft too long to go in.
     Long,
+    /// A tailpipe's tip beside the opening it goes out through.
+    Beside,
 }
 
 impl Hit {
@@ -548,6 +552,7 @@ impl Hit {
                 How::OutOf => format!("The {what} stands {deep} out of the {other}"),
                 How::Bumped => format!("The {what} hits the {other} by {deep} over a hard bump"),
                 How::Short => format!("The {what} doesn't reach the {other}: it's {deep} short"),
+                How::Beside => format!("The {what} is {deep} beside the {other}"),
                 How::Long => format!("The {what} is {deep} too long to go onto the {other}"),
             }
         } else {
@@ -691,6 +696,20 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             })
             .collect(),
     });
+    // (They're on the engine, wherever they are by it.)
+    let hardware = setup.map(|setup| (setup, setup.engine.parts.hardware()));
+    let gathered = hardware.map_or(Vec::new(), |(setup, hardware)| {
+        exhaust::collectors(catalogue, setup.build.chassis(), car, &hardware)
+    });
+    let gathering = gathered.into_iter().map(|(item, name, solid)| Part {
+        engine: block,
+        def: item.def,
+        joined: None,
+        corner: None,
+        shell: false,
+        kind: item.def(catalogue).kind,
+        shapes: vec![shape(name.into(), solid, 0.0, None)],
+    });
     let parts: Vec<Part> = (all.iter().enumerate())
         .map(|(n, placed)| Part {
             kind: placed.item.def(catalogue).kind,
@@ -705,6 +724,7 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
         })
         .chain(standing)
         .chain(turned)
+        .chain(gathering)
         .collect();
     // A welded floor tunnel is where the shell's floor was, and goes on through its firewall.
     let tunnel = car.fitted(catalogue, Kind::Tunnel).next().is_some();
@@ -749,6 +769,26 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
             Kind::Spring | Kind::Damper | Kind::TopMounts | Kind::AntiRollBar
         )
     };
+    // The exhaust's parts are joined to each other and to what lets the gas out. A front pipe on
+    // none of the engine's outlets (another engine's) is on nothing there: it hangs aside.
+    let line = setup.and_then(|setup| setup.engine.parts.exhaust.as_ref());
+    let unhung = line.is_some_and(|line| line.gaps.iter().all(|gap| gap.after.is_none()))
+        && line.is_some_and(|line| line.open > 0.99);
+    let piped = |a: &Part, b: &Part| {
+        // (What the engine's own gas is gathered in goes round the engine.)
+        let gathers = |part: &Part| {
+            let named = ["exhaust collector", "turbine housing"];
+            (part.shapes.first()).is_some_and(|(name, ..)| named.contains(&name.as_str()))
+        };
+        if gathers(a) && a.engine.is_some() && a.engine == b.engine {
+            return !matches!(b.kind, Kind::DriveShafts | Kind::PropShaft);
+        }
+        matches!(a.kind, Kind::Exhaust(_))
+            && match b.kind {
+                Kind::Exhaust(_) | Kind::Manifold | Kind::Turbo => true,
+                _ => a.kind == Kind::Exhaust(Stage::Front) && unhung && b.engine.is_some(),
+            }
+    };
     let mut hits: Vec<Hit> = Vec::new();
     for (n, b) in parts.iter().enumerate() {
         for (m, a) in parts[..n].iter().enumerate() {
@@ -758,7 +798,7 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
                 true => alone(a, b) || alone(b, a),
                 false => cornered,
             };
-            let along = in_line(a, b) || in_line(b, a);
+            let along = in_line(a, b) || in_line(b, a) || piped(a, b) || piped(b, a);
             if joined || (a.shell && b.shell) || apart_anyway || along {
                 continue;
             }
@@ -799,6 +839,7 @@ pub fn check(catalogue: &Shared, car: &Item) -> Vec<Hit> {
     if let (Some(setup), Some(corners), Some(drive)) = (setup, &standing_on, &drive) {
         over_travel(catalogue, setup, corners, drive, &turning, &mut hits);
         reaches(catalogue, setup, (&all, &turning), drive, &mut hits);
+        hung(catalogue, car, &all, &mut hits);
     }
     hits.sort_by(|a, b| b.short.total_cmp(&a.short));
     hits
@@ -929,6 +970,85 @@ fn reaches(
     }
 }
 
+/// How far from one of the shell's hangers a silencer or a long part may be: what its bracket reaches
+/// (m); and how long one is that what it's bolted to can't hold (mm).
+const BRACKET: f32 = 0.15;
+const HOLDS_ITSELF: f32 = 400.0;
+/// How far a tip's middle may be from an opening's edge inside it (m).
+const BESIDE: f32 = 0.0;
+
+/// What of the exhaust nothing holds up, and which tips miss the openings in the bumper (or the sill)
+/// there is.
+fn hung(catalogue: &Catalogue, car: &Item, all: &[Placed], hits: &mut Vec<Hit>) {
+    let points = |what: &'static str| {
+        (all.iter()).flat_map(move |part| {
+            (part.geometry.points.iter())
+                .filter(move |point| point.name.starts_with(what))
+                .map(|point| (part.item.def, part.pose.then(&point.pose), point.opening))
+        })
+    };
+    // (There's one by each opening too.)
+    let hangers: Vec<Vec3> = points("exhaust ").map(|(_, pose, _)| pose.at).collect();
+    let openings: Vec<_> = points("exhaust ")
+        .filter_map(|(def, pose, opening)| Some((def, pose, opening?)))
+        .collect();
+    let ball = |at: Vec3| Solid::cuboid(at, Vec3::splat(0.05));
+    for (stage, _, item, part) in exhaust::parts(catalogue, car) {
+        let nearest = (hangers.iter())
+            .flat_map(|hanger| {
+                (part.pipes.iter()).map(|pipe| {
+                    let solid = exhaust::solid(pipe);
+                    (apart(&solid, &ball(*hanger)), *hanger, solid)
+                })
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        // (The engine holds its front pipe.)
+        let long = stage != Stage::Front && part.length() > HOLDS_ITSELF;
+        let hangs = long || part.has(Inside::Silencer);
+        if let Some((far, hanger, solid)) = nearest.filter(|_| hangs)
+            && far > BRACKET + SAME
+        {
+            hits.push(Hit::of_a_wheel(
+                (item.def, stage.name().into()),
+                (car.def, "exhaust hanger nearest it".into()),
+                far - BRACKET,
+                How::Short,
+                [solid, ball(hanger)],
+            ));
+        }
+        for pipe in part.pipes.iter().filter(|pipe| pipe.ends[1] == End::Tip) {
+            let tip = exhaust::at(pipe.path[pipe.path.len() - 1]);
+            let past = (openings.iter())
+                .map(|(def, pose, [wide, high])| {
+                    let at = pose.back().point(tip);
+                    let past = (at.y.abs() - high / 2.0).max(at.z.abs() - wide / 2.0);
+                    (past - BESIDE, *def, pose.at)
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((past, def, at)) = past
+                && past > SAME
+            {
+                // (Of two, which.)
+                let other = (part.pipes.iter())
+                    .filter(|other| other.ends[1] == End::Tip && *other != pipe)
+                    .map(|other| exhaust::at(other.path[other.path.len() - 1]).x);
+                let name = match other.reduce(f32::min) {
+                    None => "tailpipe",
+                    Some(x) if x > tip.x => "left tailpipe",
+                    Some(_) => "right tailpipe",
+                };
+                hits.push(Hit::of_a_wheel(
+                    (item.def, name.into()),
+                    (def, "opening for it".into()),
+                    past,
+                    How::Beside,
+                    [exhaust::solid(pipe), ball(at)],
+                ));
+            }
+        }
+    }
+}
+
 /// Whether `item` is at a corner: a knuckle, or what's on it.
 fn at_a_corner(catalogue: &Catalogue, item: &Item) -> bool {
     matches!(
@@ -1019,6 +1139,36 @@ pub fn line(hits: &[Hit]) -> Option<String> {
         2 => format!("{first}, and it hits something else"),
         n => format!("{first}, and {} other things don't fit", n - 1),
     })
+}
+
+/// What of `car` is lower than `under` (m), with what it's called and the room it needs: what an
+/// exhaust is laid round. (Not what the gas comes out of, nor the exhaust itself.)
+#[cfg(test)]
+pub(super) fn low_down(catalogue: &Shared, car: &Item, under: f32) -> Vec<(String, Solid, f32)> {
+    let setup = CarSetup::looked_at(catalogue, car, &[]).unwrap();
+    let drive = shafts::drive(catalogue, setup.build.chassis(), car);
+    let corners = corners(catalogue, car, &setup);
+    let mut all = Vec::new();
+    for part in placed(catalogue, car) {
+        let kind = part.item.def(catalogue).kind;
+        if !matches!(kind, Kind::Exhaust(_) | Kind::Manifold | Kind::Turbo) {
+            for ((name, solid), made) in part.shapes().into_iter().zip(&part.geometry.shapes) {
+                all.push((name, solid, made.margin));
+            }
+        }
+    }
+    for part in riding(catalogue, car, &setup) {
+        for made in part.shapes {
+            all.push((made.name, made.solid, made.margin));
+        }
+    }
+    for shaft in driving(catalogue, car, &setup, &corners, &drive) {
+        for solid in &shaft.solids {
+            all.push((shaft_name(&shaft).into(), solid.clone(), 0.0));
+        }
+    }
+    all.retain(|(_, solid, _)| solid.bounds()[0].y < under);
+    all
 }
 
 /// A car's bay to look at (the catalogue viewer's): the room taken in and under its body, what its

@@ -53,10 +53,13 @@ Trim(
         Gearbox: "gearbox.s-6-speed-transaxle",
         Differential: "differential.s-series.viscous",
         RearDriveShafts: "shrike.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "shrike.exhaust.s36.front-pipe",
+        Catalyst: "shrike.exhaust.s36.catalyst",
+        MiddlePipe: "shrike.exhaust.s36.middle-pipe",
+        Silencer: "shrike.exhaust.s36.silencer",
+        Tailpipe: "shrike.exhaust.s36.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.race",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

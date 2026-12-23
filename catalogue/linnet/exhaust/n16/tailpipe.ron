@@ -1,0 +1,18 @@
+// One line: down beside the gearbox, under the floor right of the prop shaft and the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Linnet N16 tailpipe",
+    packed: (0.38, 0.27, 0.18),
+    mass: 1.0,
+    interfaces: ["linnet.exhaust"],
+    data: (
+        place: Tail,
+        pipes: [
+            (
+                path: [(252, 100, 1669), (252, 100, 1729), (375, 309, 1923), (375, 309, 1983)],
+                bore: (53.77, 53.77), ends: (Slip, Tip),
+            ),
+        ],
+    ),
+)

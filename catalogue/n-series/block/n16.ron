@@ -39,9 +39,6 @@ Block(
             flywheel: "n-series.flywheel.n16",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.n16",
-            exhaust_pipe: "exhaust-pipe.stock",
-            catalyst: "catalyst.stock",
-            silencer: "silencer.stock",
             radiator: "radiator.small",
         ),
     ),

@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Aldine K24 silencer",
+    packed: (0.39, 0.31, 0.16),
+    mass: 7.0,
+    interfaces: ["aldine.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(292, 177, 1745), (292, 177, 2125)],
+                bore: (63.98, 64.6), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (300.0, 150.0), flow: 1884.9431),
+            ),
+        ],
+    ),
+)

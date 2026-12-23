@@ -1,0 +1,23 @@
+// One line: down behind the engine, under the floor between the prop shaft and the right sill, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Bothy K24 front pipe",
+    packed: (0.4, 0.36, 0.11),
+    mass: 3.0,
+    interfaces: ["bothy.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(219, 410, -1215), (219, 370, -1215)],
+                bore: (55.0, 63.48), ends: (Flange, Weld),
+            ),
+            (
+                path: [(219, 370, -1215), (247, 140, -1249), (209, 80, -1022), (209, 80, -962)],
+                bore: (63.48, 63.48), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+        ],
+    ),
+)

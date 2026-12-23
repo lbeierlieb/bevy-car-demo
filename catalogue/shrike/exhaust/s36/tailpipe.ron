@@ -1,0 +1,22 @@
+// Two short lines, one a bank: out beside the engine and back to the bumper's two ends.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Shrike S36 tailpipe",
+    packed: (0.91, 0.24, 0.08),
+    mass: 1.0,
+    interfaces: ["shrike.exhaust"],
+    data: (
+        place: Tail,
+        pipes: [
+            (
+                path: [(-429, 178, 2115), (-429, 178, 2175), (-425, 195, 2237), (-425, 195, 2297)],
+                bore: (50.57, 50.57), ends: (Slip, Tip),
+            ),
+            (
+                path: [(420, 185, 2121), (420, 185, 2181), (418, 195, 2230), (418, 195, 2290)],
+                bore: (50.44, 50.44), ends: (Slip, Tip),
+            ),
+        ],
+    ),
+)

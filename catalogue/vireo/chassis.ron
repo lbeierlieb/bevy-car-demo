@@ -97,7 +97,6 @@ Chassis(
             height: 0.68, // m up
             engine_at: -0.12, // m behind the front axle
             gearbox_at: -0.12, // m behind the front axle
-            header_room: 1.15, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -169,8 +168,14 @@ Chassis(
             FrontDriveShafts: (mount: "vireo.splines.front"),
             // Welded in or on.
             RearFlares: (mount: "vireo.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "vireo.exhaust"),
+            Catalyst: (mount: "vireo.exhaust"),
+            MiddlePipe: (mount: "vireo.exhaust"),
+            Silencer: (mount: "vireo.exhaust"),
+            Tailpipe: (mount: "vireo.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "vireo.sound-deadening"),

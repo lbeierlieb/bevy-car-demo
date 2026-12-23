@@ -1,0 +1,19 @@
+// One line from the turbine's outlet: down beside the engine, under the floor between the prop shaft and the sill, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Harlow D23T silencer",
+    packed: (0.39, 0.32, 0.16),
+    mass: 7.0,
+    interfaces: ["harlow.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(280, 170, 1676), (280, 170, 2056)],
+                bore: (62.44, 62.74), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (320.0, 150.0), flow: 1810.375),
+            ),
+        ],
+    ),
+)

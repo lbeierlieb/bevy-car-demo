@@ -1,0 +1,22 @@
+// Two lines, one a bank: out behind the front wheels and along the sills to their sides.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Merrow R80 tailpipe",
+    packed: (1.5, 0.22, 0.09),
+    mass: 1.0,
+    interfaces: ["merrow.exhaust"],
+    data: (
+        place: Tail,
+        pipes: [
+            (
+                path: [(775, 165, -118), (775, 165, -58), (913, 169, 14), (973, 169, 14)],
+                bore: (77.14, 77.14), ends: (Slip, Tip),
+            ),
+            (
+                path: [(-771, 167, -110), (-771, 167, -50), (-903, 169, 21), (-963, 169, 21)],
+                bore: (77.48, 77.48), ends: (Slip, Tip),
+            ),
+        ],
+    ),
+)

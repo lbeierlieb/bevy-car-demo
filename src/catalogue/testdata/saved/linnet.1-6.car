@@ -1,5 +1,5 @@
 # car-sim car
-version 12
+version 13
 fuel 21.5 95
 part	0	-	linnet	dove-grey	0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
@@ -85,9 +85,11 @@ part	2	Rear axle drive	linnet.rear-axle-drive	-	4.30:1
 part	3	Differential	linnet.differential.rear.open	-	0
 part	2	Rear drive shafts	linnet.rear-drive-shafts	-	0
 part	1	Prop shaft	linnet.prop-shaft	-	0
-part	1	Exhaust pipe	exhaust-pipe.stock	-	0
-part	1	Catalyst	catalyst.stock	-	0
-part	1	Silencer	silencer.stock	-	0
+part	1	Front pipe	linnet.exhaust.n16.front-pipe	-	0
+part	1	Catalyst	linnet.exhaust.n16.catalyst	-	0
+part	1	Middle pipe	linnet.exhaust.n16.middle-pipe	-	0
+part	1	Silencer	linnet.exhaust.n16.silencer	-	0
+part	1	Tailpipe	linnet.exhaust.n16.tailpipe	-	0
 part	1	Radiator	radiator.small	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0

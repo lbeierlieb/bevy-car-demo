@@ -54,10 +54,13 @@ Trim(
         RearAxleDrive: ("corwin.rear-axle-drive", "2.80:1"),
         RearDifferential: "corwin.differential.rear.viscous",
         RearDriveShafts: "corwin.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "corwin.exhaust.f47.front-pipe",
+        Catalyst: "corwin.exhaust.f47.catalyst",
+        MiddlePipe: "corwin.exhaust.f47.middle-pipe",
+        Silencer: "corwin.exhaust.f47.silencer",
+        Tailpipe: "corwin.exhaust.f47.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.extra-large",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

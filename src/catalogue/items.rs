@@ -10,9 +10,9 @@ use super::engines::each_engine_part;
 use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
-    AIR_FILTER, CAM_PHASERS, CAMSHAFTS, CATALYST, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE,
-    EXHAUST_PIPE, FLYWHEEL, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING,
-    SILENCER, SUPERCHARGER, THROTTLE_BODY, VALVE_SPRINGS, rough_size,
+    AIR_FILTER, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, EGT_PROBE, FLYWHEEL,
+    HEAD_GASKET, INJECTORS, KNOCK_SENSOR, LAMBDA_SENSOR, PISTONS, PORTING, SUPERCHARGER,
+    THROTTLE_BODY, VALVE_SPRINGS, rough_size,
 };
 use super::roles::{Role, on_shell};
 use super::{Catalogue, DIVERTER, INTERCOOLER, RADIATOR, Shared};
@@ -336,6 +336,19 @@ fn driveline(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(De
     }
 }
 
+/// The exhaust's parts after the engine, each made for a chassis.
+fn exhausts(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+    for product in &contents.exhausts {
+        let does = Does::Exhaust(product.data.part());
+        add(made(
+            catalogue,
+            product,
+            Kind::Exhaust(product.data.place),
+            does,
+        ));
+    }
+}
+
 pub(super) struct Def {
     id: String,
     maker: Option<usize>,
@@ -495,13 +508,11 @@ fn craft(kind: Kind) -> Craft {
         | Kind::RearSubframe => Craft::Drivetrain,
         Kind::LongBlock | Kind::EngineMounts => Craft::Engines,
         Kind::Head => Craft::EngineInsides,
-        Kind::Manifold | Kind::Turbo => Craft::Exhaust,
+        Kind::Manifold | Kind::Turbo | Kind::Exhaust(_) => Craft::Exhaust,
         Kind::EnginePart(slot) => match slot {
             CRANKSHAFT | CONNECTING_RODS | PISTONS | HEAD_GASKET | PORTING | CAMSHAFTS
             | VALVE_SPRINGS | CAM_PHASERS => Craft::EngineInsides,
-            CATALYST | SILENCER | EXHAUST_PIPE | DIVERTER | LAMBDA_SENSOR | EGT_PROBE => {
-                Craft::Exhaust
-            }
+            DIVERTER | LAMBDA_SENSOR | EGT_PROBE => Craft::Exhaust,
             RADIATOR | INTERCOOLER => Craft::Cooling,
             _ => Craft::BoltOns,
         },
@@ -967,6 +978,7 @@ fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
         add(tire(catalogue, c, product, all));
     }
     driveline(catalogue, contents, &mut add);
+    exhausts(catalogue, contents, &mut add);
     engine_parts(catalogue, contents, &mut add);
     #[cfg(test)]
     if all {

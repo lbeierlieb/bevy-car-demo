@@ -203,10 +203,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   gearbox must be of the chassis' kind and bolt to the engine (`Catalogue::bolts`: the
   same bellhousing pattern; transverse gearboxes never cross families). One that
   doesn't bolt drives nothing (`items::drivetrain_misfit`, see "Missing parts").
-- **Headers depend on engine and chassis**: the bay's `header_room` caps the primaries'
-  length (`Parts::header_room`), so a swapped engine can differ on the cylinder side and
-  need its maps baked. Factory offerings must not be capped (a test checks), or their
-  maps wouldn't be shipped (the traffic needs them: `CarSetup::shipped`).
+- **A header is as long as it's made** in every bay: one that's too long for it hits something
+  ("Geometry and fit"), it's never cut.
 - **Parts are relative** to the engine they go onto (`engine/parts.rs`); turbos,
   injectors, intercoolers and radiators are the same on any engine. **Rods are made for
   their crank** (user's decision; no rod length parts): `Parts::hardware` sets the rod

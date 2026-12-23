@@ -1,0 +1,23 @@
+// One line: back beside the gearbox, up over the drive shaft, out under the wing.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Skerry K20S front pipe",
+    packed: (0.33, 0.11, 0.08),
+    mass: 3.0,
+    interfaces: ["skerry.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(223, 228, 654), (223, 188, 654)],
+                bore: (55.0, 53.41), ends: (Flange, Weld),
+            ),
+            (
+                path: [(223, 188, 654), (207, 181, 795), (202, 193, 864), (202, 193, 924)],
+                bore: (53.41, 53.41), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+        ],
+    ),
+)

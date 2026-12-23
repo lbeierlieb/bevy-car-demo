@@ -1,5 +1,5 @@
 # car-sim car
-version 12
+version 13
 fuel 21.5 95
 part	0	-	skerry	primer-grey	0
 part	1	Nose	skerry.front-bumper	primer-grey	0
@@ -79,9 +79,11 @@ part	4	Supercharger	supercharger.centrifugal	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	skerry.rear-subframe	-	0
 part	2	Rear drive shafts	skerry.rear-drive-shafts	-	0
-part	1	Exhaust pipe	exhaust-pipe.stock	-	0
-part	1	Catalyst	catalyst.stock	-	0
-part	1	Silencer	silencer.stock	-	0
+part	1	Front pipe	skerry.exhaust.k20s.front-pipe	-	0
+part	1	Catalyst	skerry.exhaust.k20s.catalyst	-	0
+part	1	Middle pipe	skerry.exhaust.k20s.middle-pipe	-	0
+part	1	Silencer	skerry.exhaust.k20s.silencer	-	0
+part	1	Tailpipe	skerry.exhaust.k20s.tailpipe	-	0
 part	1	Radiator	radiator.medium	-	0
 part	1	Intercooler	intercooler.large	-	0
 part	1	Diverter valve	diverter-valve.none	-	0

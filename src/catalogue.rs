@@ -68,14 +68,10 @@ pub use {
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
 /// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
 pub const INTERCOOLER: usize = 12;
-pub const RADIATOR: usize = 16;
+pub const RADIATOR: usize = 13;
 /// Its slot for the flywheel, which the clutch is on.
-pub const FLYWHEEL: usize = 17;
-/// The built-in catalogue's slots for the exhaust after the manifold (the catalyst, the
-/// silencer and the pipe): the car's, like the radiator, so they don't make its engine
-/// a modified one (`Parts::is_factory`).
-pub const EXHAUST: [usize; 3] = [13, 14, 15];
-pub const DIVERTER: usize = 20;
+pub const FLYWHEEL: usize = 14;
+pub const DIVERTER: usize = 17;
 #[cfg(test)]
 pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]

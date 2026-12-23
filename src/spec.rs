@@ -157,7 +157,7 @@ impl Wire for Parts {
         self.carburettor.knobs().put(out);
     }
 
-    /// Their header room is the car's to say (`CarBuild::install`).
+    /// Their exhaust is the car's to say (`Item::resolve`).
     fn get(r: &mut Reader) -> Option<Self> {
         let catalogue = r.catalogue()?;
         let family: usize = r.get()?;
@@ -178,7 +178,7 @@ impl Wire for Parts {
             boost: r.get()?,
             ecu: r.get()?,
             carburettor: Carburettor::from_knobs(r.get()?),
-            header_room: 0.0,
+            exhaust: None,
             fitted: crate::physics::engine::parts::Fitted::Whole,
         };
         let fine = (catalogue.families.get(family)).is_some_and(|f| {

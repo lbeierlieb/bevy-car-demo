@@ -20,10 +20,6 @@ use crate::wheels::{Wheel, WheelRoom};
 
 /// Width a transverse engine's gearbox takes up at the end of its crank (m).
 const TRANSAXLE_LENGTH: f32 = 0.36;
-/// Room beside the engine with which the longest primaries fit, and the share of them
-/// that fits with no room to spare.
-const HEADER_SLACK: f32 = 0.3;
-const HEADER_LEAST: f32 = 0.55;
 
 /// Where the engine sits and which way its crank points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +46,6 @@ pub struct EngineBay {
     /// Where the engine's and the gearbox's centres are, behind the front axle (m).
     pub engine_at: f32,
     pub gearbox_at: f32,
-    /// The longest exhaust primaries that fit, around an engine with room to spare (m).
-    pub header_room: f32,
 }
 
 /// How a gearbox is built, which is what a chassis needs of it.
@@ -412,8 +406,6 @@ pub struct Misfit(pub String);
 pub struct Fit {
     /// The factory never offered the engine's family here: it needs a swap subframe.
     pub swap: bool,
-    /// Longest exhaust primaries there's room for around the engine (m).
-    pub header_room: f32,
 }
 
 impl Chassis {
@@ -463,18 +455,10 @@ impl Chassis {
                 bay.place
             )));
         }
-        // The primaries run beside a longitudinal engine, and ahead of or behind a
-        // transverse one.
-        let slack = match bay.orientation {
-            Orientation::Longitudinal => bay.width - across,
-            Orientation::Transverse => bay.length - along,
-        };
-        let share = (HEADER_LEAST + (1.0 - HEADER_LEAST) * slack / HEADER_SLACK).min(1.0);
         Ok(Fit {
             swap: !catalogue
                 .factory_families(self)
                 .any(|offered| offered == family),
-            header_room: (bay.header_room * share * 100.0).round() / 100.0,
         })
     }
 }
@@ -685,13 +669,10 @@ impl CarBuild {
         self.install(parts).expect("factory engines fit")
     }
 
-    /// `parts` as they sit in this car (with the room there is for their exhaust
-    /// manifold), or why the engine doesn't fit.
-    pub fn install(&self, mut parts: Parts) -> Result<Parts, Misfit> {
-        parts.header_room = self
-            .chassis()
-            .fit_in(&self.catalogue, parts.family, self.bay())?
-            .header_room;
+    /// `parts` as they sit in this car, or why the engine doesn't fit.
+    pub fn install(&self, parts: Parts) -> Result<Parts, Misfit> {
+        let chassis = self.chassis();
+        chassis.fit_in(&self.catalogue, parts.family, self.bay())?;
         Ok(parts)
     }
 }

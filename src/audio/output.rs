@@ -380,6 +380,7 @@ mod tests {
             turbo_limit: 0.0,
             displacement: 0.0016,
             whine: 0.0,
+            leaves: Vec3::ZERO,
         };
         let run = |rpm: f32, fill: f32| EngineRun {
             running: true,

@@ -1,0 +1,17 @@
+// A pipe where the silencer goes.
+Exhaust(
+    maker: "exhausts",
+    name: "Straight pipe",
+    packed: (0.28, 0.26, 0.13),
+    mass: 7.0,
+    interfaces: ["vireo.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(289, 115, 1388), (289, 115, 1668)],
+                bore: (53.27, 53.79), ends: (Slip, Slip),
+            ),
+        ],
+    ),
+)

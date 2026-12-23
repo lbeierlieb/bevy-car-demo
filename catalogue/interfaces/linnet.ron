@@ -17,6 +17,7 @@
     (name: "linnet.diffuser", is: Pattern),
     (name: "linnet.door", is: Pattern),
     (name: "linnet.engine-mounts", is: Pattern),
+    (name: "linnet.exhaust", is: Pattern),
     (name: "linnet.fender", is: Pattern),
     (name: "linnet.flares.rear", is: Pattern),
     (name: "linnet.front-bumper", is: Pattern),

@@ -102,7 +102,6 @@ Chassis(
             height: 0.68, // m up
             engine_at: -0.12, // m behind the front axle
             gearbox_at: -0.12, // m behind the front axle
-            header_room: 1.1, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -176,8 +175,14 @@ Chassis(
             // Welded in or on.
             FloorTunnel: (mount: "pipit.tunnel"),
             RearFlares: (mount: "pipit.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "pipit.exhaust"),
+            Catalyst: (mount: "pipit.exhaust"),
+            MiddlePipe: (mount: "pipit.exhaust"),
+            Silencer: (mount: "pipit.exhaust"),
+            Tailpipe: (mount: "pipit.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "pipit.sound-deadening"),

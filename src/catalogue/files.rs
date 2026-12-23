@@ -26,6 +26,7 @@ use crate::cluster::Dials;
 use crate::items::{self, Size};
 use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
 use crate::physics::drivetrain::{self, Coupler, MAX_GEARS, Slip};
+use crate::physics::exhaust::{ExhaustPart, Pipe, Stage};
 use crate::physics::springs::{self, Damper, Spring};
 use crate::physics::tire::Compound;
 use crate::shops::{PartsShop, ShopKind};
@@ -275,9 +276,7 @@ kinds! {
     LambdaSensor => lambda_sensors,
     KnockSensor => knock_sensors,
     EgtProbe => egt_probes,
-    ExhaustPipe => exhaust_pipes,
-    Catalyst => catalysts,
-    Silencer => silencers,
+    Exhaust => exhausts,
     Radiator => radiators,
     Ecu => ecus,
 }
@@ -1221,6 +1220,28 @@ one_form!(
     ),
     |shaft| patterns([&shaft.gearbox, &shaft.axle])
 );
+
+/// A part of the exhaust after the engine, made to be laid in one car (its `interfaces`), and the
+/// place there it goes into (`physics::exhaust`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exhaust {
+    pub place: Stage,
+    pub pipes: Vec<Pipe>,
+}
+
+impl Exhaust {
+    pub fn part(&self) -> ExhaustPart {
+        ExhaustPart {
+            pipes: self.pipes.clone(),
+        }
+    }
+}
+one_form!(Exhaust, |made| unless(
+    made.part().fine(),
+    "an exhaust part is 1 to 12 pipes, each of 2 to 24 points within 5 m of the car's middle, 15 to \
+     200 mm wide, a body on one 20 to 600 mm"
+));
 
 /// What `files` say.
 pub fn parse(files: &[File]) -> Result<Contents, String> {

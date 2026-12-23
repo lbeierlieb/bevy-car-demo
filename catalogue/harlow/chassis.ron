@@ -105,7 +105,6 @@ Chassis(
             height: 0.76, // m up
             engine_at: 0.3, // m behind the front axle
             gearbox_at: 1.05, // m behind the front axle
-            header_room: 1.0, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -178,8 +177,14 @@ Chassis(
             PropShaft: (mount: "harlow.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "harlow.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "harlow.exhaust"),
+            Catalyst: (mount: "harlow.exhaust"),
+            MiddlePipe: (mount: "harlow.exhaust"),
+            Silencer: (mount: "harlow.exhaust"),
+            Tailpipe: (mount: "harlow.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "harlow.sound-deadening"),

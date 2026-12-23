@@ -1,0 +1,24 @@
+// Two lines, one a bank: out behind the front wheels and along the sills to their sides.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Merrow R80 silencer",
+    packed: (1.5, 0.23, 0.14),
+    mass: 7.0,
+    interfaces: ["merrow.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(775, 165, -338), (775, 165, -118)],
+                bore: (76.68, 77.14), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (150.0, 130.0), flow: 3200.3608),
+            ),
+            (
+                path: [(-771, 167, -330), (-771, 167, -110)],
+                bore: (78.26, 77.48), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (150.0, 130.0), flow: 3200.3608),
+            ),
+        ],
+    ),
+)

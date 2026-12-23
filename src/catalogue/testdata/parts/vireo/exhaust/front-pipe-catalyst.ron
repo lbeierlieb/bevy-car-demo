@@ -1,0 +1,27 @@
+// A front pipe with the catalyst in it: nothing goes in the catalyst's own place.
+Exhaust(
+    maker: "exhausts",
+    name: "Front pipe with catalyst",
+    packed: (0.4, 0.32, 0.12),
+    mass: 3.0,
+    interfaces: ["vireo.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(216, 340, -1187), (216, 300, -1187)],
+                bore: (45.0, 52.9), ends: (Flange, Weld),
+            ),
+            (
+                path: [(216, 300, -1187), (208, 104, -1157), (160, 80, -905), (160, 80, -845)],
+                bore: (52.9, 52.9), ends: (Weld, Weld),
+                bosses: [(Lambda, 0.5)],
+            ),
+            (
+                path: [(160, 80, -845), (160, 80, -595)],
+                bore: (52.9, 53.27), ends: (Weld, Flange),
+                shell: (is: Catalyst, size: (170.0, 80.0), flow: 1599.3007),
+            ),
+        ],
+    ),
+)

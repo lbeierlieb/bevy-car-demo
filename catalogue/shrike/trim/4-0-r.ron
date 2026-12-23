@@ -62,10 +62,13 @@ Trim(
         Gearbox: "gearbox.s-7-speed-dual-clutch-close-ratio-transaxle",
         Differential: "differential.s-series.viscous",
         RearDriveShafts: "shrike.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "shrike.exhaust.s40.front-pipe",
+        Catalyst: "shrike.exhaust.s40.catalyst",
+        MiddlePipe: "shrike.exhaust.s40.middle-pipe",
+        Silencer: "shrike.exhaust.s40.silencer",
+        Tailpipe: "shrike.exhaust.s40.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.big-bore",
-        Catalyst: "catalyst.high-flow",
-        Silencer: "silencer.sport",
         Radiator: "radiator.race",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

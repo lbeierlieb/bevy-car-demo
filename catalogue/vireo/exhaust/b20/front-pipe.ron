@@ -1,0 +1,23 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Vireo B20 front pipe",
+    packed: (0.41, 0.33, 0.12),
+    mass: 3.0,
+    interfaces: ["vireo.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(216, 340, -1187), (216, 300, -1187)],
+                bore: (45.0, 57.68), ends: (Flange, Weld),
+            ),
+            (
+                path: [(216, 300, -1187), (208, 104, -1157), (160, 80, -905), (160, 80, -845)],
+                bore: (57.68, 57.68), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+        ],
+    ),
+)

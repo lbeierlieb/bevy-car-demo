@@ -25,6 +25,7 @@ use bevy_egui::{EguiGlobalSettings, EguiPlugin};
 
 use crate::catalogue::Catalogue;
 use crate::items::{Kind, Panel, Seat};
+use crate::physics::exhaust::Stage;
 use fits::Fits;
 use library::{Library, News};
 
@@ -184,7 +185,7 @@ fn listen(mut viewer: ResMut<Viewer>) {
 
 /// The heading parts of `kind` are listed under, and its place among the headings.
 fn section(kind: Kind) -> (usize, &'static str) {
-    use crate::catalogue::{DIVERTER, EXHAUST, INTERCOOLER, RADIATOR};
+    use crate::catalogue::{DIVERTER, INTERCOOLER, RADIATOR};
     match kind {
         Kind::Chassis
         | Kind::Body(_)
@@ -221,9 +222,8 @@ fn section(kind: Kind) -> (usize, &'static str) {
         | Kind::DriveShafts
         | Kind::Centre
         | Kind::EngineMounts => (2, "Drivetrain and mounts"),
-        Kind::EnginePart(slot)
-            if EXHAUST.contains(&slot) || [INTERCOOLER, RADIATOR, DIVERTER].contains(&slot) =>
-        {
+        Kind::Exhaust(_) => (4, "Exhaust and cooling"),
+        Kind::EnginePart(slot) if [INTERCOOLER, RADIATOR, DIVERTER].contains(&slot) => {
             (4, "Exhaust and cooling")
         }
         Kind::LongBlock | Kind::Head | Kind::EnginePart(_) | Kind::Manifold | Kind::Turbo => {
@@ -285,6 +285,13 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
         Kind::Turbo => "Turbos",
         Kind::RearSubframe => "Rear subframes",
         Kind::PropShaft => "Prop shafts",
+        Kind::Exhaust(stage) => match stage {
+            Stage::Front => "Front pipes and downpipes",
+            Stage::Catalyst => "Catalysts",
+            Stage::Middle => "Middle pipes",
+            Stage::Silencer => "Silencers",
+            Stage::Tail => "Tailpipes",
+        },
         Kind::DriveShafts => "Drive shafts",
         Kind::Centre => "Centre couplings",
         Kind::Tunnel => "Floor tunnels",

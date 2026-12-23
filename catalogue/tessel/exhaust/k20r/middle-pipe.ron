@@ -1,0 +1,18 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Tessel K20R middle pipe",
+    packed: (1.5, 0.22, 0.13),
+    mass: 2.0,
+    interfaces: ["tessel.exhaust"],
+    data: (
+        place: Middle,
+        pipes: [
+            (
+                path: [(163, 80, -611), (163, 80, -551), (170, 96, 500), (235, 97, 1176), (312, 140, 1392), (312, 140, 1452)],
+                bore: (58.89, 58.89), ends: (Flange, Slip),
+            ),
+        ],
+    ),
+)

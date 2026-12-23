@@ -1,0 +1,23 @@
+// One line from the turbine's outlet: down beside the engine, under the floor between the prop shaft and the sill, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Harlow D23T front pipe",
+    packed: (0.43, 0.35, 0.09),
+    mass: 3.0,
+    interfaces: ["harlow.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(234, 441, -979), (234, 401, -979)],
+                bore: (72.0, 62.47), ends: (VBand, Weld),
+            ),
+            (
+                path: [(234, 401, -979), (252, 211, -925), (242, 87, -766), (242, 87, -706)],
+                bore: (62.47, 62.47), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+        ],
+    ),
+)

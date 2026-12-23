@@ -140,16 +140,14 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     throttle body, air filter (with the duct), exhaust manifold, flywheel (with the
     crankshaft's inertia) theirs; the block the bore, the capacities, the octane and the
     boost. `files/engines.rs` says each one's unit.
-  - **Exceptions**: the exhaust after the manifold and the diverter valve stay with the car
-    in a swap, and a car with a swapped engine is to drive as it did: so the block's
-    `exhaust` says what the factory's flows, the exhaust's parts how much of that they do
-    (`flows`), until exhausts are made to measure (`docs/parts.md`); and a diverter valve is
-    as big as its turbo's port (`Turbo::diverter`).
+  - **Exceptions**: the block's `exhaust` is what an engine runs with out of a car, on the bench (in
+    one the car's own pipes count: "Exhausts"); and a diverter valve is as big as its turbo's port
+    (`Turbo::diverter`), as it stays with the car in a swap.
   - **What goes where follows from the figures**: a part goes on its family's mount
     (`items::made_for`), a crankshaft into blocks of its `stroke`, rods onto cranks of theirs,
     pistons into bores of theirs; each such mount is declared in `interfaces/b-series.ron`.
-    Turbos, superchargers, intercoolers, radiators, injectors, sensors and the exhaust go on
-    any engine.
+    Turbos, superchargers, intercoolers, radiators, injectors and sensors go on
+    any engine; exhaust pipes are made for a car with its engine.
   - Versions of a family share a part where every figure is the same; it's called after the
     first with it.
   - `Version::block` is worked out of the parts (`engines::version`): what stands in for a
@@ -287,7 +285,7 @@ The game is about tuning every aspect of a car.
   that doesn't take it, values out of range, `items::engine_misfit`,
   `items::bay_problem`, `items::unmet_need`, `items::knuckle_misfit`, a welded part
   coming off. **Don't add refusals for what a car merely lacks.**
-- `PartDef::absent` (the "None" turbo, intercooler, catalyst, diverter valve) stands for
+- `PartDef::absent` (the "None" turbo, intercooler, diverter valve) stands for
   nothing: put in when the part is taken off, never kept.
 - **No order means anything** (`docs/parts.md`): what's special is said, not first: the
   start car (`Catalogue::start`, a trim), a chassis' base trim and the stock car with
@@ -481,7 +479,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 - **Intercoolers and radiators are the same on any engine** (user's decision), sized
   absolutely, and the car's: they stay on
   an engine swap, and `Parts::is_factory` ignores the radiator and the exhaust after
-  the manifold (`catalogue::EXHAUST`), so a trim's sport silencer leaves its engine the
+  the manifold, so a trim's freer exhaust leaves its engine the
   factory's.
 - **Knuckles, hubs, wheels** (user's decision: each car's own, no others): each corner of the
   shell has a knuckle (a rear one is called a hub carrier and doesn't steer), in it a hub, on
@@ -573,6 +571,27 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 - While catalogue prices are 0, `new_value` is a guess per `Kind`, so free new parts
   sold to the used parts shop make money.
 - Read the reference's "Trading" before changing the wallet or the marketplace.
+
+## Exhausts
+
+After the manifold or the turbo everything is the car's: five places (`Kind::Exhaust`, by `Stage`: front
+pipe, catalyst, middle pipe, silencer, tailpipe), all on the car's `<car>.exhaust` mount, none required.
+- **A part is pipes** (`physics::exhaust::ExhaustPart`, `catalogue/<car>/exhaust/<engine>/`): each a path
+  in the body's frame, a bore at either end, how its ends are made (flange, V-band, slip, welded to the
+  part's others, tip), maybe a body round it (a catalyst, resonator or silencer, with the area it
+  flows) and sensors' bosses. What a part does follows from that, never from its place: a front pipe
+  may have the catalyst in it. Two banks are two pipes in a part, with a crossover welded between.
+- **They make a graph** (`exhaust::reduce`): what meets what follows from where the ends are, their
+  bores and how they're made (`Apart` says why not). It's reduced as the car is built to a `Line`:
+  areas, volume, each bank's share, where the gas leaves, the gaps. Nothing of it is in a step.
+  The volume does nothing yet.
+- **A gap** (a place empty, a part that doesn't meet): the gas leaves there, what's after it holds
+  nothing up and quiets nothing; the engine runs, its turbo too. Without a manifold the engine still
+  doesn't run (`Fitted::Lacking`).
+- **An engine swapped in** has its outlets elsewhere than the car's front pipe: it runs open there until
+  a pipe is made for it.
+- Factory parts are laid by a tool: "The exhaust" in `src/geometry/CLAUDE.md`. The layouts are guesses
+  (`docs/backlog.md`). Others to try: `src/catalogue/testdata/parts/vireo/exhaust/`.
 
 ## Exhaust manifolds
 
@@ -767,7 +786,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
 - **The hot trims leave the factory on sport tires and the sport suspension** (user's
   decision): the Merrow R80, the Vireo 1.6R, the Tessel 2.0R, the Harlow 5.0 (and its
   automatic; the Drift on coilovers), the Shrike 4.0 R and 3.7 TT, and the Pipit
-  1.6 R4, which also has the sport silencer.
+  1.6 R4, which also has a freer silencer.
 - One trim with each engine says it's the `stock` car with it (`Trim::stock`: what
   `items::trim_of` gives), and one of a chassis that it's its `base` (`items::base_trim`).
 - Everything factory goes through `Parts::hardware` of the preset, not the block alone

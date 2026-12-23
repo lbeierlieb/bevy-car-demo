@@ -179,8 +179,9 @@ fn usual_boost() -> f32 {
     0.6
 }
 
-/// How much the exhaust the factory gives an engine flows after the manifold (effective areas,
-/// mm²). Exhaust parts say theirs relative to it (`Flows`) until exhausts are made to measure.
+/// How much the exhaust it was measured with on the bench flows after the manifold (effective
+/// areas, mm²): what an engine out of a car runs with, and what its factory tune is worked out
+/// with. In a car the exhaust is the car's (`physics::exhaust`).
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExhaustSize {
@@ -233,9 +234,6 @@ pub struct FactoryParts {
     pub knock_sensor: Option<String>,
     // What it's tuned with, but is the car's (a trim lists its own).
     pub ecu: String,
-    pub exhaust_pipe: String,
-    pub catalyst: String,
-    pub silencer: String,
     pub radiator: String,
     #[serde(default)]
     pub intercooler: Option<String>,
@@ -265,9 +263,6 @@ impl FactoryParts {
             (parts::FLYWHEEL, Some(&self.flywheel)),
             (parts::SUPERCHARGER, self.supercharger.as_ref()),
             (parts::KNOCK_SENSOR, self.knock_sensor.as_ref()),
-            (parts::EXHAUST_PIPE, Some(&self.exhaust_pipe)),
-            (parts::CATALYST, Some(&self.catalyst)),
-            (parts::SILENCER, Some(&self.silencer)),
             (parts::RADIATOR, Some(&self.radiator)),
             (parts::INTERCOOLER, self.intercooler.as_ref()),
             (parts::DIVERTER, self.diverter_valve.as_ref()),
@@ -755,13 +750,18 @@ pub struct ExhaustManifold {
     /// Whether each ends in a turbo's mount.
     #[serde(default)]
     pub turbos: bool,
+    /// How wide each collector's flange for the exhaust is, inside (mm; on a turbo it's the
+    /// turbine's outlet that the exhaust goes on).
+    pub outlet: f32,
 }
 one_form!(
     ExhaustManifold,
     |made| unless(
         (50.0..=3000.0).contains(&made.primaries)
-            && (1..=MAX_CYLINDERS as u32).contains(&made.branches),
-        "a manifold's primaries are 50 to 3000 mm long, into one branch at least"
+            && (1..=MAX_CYLINDERS as u32).contains(&made.branches)
+            && (15.0..=200.0).contains(&made.outlet),
+        "a manifold's primaries are 50 to 3000 mm long, into one branch at least, its flange 15 to \
+         200 mm wide"
     ),
     |made| vec![(exhaust_mount(&made.family), Meets::Pattern)]
 );
@@ -974,60 +974,6 @@ engine_part!(
     |_| None,
     |_| vec![Effect::EgtProbe],
     |_| None
-);
-
-/// How much an exhaust part flows, against the one the factory gives the engine it's behind
-/// (`ExhaustSize`): the same part suits any engine, and stays with the car in a swap.
-fn flows(field: Field, share: f32) -> Vec<Effect> {
-    let change = Effect::Change {
-        field,
-        change: Change::Times(share),
-        step: 0.0,
-    };
-    if share == 1.0 {
-        Vec::new()
-    } else {
-        vec![change]
-    }
-}
-
-macro_rules! exhaust_part {
-    ($(#[$doc:meta])* $kind:ident, $slot:expr, $field:expr) => {
-        $(#[$doc])*
-        #[derive(Clone, Debug, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        pub struct $kind {
-            pub flows: f32,
-        }
-        engine_part!(
-            $kind,
-            $slot,
-            |_| None,
-            |part| flows($field, part.flows),
-            |part| unless(
-                (0.1..=10.0).contains(&part.flows),
-                "an exhaust part flows 0.1 to 10 times what the factory's does"
-            )
-        );
-    };
-}
-exhaust_part!(
-    /// The exhaust's pipe after the manifold: its flow area over the factory one's.
-    ExhaustPipe,
-    parts::EXHAUST_PIPE,
-    Field::PipeArea
-);
-exhaust_part!(
-    /// A catalytic converter: its flow area over the factory one's.
-    Catalyst,
-    parts::CATALYST,
-    Field::CatArea
-);
-exhaust_part!(
-    /// A silencer: its flow area over the factory one's.
-    Silencer,
-    parts::SILENCER,
-    Field::SilencerArea
 );
 
 /// A radiator for any engine: its frontal area (m²), and the share of the difference between the

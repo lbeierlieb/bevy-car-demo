@@ -89,7 +89,8 @@ Rules:
   traffic and the showroom send `fill_for(load)`. `CYLINDER` leaves the big engines room
   under the limiter.
 - The exhaust hardware colours it (`ExhaustSound::of`: silencer, cat, bore, header
-  length, a turbine), compared with the stock parts for the engine's size.
+  length, a turbine), compared with the stock parts for the engine's size. What's after a gap in the
+  exhaust takes nothing out, and another's car is heard from there (`EngineCharacter::leaves`).
 - Everything reads the built engine (`EngineCharacter::of`, traffic's powertrain), so a
   factory turbo whistles like a fitted one.
 - Diverter valves (`EngineVoice::valve`) sound from the air the valves let out

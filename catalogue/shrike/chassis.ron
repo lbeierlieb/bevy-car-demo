@@ -107,7 +107,6 @@ Chassis(
             height: 0.6, // m up
             engine_at: 2.8, // m behind the front axle
             gearbox_at: 2.35, // m behind the front axle
-            header_room: 1.2, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -188,8 +187,14 @@ Chassis(
             PropShaft: (mount: "shrike.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "shrike.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "shrike.exhaust"),
+            Catalyst: (mount: "shrike.exhaust"),
+            MiddlePipe: (mount: "shrike.exhaust"),
+            Silencer: (mount: "shrike.exhaust"),
+            Tailpipe: (mount: "shrike.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "shrike.sound-deadening"),

@@ -96,7 +96,6 @@ Chassis(
             height: 0.8, // m up
             engine_at: -0.15, // m behind the front axle
             gearbox_at: -0.15, // m behind the front axle
-            header_room: 1.2, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -170,8 +169,14 @@ Chassis(
             PropShaft: (mount: "bothy.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "bothy.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "bothy.exhaust"),
+            Catalyst: (mount: "bothy.exhaust"),
+            MiddlePipe: (mount: "bothy.exhaust"),
+            Silencer: (mount: "bothy.exhaust"),
+            Tailpipe: (mount: "bothy.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "bothy.sound-deadening"),

@@ -13,6 +13,7 @@ use super::families::{Family, ManifoldDef, Version, relative_size, usual_throttl
 use super::hardware::{CamProfile, Diverter, EngineHardware, Injectors, Intercooler, Turbo};
 use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
+use crate::physics::exhaust::Line;
 
 /// A kind of part, and the parts there are of it.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,9 +166,6 @@ pub enum Field {
     RunnerLength,
     TractVolume,
     HeaderLength,
-    PipeArea,
-    CatArea,
-    SilencerArea,
     IntercoolerEffectiveness,
     IntercoolerArea,
     RadiatorArea,
@@ -182,7 +180,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 30] = [
+    pub const ALL: [Field; 27] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodStrength,
@@ -200,9 +198,6 @@ impl Field {
         Field::RunnerLength,
         Field::TractVolume,
         Field::HeaderLength,
-        Field::PipeArea,
-        Field::CatArea,
-        Field::SilencerArea,
         Field::IntercoolerEffectiveness,
         Field::IntercoolerArea,
         Field::RadiatorArea,
@@ -239,9 +234,6 @@ impl Field {
             Field::PlenumVolume => &mut h.intake.plenum_volume,
             Field::TractVolume => &mut h.intake.tract_volume,
             Field::HeaderLength => &mut h.exhaust.manifold.primary_length,
-            Field::PipeArea => &mut h.exhaust.pipe_area,
-            Field::CatArea => h.exhaust.cat_area.as_mut()?,
-            Field::SilencerArea => h.exhaust.silencer_area.as_mut()?,
             Field::IntercoolerEffectiveness => &mut h.intercooler.as_mut()?.effectiveness,
             Field::IntercoolerArea => &mut h.intercooler.as_mut()?.area,
             Field::DiverterArea => &mut h.turbo.as_mut()?.diverter.as_mut()?.area,
@@ -367,8 +359,6 @@ impl Effect {
                 }
             }
             Effect::Remove(field) => match field {
-                Field::CatArea => h.exhaust.cat_area = None,
-                Field::SilencerArea => h.exhaust.silencer_area = None,
                 Field::IntercoolerArea | Field::IntercoolerEffectiveness => h.intercooler = None,
                 Field::DiverterArea => {
                     if let Some(turbo) = h.turbo.as_mut() {
@@ -432,7 +422,6 @@ pub enum Readout {
     Runners,
     Headers,
     Throttle,
-    Pipe,
     Flywheel,
     /// The intake ports' flow on a flow bench (see `ports::bench`).
     FlowBench,
@@ -441,7 +430,7 @@ pub enum Readout {
 }
 
 impl Readout {
-    pub const ALL: [Readout; 15] = [
+    pub const ALL: [Readout; 14] = [
         Readout::Nothing,
         Readout::Compression,
         Readout::Crank,
@@ -453,7 +442,6 @@ impl Readout {
         Readout::Runners,
         Readout::Headers,
         Readout::Throttle,
-        Readout::Pipe,
         Readout::Flywheel,
         Readout::FlowBench,
         Readout::Injectors,
@@ -494,10 +482,6 @@ impl Readout {
                 format!("{:.0} mm", h.exhaust.manifold.primary_length * 1e3)
             }
             Readout::Throttle => format!("{:.0} mm", h.intake.throttle_diameter * 1e3),
-            Readout::Pipe => {
-                let diameter = (h.exhaust.pipe_area * 4.0 / std::f32::consts::PI).sqrt();
-                format!("{:.0} mm", diameter * 1e3)
-            }
             Readout::Flywheel => format!("{:.2} kg·m²", h.inertia),
             Readout::FlowBench => {
                 let flow = super::ports::bench(h, BENCH_LIFT);
@@ -590,8 +574,9 @@ pub struct Parts {
     /// How the carburettor and distributor are set, if the ECU is one (its knobs; kept
     /// at the factory's otherwise).
     pub carburettor: Carburettor,
-    /// Longest header primaries there's room for around the engine in its car (m).
-    pub header_room: f32,
+    /// The exhaust after the manifold, as its car has it (its tree says it: not on the wire).
+    /// None: on a test bench, whose exhaust is the block's.
+    pub exhaust: Option<Line>,
     /// Whether the engine is there and can run (not on the wire: a car's tree says it).
     pub fitted: Fitted,
 }
@@ -613,7 +598,7 @@ impl Parts {
             boost: preset.boost,
             ecu: preset.ecu,
             carburettor: Carburettor::FACTORY,
-            header_room: f32::INFINITY,
+            exhaust: None,
             fitted: Fitted::Whole,
         }
     }
@@ -696,6 +681,26 @@ impl Parts {
         }
     }
 
+    /// The bench's exhaust with its pipe, catalyst and silencer flowing so many times as much
+    /// (none: without one).
+    #[cfg(test)]
+    pub fn flowing(&mut self, pipe: f32, catalyst: Option<f32>, silencer: Option<f32>) {
+        let bench = &self.version().block.exhaust;
+        self.exhaust = Some(Line {
+            pipe: bench.pipe_area * pipe,
+            catalyst: bench.cat_area.zip(catalyst).map(|(area, by)| area * by),
+            silencer: bench
+                .silencer_area
+                .zip(silencer)
+                .map(|(area, by)| area * by),
+            banks: Vec::new(),
+            volume: 0.0,
+            leaves: bench.leaves,
+            gaps: Vec::new(),
+            open: 0.0,
+        });
+    }
+
     /// The 1.6 four turbocharged: low compression pistons, the turbo manifold and the
     /// medium turbo on it (on the B16's injectors).
     #[cfg(test)]
@@ -772,21 +777,15 @@ impl Parts {
     /// it, whatever radiator the car has).
     pub fn is_factory(&self) -> bool {
         let mut factory = Self {
-            header_room: self.header_room,
+            exhaust: self.exhaust.clone(),
             ecu: self.ecu,
             carburettor: self.carburettor,
             ..Self::of_version(&self.catalogue, self.family, self.version)
         };
-        // The car's parts (the radiator, the exhaust after the manifold) are the car's.
-        let car_side = [crate::catalogue::RADIATOR]
-            .into_iter()
-            .chain(crate::catalogue::EXHAUST);
-        for slot in car_side {
-            if let (Some(theirs), Some(&ours)) =
-                (factory.chosen.get_mut(slot), self.chosen.get(slot))
-            {
-                *theirs = ours;
-            }
+        // The radiator is the car's.
+        let slot = crate::catalogue::RADIATOR;
+        if let (Some(theirs), Some(&ours)) = (factory.chosen.get_mut(slot), self.chosen.get(slot)) {
+            *theirs = ours;
         }
         *self == factory
     }
@@ -825,10 +824,9 @@ impl Parts {
         {
             hardware.bore = round_to(hardware.bore + mm * 1e-3, 1e-5);
         }
-        // Where the manifold's primaries don't fit, shorter ones are made.
-        let room = round_to(self.header_room, 0.01);
-        let primaries = &mut hardware.exhaust.manifold.primary_length;
-        *primaries = primaries.min(room);
+        if let Some(line) = &self.exhaust {
+            hardware.exhaust.take(line);
+        }
         hardware.intake_timing = self.intake_timing;
         hardware.exhaust_timing = self.exhaust_timing;
         // One cam in the block: its gear advances the exhaust lobes with the intake ones.
@@ -1000,18 +998,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn headers_are_cut_to_the_room_there_is() {
-        let mut parts = Parts::stock();
-        parts.header_room = 0.6;
-        let hardware = parts.hardware();
-        assert_eq!(hardware.exhaust.manifold.primary_length, 0.6);
-        // It's still the factory's engine, in a tight car.
-        assert_eq!(hardware.name, "B16 1.6 SOHC four");
-        parts.fit_manifold("b-series.exhaust-manifold.short");
-        assert_eq!(parts.hardware().exhaust.manifold.primary_length, 0.39);
-    }
-
     /// A manifold's label: its name, how many (a V's pair) and its primaries' length.
     #[test]
     fn a_manifolds_label_gives_its_primaries_length() {
@@ -1146,11 +1132,9 @@ mod tests {
                             && (!parts.has_compressor() || hardware.intercooler.is_none());
                         if parts != factory && !idle {
                             assert_ne!(hardware, stock, "{what}");
-                            // (The radiator and the exhaust are the car's: the engine stays
-                            // the factory's.)
+                            // (The radiator is the car's: the engine stays the factory's.)
                             let modified = hardware.name.ends_with(", modified");
-                            let car_side = i == crate::catalogue::RADIATOR
-                                || crate::catalogue::EXHAUST.contains(&i);
+                            let car_side = i == crate::catalogue::RADIATOR;
                             assert_eq!(modified, !car_side, "{what}");
                         }
                     }
@@ -1167,7 +1151,5 @@ mod tests {
         assert_eq!(name(crate::catalogue::RADIATOR), "Radiator");
         assert_eq!(name(crate::catalogue::INTERCOOLER), "Intercooler");
         assert_eq!(name(crate::catalogue::DIVERTER), "Diverter valve");
-        let exhaust = crate::catalogue::EXHAUST.map(name);
-        assert_eq!(exhaust, ["Catalyst", "Silencer", "Exhaust pipe"]);
     }
 }

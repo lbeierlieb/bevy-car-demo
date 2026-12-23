@@ -440,6 +440,10 @@ pub struct Exhaust {
     pub pipe_area: f32,
     pub cat_area: Option<f32>,
     pub silencer_area: Option<f32>,
+    /// Where the gas leaves (m, in the body's design frame; on a test bench nowhere in
+    /// particular), and the share of it that leaves through a gap, not a tip.
+    pub leaves: [f32; 3],
+    pub open: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -478,6 +482,15 @@ impl Default for Cooling {
 }
 
 impl Exhaust {
+    /// The exhaust after the manifold is `line`.
+    pub fn take(&mut self, line: &crate::physics::exhaust::Line) {
+        self.pipe_area = line.pipe;
+        self.cat_area = line.catalyst;
+        self.silencer_area = line.silencer;
+        self.leaves = line.leaves;
+        self.open = line.open;
+    }
+
     /// Flow resistance of the parts in series: the pressure drop is this times ṁ²/(2ρ).
     /// A cast manifold's merge is one of them, unless it feeds a turbine (`turbocharged`;
     /// the turbine's map takes it in).
@@ -656,6 +669,8 @@ impl Default for EngineHardware {
                 pipe_area: 1.9e-3,
                 cat_area: Some(2.0e-3),
                 silencer_area: Some(1.6e-3),
+                leaves: [0.0; 3],
+                open: 0.0,
             },
             wideband: false,
             cooling: Cooling::default(),

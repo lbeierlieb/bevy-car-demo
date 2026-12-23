@@ -277,7 +277,6 @@ pub fn unit(kind: &str, key: &str) -> &'static str {
         ("Panel" | "Flares", "arch") => "mm wider tires",
         ("Panel", "angle") => "degrees",
         ("Radiator", "area") => "m²",
-        ("ExhaustPipe" | "Catalyst" | "Silencer", "flows") => "of the engine's own exhaust's",
         ("Head", "seat_angle" | "turn") => "degrees",
         ("FrontSubframe" | "RearSubframe", "wider") => "m wider track",
         _ => "",

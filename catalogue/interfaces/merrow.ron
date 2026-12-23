@@ -17,6 +17,7 @@
     (name: "merrow.diffuser", is: Pattern),
     (name: "merrow.door", is: Pattern),
     (name: "merrow.engine-mounts", is: Pattern),
+    (name: "merrow.exhaust", is: Pattern),
     (name: "merrow.fender", is: Pattern),
     (name: "merrow.flares.rear", is: Pattern),
     (name: "merrow.front-bumper", is: Pattern),

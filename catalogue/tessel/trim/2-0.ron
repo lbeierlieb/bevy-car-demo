@@ -54,10 +54,13 @@ Trim(
         Gearbox: "gearbox.k-5-speed-transverse",
         Differential: "differential.k-series.open",
         FrontDriveShafts: "tessel.drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "tessel.exhaust.k20.front-pipe",
+        Catalyst: "tessel.exhaust.k20.catalyst",
+        MiddlePipe: "tessel.exhaust.k20.middle-pipe",
+        Silencer: "tessel.exhaust.k20.silencer",
+        Tailpipe: "tessel.exhaust.k20.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.medium",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

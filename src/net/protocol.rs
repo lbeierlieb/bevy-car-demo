@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 267;
+pub const PROTOCOL: u32 = 268;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1039,6 +1039,7 @@ impl Wire for EngineCharacter {
         self.turbo_limit.put(out);
         self.displacement.put(out);
         self.whine.put(out);
+        self.leaves.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let layout = r.get()?;
@@ -1059,6 +1060,9 @@ impl Wire for EngineCharacter {
             turbo_limit: r.get()?,
             displacement: r.get()?,
             whine: r.get::<f32>()?.clamp(0.0, 100.0),
+            leaves: r
+                .get::<Vec3>()?
+                .clamp(Vec3::splat(-10.0), Vec3::splat(10.0)),
         })
     }
 }

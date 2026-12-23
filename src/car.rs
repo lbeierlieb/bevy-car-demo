@@ -255,7 +255,8 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 Kind::Flares => made.wheelbase,
                 Kind::MasterCylinder | Kind::Booster | Kind::BrakeValve => made.brakes_at[0],
                 Kind::BrakeDucts => axle(1),
-                // The exhaust from the catalyst back, and cooling (in the car).
+                Kind::Exhaust(_) => made.wheelbase / 2.0,
+                // Cooling (in the car).
                 Kind::EnginePart(s) => {
                     match catalogue.slots.get(s).map(|slot| slot.name.as_str()) {
                         Some("Radiator" | "Intercooler" | "Diverter valve") => -body.front_overhang,

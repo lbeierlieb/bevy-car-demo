@@ -167,6 +167,8 @@ pub struct ManifoldDef {
     pub name: String,
     pub manifold: Manifold,
     pub mounts: bool,
+    /// How wide its flange for the exhaust is, inside (mm); with turbos theirs counts.
+    pub outlet: f32,
 }
 
 impl ManifoldDef {

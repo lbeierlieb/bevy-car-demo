@@ -17,6 +17,7 @@ use crate::physics::brakes::{Caliper, Disc, Pads};
 use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, SHAFTS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Fitted, Parts};
+use crate::physics::exhaust::{ExhaustPart, Stage};
 use crate::physics::{shafts, springs};
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
 
@@ -257,6 +258,8 @@ pub enum Kind {
     /// The shaft from a gearbox's output (inline) or transfer output (all-wheel drive) to
     /// the rear axle drive (a rear transaxle's to the front one), along the floor's tunnel.
     PropShaft,
+    /// A part of the exhaust after the engine, made for its chassis, at its place along it.
+    Exhaust(Stage),
     /// A pair of drive shafts: from the gearbox's differential to the front wheels (in the
     /// car, on a chassis whose gearbox sits across it), or from the rear axle drive (or a
     /// transaxle) to the rear wheels (in a rear subframe's slot).
@@ -379,6 +382,7 @@ pub enum Does {
         wider: f32,
     },
     PropShaft(shafts::PropShaft),
+    Exhaust(ExhaustPart),
     DriveShafts(shafts::DriveShafts),
     /// A centre coupling: the share of the torque it sends to the axle its gearbox drives
     /// (`front`: the front axle, or a rear transaxle's rear one), and how it moves torque
@@ -1595,7 +1599,10 @@ impl Item {
             };
             *chosen = part;
         }
-        let parts = build.install(parts)?;
+        let mut parts = build.install(parts)?;
+        // The exhaust, as it's laid from this engine's outlets on (none without a manifold: the
+        // engine doesn't run).
+        parts.exhaust = crate::geometry::exhaust::line(catalogue, made, self, &parts.hardware());
         Ok((build, parts))
     }
 }
@@ -3141,7 +3148,17 @@ mod tests {
         let trim = crate::catalogue::trim(&catalogue, "vireo.1-6");
         let (build, parts) = trim.car.resolve(&catalogue).expect("a car");
         assert_eq!(build, CarBuild::factory(crate::catalogue::car("Vireo")));
-        assert_eq!(parts, build.factory_engine(0));
+        // (On the bench it has the bench's exhaust, in the car the car's.)
+        let exhaust = parts.exhaust.as_ref().expect("an exhaust");
+        assert!(
+            exhaust.gaps.is_empty() && exhaust.open == 0.0,
+            "{exhaust:?}"
+        );
+        let bench = Parts {
+            exhaust: None,
+            ..parts
+        };
+        assert_eq!(bench, build.factory_engine(0));
     }
 
     #[test]
@@ -3298,7 +3315,13 @@ mod tests {
         let car = assemble(&catalogue, Some(&car), &build, &parts).unwrap();
         let (_, back) = car.resolve(&catalogue).unwrap();
         assert!(back.is_factory(), "{back:?}");
-        assert_eq!(back.hardware(), parts.hardware());
+        // (The car's own exhaust doesn't meet its outlet.)
+        assert_eq!(back.exhaust.as_ref().unwrap().open, 1.0);
+        let bench = Parts {
+            exhaust: None,
+            ..back
+        };
+        assert_eq!(bench.hardware(), parts.hardware());
         let ids: Vec<&str> = (car.all().into_iter())
             .map(|item| item.def(&catalogue).id.as_str())
             .collect();
@@ -3331,9 +3354,14 @@ mod tests {
         parts.ecu = (catalogue.ecus.iter())
             .position(|ecu| ecu.id == "ecu.programmable-4")
             .unwrap();
-        let parts = build.install(parts).unwrap();
+        let mut parts = build.install(parts).unwrap();
         let changed = assemble(&catalogue, Some(car), &build, &parts).unwrap();
-        assert_eq!(changed.resolve(&catalogue), Ok((build, parts)));
+        let (built, mut made) = changed.resolve(&catalogue).unwrap();
+        // (The 1.6's front pipe doesn't go onto the turbo.)
+        let after = made.exhaust.take().unwrap();
+        assert!(after.open == 1.0 && after.gaps[0].after.is_none());
+        parts.exhaust = None;
+        assert_eq!((built, made), (build, parts));
         // Every painted part has the new paint.
         let painted: Vec<_> = (changed.all().into_iter())
             .filter_map(|item| item.paint)

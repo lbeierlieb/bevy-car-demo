@@ -56,10 +56,13 @@ Trim(
         RearAxleDrive: ("merrow.rear-axle-drive", "3.07:1"),
         RearDifferential: "merrow.differential.rear.viscous",
         RearDriveShafts: "merrow.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "merrow.exhaust.r80.front-pipe",
+        Catalyst: "merrow.exhaust.r80.catalyst",
+        MiddlePipe: "merrow.exhaust.r80.middle-pipe",
+        Silencer: "merrow.exhaust.r80.silencer",
+        Tailpipe: "merrow.exhaust.r80.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.huge",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

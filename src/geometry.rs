@@ -15,6 +15,7 @@ use crate::net::wire::{LongText, Reader, Wire, fields, tagged};
 
 pub mod brakes;
 pub mod engine;
+pub mod exhaust;
 #[cfg(any(test, server))]
 pub mod fit;
 pub mod shafts;

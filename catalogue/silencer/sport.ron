@@ -1,9 +1,0 @@
-// The 4.0 flat six's, and the small hatch's hot trim's: louder too. How much it flows is
-// against the engine's own exhaust from the factory (`exhaust` in its block's file).
-Silencer(
-    maker: "exhausts",
-    name: "Sport silencer",
-    packed: (0.6, 0.35, 0.2),
-    mass: 7.0,
-    data: (flows: 1.5),
-)

@@ -17,6 +17,7 @@
     (name: "bothy.diffuser", is: Pattern),
     (name: "bothy.door", is: Pattern),
     (name: "bothy.engine-mounts", is: Pattern),
+    (name: "bothy.exhaust", is: Pattern),
     (name: "bothy.fender", is: Pattern),
     (name: "bothy.flares.rear", is: Pattern),
     (name: "bothy.front-bumper", is: Pattern),

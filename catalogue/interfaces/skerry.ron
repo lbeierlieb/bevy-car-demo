@@ -12,6 +12,7 @@
     (name: "skerry.damper.rear", is: Pattern),
     (name: "skerry.diffuser", is: Pattern),
     (name: "skerry.engine-mounts", is: Pattern),
+    (name: "skerry.exhaust", is: Pattern),
     (name: "skerry.front-bumper", is: Pattern),
     (name: "skerry.front-lip", is: Pattern),
     (name: "skerry.front-subframe", is: Pattern),

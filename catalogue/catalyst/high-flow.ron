@@ -1,9 +1,0 @@
-// The 4.0 flat six's. How much it flows is against the engine's own exhaust from the
-// factory (`exhaust` in its block's file).
-Catalyst(
-    maker: "exhausts",
-    name: "High-flow catalyst",
-    packed: (0.5, 0.2, 0.2),
-    mass: 5.0,
-    data: (flows: 1.5),
-)

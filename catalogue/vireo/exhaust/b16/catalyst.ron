@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Vireo B16 catalyst",
+    packed: (0.25, 0.18, 0.08),
+    mass: 5.0,
+    interfaces: ["vireo.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(160, 80, -845), (160, 80, -595)],
+                bore: (52.9, 53.27), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (170.0, 80.0), flow: 1599.3007),
+            ),
+        ],
+    ),
+)

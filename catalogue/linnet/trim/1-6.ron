@@ -56,10 +56,13 @@ Trim(
         RearAxleDrive: ("linnet.rear-axle-drive", "4.30:1"),
         RearDifferential: "linnet.differential.rear.open",
         RearDriveShafts: "linnet.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "linnet.exhaust.n16.front-pipe",
+        Catalyst: "linnet.exhaust.n16.catalyst",
+        MiddlePipe: "linnet.exhaust.n16.middle-pipe",
+        Silencer: "linnet.exhaust.n16.silencer",
+        Tailpipe: "linnet.exhaust.n16.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.small",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

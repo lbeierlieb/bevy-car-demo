@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Pipit T16T silencer",
+    packed: (0.27, 0.26, 0.13),
+    mass: 7.0,
+    interfaces: ["pipit.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(298, 121, 1368), (298, 121, 1638)],
+                bore: (54.28, 53.65), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (260.0, 130.0), flow: 1943.5051),
+            ),
+        ],
+    ),
+)

@@ -1,0 +1,18 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Aldine K24 middle pipe",
+    packed: (1.5, 0.2, 0.17),
+    mass: 2.0,
+    interfaces: ["aldine.exhaust"],
+    data: (
+        place: Middle,
+        pipes: [
+            (
+                path: [(163, 80, -736), (163, 80, -676), (168, 76, 500), (180, 105, 1250), (292, 177, 1685), (292, 177, 1745)],
+                bore: (63.98, 63.98), ends: (Flange, Slip),
+            ),
+        ],
+    ),
+)

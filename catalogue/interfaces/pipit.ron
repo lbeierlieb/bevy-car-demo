@@ -17,6 +17,7 @@
     (name: "pipit.diffuser", is: Pattern),
     (name: "pipit.door", is: Pattern),
     (name: "pipit.engine-mounts", is: Pattern),
+    (name: "pipit.exhaust", is: Pattern),
     (name: "pipit.fender", is: Pattern),
     (name: "pipit.flares.rear", is: Pattern),
     (name: "pipit.front-bumper", is: Pattern),

@@ -1,0 +1,18 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Pipit T15 middle pipe",
+    packed: (1.5, 0.19, 0.1),
+    mass: 2.0,
+    interfaces: ["pipit.exhaust"],
+    data: (
+        place: Middle,
+        pipes: [
+            (
+                path: [(163, 81, -540), (163, 81, -480), (170, 102, 500), (242, 99, 1128), (298, 121, 1308), (298, 121, 1368)],
+                bore: (50.99, 50.99), ends: (Flange, Slip),
+            ),
+        ],
+    ),
+)

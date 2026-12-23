@@ -28,6 +28,8 @@ pub enum Subject {
     Spring { def: usize, variant: usize },
     /// A gearbox, a clutch, an axle drive, shafts, engine mounts, as they're drawn under a car.
     Drive { def: usize },
+    /// An exhaust part, as it's drawn under a car.
+    Exhaust { def: usize },
     /// A factory engine (its place in `assemblies`) as this trim has it.
     Engine { trim: usize },
     /// The room this part takes and where things connect to it (`geometry`), without a picture.
@@ -127,6 +129,7 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
             | Kind::EngineMounts,
             _,
         ) => Subject::Drive { def },
+        (Kind::Exhaust(_), _) => Subject::Exhaust { def },
         (Kind::Chassis, _) => trim.map_or(none("It has no trims."), |trim| Subject::Car {
             trim,
             panels: true,
@@ -137,7 +140,7 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
 
 /// Why there's no picture of parts of `kind`.
 fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
-    use crate::catalogue::{EXHAUST, INTERCOOLER, RADIATOR};
+    use crate::catalogue::{INTERCOOLER, RADIATOR};
     match kind {
         Kind::Knuckle => {
             "It has no drawing of its own yet: every car's knuckles are the same plain bar, seen \
@@ -149,9 +152,6 @@ fn undrawn(catalogue: &Catalogue, kind: Kind) -> &'static str {
         }
         Kind::EnginePart(slot) if slot == INTERCOOLER || slot == RADIATOR => {
             "It has no drawing of its own yet: the game draws a plain one in the car."
-        }
-        Kind::EnginePart(slot) if EXHAUST.contains(&slot) => {
-            "It has no drawing of its own yet: the game draws a plain exhaust under the car."
         }
         Kind::EnginePart(slot) => {
             // (What `mechanicals` draws of an engine by what's fitted.)
@@ -231,7 +231,7 @@ pub fn words(library: &Library, subject: &Subject) -> String {
             "{}, as it's seen behind the wheel",
             catalogue.defs[*def].name
         ),
-        Subject::Drive { def } => {
+        Subject::Drive { def } | Subject::Exhaust { def } => {
             format!("{}, as it's seen under a car", catalogue.defs[*def].name)
         }
         Subject::Spring { def, .. } => {

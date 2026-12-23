@@ -29,6 +29,7 @@ use crate::physics::engine::parts::{
     Change, Effect, Field, Needs, Part, Porting, Preset, Readout, Regrind, Slot, SuperchargerKit,
 };
 use crate::physics::engine::ports::{Finish, Port, Ports};
+use crate::physics::exhaust::{Boss, End, ExhaustPart, Inside, Pipe, Shell, Stage};
 use crate::physics::fuel::Tank;
 use crate::physics::shafts::{AxleCase, AxleDrive, DriveShafts, PropShaft};
 use crate::physics::springs::{Damper, Spring, Sprung, Thread};
@@ -88,7 +89,6 @@ fields!(EngineBay {
     height,
     engine_at,
     gearbox_at,
-    header_room,
 });
 fields!(Body {
     length,
@@ -375,7 +375,9 @@ fields!(Exhaust {
     manifold,
     pipe_area,
     cat_area,
-    silencer_area
+    silencer_area,
+    leaves,
+    open
 });
 fields!(Cooling {
     radiator_area,
@@ -467,7 +469,7 @@ fields!(Manifold {
     made,
 } check |manifold| (0.05..=3.0).contains(&manifold.primary_length)
     && (1..=crate::physics::engine::damage::MAX_CYLINDERS as u32).contains(&manifold.branches));
-fields!(ManifoldDef { id as LongText, name as LongText, manifold, mounts });
+fields!(ManifoldDef { id as LongText, name as LongText, manifold, mounts, outlet });
 fields!(EcuDef { id as LongText, name as LongText, model, factory, tune });
 fields!(HeadDef {
     id as LongText,
@@ -587,6 +589,7 @@ tagged!(Kind {
     41 => Booster,
     42 => BrakeValve,
     43 => BrakeDucts,
+    44 => Exhaust(stage),
     31 => Gadget(gadget),
     32 => Horn,
     33 => Deadening,
@@ -632,6 +635,7 @@ tagged!(Does {
     40 => Booster(booster),
     41 => BrakeValve,
     42 => BrakeDucts(more: non_negative),
+    43 => Exhaust(part),
     31 => Horn(horn),
     32 => Deadening(share),
     33 => Bushings(factor: give),
@@ -723,6 +727,32 @@ fields!(PropShaft {
     diameter,
     reach,
 } check |made| made.fine());
+listed!(Stage, Stage::ALL);
+tagged!(End {
+    0 => Flange,
+    1 => VBand,
+    2 => Slip,
+    3 => Weld,
+    4 => Tip,
+});
+tagged!(Inside {
+    0 => Catalyst,
+    1 => Resonator,
+    2 => Silencer,
+});
+tagged!(Boss {
+    0 => Lambda,
+    1 => Egt,
+});
+fields!(Shell { is, size, flow });
+fields!(Pipe {
+    path,
+    bore,
+    ends,
+    shell,
+    bosses
+});
+fields!(ExhaustPart { pipes } check |part| part.fine());
 tagged!(Slip {
     0 => Open,
     1 => Viscous { coupling, limit },

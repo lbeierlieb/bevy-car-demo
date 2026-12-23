@@ -400,15 +400,20 @@ pub struct EngineCharacter {
     pub displacement: f32,
     /// A supercharger's whine: its pitch in orders of the crank's speed (0 without one).
     pub whine: f32,
+    /// Where an exhaust with a gap in it lets the gas out, in the car's frame (m): what it's heard
+    /// from. One that's whole is heard from the car's middle, as all of it is.
+    pub leaves: Vec3,
 }
 
 impl EngineCharacter {
     pub fn of(setup: &EngineSetup) -> Self {
         let hardware = &setup.build.hardware;
+        let open = hardware.exhaust.open > 0.0;
         Self {
             layout: setup.parts.family().layout,
             exhaust: ExhaustSound::of(hardware),
             turbo_limit: hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
+            leaves: Vec3::from(hardware.exhaust.leaves) * f32::from(u8::from(open)),
             displacement: hardware.displacement(),
             whine: hardware.supercharger.map_or(0.0, |charger| {
                 // A Roots blower's lobes sweep past the outlet six times a turn of its
@@ -1858,7 +1863,12 @@ fn hear_others(
             (None, Some(rig)) => &rig.engine,
             (None, None) => continue,
         };
-        let pan = pan(transform.translation() - ear, right);
+        let at = transform.transform_point(engine.leaves);
+        let distance = match engine.leaves == Vec3::ZERO {
+            true => distance,
+            false => at.distance(ear),
+        };
+        let pan = pan(at - ear, right);
         if let Some((_, mut voice)) = voices.iter_mut().find(|(_, voice)| voice.car == Some(car)) {
             if dt > 0.0 {
                 let closing = (voice.distance - distance) / dt;
@@ -1985,6 +1995,7 @@ mod tests {
                     turbo_limit: hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
                     displacement: hardware.displacement(),
                     whine: 0.0,
+                    leaves: Vec3::ZERO,
                 };
                 // A turbo spooling with engine speed and load, lagging a little.
                 let mut spool = 0.0;
@@ -2158,6 +2169,7 @@ mod tests {
                 turbo_limit: hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
                 displacement: hardware.displacement(),
                 whine: 0.0,
+                leaves: Vec3::ZERO,
             };
             // The engine's run, 120 steps a second.
             let mut engine = Engine::default();
@@ -2352,11 +2364,17 @@ mod tests {
         assert!(stock.muffle > 0.85, "{stock:?}");
         assert_eq!(stock.turbine, 0.0);
         // Less restrictive silencers and catalysts muffle less; straight pipes don't.
-        let [sport, straight] = [1, 2].map(|part| ExhaustSound::of(&with("Silencer", part)));
+        let exhaust = |pipe: f32, catalyst, silencer| {
+            let mut parts = Parts::stock();
+            parts.flowing(pipe, catalyst, silencer);
+            ExhaustSound::of(&parts.hardware())
+        };
+        let [sport, straight] = [Some(1.5), None].map(|silencer| exhaust(1.0, Some(1.0), silencer));
         assert!(straight.muffle < sport.muffle && sport.muffle < stock.muffle - 0.2);
-        let [high_flow, no_cat] = [1, 2].map(|part| ExhaustSound::of(&with("Catalyst", part)));
+        let [high_flow, no_cat] =
+            [Some(1.5), None].map(|catalyst| exhaust(1.0, catalyst, Some(1.0)));
         assert!(no_cat.muffle < high_flow.muffle && high_flow.muffle < stock.muffle);
-        let big_bore = ExhaustSound::of(&with("Exhaust pipe", 1));
+        let big_bore = exhaust(1.37, Some(1.0), Some(1.0));
         assert!(big_bore.bore > 1.1);
         let [short, long] = ["short", "long-tube"].map(|manifold| {
             let mut parts = Parts::stock();
@@ -2832,6 +2850,7 @@ mod tests {
             turbo_limit: 0.0,
             displacement: EngineHardware::default().displacement(),
             whine: 0.0,
+            leaves: Vec3::ZERO,
         };
         let targets = Arc::new(Targets::new());
         let mut voice = EngineVoice::new(targets.clone());
@@ -3182,6 +3201,7 @@ mod tests {
             turbo_limit: hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
             displacement: hardware.displacement(),
             whine: 0.0,
+            leaves: Vec3::ZERO,
         };
         type Segment = (f32, fn(f32) -> (f32, f32));
         let program: [Segment; 6] = [
@@ -3274,6 +3294,7 @@ mod tests {
             turbo_limit: 0.0,
             displacement: 0.0016,
             whine: 0.0,
+            leaves: Vec3::ZERO,
         };
         let v8 = EngineCharacter {
             layout: Layout::V8,
@@ -3449,6 +3470,7 @@ mod tests {
             turbo_limit: 0.0,
             displacement: 0.0016,
             whine: 0.0,
+            leaves: Vec3::ZERO,
         };
         let run = EngineRun {
             rpm: 2500.0,

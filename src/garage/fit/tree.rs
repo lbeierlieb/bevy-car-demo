@@ -1,6 +1,8 @@
 //! The car as it is, a row a slot: what's in it, what it lacks, and what the shop works on.
 
 use super::*;
+use crate::geometry::exhaust;
+use crate::physics::exhaust::Line;
 
 /// The id of the tree's row for the slot at `path` (kept as rows open and close above it).
 pub(super) fn row_id(path: &[u8]) -> egui::Id {
@@ -40,10 +42,13 @@ pub(super) struct Lacks<'a> {
     pub(super) misbolts: Vec<(&'a Item, String)>,
     /// Whether the engine turns any wheels.
     pub(super) driven: bool,
+    /// The slots where the exhaust is open, and why.
+    pub(super) open: Vec<(&'a crate::items::SlotDef, String)>,
 }
 
 impl<'a> Lacks<'a> {
-    pub(super) fn of(catalogue: &'a Catalogue, car: &'a Item) -> Self {
+    /// Of `car`, whose exhaust comes to `line`.
+    pub(super) fn of(catalogue: &'a Catalogue, car: &'a Item, line: Option<&Line>) -> Self {
         let holder = crate::items::powertrain(catalogue, car);
         let gearbox = drivetrain_misfit(catalogue, car).map(|why| (Kind::Gearbox, why));
         let clutch = crate::items::clutch_misfit(catalogue, car).map(|why| (Kind::Clutch, why));
@@ -53,7 +58,13 @@ impl<'a> Lacks<'a> {
             .filter_map(|(kind, why)| Some((holder.find(catalogue, kind)?, why)))
             .chain(shafts.filter_map(|(shaft, why)| shaft.zip(why)))
             .collect();
+        let slots = &car.def(catalogue).slots;
+        let gaps = line.map_or(Vec::new(), |line| exhaust::gaps(catalogue, car, line));
+        let open = (gaps.into_iter())
+            .filter_map(|(slot, why)| Some((&slots[slot?], why)))
+            .collect();
         Self {
+            open,
             block: car.find(catalogue, Kind::LongBlock),
             misbolts,
             driven: crate::items::driveline(catalogue, car).driven,
@@ -70,6 +81,9 @@ impl<'a> Lacks<'a> {
         (in_engine, in_wheel, top): (bool, bool, bool),
     ) -> Option<(String, kit::Tone)> {
         use kit::Tone::{Alarm, Caution};
+        if let Some((_, why)) = (self.open.iter()).find(|(open, _)| std::ptr::eq(*open, slot)) {
+            return Some((why.clone(), Caution));
+        }
         if let Some(item) = item {
             let odd = |(part, _): &&(&Item, String)| std::ptr::eq(item, *part);
             let (_, why) = self.misbolts.iter().find(odd)?;
@@ -126,14 +140,14 @@ pub(super) struct TreeRow<'a> {
 }
 
 /// The car's tree as it is, every slot a row (those of parts opened), with what's in it and
-/// why it matters where it lacks something.
+/// why it matters where it lacks something (`line`: what its exhaust comes to).
 pub(super) fn tree_rows<'a>(
     catalogue: &'a Catalogue,
-    car: &'a Item,
+    (car, line): (&'a Item, Option<&Line>),
     open: &dyn Fn(&[u8]) -> bool,
     hidden: &dyn Fn(&[u8]) -> bool,
 ) -> Vec<TreeRow<'a>> {
-    let lacks = Lacks::of(catalogue, car);
+    let lacks = Lacks::of(catalogue, car, line);
     struct Walk<'w, 'a> {
         catalogue: &'a Catalogue,
         lacks: &'w Lacks<'a>,
@@ -236,6 +250,7 @@ pub(super) fn tree_screen(
 ) {
     let catalogue = bench.catalogue;
     let car = bench.worn;
+    let line = bench.car.setup.engine.parts.exhaust.as_ref();
     // With an engine subframe there's no rear bench (its place is the bay's); with the
     // engine in it, the car's empty front drive shafts go.
     let hidden = |path: &[u8]| hidden(catalogue, car, path);
@@ -245,7 +260,7 @@ pub(super) fn tree_screen(
     });
     let opens_at = (bench.shop.kind.parts()).map_or(&[][..], |shop| &shop.opens_at);
     // The way to the engine and to what's marked open at first.
-    let marked = tree_rows(catalogue, car, &|_| true, &hidden);
+    let marked = tree_rows(catalogue, (car, line), &|_| true, &hidden);
     let shown: Vec<Path> = (marked.into_iter())
         .filter(|row| (row.why.as_ref()).is_some_and(|(_, tone)| *tone != kit::Tone::Quiet))
         .map(|row| row.path)
@@ -271,7 +286,7 @@ pub(super) fn tree_screen(
             kit::warning(ui, &why);
         }
     }
-    let rows = tree_rows(catalogue, car, &open, &hidden);
+    let rows = tree_rows(catalogue, (car, line), &open, &hidden);
     kit::scoped(ui, "tree", |ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
         tree_list(ui, fitter, bench, rows, &open, go);

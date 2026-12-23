@@ -1,9 +1,0 @@
-// As much as the engine it's behind left the factory with. How much it flows is against the
-// engine's own exhaust from the factory (`exhaust` in its block's file).
-ExhaustPipe(
-    maker: "exhausts",
-    name: "Stock exhaust pipe",
-    packed: (1.5, 0.15, 0.15),
-    mass: 6.0,
-    data: (flows: 1.0),
-)

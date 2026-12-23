@@ -319,6 +319,54 @@ fn drive_facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)
     }
 }
 
+/// What an exhaust part is, as rows for people.
+fn exhaust_facts(part: &crate::physics::exhaust::ExhaustPart) -> Vec<(&'static str, String)> {
+    use crate::physics::exhaust::{Boss, Inside};
+    let each = if part.inlets() > 1 { ", each side" } else { "" };
+    let [from, to] = part.bores();
+    let mut rows = vec![
+        (
+            "Pipe inside",
+            match from == to {
+                true => format!("{from:.1} mm{each}"),
+                false => format!("{from:.1} to {to:.1} mm{each}"),
+            },
+        ),
+        ("Length", format!("{:.0} cm{each}", part.length() / 10.0)),
+        (
+            "Flows",
+            format!("as an open hole of {:.1} cm²", part.flow() / 100.0),
+        ),
+        ("Volume", format!("{:.1} l", part.volume())),
+        ("Joined by", part.joints()),
+    ];
+    let within = [
+        (Inside::Catalyst, "a catalyst"),
+        (Inside::Resonator, "a resonator"),
+        (Inside::Silencer, "a silencer"),
+    ];
+    let within: Vec<&str> = (within.into_iter())
+        .filter_map(|(inside, name)| part.has(inside).then_some(name))
+        .collect();
+    if !within.is_empty() {
+        rows.push(("In it", within.join(", ")));
+    }
+    let bosses: Vec<&str> = [
+        (Boss::Lambda, "a lambda sensor"),
+        (Boss::Egt, "an EGT probe"),
+    ]
+    .into_iter()
+    .filter_map(|(boss, name)| {
+        let has = (part.pipes.iter()).any(|pipe| pipe.bosses.iter().any(|(is, _)| *is == boss));
+        has.then_some(name)
+    })
+    .collect();
+    if !bosses.is_empty() {
+        rows.push(("Bosses for", bosses.join(", ")));
+    }
+    rows
+}
+
 /// What a part of the wheels, the brakes or the suspension is, in its size, as rows for people (a
 /// wheel's: its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
@@ -403,6 +451,7 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             vec![("Air on the brakes", format!("{:+.0} %", more * 100.0))]
         }
         Does::Hub(hub) => vec![("Bolts", hub.bolts.label()), ("Centre", mm(hub.bore))],
+        Does::Exhaust(ref part) => exhaust_facts(part),
         Does::Gearbox(_)
         | Does::Clutch(_)
         | Does::AxleDrive(_)

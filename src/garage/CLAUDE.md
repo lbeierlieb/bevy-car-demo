@@ -165,7 +165,8 @@ out).
     (user's decision).
   - Row ids are by path (`row_id`), so the focus stays put as rows open and close above
     it; what's open is `Fitter::open`, by path.
-  - Marked in the tree (`Lacks`) is only what the car needs to run or drive; missing
+  - Marked in the tree (`Lacks`) is only what the car needs to run or drive, and where the exhaust is
+    open (`exhaust::gaps`; the dialog says it before a part goes on); missing
     springs, dampers, brakes and seats just say "empty".
   - **The parts list** (`Screen::Parts`, `fit::parts_list`, groups `fit::GROUPS`): what
     goes into the car now (`fits_now`), then, greyed with "Needs …", what needs a part
@@ -181,8 +182,8 @@ out).
     drawn: a panel's box in the model, a corner's pose, or what `mechanicals` draws with the part
     and not without it, so a new drawing is found by itself; what's drawn nowhere is looked for
     where its holder is.
-  - **How a tube runs** (`spot::Route`, for shops whose file says `routes`): the exhaust's whole line
-    (`mechanicals::exhaust_line`, whichever part of it is picked), shafts and bars, drawn through
+  - **How a tube runs** (`spot::Route`, for shops whose file says `routes`): an exhaust part's
+    pipes (an empty place: the rest of the line), shafts and bars, drawn through
     everything (`Routed`), with its length and width in the slot's screen.
   - Swaps go a part at a time: the dialog warns where the gearbox, the clutch or a shaft wouldn't go
     together (and offers what goes with it at once, `fitting::drive_set`)

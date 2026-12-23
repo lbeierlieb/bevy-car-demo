@@ -65,10 +65,13 @@ Trim(
         RearAxleDrive: ("pipit.rear-axle-drive", "3.94:1"),
         RearDifferential: "pipit.differential.rear.open",
         RearDriveShafts: "pipit.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "pipit.exhaust.t16t.front-pipe",
+        Catalyst: "pipit.exhaust.t16t.catalyst",
+        MiddlePipe: "pipit.exhaust.t16t.middle-pipe",
+        Silencer: "pipit.exhaust.t16t.silencer",
+        Tailpipe: "pipit.exhaust.t16t.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.sport",
         Radiator: "radiator.small",
         Intercooler: "intercooler.large",
         DiverterValve: "diverter-valve.recirculating",

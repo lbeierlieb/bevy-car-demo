@@ -225,6 +225,15 @@ pub(super) fn about(catalogue: &Catalogue, ware: &Supply) -> Option<String> {
             )
         }
         Does::DriveShafts(ref shafts) => format!("Take {:.0} N·m each", shafts.torque),
+        Does::Exhaust(ref part) => {
+            let [from, to] = part.bores();
+            let bore = match from == to {
+                true => format!("{from:.0} mm"),
+                false => format!("{from:.0} to {to:.0} mm"),
+            };
+            let pair = if part.inlets() > 1 { ", a pair" } else { "" };
+            format!("{bore}, {:.0} cm long{pair}", part.length() / 10.0)
+        }
         Does::PropShaft(ref shaft) => format!("Takes {:.0} N·m", shaft.torque),
         Does::Clutch(k) => {
             let clutch = catalogue.clutches.get(k)?;

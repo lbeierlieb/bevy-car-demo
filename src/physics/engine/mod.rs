@@ -1331,6 +1331,8 @@ mod tests {
             .unwrap();
         parts.bore = crate::items::OVERSIZES.len() - 1;
         (parts.intake_timing, parts.exhaust_timing) = timing;
+        // (Big bore pipes, no catalyst and no silencer.)
+        parts.flowing(1.37, None, None);
         parts
     }
 
@@ -1349,9 +1351,6 @@ mod tests {
                 ("Cam phasers", "Intake and exhaust"),
                 ("Air filter", "Open cone"),
                 ("Throttle body", "Biggest"),
-                ("Catalyst", "None"),
-                ("Silencer", "None (straight pipe)"),
-                ("Exhaust pipe", "Big bore exhaust pipe"),
             ],
             "D23T",
             "k-series.exhaust-manifold.cast-4-2-1",
@@ -1374,9 +1373,6 @@ mod tests {
                 ("Intake manifold", "Long runners"),
                 ("Air filter", "Open cone"),
                 ("Throttle body", "Biggest"),
-                ("Catalyst", "None"),
-                ("Silencer", "None (straight pipe)"),
-                ("Exhaust pipe", "Big bore exhaust pipe"),
                 ("Porting", "Race, big valves"),
             ],
             "B16R",

@@ -8,7 +8,7 @@ use super::parts::{
     DIVERTER, EGT_PROBE, INJECTORS, INTERCOOLER, KNOCK_SENSOR, LAMBDA_SENSOR, ROOTS_BLOWER,
     SUPERCHARGER, TURBO,
 };
-use super::{Catalogue, EXHAUST, EcuDef, Shared};
+use super::{Catalogue, EcuDef, Shared};
 use crate::items::pistons_for;
 use crate::physics::engine::ecu::Ecu;
 use crate::physics::engine::families::{Family, HeadDef, ManifoldDef, Version};
@@ -17,8 +17,8 @@ use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Part, Parts, Preset, Slot};
 
 /// The slots of what's bolted onto an engine, only watches it, or is the car's: `Version::block`
-/// is without. (The exhaust's parts change what the block's own file says of the exhaust.)
-const NOT_IN_THE_BLOCK: [usize; 12] = [
+/// is without.
+const NOT_IN_THE_BLOCK: [usize; 9] = [
     TURBO,
     SUPERCHARGER,
     INTERCOOLER,
@@ -28,9 +28,6 @@ const NOT_IN_THE_BLOCK: [usize; 12] = [
     KNOCK_SENSOR,
     ROOTS_BLOWER,
     EGT_PROBE,
-    EXHAUST[0],
-    EXHAUST[1],
-    EXHAUST[2],
 ];
 
 /// Calls `$each` with the products of each kind of engine part in `$contents` (and the rest).
@@ -56,9 +53,6 @@ macro_rules! each_engine_part {
         $each(&$contents.lambda_sensors $(, $rest)*);
         $each(&$contents.knock_sensors $(, $rest)*);
         $each(&$contents.egt_probes $(, $rest)*);
-        $each(&$contents.exhaust_pipes $(, $rest)*);
-        $each(&$contents.catalysts $(, $rest)*);
-        $each(&$contents.silencers $(, $rest)*);
         $each(&$contents.radiators $(, $rest)*);
     };
 }
@@ -176,6 +170,7 @@ fn manifold(product: &Product<files::ExhaustManifold>) -> ManifoldDef {
             made: made.made,
         },
         mounts: made.turbos,
+        outlet: made.outlet,
     }
 }
 
@@ -274,6 +269,8 @@ fn version(
             pipe_area: pipe,
             cat_area: Some(catalyst),
             silencer_area: Some(silencer),
+            leaves: [0.0; 3],
+            open: 0.0,
         },
         cooling: Cooling {
             coolant_capacity: made.coolant_capacity,

@@ -17,6 +17,7 @@
     (name: "corwin.diffuser", is: Pattern),
     (name: "corwin.door", is: Pattern),
     (name: "corwin.engine-mounts", is: Pattern),
+    (name: "corwin.exhaust", is: Pattern),
     (name: "corwin.fender", is: Pattern),
     (name: "corwin.flares.rear", is: Pattern),
     (name: "corwin.front-bumper", is: Pattern),

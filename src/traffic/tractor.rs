@@ -56,6 +56,7 @@ pub(super) const ENGINE: EngineCharacter = EngineCharacter {
     turbo_limit: 10_000.0,
     displacement: 0.0045,
     whine: 0.0,
+    leaves: Vec3::ZERO,
 };
 /// Its paints (sRGB) and how often each: farm colours, none a maker's (a green, a red, a
 /// blue, an olive, a grey, an orange).

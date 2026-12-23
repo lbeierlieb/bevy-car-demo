@@ -1,0 +1,23 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Aldine K24 front pipe",
+    packed: (0.41, 0.35, 0.13),
+    mass: 3.0,
+    interfaces: ["aldine.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(219, 360, -1327), (219, 320, -1327)],
+                bore: (55.0, 65.07), ends: (Flange, Weld),
+            ),
+            (
+                path: [(219, 320, -1327), (199, 115, -1252), (163, 80, -1046), (163, 80, -986)],
+                bore: (65.07, 65.07), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+        ],
+    ),
+)

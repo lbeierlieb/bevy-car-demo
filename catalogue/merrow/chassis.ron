@@ -95,7 +95,6 @@ Chassis(
             height: 0.7, // m up
             engine_at: 0.42, // m behind the front axle
             gearbox_at: 1.25, // m behind the front axle
-            header_room: 0.8, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -167,8 +166,14 @@ Chassis(
             PropShaft: (mount: "merrow.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "merrow.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "merrow.exhaust"),
+            Catalyst: (mount: "merrow.exhaust"),
+            MiddlePipe: (mount: "merrow.exhaust"),
+            Silencer: (mount: "merrow.exhaust"),
+            Tailpipe: (mount: "merrow.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "merrow.sound-deadening"),

@@ -44,9 +44,6 @@ Block(
             knock_sensor: "knock-sensor.piezo",
             // The car's own, as the engine is tuned with them.
             ecu: "ecu.t16t",
-            exhaust_pipe: "exhaust-pipe.stock",
-            catalyst: "catalyst.stock",
-            silencer: "silencer.stock",
             radiator: "radiator.small",
             intercooler: "intercooler.large",
             diverter_valve: "diverter-valve.recirculating",

@@ -394,26 +394,6 @@ fn lists() -> Vec<(usize, Vec<Part>)> {
                 .collect(),
         ),
         (
-            CATALYST,
-            vec![
-                stock(),
-                part("High-flow", &[times(CatArea, 1.5, 0.0)]),
-                part("None", &[Effect::Remove(CatArea)]),
-            ],
-        ),
-        (
-            SILENCER,
-            vec![
-                stock(),
-                part("Sport", &[times(SilencerArea, 1.5, 0.0)]),
-                part("None (straight pipe)", &[Effect::Remove(SilencerArea)]),
-            ],
-        ),
-        (
-            EXHAUST_PIPE,
-            vec![stock(), part("Big bore", &[times(PipeArea, 1.37, 0.0)])],
-        ),
-        (
             RADIATOR,
             (RADIATORS.iter())
                 .map(|&(name, area, effectiveness)| {

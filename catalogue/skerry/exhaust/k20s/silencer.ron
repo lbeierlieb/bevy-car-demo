@@ -1,0 +1,19 @@
+// One line: back beside the gearbox, up over the drive shaft, out under the wing.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Skerry K20S silencer",
+    packed: (0.24, 0.17, 0.13),
+    mass: 7.0,
+    interfaces: ["skerry.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(113, 432, 1551), (113, 432, 1791)],
+                bore: (54.78, 53.52), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (170.0, 130.0), flow: 1600.0),
+            ),
+        ],
+    ),
+)

@@ -1,9 +1,0 @@
-// The 4.0 flat six's. How much it flows is against the engine's own exhaust from the
-// factory (`exhaust` in its block's file).
-ExhaustPipe(
-    maker: "exhausts",
-    name: "Big bore exhaust pipe",
-    packed: (1.5, 0.15, 0.15),
-    mass: 6.0,
-    data: (flows: 1.37),
-)

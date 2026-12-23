@@ -363,12 +363,11 @@ mod tests {
         let four = family("B16");
         let fit = catalogue.chassis[hatch()].fit(&catalogue, four);
         assert!(!fit.expect("its own engine fits").swap);
-        // A K-series four goes in too (the swap needs a subframe), its headers shorter
-        // than the K20R's long tubes: a K20R swapped in needs its maps worked out.
+        // A K-series four goes in too (the swap needs a subframe).
         let k = catalogue.chassis[hatch()]
             .fit(&catalogue, family("K20R"))
             .expect("a K fits the hatch");
-        assert!(k.swap && k.header_room < 0.96, "{k:?}");
+        assert!(k.swap, "{k:?}");
         // Across the car, the gearbox sits on the end of the crank.
         assert_eq!(
             narrowed(0.1).fit(&catalogue, four),
@@ -376,25 +375,6 @@ mod tests {
                 "4 cm too wide for the front, transverse bay".to_string()
             ))
         );
-    }
-
-    #[test]
-    fn tight_bays_shorten_the_headers() {
-        // A four filling the bay from front to back leaves room only for short
-        // primaries, and its maps aren't the factory's any more: the manifold is part of
-        // the cylinder side.
-        let catalogue = builtin();
-        let four = family("B16");
-        let roomy = catalogue.chassis[hatch()].fit(&catalogue, four).unwrap();
-        let mut tight = builtin().chassis[hatch()].clone();
-        tight.bay.length = catalogue.families[four].width;
-        let tight = tight.fit(&catalogue, four).unwrap();
-        assert!(tight.header_room < roomy.header_room);
-        let mut parts = Parts::factory("B16").unwrap();
-        parts.header_room = tight.header_room;
-        let hardware = parts.hardware();
-        assert_eq!(hardware.exhaust.manifold.primary_length, tight.header_room);
-        assert!(EngineMaps::stock(&hardware).is_none());
     }
 
     #[test]
@@ -749,7 +729,7 @@ mod k_cars {
             assert!(catalogue.bolts(setup.build.gearbox, family));
             // The K family's gearbox and its long tubes fit beside it.
             let fit = made.fit(&catalogue, family).expect("a K fits");
-            assert!(!fit.swap && fit.header_room >= 0.96, "{name}: {fit:?}");
+            assert!(!fit.swap, "{name}: {fit:?}");
             // Sold whole as the trim has it.
             let id = format!("engine.{}", plan.engine.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
@@ -834,10 +814,10 @@ mod harlow {
             assert_eq!(labels, tires.map(String::from), "{trim}");
             let family = catalogue.find_engine(engine).unwrap().0;
             assert!(catalogue.bolts(setup.build.gearbox, family));
-            // Its own engines without a swap, their long-tube headers uncapped (the D's
+            // Its own engines without a swap, their long-tube headers (the D's
             // 900 mm, the H's 800).
             let fit = made.fit(&catalogue, family).expect("it fits");
-            assert!(!fit.swap && fit.header_room >= 0.9, "{trim}: {fit:?}");
+            assert!(!fit.swap, "{trim}: {fit:?}");
             // Sold whole as the trim has it.
             let id = format!("engine.{}", engine.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
@@ -919,9 +899,9 @@ mod corwin {
             assert_eq!(setup.axle(false).roll_bar, 0.0, "{trim}");
             let family = catalogue.find_engine("F47").unwrap().0;
             assert!(catalogue.bolts(setup.build.gearbox, family));
-            // Its tube headers uncapped (760 mm).
+            // Its tube headers (760 mm).
             let fit = made.fit(&catalogue, family).expect("it fits");
-            assert!(!fit.swap && fit.header_room >= 0.76, "{trim}: {fit:?}");
+            assert!(!fit.swap, "{trim}: {fit:?}");
             assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.f47"));
         }
         // The automatic weighs its gearbox's difference more.
@@ -981,9 +961,9 @@ mod linnet {
         );
         let family = catalogue.find_engine("N16").unwrap().0;
         assert!(catalogue.bolts(setup.build.gearbox, family));
-        // Its long tubes uncapped (960 mm).
+        // Its long tubes (960 mm).
         let fit = made.fit(&catalogue, family).expect("it fits");
-        assert!(!fit.swap && fit.header_room >= 0.96, "{fit:?}");
+        assert!(!fit.swap, "{fit:?}");
         assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.n16"));
         let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
         assert_eq!(trim.id, "linnet.1-6");
@@ -1087,9 +1067,9 @@ mod pipit {
         for (setup, code) in [(&base, "T15"), (&hot, "T16T")] {
             let family = catalogue.find_engine(code).unwrap().0;
             assert!(catalogue.bolts(setup.build.gearbox, family));
-            // Its long tubes uncapped (900 mm).
+            // Its long tubes (900 mm).
             let fit = made.fit(&catalogue, family).expect("it fits");
-            assert!(!fit.swap && fit.header_room >= 0.9, "{fit:?}");
+            assert!(!fit.swap, "{fit:?}");
             let id = format!("engine.{}", code.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
         }

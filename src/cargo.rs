@@ -390,7 +390,7 @@ mod tests {
         let four = vec![wheel.clone(); 4];
         assert!(stow(&catalogue, &open, &four).is_ok());
         // The exhaust pipe goes through from the passenger's footwell to the hatch.
-        let pipe = def(&catalogue, "exhaust-pipe.stock");
+        let pipe = def(&catalogue, "vireo.exhaust.b16.middle-pipe");
         assert!(!fits(&catalogue, &open, &[], &pipe));
         let empty = without(&catalogue, car, &["Rear bench", "Passenger seat"]);
         assert!(fits(&catalogue, &empty, &[], &pipe));
@@ -400,7 +400,7 @@ mod tests {
     fn what_is_carried_weighs_where_it_lies() {
         let catalogue = builtin();
         let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
-        let silencer = def(&catalogue, "silencer.stock");
+        let silencer = def(&catalogue, "harlow.exhaust.d23t.silencer");
         let cargo = vec![silencer.clone()];
         let stowed = stow(&catalogue, car, &cargo).expect("a silencer fits the trunk");
         let masses = masses(&catalogue, car, &cargo, &stowed);

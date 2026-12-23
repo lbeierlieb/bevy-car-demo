@@ -1,5 +1,5 @@
 # car-sim car
-version 12
+version 13
 fuel 21.5 95
 part	0	-	pipit	mushroom	0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
@@ -84,9 +84,11 @@ part	4	Gearbox	gearbox.t-6-speed-transverse	-	0
 part	5	Differential	differential.t-series.open	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	pipit.rear-subframe	-	0
-part	1	Exhaust pipe	exhaust-pipe.stock	-	0
-part	1	Catalyst	catalyst.stock	-	0
-part	1	Silencer	silencer.stock	-	0
+part	1	Front pipe	pipit.exhaust.t15.front-pipe	-	0
+part	1	Catalyst	pipit.exhaust.t15.catalyst	-	0
+part	1	Middle pipe	pipit.exhaust.t15.middle-pipe	-	0
+part	1	Silencer	pipit.exhaust.t15.silencer	-	0
+part	1	Tailpipe	pipit.exhaust.t15.tailpipe	-	0
 part	1	Radiator	radiator.small	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0

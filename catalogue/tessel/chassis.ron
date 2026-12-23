@@ -97,7 +97,6 @@ Chassis(
             height: 0.72, // m up
             engine_at: -0.14, // m behind the front axle
             gearbox_at: -0.14, // m behind the front axle
-            header_room: 1.2, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -171,8 +170,14 @@ Chassis(
             // Welded in or on.
             FloorTunnel: (mount: "tessel.tunnel"),
             RearFlares: (mount: "tessel.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "tessel.exhaust"),
+            Catalyst: (mount: "tessel.exhaust"),
+            MiddlePipe: (mount: "tessel.exhaust"),
+            Silencer: (mount: "tessel.exhaust"),
+            Tailpipe: (mount: "tessel.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "tessel.sound-deadening"),

@@ -95,7 +95,6 @@ Chassis(
             height: 0.75, // m up
             engine_at: -0.18, // m behind the front axle
             gearbox_at: -0.18, // m behind the front axle
-            header_room: 1.2, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -170,8 +169,14 @@ Chassis(
             // Welded in or on.
             FloorTunnel: (mount: "aldine.tunnel"),
             RearFlares: (mount: "aldine.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "aldine.exhaust"),
+            Catalyst: (mount: "aldine.exhaust"),
+            MiddlePipe: (mount: "aldine.exhaust"),
+            Silencer: (mount: "aldine.exhaust"),
+            Tailpipe: (mount: "aldine.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "aldine.sound-deadening"),

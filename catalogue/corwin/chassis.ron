@@ -103,7 +103,6 @@ Chassis(
             height: 0.78, // m up
             engine_at: 0.25, // m behind the front axle
             gearbox_at: 0.95, // m behind the front axle
-            header_room: 0.9, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -176,8 +175,14 @@ Chassis(
             PropShaft: (mount: "corwin.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "corwin.flares.rear"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "corwin.exhaust"),
+            Catalyst: (mount: "corwin.exhaust"),
+            MiddlePipe: (mount: "corwin.exhaust"),
+            Silencer: (mount: "corwin.exhaust"),
+            Tailpipe: (mount: "corwin.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             SoundDeadening: (mount: "corwin.sound-deadening"),

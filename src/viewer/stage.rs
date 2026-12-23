@@ -374,6 +374,16 @@ fn show(
             let material = crate::visuals::body_material(materials);
             one(commands, mesh, meshes, MeshMaterial3d(material))
         }
+        Subject::Exhaust { def } => {
+            let (items::Kind::Exhaust(stage), items::Does::Exhaust(part)) =
+                (catalogue.defs[*def].kind, &catalogue.defs[*def].does)
+            else {
+                return nothing;
+            };
+            let mesh = crate::mechanicals::exhaust_alone(stage, part);
+            let material = crate::visuals::body_material(materials);
+            one(commands, mesh, meshes, MeshMaterial3d(material))
+        }
         Subject::Engine { trim } => {
             let car = car(*trim);
             let Some(chassis) = chassis(car) else {

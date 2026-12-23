@@ -1,5 +1,5 @@
 # car-sim car
-version 12
+version 13
 fuel 21.5 95
 part	0	-	merrow	dull-navy	0
 part	1	Front bumper	merrow.front-bumper	dull-navy	0
@@ -85,9 +85,11 @@ part	2	Rear axle drive	merrow.rear-axle-drive	-	3.07:1
 part	3	Differential	merrow.differential.rear.viscous	-	0
 part	2	Rear drive shafts	merrow.rear-drive-shafts	-	0
 part	1	Prop shaft	merrow.prop-shaft	-	0
-part	1	Exhaust pipe	exhaust-pipe.stock	-	0
-part	1	Catalyst	catalyst.stock	-	0
-part	1	Silencer	silencer.stock	-	0
+part	1	Front pipe	merrow.exhaust.r80.front-pipe	-	0
+part	1	Catalyst	merrow.exhaust.r80.catalyst	-	0
+part	1	Middle pipe	merrow.exhaust.r80.middle-pipe	-	0
+part	1	Silencer	merrow.exhaust.r80.silencer	-	0
+part	1	Tailpipe	merrow.exhaust.r80.tailpipe	-	0
 part	1	Radiator	radiator.huge	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0

@@ -1,0 +1,19 @@
+// One line: down beside the gearbox, under the floor right of the prop shaft and the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Linnet N16 silencer",
+    packed: (0.28, 0.25, 0.12),
+    mass: 7.0,
+    interfaces: ["linnet.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(252, 100, 1389), (252, 100, 1669)],
+                bore: (52.25, 53.77), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (250.0, 120.0), flow: 1279.4405),
+            ),
+        ],
+    ),
+)

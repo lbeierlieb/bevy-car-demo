@@ -129,6 +129,7 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
         Kind::EngineMounts => 120,
         Kind::Flares => 500,
         Kind::PropShaft => 180,
+        Kind::Exhaust(_) => 150,
         Kind::DriveShafts => 160,
         Kind::Centre => 350,
         Kind::Tunnel => 600,

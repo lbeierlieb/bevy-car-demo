@@ -1051,8 +1051,8 @@ fn look_closer(
             path: line.clone(),
             radius: 1.15 * route.radius,
         });
-        let joints = (route.lines.iter().flatten())
-            .map(|&at| Solid::cuboid(at, Vec3::splat(3.2 * route.radius)));
+        let ends = (route.lines.iter()).flat_map(|line| [line.first(), line.last()]);
+        let joints = (ends.flatten()).map(|&at| Solid::cuboid(at, Vec3::splat(3.2 * route.radius)));
         let solids: Vec<Solid> = tubes.chain(joints).collect();
         commands.spawn((
             InScene::Workshop,

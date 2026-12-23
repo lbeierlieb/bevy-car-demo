@@ -1,0 +1,34 @@
+// Two lines, one a bank, a pipe between them under the prop shaft: both past the tank's right, out at the bumper's two ends.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Harlow H50 middle pipe",
+    packed: (1.5, 0.76, 0.19),
+    mass: 2.0,
+    interfaces: ["harlow.exhaust"],
+    data: (
+        place: Middle,
+        pipes: [
+            (
+                path: [(300, 86, -446), (300, 86, -386), (120, 85, 250)],
+                bore: (64.94, 64.94), ends: (Flange, Weld),
+            ),
+            (
+                path: [(120, 85, 250), (62, 78, 1165), (357, 171, 1642), (357, 171, 1702)],
+                bore: (66.43, 66.43), ends: (Weld, Slip),
+            ),
+            (
+                path: [(-300, 86, -446), (-300, 86, -386), (-120, 85, 250)],
+                bore: (64.94, 64.94), ends: (Flange, Weld),
+            ),
+            (
+                path: [(-120, 85, 250), (-47, 78, 1349), (-330, 190, 1740), (-330, 190, 1800)],
+                bore: (67.13, 67.13), ends: (Weld, Slip),
+            ),
+            (
+                path: [(120, 85, 250), (-120, 85, 250)],
+                bore: (52.0, 52.0), ends: (Weld, Weld),
+            ),
+        ],
+    ),
+)

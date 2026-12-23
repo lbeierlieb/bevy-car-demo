@@ -1,0 +1,24 @@
+// Two lines, one a bank, a pipe between them under the prop shaft: both past the tank's right, out side by side at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Corwin F47 catalyst",
+    packed: (0.71, 0.24, 0.09),
+    mass: 5.0,
+    interfaces: ["corwin.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(270, 85, -600), (270, 85, -360)],
+                bore: (63.02, 63.65), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (170.0, 85.0), flow: 2366.1901),
+            ),
+            (
+                path: [(-270, 85, -600), (-270, 85, -360)],
+                bore: (63.02, 63.65), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (170.0, 85.0), flow: 2366.1901),
+            ),
+        ],
+    ),
+)

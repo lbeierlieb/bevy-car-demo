@@ -1,0 +1,24 @@
+// Two lines, one a bank, a pipe between them under the prop shaft: both past the tank's right, out side by side at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Corwin F47 silencer",
+    packed: (0.41, 0.39, 0.15),
+    mass: 7.0,
+    interfaces: ["corwin.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(390, 150, 1680), (390, 150, 2060)],
+                bore: (63.05, 62.68), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (170.0, 130.0), flow: 1892.9519),
+            ),
+            (
+                path: [(176, 162, 1657), (176, 162, 2037)],
+                bore: (62.31, 63.46), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (170.0, 130.0), flow: 1892.9519),
+            ),
+        ],
+    ),
+)

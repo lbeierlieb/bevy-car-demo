@@ -64,10 +64,13 @@ Trim(
         FrontDriveShafts: "shrike.drive-shafts",
         PropShaft: "shrike.prop-shaft",
         RearDriveShafts: "shrike.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "shrike.exhaust.s37t.front-pipe",
+        Catalyst: "shrike.exhaust.s37t.catalyst",
+        MiddlePipe: "shrike.exhaust.s37t.middle-pipe",
+        Silencer: "shrike.exhaust.s37t.silencer",
+        Tailpipe: "shrike.exhaust.s37t.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.race",
         Intercooler: "intercooler.large",
         DiverterValve: "diverter-valve.recirculating",

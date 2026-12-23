@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Pipit T15 catalyst",
+    packed: (0.25, 0.17, 0.08),
+    mass: 5.0,
+    interfaces: ["pipit.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(163, 81, -790), (163, 81, -540)],
+                bore: (51.65, 50.99), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (170.0, 80.0), flow: 1491.5488),
+            ),
+        ],
+    ),
+)

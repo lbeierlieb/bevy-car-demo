@@ -14,6 +14,7 @@
     (name: "vireo.diffuser", is: Pattern),
     (name: "vireo.door", is: Pattern),
     (name: "vireo.engine-mounts", is: Pattern),
+    (name: "vireo.exhaust", is: Pattern),
     (name: "vireo.fender", is: Pattern),
     (name: "vireo.flares.rear", is: Pattern),
     (name: "vireo.front-bumper", is: Pattern),

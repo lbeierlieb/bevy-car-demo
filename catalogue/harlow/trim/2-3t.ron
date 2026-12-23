@@ -59,10 +59,13 @@ Trim(
         RearAxleDrive: ("harlow.rear-axle-drive", "3.31:1"),
         RearDifferential: "harlow.differential.rear.open",
         RearDriveShafts: "harlow.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "harlow.exhaust.d23t.front-pipe",
+        Catalyst: "harlow.exhaust.d23t.catalyst",
+        MiddlePipe: "harlow.exhaust.d23t.middle-pipe",
+        Silencer: "harlow.exhaust.d23t.silencer",
+        Tailpipe: "harlow.exhaust.d23t.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.large",
         Intercooler: "intercooler.large",
         DiverterValve: "diverter-valve.recirculating",

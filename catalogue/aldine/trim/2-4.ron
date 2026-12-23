@@ -55,10 +55,13 @@ Trim(
         Gearbox: "gearbox.k-5-speed-long-transverse",
         Differential: "differential.k-series.open",
         FrontDriveShafts: "aldine.drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "aldine.exhaust.k24.front-pipe",
+        Catalyst: "aldine.exhaust.k24.catalyst",
+        MiddlePipe: "aldine.exhaust.k24.middle-pipe",
+        Silencer: "aldine.exhaust.k24.silencer",
+        Tailpipe: "aldine.exhaust.k24.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.large",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

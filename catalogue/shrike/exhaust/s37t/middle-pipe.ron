@@ -1,0 +1,22 @@
+// Two short lines, one a bank: out beside the engine and back to the bumper's two ends.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Shrike S37T middle pipe",
+    packed: (0.91, 0.23, 0.08),
+    mass: 2.0,
+    interfaces: ["shrike.exhaust"],
+    data: (
+        place: Middle,
+        pipes: [
+            (
+                path: [(-427, 167, 1736), (-427, 167, 1796), (-429, 178, 1845), (-429, 178, 1905)],
+                bore: (51.55, 51.55), ends: (Flange, Slip),
+            ),
+            (
+                path: [(419, 175, 1742), (419, 175, 1802), (420, 185, 1851), (420, 185, 1911)],
+                bore: (51.32, 51.32), ends: (Flange, Slip),
+            ),
+        ],
+    ),
+)

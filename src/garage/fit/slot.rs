@@ -25,6 +25,18 @@ pub(super) fn slot_screen(
     let mounts = mounts(catalogue, bench.tree(), path);
     kit::section(ui, &slot_title(catalogue, bench.tree(), path));
     kit::info(ui, "Fitted", &fitted_name(catalogue, fitted));
+    if matches!(kind, Kind::Exhaust(_)) {
+        let line = bench.car.setup.engine.parts.exhaust.as_ref();
+        let gaps = line.map_or(Vec::new(), |line| {
+            crate::geometry::exhaust::gaps(catalogue, bench.worn, line)
+        });
+        for (_, why) in gaps
+            .iter()
+            .filter(|(slot, _)| slot.map(|slot| slot as u8) == path.first().copied())
+        {
+            kit::warning(ui, why);
+        }
+    }
     if kind == Kind::Turbo
         && let Some(litres) = behind_mount(bench, holder_path)
     {

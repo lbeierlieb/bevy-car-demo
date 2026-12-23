@@ -1717,6 +1717,7 @@ mod tests {
             turbo_limit: 0.0,
             displacement: 0.0016,
             whine: 0.0,
+            leaves: Vec3::ZERO,
         };
         let engine = |rpm: f32, load: f32| {
             let targets = Arc::new(Targets::new());

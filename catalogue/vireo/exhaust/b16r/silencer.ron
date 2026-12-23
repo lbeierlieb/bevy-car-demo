@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Vireo B16R silencer",
+    packed: (0.28, 0.26, 0.13),
+    mass: 7.0,
+    interfaces: ["vireo.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(289, 115, 1388), (289, 115, 1668)],
+                bore: (53.48, 53.48), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (260.0, 130.0), flow: 1277.4256),
+            ),
+        ],
+    ),
+)

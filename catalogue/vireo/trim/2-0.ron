@@ -55,10 +55,13 @@ Trim(
         Gearbox: "gearbox.5-speed-transverse",
         Differential: "differential.b-series.viscous",
         FrontDriveShafts: "vireo.drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "vireo.exhaust.b20.front-pipe",
+        Catalyst: "vireo.exhaust.b20.catalyst",
+        MiddlePipe: "vireo.exhaust.b20.middle-pipe",
+        Silencer: "vireo.exhaust.b20.silencer",
+        Tailpipe: "vireo.exhaust.b20.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.medium",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

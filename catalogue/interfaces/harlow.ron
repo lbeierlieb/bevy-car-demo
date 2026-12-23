@@ -17,6 +17,7 @@
     (name: "harlow.diffuser", is: Pattern),
     (name: "harlow.door", is: Pattern),
     (name: "harlow.engine-mounts", is: Pattern),
+    (name: "harlow.exhaust", is: Pattern),
     (name: "harlow.fender", is: Pattern),
     (name: "harlow.flares.rear", is: Pattern),
     (name: "harlow.front-bumper", is: Pattern),

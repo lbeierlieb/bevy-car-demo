@@ -1,0 +1,19 @@
+// One line: down beside the gearbox, under the floor right of the prop shaft and the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Linnet N16 catalyst",
+    packed: (0.24, 0.16, 0.08),
+    mass: 5.0,
+    interfaces: ["linnet.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(44, 80, -471), (44, 80, -231)],
+                bore: (54.14, 52.25), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (160.0, 80.0), flow: 1599.3007),
+            ),
+        ],
+    ),
+)

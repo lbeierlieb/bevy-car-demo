@@ -5,12 +5,14 @@
 use bevy::prelude::*;
 
 use crate::body::Dress;
-use crate::catalogue::{Catalogue, EXHAUST, INTERCOOLER, RADIATOR};
+use crate::catalogue::{Catalogue, INTERCOOLER, RADIATOR};
 use crate::fitting::{item_at, item_mut, slot_at};
-use crate::geometry::{shafts, suspension};
+use crate::geometry::{exhaust, shafts, suspension};
 use crate::items::{Craft, Does, Item, Kind, Panel};
 use crate::looks::{Looks, Motion};
 use crate::physics::drivetrain::PROP_SHAFT;
+#[cfg(test)]
+use crate::physics::exhaust::Stage;
 
 /// Where to look: at `middle` (in the body's design frame), where something reaching `reach` (m)
 /// from it is, from the way `from`.
@@ -169,9 +171,18 @@ fn route(looks: &Looks, motion: &Motion, path: &[u8], kind: Kind) -> Option<Rout
         line.into_iter().map(|p| p - looks.body_offset).collect()
     };
     match (kind, does) {
-        (Kind::EnginePart(slot), _) if EXHAUST.contains(&slot) => {
-            let (lines, radius) = crate::mechanicals::exhaust_line(catalogue, chassis, car)?;
-            Some(Route { lines, radius })
+        // (An empty place shows the rest of the line, to see where the gap is.)
+        (Kind::Exhaust(_), does) => {
+            let parts = exhaust::parts(catalogue, car);
+            let shown: Vec<_> = match does {
+                Some(Does::Exhaust(part)) => vec![part],
+                _ => parts.iter().map(|(.., part)| *part).collect(),
+            };
+            let pipes = shown.iter().flat_map(|part| &part.pipes);
+            Some(Route {
+                radius: pipes.map(exhaust::radius).reduce(f32::max)?,
+                lines: shown.into_iter().flat_map(exhaust::runs).collect(),
+            })
         }
         (Kind::DriveShafts, Some(Does::DriveShafts(made))) => {
             let axle = usize::from(path.len() > 1);
@@ -320,7 +331,7 @@ mod tests {
             let wheel = find(Kind::Wheel).flatten().expect("a wheel").middle;
             assert!(wheel.x < 0.0 && wheel.z < 0.0, "{}: {wheel}", trim.id);
             for kind in [
-                Kind::EnginePart(EXHAUST[2]),
+                Kind::Exhaust(Stage::Front),
                 Kind::DriveShafts,
                 Kind::PropShaft,
                 Kind::AntiRollBar,
@@ -342,8 +353,10 @@ mod tests {
                     "{} {kind:?}",
                     trim.id
                 );
-                if kind == Kind::EnginePart(EXHAUST[2]) {
-                    let (first, last) = (route.lines[0][0], *route.lines[0].last().unwrap());
+                if kind == Kind::Exhaust(Stage::Front) {
+                    let first = route.lines[0][0];
+                    let tail = find(Kind::Exhaust(Stage::Tail)).flatten().unwrap();
+                    let last = *tail.route.unwrap().lines[0].last().unwrap();
                     let near = first.distance(engine.middle) < 1.2;
                     assert!(near, "{}: {first} by {}", trim.id, engine.middle);
                     assert!(last.z > first.z, "{}", trim.id);

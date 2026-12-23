@@ -1,0 +1,19 @@
+// One line: back beside the gearbox, up over the drive shaft, out under the wing.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Skerry K20S catalyst",
+    packed: (0.13, 0.09, 0.09),
+    mass: 5.0,
+    interfaces: ["skerry.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(202, 193, 924), (202, 193, 1054)],
+                bore: (53.41, 54.78), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (90.0, 90.0), flow: 2000.0001),
+            ),
+        ],
+    ),
+)

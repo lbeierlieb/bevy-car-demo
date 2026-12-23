@@ -52,6 +52,7 @@ pub(super) const ENGINE: EngineCharacter = EngineCharacter {
     turbo_limit: 9_000.0,
     displacement: 0.0128,
     whine: 0.0,
+    leaves: Vec3::ZERO,
 };
 /// Its paints (sRGB) and how often each: mostly white, some grey, a few darker ones (a
 /// neutral livery, no names).

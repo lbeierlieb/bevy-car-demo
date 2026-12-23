@@ -8,6 +8,7 @@ ExhaustManifold(
         primaries: 450.0, // mm
         made: Cast,
         branches: 2,
+        outlet: 60.0, // mm, inside
         turbos: true,
     ),
 )

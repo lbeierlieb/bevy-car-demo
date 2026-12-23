@@ -49,10 +49,13 @@ Trim(
         Gearbox: "gearbox.k-6-speed-dog-transaxle",
         Differential: "differential.k-series-transaxle.viscous",
         RearDriveShafts: "skerry.rear-drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "skerry.exhaust.k20s.front-pipe",
+        Catalyst: "skerry.exhaust.k20s.catalyst",
+        MiddlePipe: "skerry.exhaust.k20s.middle-pipe",
+        Silencer: "skerry.exhaust.k20s.silencer",
+        Tailpipe: "skerry.exhaust.k20s.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.medium",
         Intercooler: "intercooler.large",
         DiverterValve: "diverter-valve.none",

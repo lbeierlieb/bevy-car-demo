@@ -13,7 +13,7 @@
 //! part 1 Front bumper  vireo.bumper.front …    variant, knobs as name=value, and its
 //! part 6 Pistons  pistons.b16.stock-cast  -  0  wear=0.1  wear if it has any)
 //! cargo                                      (then the loose parts it carries, each a
-//! part 0 -  silencer.stock  -  0              tree from depth 0)
+//! part 0 -  seat.stock      -  0              tree from depth 0)
 //! tune
 //! # car-sim ECU tune …
 //! ```
@@ -42,7 +42,7 @@ use crate::physics::tire::RIBS;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 12;
+const VERSION: u32 = 13;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -820,7 +820,7 @@ mod tests {
                 }
                 // And a silencer in the trunk (a formula car has none).
                 let silencer = (catalogue.defs.iter())
-                    .position(|def| def.id == "silencer.sport")
+                    .position(|def| def.id == "vireo.exhaust.b16.silencer")
                     .unwrap();
                 if !made.hold.areas.is_empty() {
                     spec.cargo = vec![Item::new(&catalogue, silencer, 0)];

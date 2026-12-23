@@ -5,6 +5,7 @@ pub mod brakes;
 pub mod collision;
 pub mod drivetrain;
 pub mod engine;
+pub mod exhaust;
 pub mod fuel;
 pub mod rigid_body;
 pub mod shafts;

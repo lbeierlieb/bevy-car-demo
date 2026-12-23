@@ -14,6 +14,7 @@
     (name: "aldine.diffuser", is: Pattern),
     (name: "aldine.door", is: Pattern),
     (name: "aldine.engine-mounts", is: Pattern),
+    (name: "aldine.exhaust", is: Pattern),
     (name: "aldine.fender", is: Pattern),
     (name: "aldine.flares.rear", is: Pattern),
     (name: "aldine.front-bumper", is: Pattern),

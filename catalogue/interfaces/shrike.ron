@@ -17,6 +17,7 @@
     (name: "shrike.diffuser", is: Pattern),
     (name: "shrike.door", is: Pattern),
     (name: "shrike.engine-mounts", is: Pattern),
+    (name: "shrike.exhaust", is: Pattern),
     (name: "shrike.fender", is: Pattern),
     (name: "shrike.flares.rear", is: Pattern),
     (name: "shrike.front-bumper", is: Pattern),

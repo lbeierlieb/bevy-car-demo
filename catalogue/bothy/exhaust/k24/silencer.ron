@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor between the prop shaft and the right sill, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Bothy K24 silencer",
+    packed: (0.35, 0.28, 0.14),
+    mass: 7.0,
+    interfaces: ["bothy.exhaust"],
+    data: (
+        place: Silencer,
+        pipes: [
+            (
+                path: [(301, 150, 1512), (301, 150, 1852)],
+                bore: (63.18, 65.36), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (280.0, 140.0), flow: 1884.9431),
+            ),
+        ],
+    ),
+)

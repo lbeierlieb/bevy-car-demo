@@ -1,0 +1,22 @@
+// Two lines, one a bank, a pipe between them under the prop shaft: both past the tank's right, out side by side at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Corwin F47 tailpipe",
+    packed: (0.47, 0.34, 0.19),
+    mass: 1.0,
+    interfaces: ["corwin.exhaust"],
+    data: (
+        place: Tail,
+        pipes: [
+            (
+                path: [(390, 150, 2060), (390, 150, 2120), (445, 272, 2365), (445, 272, 2425)],
+                bore: (62.68, 62.68), ends: (Slip, Tip),
+            ),
+            (
+                path: [(176, 162, 2037), (176, 162, 2097), (335, 272, 2372), (335, 272, 2432)],
+                bore: (63.46, 63.46), ends: (Slip, Tip),
+            ),
+        ],
+    ),
+)

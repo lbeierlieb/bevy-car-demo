@@ -96,6 +96,21 @@ takes, as simple solids. What a car is like to drive never depends on it.
     wheels.
   - `factory_dampers_and_springs_reach_as_far_as_their_wheels_go` holds the files' lengths to the
     stops.
+- **The exhaust** (`exhaust.rs`, `physics::exhaust`; what its parts are: "Exhausts" in
+  `src/catalogue/CLAUDE.md`): its parts are laid in the body's design frame by their own files, so no
+  point places them: a car's own.
+  - **The outlets** (`exhaust::outlets`) are where the manifold's collectors or the turbines end up with
+    the engine on its mounts; `items::Item::resolve` and `mechanicals` go by the same ones.
+    An inline engine's collector stands off its middle, between a transverse one's drive shaft and the steering rack.
+  - **Gaps are told, not refused** (`exhaust::gaps`): a part that doesn't meet the next leaves the
+    exhaust open. A front pipe that meets no outlet (an engine swapped) isn't checked against what's on
+    the engine. What's refused is what's in the way, a hanger out of reach (`BRACKET`; silencers and
+    longer parts, a front pipe hangs on the engine) and a tip outside the bumper's opening
+    (`How::Beside`).
+  - **Another route, manifold or collector**: the ways are given roughly in `exhaust/cars.rs`, and the
+    ignored `lay_the_factory_exhausts` (`exhaust/laying.rs`, `LAY` for one car's) pushes them clear of
+    everything, finds bores that flow what the engine's own exhaust did **to the bit** (some handling
+    tests turn over at the last digit) and writes the parts' files. Never edit those by hand.
 - **The check** (`fit::check`): every two parts' solids by the separating axis theorem (`apart`), each
   taken apart once (`Pieces`) and only the pieces near each other measured. What it takes:
   the ignored `how_long_a_check_takes`; a new shape adds to every step of a dragged alignment slider.

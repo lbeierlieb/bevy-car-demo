@@ -25,7 +25,8 @@ text without a window. It only reads: nothing's edited in it.
 - **Pictures are the game's own drawing** (`subject.rs` says which, `stage.rs` draws them): cars
   by `visuals` from their `Looks`, panels as pieces of the car's model (`Model::panel_mesh`),
   wheels by `visuals::wheel_alone` (their figures by `owned::facts`, as the shops and trunks),
-  calipers and discs by `rims`, springs and dampers by `springs`, engines by `mechanicals::engine_alone`,
+  calipers and discs by `rims`, springs and dampers by `springs`, exhaust parts by
+  `mechanicals::exhaust_alone`, engines by `mechanicals::engine_alone`,
   gearboxes, clutches, axle drives, shafts and engine mounts by the solids they're drawn of (`Subject::Drive`). What the game has no
   drawing of is shown by the room it takes if it has a geometry (`Subject::Room`), else says so
   (`subject::undrawn`): no stand-ins. When a kind gets a drawing, change its line there.

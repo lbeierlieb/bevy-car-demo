@@ -1,0 +1,19 @@
+// One line: down behind the engine, under the floor between the prop shaft and the right sill, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Bothy K24 catalyst",
+    packed: (0.25, 0.17, 0.08),
+    mass: 5.0,
+    interfaces: ["bothy.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(209, 80, -962), (209, 80, -712)],
+                bore: (63.48, 63.18), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (170.0, 80.0), flow: 2356.1791),
+            ),
+        ],
+    ),
+)

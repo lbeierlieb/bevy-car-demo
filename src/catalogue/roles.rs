@@ -5,8 +5,9 @@
 
 use serde::Deserialize;
 
-use super::{DIVERTER, EXHAUST, INTERCOOLER, RADIATOR};
+use super::{DIVERTER, INTERCOOLER, RADIATOR};
 use crate::items::{Gadget, Kind, Panel, Seat};
+use crate::physics::exhaust::Stage;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum Role {
@@ -85,9 +86,12 @@ pub enum Role {
     FloorTunnel,
     RearFlares,
     PropShaft,
-    ExhaustPipe,
+    /// The exhaust's after the engine, front to back.
+    FrontPipe,
     Catalyst,
+    MiddlePipe,
     Silencer,
+    Tailpipe,
     Radiator,
     Intercooler,
     DiverterValve,
@@ -127,7 +131,7 @@ const BODY: [Role; 14] = [
     PassengerSeat,
     RearBench,
 ];
-const REST: [Role; 34] = [
+const REST: [Role; 36] = [
     FrontAntiRollBar,
     RearAntiRollBar,
     Gearbox,
@@ -138,9 +142,11 @@ const REST: [Role; 34] = [
     FloorTunnel,
     RearFlares,
     PropShaft,
-    ExhaustPipe,
+    FrontPipe,
     Catalyst,
+    MiddlePipe,
     Silencer,
+    Tailpipe,
     Radiator,
     Intercooler,
     DiverterValve,
@@ -323,9 +329,11 @@ impl Role {
             FloorTunnel => (Kind::Tunnel, &["Floor tunnel"], false),
             RearFlares => (Kind::Flares, &["Rear flares"], false),
             PropShaft => (Kind::PropShaft, &["Prop shaft"], false),
-            ExhaustPipe => (Kind::EnginePart(EXHAUST[2]), &["Exhaust pipe"], true),
-            Catalyst => (Kind::EnginePart(EXHAUST[0]), &["Catalyst"], true),
-            Silencer => (Kind::EnginePart(EXHAUST[1]), &["Silencer"], true),
+            FrontPipe => (Kind::Exhaust(Stage::Front), &["Front pipe"], false),
+            Catalyst => (Kind::Exhaust(Stage::Catalyst), &["Catalyst"], false),
+            MiddlePipe => (Kind::Exhaust(Stage::Middle), &["Middle pipe"], false),
+            Silencer => (Kind::Exhaust(Stage::Silencer), &["Silencer"], false),
+            Tailpipe => (Kind::Exhaust(Stage::Tail), &["Tailpipe"], false),
             Radiator => (Kind::EnginePart(RADIATOR), &["Radiator"], true),
             Intercooler => (Kind::EnginePart(INTERCOOLER), &["Intercooler"], true),
             DiverterValve => (Kind::EnginePart(DIVERTER), &["Diverter valve"], true),

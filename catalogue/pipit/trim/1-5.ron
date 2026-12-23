@@ -54,10 +54,13 @@ Trim(
         Gearbox: "gearbox.t-6-speed-transverse",
         Differential: "differential.t-series.open",
         FrontDriveShafts: "pipit.drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "pipit.exhaust.t15.front-pipe",
+        Catalyst: "pipit.exhaust.t15.catalyst",
+        MiddlePipe: "pipit.exhaust.t15.middle-pipe",
+        Silencer: "pipit.exhaust.t15.silencer",
+        Tailpipe: "pipit.exhaust.t15.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.small",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

@@ -218,7 +218,7 @@ impl Fitter {
 
 /// What the window needs besides the screens.
 pub struct Bench<'a> {
-    pub catalogue: &'a Catalogue,
+    pub catalogue: &'a crate::catalogue::Shared,
     pub shop: &'a Shop,
     pub car: &'a Car,
     /// The car's tree with its parts as worn as the car is now (`Condition::put_on`).
@@ -722,6 +722,7 @@ fn ware_item(catalogue: &Catalogue, supply: &Supply) -> Option<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::physics::exhaust::Stage;
 
     /// The repo's shop `name` (`assets/shops.cfg`).
     fn named(name: &str) -> Shop {
@@ -773,13 +774,46 @@ mod tests {
         let open = |path: &[u8]| open_at_first(std::slice::from_ref(&engine), path);
         let hidden = |path: &[u8]| hidden(&catalogue, &car, path);
         let shop = named("Werkstatt Knockäcker").kind;
-        for (row, at) in tree_rows(&catalogue, &car, &open, &hidden)
+        for (row, at) in tree_rows(&catalogue, (&car, None), &open, &hidden)
             .iter()
             .filter(|row| row.branches || fits_into(&shop, row.slot))
             .zip(1..)
         {
             println!("{at:3} {}", row.slot.name);
         }
+    }
+
+    /// What lets the exhaust's gas out before its tips is marked where it is, in words.
+    #[test]
+    fn the_tree_says_where_the_exhaust_is_open() {
+        let catalogue = crate::catalogue::with_every_variant();
+        let car = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
+        let said = |stage: Stage, part: Option<&str>| {
+            let mut car = car.clone();
+            let slots = &car.def(&catalogue).slots;
+            let at = (slots.iter()).position(|slot| slot.kind == Kind::Exhaust(stage));
+            let def = part.map(|id| catalogue.defs.iter().position(|def| def.id == id).unwrap());
+            car.slots[at.unwrap()] = def.map(|def| Item::new(&catalogue, def, 0));
+            let (_, parts) = car.resolve(&catalogue).unwrap();
+            let line = parts.exhaust.as_ref();
+            let rows = tree_rows(&catalogue, (&car, line), &|_| true, &|_| false);
+            let marked = rows
+                .into_iter()
+                .filter_map(|row| Some((row.slot.kind, row.why?.0)));
+            marked.collect::<Vec<_>>()
+        };
+        assert_eq!(said(Stage::Front, Some("vireo.exhaust.b16.front-pipe")), []);
+        assert_eq!(
+            said(Stage::Catalyst, None),
+            [(
+                Kind::Exhaust(Stage::Catalyst),
+                "No catalyst: the exhaust is open there, and loud".to_string()
+            )]
+        );
+        let wide = said(Stage::Middle, Some("vireo.exhaust.middle-pipe-big-bore"));
+        assert_eq!(wide.len(), 1, "{wide:?}");
+        assert_eq!(wide[0].0, Kind::Exhaust(Stage::Middle));
+        assert!(wide[0].1.contains("that takes a reducer"), "{wide:?}");
     }
 
     /// The parts list for a stock Vireo at a car workshop has its stock parts the shop
@@ -990,7 +1024,7 @@ mod tests {
             .car;
         let engine = crate::fitting::path_of(&catalogue, &car, Kind::LongBlock).unwrap();
         let open = |path: &[u8]| open_at_first(std::slice::from_ref(&engine), path);
-        let rows = tree_rows(&catalogue, &car, &open, &|_| false);
+        let rows = tree_rows(&catalogue, (&car, None), &open, &|_| false);
         let at = rows
             .iter()
             .position(|row| row.path == engine)
@@ -1006,7 +1040,7 @@ mod tests {
         let mut bare = car.clone();
         let (&last, holder) = engine.split_last().unwrap();
         crate::fitting::item_mut(&mut bare, holder).unwrap().slots[usize::from(last)] = None;
-        let rows = tree_rows(&catalogue, &bare, &open, &|_| false);
+        let rows = tree_rows(&catalogue, (&bare, None), &open, &|_| false);
         let row = rows.iter().find(|row| row.path == engine).unwrap();
         assert!(row.item.is_none());
         assert!(

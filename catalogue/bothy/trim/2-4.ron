@@ -55,10 +55,13 @@ Trim(
         Gearbox: "gearbox.k-5-speed-short-transverse",
         Differential: "differential.k-series.open",
         FrontDriveShafts: "bothy.drive-shafts",
+        // The exhaust after the engine.
+        FrontPipe: "bothy.exhaust.k24.front-pipe",
+        Catalyst: "bothy.exhaust.k24.catalyst",
+        MiddlePipe: "bothy.exhaust.k24.middle-pipe",
+        Silencer: "bothy.exhaust.k24.silencer",
+        Tailpipe: "bothy.exhaust.k24.tailpipe",
         // The engine's parts that stay with the car.
-        ExhaustPipe: "exhaust-pipe.stock",
-        Catalyst: "catalyst.stock",
-        Silencer: "silencer.stock",
         Radiator: "radiator.large",
         Intercooler: "intercooler.none",
         DiverterValve: "diverter-valve.none",

@@ -1,5 +1,5 @@
 # car-sim car
-version 12
+version 13
 fuel 21.5 95
 part	0	-	shrike	pale-beige	0
 part	1	Front bumper	shrike.front-bumper	pale-beige	0
@@ -84,9 +84,11 @@ part	4	Supercharger	supercharger.none	-	0
 part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	shrike.rear-subframe	-	0
 part	2	Rear drive shafts	shrike.rear-drive-shafts	-	0
-part	1	Exhaust pipe	exhaust-pipe.stock	-	0
-part	1	Catalyst	catalyst.stock	-	0
-part	1	Silencer	silencer.stock	-	0
+part	1	Front pipe	shrike.exhaust.s36.front-pipe	-	0
+part	1	Catalyst	shrike.exhaust.s36.catalyst	-	0
+part	1	Middle pipe	shrike.exhaust.s36.middle-pipe	-	0
+part	1	Silencer	shrike.exhaust.s36.silencer	-	0
+part	1	Tailpipe	shrike.exhaust.s36.tailpipe	-	0
 part	1	Radiator	radiator.race	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0

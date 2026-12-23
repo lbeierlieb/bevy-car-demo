@@ -1,0 +1,24 @@
+// Two lines, one a bank: out behind the front wheels and along the sills to their sides.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Merrow R80 catalyst",
+    packed: (1.5, 0.16, 0.12),
+    mass: 5.0,
+    interfaces: ["merrow.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(769, 163, -658), (769, 163, -508)],
+                bore: (77.48, 76.68), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (150.0, 110.0), flow: 4000.4514),
+            ),
+            (
+                path: [(-766, 166, -649), (-766, 166, -499)],
+                bore: (75.81, 78.26), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (150.0, 110.0), flow: 4000.4514),
+            ),
+        ],
+    ),
+)

@@ -1,0 +1,24 @@
+// Two short lines, one a bank: out beside the engine and back to the bumper's two ends.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Shrike S37T catalyst",
+    packed: (0.98, 0.13, 0.11),
+    mass: 5.0,
+    interfaces: ["shrike.exhaust"],
+    data: (
+        place: Catalyst,
+        pipes: [
+            (
+                path: [(-427, 167, 1616), (-427, 167, 1736)],
+                bore: (51.94, 51.55), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (130.0, 100.0), flow: 1852.4359),
+            ),
+            (
+                path: [(419, 175, 1622), (419, 175, 1742)],
+                bore: (50.39, 51.32), ends: (Flange, Flange),
+                shell: (is: Catalyst, size: (130.0, 100.0), flow: 1852.4359),
+            ),
+        ],
+    ),
+)

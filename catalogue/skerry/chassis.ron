@@ -99,7 +99,6 @@ Chassis(
             height: 0.72, // m up
             engine_at: 1.95, // m behind the front axle
             gearbox_at: 2.6, // m behind the front axle
-            header_room: 1.0, // m, the longest exhaust primaries that fit
         ),
 
         // What it's made for: whether the floor has a tunnel for a prop shaft, its gearbox
@@ -161,8 +160,14 @@ Chassis(
             FrontSubframe: (mount: "skerry.front-subframe"),
             RearSubframe: (mount: "skerry.rear-subframe"),
             Gearbox: (mount: "transaxle gearbox"),
+            // The exhaust after the engine.
+            FrontPipe: (mount: "skerry.exhaust"),
+            Catalyst: (mount: "skerry.exhaust"),
+            MiddlePipe: (mount: "skerry.exhaust"),
+            Silencer: (mount: "skerry.exhaust"),
+            Tailpipe: (mount: "skerry.exhaust"),
             // The engine's parts that stay with the car.
-            ExhaustPipe: (), Catalyst: (), Silencer: (), Radiator: (), Intercooler: (),
+            Radiator: (), Intercooler: (),
             DiverterValve: (), Ecu: (),
             // The cabin and what makes noise.
             InstrumentCluster: (),

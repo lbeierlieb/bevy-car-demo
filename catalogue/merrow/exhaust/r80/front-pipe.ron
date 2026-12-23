@@ -1,0 +1,32 @@
+// Two lines, one a bank: out behind the front wheels and along the sills to their sides.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Merrow R80 front pipe",
+    packed: (1.5, 0.26, 0.2),
+    mass: 3.0,
+    interfaces: ["merrow.exhaust"],
+    data: (
+        place: Front,
+        pipes: [
+            (
+                path: [(345, 280, -551), (345, 240, -551)],
+                bore: (75.0, 77.48), ends: (Flange, Weld),
+            ),
+            (
+                path: [(345, 240, -551), (604, 166, -726), (769, 163, -718), (769, 163, -658)],
+                bore: (77.48, 77.48), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+            (
+                path: [(-345, 280, -551), (-345, 240, -551)],
+                bore: (75.0, 75.81), ends: (Flange, Weld),
+            ),
+            (
+                path: [(-345, 240, -551), (-598, 168, -718), (-766, 166, -709), (-766, 166, -649)],
+                bore: (75.81, 75.81), ends: (Weld, Flange),
+                bosses: [(Lambda, 0.5)],
+            ),
+        ],
+    ),
+)

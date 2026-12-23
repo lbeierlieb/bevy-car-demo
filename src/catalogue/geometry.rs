@@ -14,6 +14,7 @@ use super::roles::Role;
 use super::{Catalogue, Shared};
 use crate::car::CarSetup;
 use crate::geometry::engine::{Measured, frame, gearbox, gearbox_ends, seat};
+use crate::geometry::exhaust;
 use crate::geometry::fit::{Geometries, placed};
 use crate::geometry::{Geometry, Point, Pose, Shape, Solid, brakes, shafts, suspension, wheels};
 use crate::items::{Does, Kind, PartDef, Size};
@@ -544,6 +545,7 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
             })
         }
         Does::DriveShafts(_) | Does::PropShaft(_) => shafts::alone(&def.does),
+        Does::Exhaust(ref made) => Some(exhaust::geometry(made, def.kind)),
         _ => None,
     }
 }

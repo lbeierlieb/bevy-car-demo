@@ -222,7 +222,7 @@ pub fn fingerprint(setup: &CarSetup) -> String {
         "parts",
         format!(
             "engine {} chosen {} manifold {} head {} bore {:?} timing {:?} {:?} \
-             boost {:?} ecu {} header room {:?}",
+             boost {:?} ecu {}",
             id(
                 setup,
                 Does::Block {
@@ -249,8 +249,7 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             parts.intake_timing,
             parts.exhaust_timing,
             parts.boost,
-            id(setup, Does::Ecu(parts.ecu)),
-            parts.header_room
+            id(setup, Does::Ecu(parts.ecu))
         ),
     );
     line("hardware", format!("{:?}", parts.hardware()));
