@@ -115,7 +115,8 @@ pub struct EcuModel {
 }
 
 /// The kinds of injectors an ECU drives (all there are inject into the ports so far).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Injection {
     #[default]
     Port,
