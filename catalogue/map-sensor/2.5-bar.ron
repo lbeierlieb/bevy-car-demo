@@ -4,6 +4,7 @@ MapSensor(
     name: "Intake pressure sensor, 2.5 bar",
     packed: (0.06, 0.04, 0.04),
     mass: 0.05,
+    price: 6000, // cents
     data: (
         range: 2.5, // bar absolute
     ),

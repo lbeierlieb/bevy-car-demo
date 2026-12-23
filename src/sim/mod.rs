@@ -831,7 +831,9 @@ mod tests {
             .unwrap();
         parts.fit_turbo(2);
         parts.boost = 1.2;
-        let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+        let mut engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+        // (The factory's maps, told of the sensor that reads the boost.)
+        engine.ecu.sensor = 300e3;
         CarSetup::new(build, parts, engine)
     }
 
@@ -1722,7 +1724,9 @@ mod shafts {
             parts.fit_turbo(2);
             parts.boost = 1.2;
         }
-        let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+        let mut engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+        // (The factory's maps, told of the sensor that's fitted.)
+        engine.ecu.sensor = engine.hardware.map_sensor.unwrap_or(engine.ecu.sensor);
         let car = crate::items::assemble(&catalogue, Some(&trim.car), &build, &parts).unwrap();
         CarSetup::with_car(build, parts, engine, car)
     }
