@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
-# usage: check.sh [full|quick|fix]
+# usage: check.sh [full|host|quick|fix]
 #   full (default): quick, then clippy native (with and without the `shot` feature, the
 #          library with `profile`, the game without default features as the Nix packages
 #          build it) and wasm (`-D warnings`), then all tests, and `sim::same_bits` built
 #          for the web under node (the physics must give the native bits).
+#   host:  the same checks as full, the clippies and tests as Nix builds (`checks` in
+#          `flake.nix`): in the host's memory instead of the sandbox's. Our crate is built
+#          whole each time; what passed before for the same files isn't run again.
 #   quick: rustfmt everywhere, Nix lints, notes-lint.sh, the stock engine maps if their
 #          sources changed, and a warning if messages changed but PROTOCOL didn't.
 #   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
@@ -13,9 +16,9 @@ set -uo pipefail
 
 MODE="${1:-full}"
 case "$MODE" in
-full | quick | fix) ;;
+full | host | quick | fix) ;;
 *)
-    echo "usage: $0 [full|quick|fix]" >&2
+    echo "usage: $0 [full|host|quick|fix]" >&2
     exit 2
     ;;
 esac
@@ -73,7 +76,9 @@ changed=$( (
 ) | sort -u)
 
 step "Stock engine maps"
-if grep -qxE 'src/physics/engine/(cycle|maps|maps/bake|ports)\.rs|src/catalogue/engines\.rs' <<<"$changed"; then
+if [ "$MODE" = host ]; then
+    echo "among the tests below"
+elif grep -qxE 'src/physics/engine/(cycle|maps|maps/bake|ports)\.rs|src/catalogue/engines\.rs' <<<"$changed"; then
     cargo test --profile release-dev --lib physics::engine::store::tests::stock_maps_are_current -- --exact ||
         fail "the baked stock engine maps are out of date" \
             "re-bake them and commit src/physics/engine/baked/:" \
@@ -93,6 +98,19 @@ if [ -n "$touched" ] && ! git diff HEAD -- src/net/protocol.rs | grep -qE '^\+pu
     echo "  If a message's content changed, bump PROTOCOL."
 else
     echo "ok"
+fi
+
+if [ "$MODE" = host ]; then
+    # One at a time, over all worktrees too, for the host's memory. Nix sees the files git knows, as they are now.
+    new=$(git ls-files --others --exclude-standard)
+    [ -z "$new" ] || fail "files Nix wouldn't see" "git add them first:" $new
+    exec 9>"$(git rev-parse --git-common-dir)/check-host.lock"
+    flock 9
+    for check in clippy-native clippy-wasm clippy-shot clippy-profile clippy-game tests same-bits-web; do
+        step "$check (in Nix, on the host)"
+        nix build -j1 --no-link -L ".#checks.$(uname -m)-linux.$check" ||
+            fail "$check" "its whole log: nix log on the .drv named above" "one test by hand, in the VM: cargo test --profile release-dev <name>"
+    done
 fi
 
 if [ "$MODE" = full ]; then
