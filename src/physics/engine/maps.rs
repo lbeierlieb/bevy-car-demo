@@ -248,7 +248,7 @@ impl EngineMaps {
 pub fn fingerprint(hardware: &EngineHardware) -> u64 {
     let h = hardware;
     let key = format!(
-        "{} {} {} {} {} {:?} {} {} {} {} {} {} {:?} {:?} {} {:?} {:?}",
+        "{} {} {} {} {} {:?} {} {} {} {} {} {} {} {:?} {:?} {} {:?} {:?}",
         h.cylinders,
         h.bore,
         h.stroke,
@@ -261,6 +261,7 @@ pub fn fingerprint(hardware: &EngineHardware) -> u64 {
         h.exhaust_timing,
         h.intake.runner_length,
         h.exhaust.manifold.primary_length,
+        h.exhaust.manifold.primary_bore,
         h.exhaust.manifold.collector,
         h.exhaust.manifold.made,
         h.turbo.is_some(),

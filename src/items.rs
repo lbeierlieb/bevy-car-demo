@@ -16,7 +16,7 @@ use crate::chassis::{
 use crate::physics::brakes::{Caliper, Disc, Pads};
 use crate::physics::drivetrain::{Differential, Drive, PROP_SHAFT, REAR_SHAFTS, SHAFTS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::parts::{Effect, Fitted, Parts};
+use crate::physics::engine::parts::{Effect, Fitted, Header, Parts};
 use crate::physics::exhaust::{ExhaustPart, Stage};
 use crate::physics::{shafts, springs};
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
@@ -1574,6 +1574,8 @@ impl Item {
                 ));
             }
             parts.manifold = m;
+        } else {
+            parts.header = Header::Open;
         }
         // The turbos on its mounts (all the same, `engine_misfit` saw to that).
         let turbo = (manifold.and_then(|manifold| manifold.find(catalogue, Kind::Turbo)))
@@ -1600,8 +1602,7 @@ impl Item {
             *chosen = part;
         }
         let mut parts = build.install(parts)?;
-        // The exhaust, as it's laid from this engine's outlets on (none without a manifold: the
-        // engine doesn't run).
+        // The exhaust, as it's laid from this engine's outlets on.
         parts.exhaust = crate::geometry::exhaust::line(catalogue, made, self, &parts.hardware());
         Ok((build, parts))
     }
@@ -1690,14 +1691,14 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
 
 /// What `car`'s (a car's tree) engine lacks to run, if it lacks anything (it's then dead
 /// weight, `Fitted::Lacking`; none for a car without an engine): a part it needs (a
-/// required slot anywhere in the long block's tree but the clutch's and the gearbox's,
-/// the car's own engine part slots and the ECU), pistons not made for the block or not
+/// required slot anywhere in the long block's tree but the clutch's, the gearbox's and the
+/// exhaust manifold's, which it runs without, loudly; the car's own engine part slots and the ECU), pistons not made for the block or not
 /// its oversize (`bores_mismatch`), an ECU that can't fire all its cylinders.
 pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
     fn missing<'a>(catalogue: &'a Catalogue, item: &Item) -> Option<&'a SlotDef> {
         let def = catalogue.defs.get(item.def)?;
         (def.slots.iter().zip(&item.slots))
-            .filter(|(slot, _)| !matches!(slot.kind, Kind::Gearbox | Kind::Clutch))
+            .filter(|(slot, _)| !matches!(slot.kind, Kind::Gearbox | Kind::Clutch | Kind::Manifold))
             .find_map(|(slot, fitted)| match fitted {
                 None => slot.required.then_some(slot),
                 Some(child) => missing(catalogue, child),
@@ -2759,6 +2760,8 @@ impl Settle<'_> {
                 family: parts.family,
                 head: parts.head,
             },
+            // (One made for the car stays, and none is none.)
+            Kind::Manifold if parts.header != Header::Bought => return None,
             Kind::Manifold => Does::Manifold {
                 family: parts.family,
                 manifold: parts.manifold,
@@ -2937,6 +2940,9 @@ impl Settle<'_> {
                         Some(does) => Some(does),
                         // Not the build's business: what's there stays, set as it says.
                         None => {
+                            if kind == Kind::Manifold && self.parts.header == Header::Open {
+                                *place = None;
+                            }
                             if let Some(item) = place.as_mut() {
                                 self.set(item, kind, n)?;
                                 self.walk(item, false, fresh)?;

@@ -134,6 +134,76 @@ fn an_engine_without_its_head_is_dead_weight() {
     assert!(crate::audio::EngineRun::of(&car.drivetrain).running);
 }
 
+/// An engine without its exhaust manifold runs, its exhaust blowing out of the ports into the bay: on
+/// maps of its own, past any turbo and sensor, unmuffled, lighter by the manifold, and on the hot air
+/// it blows there until the car drives on.
+#[test]
+fn without_a_manifold_the_exhaust_blows_out_of_the_ports() {
+    use crate::audio::EngineCharacter;
+    use crate::physics::engine::maps::EngineMaps;
+    let catalogue = builtin();
+    for (trim, turbo) in [("vireo.1-6", false), ("pipit.1-6-r4", true)] {
+        let stock = CarSetup::of_trim(&catalogue, trim).unwrap();
+        // (The turbo off, its diverter valve has nothing to do: saved, it's gone.)
+        let spec = changed(trim, |catalogue, car| {
+            fit(catalogue, car, &["Exhaust manifold"], None);
+            if turbo {
+                let valves = &catalogue.slots[crate::catalogue::DIVERTER];
+                let none = &valves.parts[valves.none.unwrap()].id;
+                fit(catalogue, car, &[&valves.name], Some(none));
+            }
+        });
+        assert_eq!(spec.parts.fitted, Fitted::Whole, "{trim}");
+        let hardware = spec.parts.hardware();
+        assert!(EngineMaps::stock(&hardware).is_none());
+        assert!(stock.engine.build.hardware.turbo.is_some() == turbo && hardware.turbo.is_none());
+        assert!(hardware.intercooler.is_none() && !hardware.wideband && !hardware.egt_probe);
+        let line = spec.parts.exhaust.as_ref().unwrap();
+        assert_eq!(line.open, 1.0);
+        assert_eq!((line.catalyst, line.silencer), (None, None));
+        let setup = spec.setup();
+        let manifold = stock.car.find(&catalogue, Kind::Manifold).unwrap();
+        let mass = manifold.def(&catalogue).mass;
+        let lighter = stock.sprung_mass - setup.sprung_mass;
+        assert!(lighter > mass - 0.01, "{lighter} {mass}");
+        assert!(turbo || lighter < mass + 0.01, "{lighter} {mass}");
+        let loud = |setup: &CarSetup| EngineCharacter::of(&setup.engine).exhaust.muffle;
+        assert!(loud(&setup) == 0.0 && loud(&stock) > 0.2);
+        // Held against the brakes it warms its bay, driven on the air clears it.
+        let build = &setup.engine.build;
+        let mut engine = crate::physics::engine::Engine::default();
+        let mut runs = |airspeed: f32, seconds: f32| {
+            engine.airspeed = airspeed;
+            for _ in 0..(seconds / STEP) as usize {
+                engine.step(build, 1.0, 4000.0, true, STEP);
+            }
+            assert_eq!(engine.actuators.trim, 0.0);
+            assert!(engine.torque(build, 4000.0) > 70.0);
+            engine.bay
+        };
+        let (standing, driving) = (runs(0.0, 120.0), runs(30.0, 120.0));
+        println!("{trim}: the bay {standing:.0} K warmer standing, {driving:.0} K at 30 m/s");
+        assert!((15.0..100.0).contains(&standing), "{standing}");
+        assert!(driving < 0.3 * standing, "{driving}");
+        assert!(engine.intake_air() > crate::physics::engine::AMBIENT_TEMPERATURE);
+        // And the car pulls away.
+        let terrain = Terrain::flat();
+        let mut car = Car::standing(setup, &terrain);
+        car.drivetrain.automatic = true;
+        car.drivetrain.shift_to(&car.setup.engine, 1);
+        car.controls.throttle = 1.0;
+        for _ in 0..(4.0 / STEP) as usize {
+            step_car(&mut car, &terrain, STEP);
+        }
+        assert!(
+            car.forward_speed() > 10.0,
+            "{trim}: {}",
+            car.forward_speed()
+        );
+        crate::snapshot::assert_drives_on(&car, &terrain);
+    }
+}
+
 /// Without its gearbox the roadster's engine runs and revs freely in "first", the car
 /// standing; it's lighter by the gearbox.
 #[test]

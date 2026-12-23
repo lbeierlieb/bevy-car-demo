@@ -384,10 +384,12 @@ pub enum Collector {
     Tuned,
     /// A turbine's inlet.
     Turbine,
+    /// The open air: no manifold at all, the gas leaves at the ports.
+    Open,
 }
 
 impl Collector {
-    pub const ALL: [Collector; 2] = [Collector::Tuned, Collector::Turbine];
+    pub const ALL: [Collector; 3] = [Collector::Tuned, Collector::Turbine, Collector::Open];
 }
 
 /// How an exhaust manifold gathers the cylinders' exhaust: primaries of a length (m) into
@@ -396,11 +398,35 @@ impl Collector {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Manifold {
     pub primary_length: f32,
+    /// How wide each primary is inside (mm). (In f64: a factory manifold's is as wide as its
+    /// engine's ports to the last digit, as the maps take it.)
+    pub primary_bore: f64,
     pub collector: Collector,
     pub branches: u32,
     /// How it's made, which decides how its pressure waves behave (see `cycle.rs`).
     pub made: Made,
 }
+
+impl Manifold {
+    /// None: the exhaust leaves straight out of the ports of an engine with `cylinders`. What's
+    /// left of the primaries is the ports themselves (`cycle.rs` has them as wide as they are).
+    pub fn none(cylinders: u32) -> Self {
+        Self {
+            primary_length: PORTS,
+            primary_bore: 0.0,
+            collector: Collector::Open,
+            branches: cylinders.max(1),
+            made: Made::Tubes,
+        }
+    }
+
+    pub fn open(&self) -> bool {
+        self.collector == Collector::Open
+    }
+}
+
+/// How long an exhaust port is, valve to flange (m).
+const PORTS: f32 = 0.07;
 
 /// How an exhaust manifold is made: what the waves leaving a cylinder meet at the end of
 /// its primary, and what reaches it from the other cylinders' (`cycle.rs`).
@@ -662,6 +688,8 @@ impl Default for EngineHardware {
             exhaust: Exhaust {
                 manifold: Manifold {
                     primary_length: 0.8,
+                    // (As wide as its ports.)
+                    primary_bore: 32.63470680438543,
                     collector: Collector::Tuned,
                     branches: 1,
                     made: Made::Tubes,

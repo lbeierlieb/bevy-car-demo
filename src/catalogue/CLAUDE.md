@@ -586,8 +586,9 @@ pipe, catalyst, middle pipe, silencer, tailpipe), all on the car's `<car>.exhaus
   areas, volume, each bank's share, where the gas leaves, the gaps. Nothing of it is in a step.
   The volume does nothing yet.
 - **A gap** (a place empty, a part that doesn't meet): the gas leaves there, what's after it holds
-  nothing up and quiets nothing; the engine runs, its turbo too. Without a manifold the engine still
-  doesn't run (`Fitted::Lacking`).
+  nothing up and quiets nothing; the engine runs, its turbo too.
+- **Without a manifold** the engine runs on open ports (`Header::Open`, `End::Port`): each port is an outlet
+  nothing meets. See "Open ports" in `src/physics/engine/CLAUDE.md`.
 - **An engine swapped in** has its outlets elsewhere than the car's front pipe: it runs open there until
   a pipe is made for it.
 - Factory parts are laid by a tool: "The exhaust" in `src/geometry/CLAUDE.md`. The layouts are guesses
@@ -603,10 +604,14 @@ in the head's slot, turbos are items on its mounts.
   another manifold takes them over only onto as many mounts.
 - A factory manifold has turbo mounts only where the factory fits a turbo.
 - One's `primaries` are drawn short or long against its family's usual ones
-  (`Family::primaries`).
+  (`Family::primaries`), and as thick as they're wide.
+- **A primary's `bore`** (user's decision: the manifold's own figure) is what the bake takes the pipe's
+  area from. The factory's have their engine's ports' to the last digit (`factory_primaries_are_as_wide_as_the_ports`
+  prints it), so a head with other ports on the same manifold keeps the manifold's pipes; two engines of a
+  family with other ports have a manifold each.
 - **Turbos are the same on any engine** (user's decision), named by the compressor wheel. Too small a turbo for its engine creeps past its wastegate's boost
   and overspeeds (`twin_turbos_hold_boost_where_one_small_turbo_cannot`).
-- The maps' fingerprint has the primaries, the collector and `made`, not the branches.
+- The maps' fingerprint has the primaries' length and bore, the collector and `made`, not the branches.
 
 ### How a manifold is made
 

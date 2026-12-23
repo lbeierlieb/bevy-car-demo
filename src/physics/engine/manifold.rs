@@ -119,6 +119,9 @@ pub fn collector_temperature(hardware: &EngineHardware, flow: f32, port: f32, ai
     if flow < STILL {
         return air;
     }
+    if hardware.exhaust.manifold.open() {
+        return port;
+    }
     let walls = walls(hardware);
     let outside = OUTSIDE * walls.area;
     let conductance = 1.0 / (1.0 / inside(&walls, flow) + 1.0 / outside);
@@ -151,10 +154,44 @@ pub fn step_metal(
     metal: f32,
     dt: f32,
 ) -> f32 {
+    // (Without a manifold there's no metal.)
+    if hardware.exhaust.manifold.open() {
+        return metal;
+    }
     let walls = walls(hardware);
     let conductance = flow.max(0.0) * GAS_HEAT * taken(&walls, flow) + STILL_LOSS * walls.area;
     let rate = conductance / metal_heat(hardware);
     collector + (metal - collector) * maths::exp(-rate * dt)
+}
+
+/// How much of the heat blown into the bay out of open ports stays there, what the bay takes to warm
+/// up (J/K), how much air goes through it standing (its fan's) and more for every m/s driven (kg/s),
+/// and the most it warms (K).
+const BAY_KEEPS: f32 = 0.2;
+const BAY_HEAT: f32 = 10e3;
+const BAY_AIR: f32 = 0.3;
+const BAY_DRIVEN: f32 = 0.07;
+const BAY_MOST: f32 = 150.0;
+/// Heat capacity of air (J/(kg·K)).
+const AIR_HEAT: f32 = 1005.0;
+
+/// How much warmer than usual (K) the engine bay is after `dt` (s) from `bay`, with `flow` (kg/s) of
+/// gas at `gas` (K) blown into it out of ports without a manifold, the car at `airspeed` (m/s) in air
+/// at `air` (K). None with a manifold.
+pub fn step_bay(
+    hardware: &EngineHardware,
+    (flow, gas): (f32, f32),
+    (air, airspeed): (f32, f32),
+    bay: f32,
+    dt: f32,
+) -> f32 {
+    if !hardware.exhaust.manifold.open() {
+        return 0.0;
+    }
+    let heat = BAY_KEEPS * flow.max(0.0) * GAS_HEAT * (gas - air).max(0.0);
+    let through = (BAY_AIR + BAY_DRIVEN * airspeed.abs()) * AIR_HEAT;
+    let warmed = (bay + dt / BAY_HEAT * heat) / (1.0 + dt / BAY_HEAT * through);
+    warmed.clamp(0.0, BAY_MOST)
 }
 
 #[cfg(test)]

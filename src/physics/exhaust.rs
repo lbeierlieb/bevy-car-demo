@@ -59,6 +59,8 @@ pub enum End {
     Weld,
     /// Open: a tip.
     Tip,
+    /// An engine's exhaust port: a header's primary starts on one, nothing else goes there.
+    Port,
 }
 
 impl End {
@@ -68,7 +70,7 @@ impl End {
             End::Flange => 12.0,
             End::VBand => 6.0,
             End::Slip => 25.0,
-            End::Weld | End::Tip => 0.0,
+            End::Weld | End::Tip | End::Port => 0.0,
         }
     }
 
@@ -79,6 +81,7 @@ impl End {
             End::Slip => "slip joint",
             End::Weld => "weld",
             End::Tip => "tip",
+            End::Port => "port",
         }
     }
 }
@@ -254,7 +257,8 @@ fn turned(cos: f64) -> f64 {
 
 impl ExhaustPart {
     pub fn fine(&self) -> bool {
-        (1..=12).contains(&self.pipes.len()) && self.pipes.iter().all(Pipe::fine)
+        let laid = |pipe: &Pipe| pipe.fine() && !pipe.ends.contains(&End::Port);
+        (1..=12).contains(&self.pipes.len()) && self.pipes.iter().all(laid)
     }
 
     /// How long its longest pipe's way is, one after the other counted together (mm).

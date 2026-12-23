@@ -182,6 +182,22 @@ mod tests {
         }
     }
 
+    /// The factory's headers have primaries as big as a cylinder's ports, to the last digit or the one
+    /// before: the maps were made so. (Says what the files' `bore` has to be where one isn't.)
+    #[test]
+    fn factory_primaries_are_as_wide_as_the_ports() {
+        use crate::physics::engine::ports::{exhaust_area, exhaust_bore, pipe_area};
+        let wrong: Vec<String> = (stock().iter())
+            .filter_map(|(hardware, file, _)| {
+                let area = exhaust_area(hardware);
+                let off = pipe_area(hardware.exhaust.manifold.primary_bore) / area - 1.0;
+                (off.abs() > 4e-16)
+                    .then(|| format!("{file}: bore: {:?} ({off:e})", exhaust_bore(hardware)))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn the_server_sends_the_stock_maps_packed() {
         let hardware = Parts::stock().hardware();

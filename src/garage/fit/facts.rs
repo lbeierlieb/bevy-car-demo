@@ -374,8 +374,9 @@ pub(super) fn manifold_readouts(
         ui,
         "Primaries",
         &format!(
-            "{:.0} mm{}",
+            "{:.0} mm, {:.0} mm wide inside{}",
             m.primary_length * 1000.0,
+            m.primary_bore,
             match m.made {
                 Made::Tubes => ", tubes",
                 Made::Cast => ", cast",
@@ -393,6 +394,7 @@ pub(super) fn manifold_readouts(
     let collector = match (m.collector, m.branches) {
         (Collector::Tuned, 1) => "a tuned collector".to_string(),
         (Collector::Tuned, n) => format!("{n} tuned collectors"),
+        (Collector::Open, _) => "the open air".to_string(),
         (Collector::Turbine, 1) => "a turbine inlet".to_string(),
         (Collector::Turbine, n) => format!("{n} turbine inlets"),
     };

@@ -117,6 +117,7 @@ impl<'a> Lacks<'a> {
                 says("Nothing drives the wheels without it", Alarm)
             }
             Kind::Gearbox | Kind::Clutch => None,
+            Kind::Manifold => says(exhaust::OPEN_PORTS, Caution),
             _ if slot.required && in_engine => says("The engine can't run without it", Alarm),
             Kind::EnginePart(_) | Kind::Ecu if slot.required && top && self.block.is_some() => {
                 says("The engine can't run without it", Alarm)

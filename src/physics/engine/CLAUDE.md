@@ -45,9 +45,17 @@ switching).
   probe of its own (the collector's gas) and a turbo's speed and wear. Every turbo car
   gets beginner hints before its turbo wears (`help.rs`: the metal near
   `TURBINE_LIMIT`, the shaft near its speed limit).
+- **Open ports** (`Collector::Open`, `Manifold::none`: no manifold on the head): the exhaust valves open into
+  the bay. The bake has no pipe but the port (its own area and length, an open end's wave back:
+  `cycle.rs`'s `OPEN_REFLECTION`), so such a build has maps of its own. No turbo, wideband or
+  EGT probe (they sit on the manifold), the narrowband reads nothing either (`Sensors::lambda` is none: the
+  ECU runs open loop). The gas warms the bay (`Engine::bay`, state, `manifold::step_bay`), the more the
+  slower the car goes, and `Engine::intake_air` draws from it: less charge, less knock margin. A
+  supercharger works on; a turbo's compressor side is off with it, its oil and coolant lines aren't
+  modelled. Test: `without_a_manifold_the_exhaust_blows_out_of_the_ports`.
 - **The fingerprint** (`maps::fingerprint`) is what maps are found by: bore, stroke, rod
   length, compression, cams with their phasing and timing, runner length, the manifold's
-  primaries, collector and how it is made, whether there is a turbo, the head's `Ports`,
+  primaries' length and bore, collector and how it is made, whether there is a turbo, the head's `Ports`,
   the valvetrain's layout, and the text of the bake's code. Not in it, so live: injectors,
   the lambda and knock sensors, the EGT probe, a carburettor's knobs, the pistons' speed limit, the
   valvetrain's friction, everything on the turbo's side.

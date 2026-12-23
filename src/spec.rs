@@ -7,12 +7,12 @@
 use crate::car::CarSetup;
 use crate::chassis::{BRAKE_BALANCES, CarBuild, PRESSURES};
 use crate::items::Item;
-use crate::net::wire::{Reader, Wire, fields};
+use crate::net::wire::{Reader, Wire, fields, tagged};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
 use crate::physics::engine::maps::EngineMaps;
-use crate::physics::engine::parts::Parts;
+use crate::physics::engine::parts::{Header, Parts};
 use crate::physics::engine::table::Table;
 
 /// A car as built: from it, `setup` makes the car the simulation runs. On the wire it's
@@ -148,6 +148,7 @@ impl Wire for Parts {
             chosen.put(out);
         }
         self.manifold.put(out);
+        self.header.put(out);
         self.head.put(out);
         self.bore.put(out);
         self.intake_timing.put(out);
@@ -171,6 +172,7 @@ impl Wire for Parts {
             version,
             chosen,
             manifold: r.get()?,
+            header: r.get()?,
             head: r.get()?,
             bore: r.get()?,
             intake_timing: r.get()?,
@@ -195,6 +197,12 @@ impl Wire for Parts {
         fine.then_some(parts)
     }
 }
+
+tagged!(Header {
+    0 => Bought,
+    1 => Open,
+    2 => Made(manifold),
+});
 
 fields!(EcuModel {
     cylinders,

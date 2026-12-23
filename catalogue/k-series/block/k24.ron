@@ -32,7 +32,7 @@ Block(
             air_filter: "k-series.air-filter.k24",
             injectors: "injectors.260-cc-min",
             // The exhaust side.
-            exhaust_manifold: "k-series.exhaust-manifold.cast-4-into-1",
+            exhaust_manifold: "k-series.exhaust-manifold.cast-4-into-1-k24",
             lambda_sensor: "lambda-sensor.narrowband",
             // On the block.
             flywheel: "k-series.flywheel.k24",

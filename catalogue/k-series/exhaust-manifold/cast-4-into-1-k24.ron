@@ -1,0 +1,15 @@
+// The 2.4 K engines': as the 2.0's, on its wider ports.
+ExhaustManifold(
+    maker: "cars-everyday",
+    name: "K24 cast 4-into-1 manifold",
+    packed: (0.62, 0.35, 0.3),
+    mass: 6.0,
+    data: (
+        family: "k-series",
+        primaries: 650.0, // mm
+        bore: 33.01417806816103, // mm, inside (the ports')
+        made: Cast,
+        branches: 1,
+        outlet: 55.0, // mm, inside
+    ),
+)

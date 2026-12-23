@@ -743,6 +743,10 @@ pub struct ExhaustManifold {
     pub family: String,
     /// How long the primaries are, valve to collector (mm).
     pub primaries: f64,
+    /// How wide each primary is inside (mm). A factory manifold's is as wide as its engine's exhaust
+    /// ports together, to the last digit: that's what its maps are baked with
+    /// (`factory_primaries_are_as_wide_as_the_ports` says it).
+    pub bore: f64,
     /// Bent of tubes, cast with the primaries merging early, or cast in pairs (a 4-2-1).
     pub made: Made,
     /// How many collectors they gather into: one, or one for each bank.
@@ -758,9 +762,10 @@ one_form!(
     ExhaustManifold,
     |made| unless(
         (50.0..=3000.0).contains(&made.primaries)
+            && (5.0..=200.0).contains(&made.bore)
             && (1..=MAX_CYLINDERS as u32).contains(&made.branches)
             && (15.0..=200.0).contains(&made.outlet),
-        "a manifold's primaries are 50 to 3000 mm long, into one branch at least, its flange 15 to \
+        "a manifold's primaries are 50 to 3000 mm long and 5 to 200 mm wide, into one branch at least, its flange 15 to \
          200 mm wide"
     ),
     |made| vec![(exhaust_mount(&made.family), Meets::Pattern)]

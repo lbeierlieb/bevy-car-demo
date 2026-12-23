@@ -9,8 +9,10 @@
 //! rest act live.
 
 use super::carburettor::Carburettor;
-use super::families::{Family, ManifoldDef, Version, relative_size, usual_throttle};
-use super::hardware::{CamProfile, Diverter, EngineHardware, Injectors, Intercooler, Turbo};
+use super::families::{Family, Version, relative_size, usual_throttle};
+use super::hardware::{
+    CamProfile, Diverter, EngineHardware, Injectors, Intercooler, Manifold, Turbo,
+};
 use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
 use crate::physics::exhaust::Line;
@@ -479,7 +481,9 @@ impl Readout {
             },
             Readout::Runners => format!("{:.0} mm runners", h.intake.runner_length * 1e3),
             Readout::Headers => {
-                format!("{:.0} mm", h.exhaust.manifold.primary_length * 1e3)
+                let made = &h.exhaust.manifold;
+                let (long, wide) = (made.primary_length * 1e3, made.primary_bore);
+                format!("{long:.0} mm, {wide:.0} mm wide")
             }
             Readout::Throttle => format!("{:.0} mm", h.intake.throttle_diameter * 1e3),
             Readout::Flywheel => format!("{:.2} kg·m²", h.inertia),
@@ -547,6 +551,18 @@ pub enum Fitted {
     Absent,
 }
 
+/// What's on an engine's exhaust ports.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Header {
+    /// The family's manifold `Parts::manifold`.
+    #[default]
+    Bought,
+    /// Nothing: the exhaust blows straight out into the engine bay, past any turbo and sensor.
+    Open,
+    /// One made for this car, as it was made.
+    Made(Manifold),
+}
+
 /// The parts an engine is built from: the factory version of an engine family it started
 /// as, a part per slot, the cam gears' timing, the wastegate's spring, and the ECU.
 #[derive(Clone, Debug, PartialEq)]
@@ -558,8 +574,10 @@ pub struct Parts {
     pub version: usize,
     /// The part fitted in each of the catalogue's `slots`, by its place in the slot.
     pub chosen: Vec<usize>,
-    /// The exhaust manifold, by its place in the family's `manifolds`.
+    /// The exhaust manifold, by its place in the family's `manifolds` (the factory's where
+    /// `header` says there's another or none).
     pub manifold: usize,
+    pub header: Header,
     /// The cylinder head, by its place in the family's `heads`.
     pub head: usize,
     /// How far the block is bored over (a step of `items::OVERSIZES`).
@@ -591,6 +609,7 @@ impl Parts {
             version,
             chosen: preset.chosen.clone(),
             manifold: preset.manifold,
+            header: Header::Bought,
             head: preset.head,
             bore: 0,
             intake_timing: 0.0,
@@ -722,8 +741,18 @@ impl Parts {
         self.ecu_def().model
     }
 
+    /// The exhaust manifold fitted, as it gathers the exhaust.
+    pub fn gathers(&self) -> Manifold {
+        match self.header {
+            Header::Bought => self.family().manifolds[self.manifold].manifold,
+            Header::Open => Manifold::none(self.version().block.cylinders),
+            Header::Made(manifold) => manifold,
+        }
+    }
+
     /// The family's exhaust manifold fitted.
-    pub fn manifold(&self) -> &ManifoldDef {
+    #[cfg(test)]
+    pub fn manifold(&self) -> &super::families::ManifoldDef {
         &self.family().manifolds[self.manifold]
     }
 
@@ -798,13 +827,18 @@ impl Parts {
             head.fit(&mut hardware);
         }
         // The manifold first: the turbos go on its branches, sized for them.
-        if let Some(manifold) = self.family().manifolds.get(self.manifold) {
-            hardware.exhaust.manifold = manifold.manifold;
+        if self.manifold < self.family().manifolds.len() {
+            hardware.exhaust.manifold = self.gathers();
         }
         for part in self.fitted() {
             for effect in &part.effects {
                 effect.apply(&mut hardware);
             }
+        }
+        // What sits on the manifold isn't there without one.
+        if self.header == Header::Open {
+            (hardware.turbo, hardware.turbos) = (None, 0);
+            (hardware.wideband, hardware.egt_probe) = (false, false);
         }
         // An intercooler with nothing to cool does nothing.
         if hardware.turbo.is_none() && hardware.supercharger.is_none() {
@@ -998,13 +1032,13 @@ mod tests {
         }
     }
 
-    /// A manifold's label: its name, how many (a V's pair) and its primaries' length.
+    /// A manifold's label: its name, how many (a V's pair), its primaries' length and width.
     #[test]
     fn a_manifolds_label_gives_its_primaries_length() {
         let mut parts = Parts::factory("R80").unwrap();
         parts.fit_manifold("r-series.exhaust-manifold.long-tube");
         let label = parts.manifold_label(parts.manifold);
-        assert_eq!(label, "Long-tube headers (pair) (690 mm)");
+        assert_eq!(label, "Long-tube headers (pair) (690 mm, 35 mm wide)");
     }
 
     #[test]

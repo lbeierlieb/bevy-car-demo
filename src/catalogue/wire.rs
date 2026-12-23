@@ -464,10 +464,13 @@ fields!(Family {
 
 fields!(Manifold {
     primary_length,
+    primary_bore,
     collector,
     branches,
     made,
 } check |manifold| (0.05..=3.0).contains(&manifold.primary_length)
+    && (0.0..=200.0).contains(&manifold.primary_bore)
+    && (manifold.open() || manifold.primary_bore >= 5.0)
     && (1..=crate::physics::engine::damage::MAX_CYLINDERS as u32).contains(&manifold.branches));
 fields!(ManifoldDef { id as LongText, name as LongText, manifold, mounts, outlet });
 fields!(EcuDef { id as LongText, name as LongText, model, factory, tune });
@@ -734,6 +737,7 @@ tagged!(End {
     2 => Slip,
     3 => Weld,
     4 => Tip,
+    5 => Port,
 });
 tagged!(Inside {
     0 => Catalyst,

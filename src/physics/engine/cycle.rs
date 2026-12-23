@@ -11,7 +11,8 @@
 //! during the overlap. Gas pushed back into the intake mixes into the runner, which
 //! fills from the plenum with fresh air as the cylinder draws on it. Each cylinder sees a
 //! plenum and a collector at constant pressure (the other cylinders' pulses are left out);
-//! how much of the wave the collector sends back follows from how the manifold is made.
+//! how much of the wave the collector sends back follows from how the manifold is made. A header's
+//! bends aren't in it: they hold the steady flow up (`hardware::Exhaust::resistance`).
 
 use crate::maths;
 use std::f64::consts::PI;
@@ -83,6 +84,8 @@ const PAIRED_REFLECTION: f64 = 0.6;
 /// acts less like an open end (and a turbo manifold's small, short collector less like a
 /// big volume), so little of the wave comes back inverted to scavenge.
 const TURBINE_REFLECTION: f64 = 0.3;
+/// What comes back from a port with nothing on it: an open end, as the runner's.
+const OPEN_REFLECTION: f64 = 0.85;
 /// Share of the exhaust's heat above the wall temperature lost in the exhaust port.
 const PORT_LOSS: f64 = 0.1;
 /// Share of the way from the intake air's temperature to the wall's that the fresh charge
@@ -161,8 +164,8 @@ impl Cylinder {
     /// One cylinder of `hardware` on cam profile `cam`, the phasers advancing the intake cam
     /// and retarding the exhaust cam by the given phases (crank degrees), on top of the
     /// hardware's cam timing. Valves (as many and as big as the head's) flow as their
-    /// ports let them (`ports.rs`); the runner and the header primary are as big as the
-    /// ports they feed and drain.
+    /// ports let them (`ports.rs`); the runner is as big as the ports it feeds, the header
+    /// primary as wide as it's made (without a manifold it's the ports).
     pub fn new(hardware: &EngineHardware, cam: &CamProfile, intake: f32, exhaust: f32) -> Self {
         let manifold = hardware.exhaust.manifold;
         let bore = f64::from(hardware.bore);
@@ -214,14 +217,16 @@ impl Cylinder {
             intake_ports: f64::from(ports.intake.area) * intakes * PI / 4.0
                 * intake_diameter
                 * intake_diameter,
-            header: pipe(
-                manifold.primary_length,
-                ports.exhaust.area,
-                exhausts,
-                exhaust_diameter,
-            ),
+            header: Pipe {
+                length: f64::from(manifold.primary_length),
+                area: match manifold.open() {
+                    true => super::ports::exhaust_area(hardware),
+                    false => super::ports::pipe_area(manifold.primary_bore),
+                },
+            },
             header_reflection: match (manifold.collector, manifold.made) {
                 (Collector::Turbine, _) => TURBINE_REFLECTION,
+                (Collector::Open, _) => OPEN_REFLECTION,
                 (_, Made::Tubes) => TUBES_REFLECTION,
                 (_, Made::Cast) => CAST_REFLECTION,
                 (_, Made::CastPaired) => PAIRED_REFLECTION,

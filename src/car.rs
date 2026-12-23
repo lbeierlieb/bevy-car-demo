@@ -13,7 +13,7 @@ use crate::physics::brakes::Brake;
 use crate::physics::collision::Obb;
 use crate::physics::drivetrain::{Coupler, Drivetrain, EngineSetup, REVERSE_SPEED};
 use crate::physics::engine::EngineBuild;
-use crate::physics::engine::parts::{Fitted, Parts};
+use crate::physics::engine::parts::{Fitted, Header, Parts};
 use crate::physics::fuel::{self, Fuel, Tank};
 use crate::physics::rigid_body::RigidBody;
 use crate::physics::springs;
@@ -404,6 +404,15 @@ impl CarSetup {
         // lacking a part it needs by what's fitted to its block (`lacking_mass`).
         let holder = crate::items::powertrain(catalogue, &car);
         let engine_mass = match parts.fitted {
+            // (Its exhaust manifold's in it: without one it weighs that less.)
+            Fitted::Whole if parts.header == Header::Open => {
+                let own = Does::Manifold {
+                    family: parts.family,
+                    manifold: parts.manifold,
+                };
+                let manifold = catalogue.defs.iter().find(|def| def.does == own);
+                parts.family().built_mass(&engine.hardware) - manifold.map_or(0.0, |def| def.mass)
+            }
             Fitted::Whole => parts.family().built_mass(&engine.hardware),
             Fitted::Lacking => (holder.find(catalogue, Kind::LongBlock)).map_or(0.0, |block| {
                 lacking_mass(

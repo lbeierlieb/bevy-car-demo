@@ -144,8 +144,9 @@ pub struct Sensors {
     /// Air temperature in the intake manifold (K).
     pub intake_temperature: f32,
     /// The exhaust's λ where the lambda sensor sits, and whether it's a wideband sensor
-    /// (which reads it; a narrowband one only says rich or lean).
-    pub lambda: f32,
+    /// (which reads it; a narrowband one only says rich or lean). None without an exhaust to
+    /// have one in.
+    pub lambda: Option<f32>,
     pub wideband: bool,
     /// The knock in the last step (degrees past the knock limit), and whether a knock
     /// sensor is there to hear it (`KnockControl::hears`).
@@ -734,15 +735,18 @@ impl Ecu {
         // narrowband one only where the target is λ = 1, the trim jumping at each switch
         // and ramping between (so the mixture hunts round it). Otherwise (full throttle
         // included) it's open and the trim lets go.
-        let seen = if exhaust_lambda.is_finite() {
-            exhaust_lambda.clamp(0.5, 2.0)
-        } else {
-            2.0
+        // (No sensor in the exhaust reads as air does.)
+        let seen = match exhaust_lambda {
+            Some(lambda) if lambda.is_finite() => lambda.clamp(0.5, 2.0),
+            _ => 2.0,
         };
         state.sensed += (seen - state.sensed) * (dt / SENSOR_LAG).min(1.0);
         let wideband = wideband && self.model.wideband;
-        let running =
-            rpm > RUNNING_RPM && !cut && throttle < PART_THROTTLE && carburettor.is_none();
+        let running = exhaust_lambda.is_some()
+            && rpm > RUNNING_RPM
+            && !cut
+            && throttle < PART_THROTTLE
+            && carburettor.is_none();
         let limit = self.trim_limit.max(0.0);
         if running && wideband {
             let lean = state.sensed / target - 1.0;
@@ -1123,7 +1127,7 @@ mod tests {
                 throttle: 1.0,
                 air: 0.0,
                 intake_temperature: 300.0,
-                lambda: 1.0,
+                lambda: Some(1.0),
                 wideband: false,
                 knock: 0.0,
                 knock_sensor: false,

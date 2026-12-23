@@ -6,6 +6,7 @@ ExhaustManifold(
     data: (
         family: "r-series",
         primaries: 500.0, // mm
+        bore: 35.44078285192634, // mm, inside (the ports')
         made: Cast,
         branches: 2,
         outlet: 75.0, // mm, inside

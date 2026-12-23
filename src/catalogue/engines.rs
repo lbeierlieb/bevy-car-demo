@@ -161,6 +161,7 @@ fn manifold(product: &Product<files::ExhaustManifold>) -> ManifoldDef {
         name: product.name.clone(),
         manifold: Manifold {
             primary_length: files::mm(made.primaries),
+            primary_bore: made.bore,
             collector: if made.turbos {
                 Collector::Turbine
             } else {

@@ -249,6 +249,25 @@ pub fn valve_diameter(hardware: &EngineHardware, share: f32) -> f64 {
     (f64::from(share) * 1e4).round() / 1e4 * f64::from(hardware.bore)
 }
 
+/// How big (m²) all of one cylinder's exhaust ports of `hardware` are together.
+pub fn exhaust_area(hardware: &EngineHardware) -> f64 {
+    let layout = hardware.valvetrain;
+    let diameter = valve_diameter(hardware, layout.exhaust_diameter);
+    let area = f64::from(hardware.ports.exhaust.area);
+    area * f64::from(layout.exhausts()) * PI / 4.0 * diameter * diameter
+}
+
+/// What a pipe `bore` (mm) wide inside has across (m²).
+pub fn pipe_area(bore: f64) -> f64 {
+    // (Another order of it is another last digit, which the factory's maps would show.)
+    PI * bore * (bore / 4e6)
+}
+
+/// How wide (mm) a pipe as big as all of one cylinder's exhaust ports of `hardware` is.
+pub fn exhaust_bore(hardware: &EngineHardware) -> f64 {
+    (exhaust_area(hardware) * (4e6 / PI)).sqrt()
+}
+
 /// One cylinder's intake valves of `hardware` and their ports (as many as it has).
 pub fn intake(hardware: &EngineHardware) -> (ValveFlow, f64) {
     let layout = hardware.valvetrain;

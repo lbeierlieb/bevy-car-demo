@@ -13,6 +13,7 @@ use crate::chassis::Chassis;
 use crate::items::{Does, Item, Kind};
 use crate::physics::engine::families::{Family, ManifoldDef};
 use crate::physics::engine::hardware::{EngineHardware, Made, Manifold};
+use crate::physics::engine::ports::exhaust_bore;
 #[cfg(any(test, server))]
 use crate::physics::exhaust::Boss;
 use crate::physics::exhaust::{End, ExhaustPart, Inside, Line, Opening, Pipe, Stage, WALL, reduce};
@@ -49,6 +50,8 @@ pub struct Gathered {
     pub end: Vec3,
     /// That turbine's snail's radius (m).
     pub turbine: Option<f32>,
+    /// Which way its ports point.
+    pub out: Vec3,
     /// The other bank's gas comes out there too, so it has no way out of its own.
     pub crosses: bool,
 }
@@ -160,6 +163,7 @@ impl Headers {
             along: us,
             end,
             turbine,
+            out: outward,
             crosses: crossover && !self.cast && side < 0.0,
         }
     }
@@ -205,6 +209,7 @@ impl Headers {
             along: us,
             end,
             turbine,
+            out: placed.axes.z_axis,
             crosses: false,
         }
     }
@@ -215,17 +220,14 @@ pub fn under_turbine(at: Vec3, radius: f32) -> Vec3 {
     at - Vec3::Y * (radius + UNDER_SNAIL)
 }
 
-/// What an engine's gas is gathered in, in its car: its manifold as a part and as it's made, each
-/// bank's side.
+/// What an engine's gas is gathered in, in its car: its manifold as a part and as it's made (none:
+/// its ports are open), each bank's side.
 struct Side<'a> {
-    #[cfg(any(test, server))]
-    item: &'a Item,
-    made: &'a ManifoldDef,
+    manifold: Option<(&'a Item, &'a ManifoldDef)>,
     banks: Vec<Gathered>,
 }
 
-/// The exhaust side of the engine of `car`, whose engine comes to `hardware`. None without an engine or
-/// a manifold.
+/// The exhaust side of the engine of `car`, whose engine comes to `hardware`. None without an engine.
 fn side<'a>(
     catalogue: &'a Catalogue,
     chassis: &'a Chassis,
@@ -238,28 +240,24 @@ fn side<'a>(
         return None;
     };
     let family = &catalogue.families[f];
-    let item = block.find(catalogue, Kind::Manifold)?;
-    let Does::Manifold { manifold, .. } = item.def(catalogue).does else {
-        return None;
-    };
-    let made = family.manifolds.get(manifold)?;
-    let turbos = item.fitted(catalogue, Kind::Turbo).count();
-    let headers = Headers::of(family, &made.manifold, turbos, hardware);
+    let manifold = block.find(catalogue, Kind::Manifold).and_then(|item| {
+        let Does::Manifold { manifold, .. } = item.def(catalogue).does else {
+            return None;
+        };
+        Some((item, family.manifolds.get(manifold)?))
+    });
+    let turbos = manifold.map_or(0, |(item, _)| item.fitted(catalogue, Kind::Turbo).count());
+    let headers = Headers::of(family, &hardware.exhaust.manifold, turbos, hardware);
     let measured = Measured::of(family, hardware);
     let seat = chassis.engine_seat(bay, f, family);
     let placed = frame(&chassis.body, &chassis.wheels(), bay, seat);
     let cylinders = hardware.cylinders.max(1) as usize;
     let banks = headers.gathered(&measured, &placed, cylinders);
-    Some(Side {
-        #[cfg(any(test, server))]
-        item,
-        made,
-        banks,
-    })
+    Some(Side { manifold, banks })
 }
 
-/// Where the engine of `car` lets its gas out: its manifold's flanges, or its turbines'. None without
-/// an engine or a manifold. `hardware`: what its engine comes to.
+/// Where the engine of `car` lets its gas out: its manifold's flanges, or its turbines', or its open
+/// ports. None without an engine. `hardware`: what its engine comes to.
 pub fn outlets(
     catalogue: &Catalogue,
     chassis: &Chassis,
@@ -269,6 +267,18 @@ pub fn outlets(
     let Some(side) = side(catalogue, chassis, car, hardware) else {
         return Vec::new();
     };
+    let Some((_, made)) = side.manifold else {
+        let bore = exhaust_bore(hardware) as f32;
+        let ports = (side.banks.iter()).flat_map(|bank| bank.ports.iter().map(|at| (at, bank.out)));
+        return ports
+            .map(|(at, out)| Opening {
+                at: (*at * 1e3).to_array(),
+                to: out.to_array(),
+                bore,
+                end: End::Port,
+            })
+            .collect();
+    };
     let out = side.banks.iter().filter(|bank| !bank.crosses).map(|bank| {
         let (at, bore, end) = match (bank.turbine, &hardware.turbo) {
             (Some(radius), Some(turbo)) => (
@@ -276,7 +286,7 @@ pub fn outlets(
                 (OUTLET * turbo.turbine.diameter * 1e3).round(),
                 End::VBand,
             ),
-            _ => (bank.end, side.made.outlet, End::Flange),
+            _ => (bank.end, made.outlet, End::Flange),
         };
         Opening {
             at: (at * 1e3).to_array(),
@@ -300,7 +310,10 @@ pub fn collectors<'a>(
     let Some(side) = side(catalogue, chassis, car, hardware) else {
         return Vec::new();
     };
-    let turbos: Vec<&Item> = side.item.fitted(catalogue, Kind::Turbo).collect();
+    let Some((item, made)) = side.manifold else {
+        return Vec::new();
+    };
+    let turbos: Vec<&Item> = item.fitted(catalogue, Kind::Turbo).collect();
     let mut turbos = turbos.into_iter();
     let mut out = Vec::new();
     for bank in side.banks.iter().filter(|bank| !bank.crosses) {
@@ -319,12 +332,12 @@ pub fn collectors<'a>(
                 ));
             }
             _ => out.push((
-                side.item,
+                item,
                 "exhaust collector",
                 Solid::Tube {
                     // (Its last stretch: the tubes to it are beside the head.)
                     path: vec![bank.end.lerp(middle, 0.4), bank.end],
-                    radius: (side.made.outlet / 2.0 + WALL) / 1000.0,
+                    radius: (made.outlet / 2.0 + WALL) / 1000.0,
                 },
             )),
         }
@@ -370,6 +383,13 @@ pub fn line(
 /// slot (of the car's) that's empty or holds the part that doesn't go on, the one of what's before the
 /// gap where none is, and what to say there.
 pub fn gaps(catalogue: &Catalogue, car: &Item, line: &Line) -> Vec<(Option<usize>, String)> {
+    // (Its ports are each a gap of their own: said once, where the front pipe goes.)
+    let manifold = |item: &Item| item.find(catalogue, Kind::Manifold).is_some();
+    if line.gaps.iter().any(|gap| gap.after.is_none()) && !manifold(car) {
+        let slots = &car.def(catalogue).slots;
+        let front = (slots.iter()).position(|slot| slot.kind == Kind::Exhaust(Stage::Front));
+        return vec![(front, OPEN_PORTS.into())];
+    }
     let laid = parts(catalogue, car);
     let slots = &car.def(catalogue).slots;
     let said = line.gaps.iter().map(|gap| {
@@ -405,6 +425,10 @@ pub fn gaps(catalogue: &Catalogue, car: &Item, line: &Line) -> Vec<(Option<usize
     });
     said.collect()
 }
+
+/// What's said of an engine without an exhaust manifold.
+pub const OPEN_PORTS: &str = "No exhaust manifold: the exhaust blows straight out of the engine's \
+    ports into the engine bay, very loud, and the engine draws the hot air back in";
 
 /// Where along an exhaust `mm` is (m).
 pub fn at(mm: [f32; 3]) -> Vec3 {

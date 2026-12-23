@@ -76,7 +76,7 @@ part	5	Intake manifold	k-series.intake-manifold.k24	-	0
 part	6	Throttle body	k-series.throttle-body.k24	-	0
 part	7	Air filter	k-series.air-filter.k24	-	0
 part	6	Injectors	injectors.260-cc-min	-	0
-part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-into-1	-	0
+part	5	Exhaust manifold	k-series.exhaust-manifold.cast-4-into-1-k24	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	6	EGT probe	egt-probe.none	-	0
 part	4	Flywheel	k-series.flywheel.k24	-	0

@@ -233,6 +233,9 @@ pub struct Engine {
     /// What the EGT probe reads (K): the gas leaving the manifold, `EGT_LAG` late. Stepped
     /// only with a probe fitted.
     pub egt: f32,
+    /// How much warmer than usual the engine bay is (K): the exhaust of an engine without a manifold
+    /// blows into it (`manifold::step_bay`), and the filter draws its air there.
+    pub bay: f32,
     /// Air the turbos' diverter valves let out in the last step, all of them together
     /// (kg/s; none without a turbo), for their sound.
     pub diverted: f32,
@@ -300,6 +303,7 @@ impl Default for Engine {
             knock: 0.0,
             exhaust_metal: manifold::WARM_METAL,
             egt: manifold::WARM_METAL,
+            bay: 0.0,
             diverted: 0.0,
             throttle: 0.0,
         }
@@ -347,7 +351,8 @@ impl Engine {
             throttle,
             air,
             intake_temperature: self.charge_temperature,
-            lambda: self.exhaust_lambda,
+            // (Its sensor is on the manifold.)
+            lambda: (!hardware.exhaust.manifold.open()).then_some(self.exhaust_lambda),
             wideband: hardware.wideband,
             knock: self.knock,
             knock_sensor: hardware.knock_sensor,
@@ -415,6 +420,8 @@ impl Engine {
         if hardware.egt_probe {
             self.egt += (gas - self.egt) * (dt / EGT_LAG).min(1.0);
         }
+        let outside = (self.air, self.airspeed);
+        self.bay = manifold::step_bay(hardware, (flow, gas), outside, self.bay, dt);
         self.exhaust_pressure = exhaust_pressure(hardware, flow, gas, self.wastegate);
         if let Some(turbo) = &hardware.turbo {
             self.step_turbo(turbo, hardware, flow, gas, dt);
@@ -567,9 +574,10 @@ impl Engine {
     }
 
     /// The air the filter draws (K): the outside air's, warmed by the engine bay towards
-    /// `AMBIENT_TEMPERATURE` (see `INTAKE_FOLLOWS`); exactly that at the reference.
+    /// `AMBIENT_TEMPERATURE` (see `INTAKE_FOLLOWS`); exactly that at the reference. Hotter with the
+    /// exhaust blowing into the bay.
     pub fn intake_air(&self) -> f32 {
-        AMBIENT_TEMPERATURE + INTAKE_FOLLOWS * (self.air - AMBIENT_TEMPERATURE)
+        AMBIENT_TEMPERATURE + INTAKE_FOLLOWS * (self.air - AMBIENT_TEMPERATURE) + self.bay
     }
 
     /// Torque on the crank at `rpm`. A stopped engine only drags, against the way it's
@@ -819,6 +827,7 @@ crate::snapshot::snapshot!(Engine {
     exhaust_metal,
     egt,
     air,
+    bay,
 } unbounded { exhaust_lambda });
 
 #[cfg(test)]

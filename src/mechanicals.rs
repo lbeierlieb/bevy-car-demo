@@ -246,7 +246,7 @@ pub(crate) fn exhaust_part(b: &mut Builder, stage: Stage, part: &ExhaustPart) {
                         BLACK,
                     );
                 }
-                End::Weld => {}
+                End::Weld | End::Port => {}
             }
         }
     }
@@ -683,8 +683,8 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
         COVER
     };
     let throttle = 0.035 * engine.ratio(|h| h.intake.throttle_diameter);
-    // The exhaust manifold as fitted (the family's own without one), and the turbos on its
-    // mounts.
+    // The exhaust manifold as fitted (without one there's only where its ports are), and the turbos
+    // on its mounts.
     let made = manifold.and_then(|item| match item.def(catalogue).does {
         Does::Manifold { manifold, .. } => family.manifolds.get(manifold),
         _ => None,
@@ -692,6 +692,12 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
     let made = made.map_or(engine.stock.exhaust.manifold, |made| made.manifold);
     let mounted = manifold.map_or(0, |item| item.fitted(catalogue, Kind::Turbo).count());
     let headers = Headers::of(family, &made, mounted, hardware);
+    // How thick its tubes are, or a cast one's stubs.
+    let inside = made.primary_bore as f32 / 1000.0;
+    let (primary, stub) = (
+        inside + 2.0 * crate::physics::exhaust::WALL / 1000.0,
+        inside + 0.02,
+    );
     let banks = headers.gathered(&measured, &placed, cylinders);
     let turbos: Vec<(Vec3, f32)> = (banks.iter())
         .filter_map(|bank| Some((bank.end, bank.turbine?)))
@@ -735,12 +741,14 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
             }
             let ports = &side_of.ports;
             let end = side_of.end;
-            if headers.cast {
+            if manifold.is_none() {
+                // (Bare ports.)
+            } else if headers.cast {
                 // A log along the bank with a stub from each port, out of its rear end down to the
                 // collector or into the turbine.
                 let log = |port: Vec3| port + outward * 0.045;
                 for &port in ports {
-                    b.bar(port, log(port), 0.05, IRON);
+                    b.bar(port, log(port), stub, IRON);
                 }
                 let (first, last) = (log(ports[0]), log(ports[ports.len() - 1]));
                 let rear = first - axes[0] * 0.05;
@@ -759,8 +767,8 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
                 };
                 for &port in ports {
                     let bend = port + outward * 0.09;
-                    b.bar(port, bend, 0.035, HOT);
-                    b.bar(bend, collector, 0.035, HOT);
+                    b.bar(port, bend, primary, HOT);
+                    b.bar(bend, collector, primary, HOT);
                 }
                 if side_of.crosses {
                     // Over the bell housing to the other bank's collector.
@@ -828,7 +836,9 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
             .zip(banks[0].ports.iter().copied())
             .collect();
         let (end, turbo) = (banks[0].end, banks[0].turbine);
-        if headers.paired && cylinders == 4 && turbo.is_none() {
+        if manifold.is_none() {
+            // (Bare ports.)
+        } else if headers.paired && cylinders == 4 && turbo.is_none() {
             // A cast 4-2-1: the ports in pairs (the outer two, the inner two) into two
             // thick runners down to one collector, low, from a flange along the head.
             let flange = deck + 0.2 * head_high;
@@ -843,8 +853,8 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
                 for k in [a, c] {
                     let (u, port) = ports[k];
                     let bend = beside(u * 0.7, deck, 0.055);
-                    b.bar(port, bend, 0.05, IRON);
-                    b.bar(bend, merge, 0.05, IRON);
+                    b.bar(port, bend, stub, IRON);
+                    b.bar(bend, merge, stub, IRON);
                 }
                 b.bar(merge, end, 0.06, IRON);
             }
@@ -853,7 +863,7 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
             // down to the collector, or the turbine on its flange.
             let log = |u: f32| beside(u, deck, 0.05);
             for &(u, port) in &ports {
-                b.bar(port, log(u), 0.05, IRON);
+                b.bar(port, log(u), stub, IRON);
             }
             b.bar(log(-0.42), log(0.42), 0.075, IRON);
             b.bar(
@@ -870,8 +880,8 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
                 for k in [a, c] {
                     let (u, port) = ports[k];
                     let bend = beside(u * 0.8, deck, 0.1);
-                    b.bar(port, bend, 0.035, HOT);
-                    b.bar(bend, merge, 0.035, HOT);
+                    b.bar(port, bend, primary, HOT);
+                    b.bar(bend, merge, primary, HOT);
                 }
                 b.bar(merge, end, 0.045, HOT);
             }
@@ -890,8 +900,8 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
             };
             for &(u, port) in &ports {
                 let bend = beside(u * 0.6, deck, out);
-                b.bar(port, bend, 0.035, HOT);
-                b.bar(bend, collector, 0.035, HOT);
+                b.bar(port, bend, primary, HOT);
+                b.bar(bend, collector, primary, HOT);
             }
             // Long tubes that aren't a four's 4-2-1 (a triple's 3-into-1): their merge, a
             // thicker stub on from where they meet.
@@ -1489,10 +1499,18 @@ mod tests {
                     assert!(p.y > 0.0 && p.y < body.height(), "{}: {p}", made.id);
                     assert!(p.x.abs() < wide, "{}: {p}", made.id);
                 }
-                // Every manifold looks different, and the empty mounts less than full.
+                // Every manifold looks different, and the empty mounts less than full. (One that's
+                // another's but for how wide it is inside looks it.)
                 let count = triangles(&mesh);
-                assert!(!seen.contains(&count), "{}: {count}", made.id);
-                seen.push(count);
+                for (other, as_many, at) in &seen {
+                    let mut twin = made.manifold;
+                    let other: &&crate::physics::engine::families::ManifoldDef = other;
+                    twin.primary_bore = other.manifold.primary_bore;
+                    let wider = twin == other.manifold && made.manifold != twin;
+                    assert!(*as_many != count || wider, "{}: {count}", made.id);
+                    assert!(at != positions, "{} is drawn as {}", made.id, other.id);
+                }
+                seen.push((made, count, positions.clone()));
                 if made.mounts {
                     let empty = with_manifold(&catalogue, &trim.car, &made.id, None);
                     let bare = triangles(&self::mesh(&catalogue, chassis, &empty));

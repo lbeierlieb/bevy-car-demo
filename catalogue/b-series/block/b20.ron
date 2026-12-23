@@ -33,7 +33,7 @@ Block(
             air_filter: "b-series.air-filter.b20",
             injectors: "injectors.170-cc-min",
             // The exhaust side.
-            exhaust_manifold: "b-series.exhaust-manifold.cast-4-into-1",
+            exhaust_manifold: "b-series.exhaust-manifold.cast-4-into-1-b20",
             lambda_sensor: "lambda-sensor.narrowband",
             // On the block.
             flywheel: "b-series.flywheel.b20",
