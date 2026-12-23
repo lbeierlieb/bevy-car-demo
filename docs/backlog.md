@@ -661,8 +661,9 @@ Engines and parts:
   parts ("Fitting at shops").
 - Cooling: every opening but the Merrow's is a guess, as are the cores, the fans and which factory
   turbo car has its intercooler where; the front intercooler doesn't warm the radiator's air, the
-  coolant in a bigger radiator isn't counted in the warm-up, and a side-mount intercooler weighs at the
-  nose; top-mount intercoolers and a scooped bonnet are only the tests' (step 6 of `docs/parts.md`)
+  coolant in a bigger radiator isn't counted in the warm-up, a radiator's stated kW are on the engine
+  model's scale, whose engines give the coolant several times as much heat as real ones, and a
+  side-mount intercooler weighs at the nose; top-mount intercoolers and a scooped bonnet are only the tests' (step 6 of `docs/parts.md`)
   ("Cooling" in `src/catalogue/CLAUDE.md`).
 - ECU logs: oil and fuel pressure sensors as parts; logging on stock ECUs with a plug-in
   logger; CSV export, two logs over each other, sharing logs; a dyno log samples only

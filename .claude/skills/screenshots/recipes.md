@@ -87,6 +87,12 @@ must bake maps for a few seconds later).
   `ArrowDown*3@280;ArrowRight*12@292` then moves its bend up (red where it hits), 370 frames. With a
   swapped engine: a `CATALOGUE` with `src/catalogue/testdata/parts/vireo/engine-mounts/k-series.ron` in
   `vireo/engine-mounts/` and `FITIDS="vireo.engine-mounts.k-series,engine.k20,ecu.k20"`.
+- Cooling: a nose bare, `PARKED=1 TIME=day TRIM=5,0 UNFIT="Bonnet,FrontBumper"
+  CARCAM="-1.3,0.7,3.2,2.0"`, 100 frames (the Harlow 2.3T's radiator and front intercooler). At the car
+  workshop, `TRIM=5,0 PLACE="-1566,-1329,150"`: `Enter@200`, one `ArrowDown` more from 216 than the
+  ignored `rows_of_the_tree` says for the radiator or the fuel tank, `Enter`.
+- The fuel pump's and the injectors' figures at the dyno: `TRIM=5,0 STEP=0.05
+  PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowRight@236;ArrowRight@240;ArrowRight@244"`, 300 frames.
 - A shaft too short, refused in red: `TRIM=9,0`, the same with 75 `ArrowDown`s (the wide front
   subframe), then two more and `Enter`, 25 frames after it.
 - A spring at the car workshop: `TRIM=5,1 PLACE="-1566,-1329,150"`, `Enter@200`, 18 `ArrowDown`s 3

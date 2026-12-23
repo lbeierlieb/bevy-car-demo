@@ -292,7 +292,7 @@ fn labelled(ui: &mut Ui, label: &str, detail: &str, inset: f32, color: Color32) 
     let (rect, response) = row(ui, ROW, Sense::click());
     let painter = ui.painter();
     let y = rect.center().y;
-    painter.text(
+    let label = painter.text(
         pos2(rect.left() + 14.0, y),
         Align2::LEFT_CENTER,
         label,
@@ -300,13 +300,18 @@ fn labelled(ui: &mut Ui, label: &str, detail: &str, inset: f32, color: Color32) 
         text_color(ui),
     );
     if !detail.is_empty() {
-        painter.text(
-            pos2(rect.right() - inset, y),
-            Align2::RIGHT_CENTER,
-            detail,
+        // (Cut short where it would run into the label.)
+        let right = rect.right() - inset;
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            detail.to_string(),
             FontId::proportional(15.0),
             color,
         );
+        let room = (right - label.right() - 12.0).max(0.0);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        let galley = painter.layout_job(job);
+        let at = pos2(right - galley.size().x, y - galley.size().y / 2.0);
+        painter.galley(at, galley, color);
     }
     response
 }

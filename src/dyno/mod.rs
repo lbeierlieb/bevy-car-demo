@@ -862,7 +862,7 @@ fn screen(
             fuel += &format!("  RAIL {:.1} BAR  DUTY {:>3.0} %", feed.rail, duty * 100.0);
         }
         painter.text(
-            egui::pos2(left, rect.top() + 0.632 * h),
+            egui::pos2(left, rect.top() + 0.67 * h),
             Align2::LEFT_TOP,
             fuel,
             font(0.055),
@@ -875,7 +875,7 @@ fn screen(
     }
     // The pull's curve, wheel power by rpm.
     let graph = egui::Rect::from_min_max(
-        egui::pos2(left, rect.top() + 0.70 * h),
+        egui::pos2(left, rect.top() + 0.75 * h),
         egui::pos2(rect.right() - 0.05 * rect.width(), rect.bottom() - 0.06 * h),
     );
     painter.rect_stroke(graph, 0.0, Stroke::new(1.0, dim), egui::StrokeKind::Inside);
