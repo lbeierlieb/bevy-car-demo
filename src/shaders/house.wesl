@@ -25,6 +25,8 @@ const PANTILES: u32 = 6u;
 const PLAIN_TILES: u32 = 7u;
 const SHEET: u32 = 8u;
 const FLAT: u32 = 9u;
+const ASHLAR: u32 = 10u;
+const SIDING: u32 = 11u;
 
 // As `surface::REACH` (m).
 const REACH: f32 = 128.0;
@@ -122,7 +124,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wall_foot = vec2(fwidth(along), wa.x);
     var color = in.color.rgb;
     let skin = u32(round(in.color.a * 255.0));
-    if skin >= PAINTED && skin <= BRICK {
+    if (skin >= PAINTED && skin <= BRICK) || skin == ASHLAR || skin == SIDING {
         let p = vec2(along, a.x);
         let foot = max(wall_foot.x, wall_foot.y);
         var k = 1.0;
@@ -134,6 +136,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 + 0.26 * (hash(vec2(i32(floor(x)), 7)) - 0.5) * shown(f);
         } else if skin == BRICK {
             k = stones(p, wall_foot, vec2(0.25, 0.08), 0.012, 0.35, 0.22);
+        } else if skin == ASHLAR {
+            k = stones(p, wall_foot, vec2(0.62, 0.3), 0.02, 0.4, 0.26);
+        } else if skin == SIDING {
+            // Ribs of sheet metal.
+            k = 1.0 - 0.3 * (lines(along / 0.25, 0.22, wall_foot.x / 0.25) - 0.22);
         } else {
             k = 1.0 + 0.035 * noise(p * 0.8) * shown(0.8 * foot)
                 + 0.05 * noise(p * 28.0) * shown(28.0 * foot);
@@ -143,10 +150,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let e = max(wall_foot.y, 0.004);
         let over = max(a.x, a.y - STRIP);
         let base = 1.0 - smoothstep(-0.5 * e, 0.5 * e, over);
-        if base > 0.0 && skin != BRICK {
+        if base > 0.0 && skin != BRICK && skin != ASHLAR {
             let grey = dot(in.color.rgb, vec3(0.3, 0.55, 0.15));
             var strip = mix(in.color.rgb, vec3(grey), 0.35) * 0.55;
-            if skin == RENDERED {
+            if skin == RENDERED || skin == SIDING {
                 strip = vec3(0.30, 0.29, 0.275);
             }
             if skin == STONE || skin == BOARDS {

@@ -8,7 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use crate::buildings::{BuildingKind, RoofShape};
+use crate::buildings::{BuildingKind, RoofShape, RoofTone};
 use crate::fences::{Fence, FenceKind};
 use crate::physics::collision::Obstacles;
 use crate::physics::surface::Surface;
@@ -902,6 +902,8 @@ pub struct Building {
     pub front: Option<Vec2>,
     /// In a village's old core (near its church): some there are half-timbered.
     pub core: bool,
+    /// Its roof's tone in the aerial photo, if the map has it.
+    pub tone: Option<RoofTone>,
     /// The share of its roof's sun side solar panels cover (0: none; `buildings.rs`).
     pub solar: f32,
     /// Its real shape (in `Terrain::shapes`), if the survey has one: drawn and solid as
@@ -929,6 +931,12 @@ pub struct ShapePart {
     /// moved it).
     pub ground: f32,
     pub faces: Vec<ShapeFace>,
+    /// What this part is (a home's barn or garage under one outline with it), its roof's
+    /// tone, and the way its door or gate faces (unit; none: as the building's `front`,
+    /// or a barn's without a gate).
+    pub kind: BuildingKind,
+    pub tone: Option<RoofTone>,
+    pub way: Option<Vec2>,
 }
 
 /// A planar wall or roof face: its points (x, height over the reference, z) going round

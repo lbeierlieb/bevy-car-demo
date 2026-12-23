@@ -369,6 +369,33 @@ pub mod solar {
     }
 }
 
+/// What the bake tells of a building's looks (its `purpose.rs` and `roofs.rs`): a roof's
+/// tone as the aerial photo shows it, and which way a door or gate faces.
+pub mod looks {
+    /// Not told: the game picks one.
+    pub const NO_TONE: u8 = 0;
+    /// Clay tiles: red, weathered to a dull red, brown.
+    pub const RED: u8 = 1;
+    pub const WEATHERED: u8 = 2;
+    pub const BROWN: u8 = 3;
+    /// Grey concrete tiles or fibre cement; slate and anthracite; bare or light sheet metal.
+    pub const GREY: u8 = 4;
+    pub const DARK: u8 = 5;
+    pub const METAL: u8 = 6;
+    pub const TONES: usize = 7;
+
+    /// The byte of a way (radians from x towards z), in steps of 1/255 turn; 0: none.
+    pub fn byte_of_way(angle: f64) -> u8 {
+        let turn = (angle / std::f64::consts::TAU).rem_euclid(1.0);
+        ((turn * 255.0).round() as u32 % 255) as u8 + 1
+    }
+
+    /// The way a byte says (radians from x towards z), if any.
+    pub fn way_of_byte(byte: u8) -> Option<f64> {
+        (byte > 0).then(|| f64::from(byte - 1) / 255.0 * std::f64::consts::TAU)
+    }
+}
+
 /// Sport pitches, running tracks and cemeteries' paths: patches of ground of their own
 /// (the terrain file's patches, the bake's `sport.rs` and `cemetery.rs`; the game cuts
 /// their ground into the terrain's triangles and paints their markings). What a patch is

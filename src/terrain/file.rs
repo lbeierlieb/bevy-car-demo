@@ -97,8 +97,9 @@ impl Terrain {
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
-        // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground.)
-        if !(40..=47).contains(&version) {
+        // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
+        // of 47 no roofs' tones and no parts' kinds.)
+        if !(40..=48).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -233,6 +234,7 @@ impl Terrain {
                 wall_colour,
                 front,
                 core,
+                tone: None,
                 solar: 0.0,
                 shape: None,
             });
@@ -397,7 +399,7 @@ impl Terrain {
         if version >= 44 {
             widths(&mut r, &mut plants, &mut fences)?;
         }
-        let shapes = if version >= 45 {
+        let mut shapes = if version >= 45 {
             shapes(&mut r, &layout, &mut buildings)?
         } else {
             Vec::new()
@@ -426,6 +428,9 @@ impl Terrain {
                 chunk.village =
                     super::village::checked(r.take(super::village::layer_bytes(chunk_cells))?)?;
             }
+        }
+        if version >= 48 {
+            looks(&mut r, &mut buildings, &mut shapes)?;
         }
         // (What follows is never read, but a file damaged there is damaged.)
         r.finish()?;
@@ -924,6 +929,9 @@ fn shapes(
                     footprint,
                     ground,
                     faces,
+                    kind: buildings[building].kind,
+                    tone: None,
+                    way: None,
                 })
             })
             .collect::<Result<Vec<ShapePart>, String>>()?;
@@ -933,6 +941,37 @@ fn shapes(
         out.push(Shape { building, parts });
     }
     Ok(out)
+}
+
+/// A roof's tone as a file's byte has it.
+pub(super) fn tone(r: &mut Bytes) -> Result<Option<RoofTone>, String> {
+    let byte = r.u8()?;
+    RoofTone::from_byte(byte).ok_or_else(|| format!("no roof is of tone {byte}"))
+}
+
+/// What a shape's part is: its kind, its roof's tone, the way its door or gate faces.
+#[allow(clippy::type_complexity)]
+pub(super) fn part_looks(
+    r: &mut Bytes,
+) -> Result<(BuildingKind, Option<RoofTone>, Option<Vec2>), String> {
+    let byte = r.u8()?;
+    let kind =
+        BuildingKind::from_byte(byte).ok_or_else(|| format!("no building is of kind {byte}"))?;
+    let tone = tone(r)?;
+    let way = super::format::looks::way_of_byte(r.u8()?)
+        .map(|a| Vec2::new(maths::cos(a as f32), maths::sin(a as f32)));
+    Ok((kind, tone, way))
+}
+
+/// Per building its roof's tone; per shape, per part its looks (`part_looks`).
+fn looks(r: &mut Bytes, buildings: &mut [Building], shapes: &mut [Shape]) -> Result<(), String> {
+    for building in buildings {
+        building.tone = tone(r)?;
+    }
+    for part in shapes.iter_mut().flat_map(|s| &mut s.parts) {
+        (part.kind, part.tone, part.way) = part_looks(r)?;
+    }
+    Ok(())
 }
 
 /// Per plant its crown's radius, per fence its thickness (m, f32; 0: its kind's).
@@ -1431,7 +1470,44 @@ pub(super) mod tests {
         for [l, g] in [[-3i8, 5], [127, -128], [0, 0], [1, -1]] {
             out.extend_from_slice(&[l as u8, g as u8]);
         }
+        // No chunk has a layer of the villages' ground; the house's roof is brown, its part
+        // a barn's under a grey one, its gate towards z.
+        out.extend_from_slice(&[0; 4]);
+        out.push(format::looks::BROWN);
+        let way = format::looks::byte_of_way(std::f64::consts::FRAC_PI_2);
+        out.extend_from_slice(&[2, format::looks::GREY, way]);
+        out[4..8].copy_from_slice(&48u32.to_le_bytes());
         out
+    }
+
+    /// The roofs' tones and the parts' kinds and gates read as written, by a player given
+    /// the map in pieces too, and a file of version 47 (none) still reads: the part is
+    /// what its building is.
+    #[test]
+    fn a_buildings_looks_are_read() {
+        let content = tiny_map_with_everything();
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
+        let whole = Terrain::parse_whole(&file).unwrap();
+        let split = whole.split().unwrap();
+        let mut streamed = Terrain::from_layer(&split.layer).unwrap();
+        streamed.add_group(&split.groups[0].1).unwrap();
+        for terrain in [&whole, &streamed] {
+            assert_eq!(terrain.buildings[0].tone, Some(RoofTone::Brown));
+            let part = &terrain.shapes[0].parts[0];
+            assert_eq!(part.kind, BuildingKind::Barn);
+            assert_eq!(part.tone, Some(RoofTone::Grey));
+            assert!(part.way.unwrap().distance(Vec2::Y) < 0.02, "{:?}", part.way);
+        }
+        assert_eq!(
+            whole.shapes[0].parts[0].way,
+            streamed.shapes[0].parts[0].way
+        );
+        let mut old = content;
+        old[4..8].copy_from_slice(&47u32.to_le_bytes());
+        old.truncate(old.len() - 4);
+        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
+        assert_eq!(old.buildings[0].tone, None);
+        assert_eq!(old.shapes[0].parts[0].kind, BuildingKind::House);
     }
 
     /// A building's survey shape reads as written: the building takes it, its part's

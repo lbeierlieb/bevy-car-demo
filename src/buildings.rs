@@ -3,7 +3,10 @@
 //! What a house looks like follows from its tags (`building`, `roof:shape`, colours,
 //! `building:levels`) and, where they say nothing, from rules hashed from its OSM id, so
 //! it looks the same every time and on every machine: roof shape and pitch, colours,
-//! half-timbering in a village's old core, shutters and window boxes.
+//! half-timbering in a village's old core, shutters and window boxes. A barn or a hall has
+//! a gate and few windows or none, a garage its doors, a carport stands open on posts
+//! (solid as its posts and its roof). A roof's colour and what it's covered with follow the
+//! tone the bake measured in the aerial photo (`RoofTone`, `Look::cover`).
 //!
 //! Two levels of detail (`Buildings` in the graphics settings): simple (the walls, the
 //! roof's shape, the kinds' shapes: a church's tower, a barn's height) and detailed
@@ -36,6 +39,8 @@ const GLASS: [f32; 4] = [0.05, 0.06, 0.08, 1.0];
 /// and how many in a hundred are lit at night.
 const WINDOW: Vec2 = Vec2::new(1.0, 1.2);
 const SILL: f32 = 0.9;
+/// The share of barns without a window.
+const BARE_BARNS: f32 = 0.5;
 const WINDOW_SPACING: f32 = 3.2;
 const LIT: u32 = 40;
 /// A door: width and height (m).
@@ -47,7 +52,7 @@ const PROUD: f32 = 0.03;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildingKind {
     House,
-    /// Garages and carports: low, flat, wide doors.
+    /// Garages: low, wide doors.
     Garage,
     /// Barns, stables and farm buildings: tall, boarded, big doors.
     Barn,
@@ -63,6 +68,10 @@ pub enum BuildingKind {
     /// A transformer station's or substation's building (`power=substation`): low, plain,
     /// no windows, steel doors.
     Station,
+    /// Workshops', works' and farms' halls: sheet metal walls, roller doors.
+    Hall,
+    /// A roof on posts: carports, wood stores.
+    Carport,
 }
 
 impl BuildingKind {
@@ -77,6 +86,8 @@ impl BuildingKind {
             Self::Plain,
             Self::TransformerTower,
             Self::Station,
+            Self::Hall,
+            Self::Carport,
         ]
         .get(usize::from(byte))
         .copied()
@@ -111,6 +122,38 @@ impl RoofShape {
         ]
         .get(usize::from(byte))
         .copied()
+    }
+}
+
+/// A roof's tone, as the bake measured it in the aerial photo (`format::looks`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoofTone {
+    /// Clay tiles: red, weathered to a dull red, brown.
+    Red,
+    Weathered,
+    Brown,
+    /// Grey concrete tiles or fibre cement.
+    Grey,
+    /// Slate, anthracite.
+    Dark,
+    /// Bare or light sheet metal.
+    Metal,
+}
+
+impl RoofTone {
+    /// The tone a baked file's byte stands for (0: not told).
+    pub fn from_byte(byte: u8) -> Option<Option<Self>> {
+        use crate::terrain::format::looks;
+        Some(match byte {
+            looks::NO_TONE => None,
+            looks::RED => Some(Self::Red),
+            looks::WEATHERED => Some(Self::Weathered),
+            looks::BROWN => Some(Self::Brown),
+            looks::GREY => Some(Self::Grey),
+            looks::DARK => Some(Self::Dark),
+            looks::METAL => Some(Self::Metal),
+            _ => return None,
+        })
     }
 }
 
@@ -163,25 +206,76 @@ const PLAIN: [[f32; 4]; 4] = [
     [0.82, 0.78, 0.70, 1.0],
     [0.62, 0.63, 0.64, 1.0],
 ];
-/// Boards: barn red, weathered grey, brown.
-const BOARDS: [[f32; 4]; 4] = [
-    [0.42, 0.10, 0.07, 1.0],
-    [0.40, 0.38, 0.35, 1.0],
-    [0.32, 0.20, 0.12, 1.0],
-    [0.45, 0.30, 0.18, 1.0],
+/// Boards: weathered browns and greys.
+const BOARDS: [[f32; 4]; 5] = [
+    [0.20, 0.125, 0.075, 1.0],
+    [0.30, 0.27, 0.235, 1.0],
+    [0.27, 0.17, 0.10, 1.0],
+    [0.14, 0.085, 0.055, 1.0],
+    [0.34, 0.23, 0.14, 1.0],
 ];
-/// Roofs: clay reds, browns, anthracite (the dark green is rarer, below).
-const TILES: [[f32; 4]; 7] = [
-    [0.62, 0.22, 0.16, 1.0],
-    [0.50, 0.17, 0.13, 1.0],
-    [0.55, 0.26, 0.17, 1.0],
-    [0.45, 0.30, 0.22, 1.0],
-    [0.36, 0.22, 0.16, 1.0],
-    [0.22, 0.22, 0.24, 1.0],
-    [0.16, 0.16, 0.18, 1.0],
+/// A barn's old plaster, and its sandstone.
+const BARN_PLASTER: [[f32; 4]; 4] = [
+    [0.62, 0.57, 0.47, 1.0],
+    [0.70, 0.66, 0.58, 1.0],
+    [0.55, 0.51, 0.45, 1.0],
+    [0.64, 0.53, 0.38, 1.0],
 ];
-const GREEN_ROOF: [f32; 4] = [0.14, 0.26, 0.18, 1.0];
-const FLAT_ROOF: [f32; 4] = [0.42, 0.42, 0.44, 1.0];
+const SANDSTONE: [[f32; 4]; 3] = [
+    [0.47, 0.36, 0.24, 1.0],
+    [0.52, 0.42, 0.30, 1.0],
+    [0.43, 0.31, 0.21, 1.0],
+];
+/// Halls' sheet metal: light greys, beige, a dull green, a dull blue.
+const SIDING: [[f32; 4]; 6] = [
+    [0.55, 0.56, 0.56, 1.0],
+    [0.66, 0.66, 0.63, 1.0],
+    [0.40, 0.42, 0.43, 1.0],
+    [0.55, 0.50, 0.40, 1.0],
+    [0.26, 0.32, 0.25, 1.0],
+    [0.27, 0.33, 0.40, 1.0],
+];
+/// A barn's gates; garages' and halls' doors.
+const GATES: [[f32; 4]; 4] = [
+    [0.17, 0.095, 0.05, 1.0],
+    [0.24, 0.14, 0.075, 1.0],
+    [0.13, 0.10, 0.08, 1.0],
+    [0.10, 0.15, 0.09, 1.0],
+];
+const GARAGE_DOORS: [[f32; 4]; 5] = [
+    [0.78, 0.78, 0.76, 1.0],
+    [0.62, 0.62, 0.61, 1.0],
+    [0.28, 0.17, 0.10, 1.0],
+    [0.34, 0.35, 0.36, 1.0],
+    [0.70, 0.66, 0.57, 1.0],
+];
+const ROLLER_DOORS: [[f32; 4]; 3] = [
+    [0.44, 0.46, 0.47, 1.0],
+    [0.30, 0.32, 0.34, 1.0],
+    [0.62, 0.62, 0.60, 1.0],
+];
+/// Carports' posts and boards.
+const TIMBER: [f32; 4] = [0.24, 0.15, 0.09, 1.0];
+/// The roofs' colours by their tone (`RoofTone`), and a flat roof's felt and gravel.
+const ROOFS: [[f32; 4]; 6] = [
+    [0.46, 0.145, 0.065, 1.0],
+    [0.33, 0.145, 0.095, 1.0],
+    [0.175, 0.09, 0.06, 1.0],
+    [0.21, 0.207, 0.2, 1.0],
+    [0.082, 0.084, 0.092, 1.0],
+    [0.42, 0.435, 0.44, 1.0],
+];
+/// What a roof the map tells no tone of has (as often as listed).
+const TONES: [RoofTone; 7] = [
+    RoofTone::Red,
+    RoofTone::Red,
+    RoofTone::Weathered,
+    RoofTone::Weathered,
+    RoofTone::Brown,
+    RoofTone::Grey,
+    RoofTone::Dark,
+];
+const FLAT_ROOF: [f32; 4] = [0.33, 0.33, 0.335, 1.0];
 /// A spire's slate and an onion dome's copper.
 const SLATE: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const COPPER: [f32; 4] = [0.25, 0.48, 0.40, 1.0];
@@ -290,7 +384,7 @@ impl Buildings {
                 }
                 continue;
             }
-            let near = |p| self.neighbours.built(terrain, p);
+            let near = |p| self.neighbours.height(terrain, p);
             if let Some(house) = House::of(terrain, building, &near) {
                 house.glass(out.glass, out.lit);
                 house.shell(out.simple);
@@ -389,6 +483,8 @@ impl Shell {
             BuildingKind::Church => 3.0 + roll(building, 1),
             BuildingKind::TransformerTower => 2.9 + 0.6 * roll(building, 1),
             BuildingKind::Station => 0.95,
+            BuildingKind::Hall => 1.6 + 0.4 * roll(building, 1),
+            BuildingKind::Carport => 0.85,
             BuildingKind::Plain if area > 400.0 => 3.0,
             BuildingKind::Plain => 2.0,
             // Town blocks (pieces of split outlines) have three.
@@ -407,7 +503,8 @@ impl Shell {
             _ if building.flat => RoofShape::Flat,
             Some(shape) => shape,
             None => match kind {
-                BuildingKind::Garage => RoofShape::Flat,
+                BuildingKind::Garage | BuildingKind::Carport => RoofShape::Flat,
+                BuildingKind::Hall => RoofShape::Gabled,
                 BuildingKind::TransformerTower if r < 0.6 => RoofShape::Pyramidal,
                 BuildingKind::TransformerTower => RoofShape::Hipped,
                 BuildingKind::Station if r < 0.6 => RoofShape::Flat,
@@ -429,6 +526,7 @@ impl Shell {
         let degrees = match kind {
             BuildingKind::Church => 52.0 + 4.0 * roll(building, 4),
             BuildingKind::Barn => 40.0 + 10.0 * roll(building, 4),
+            BuildingKind::Hall => 12.0 + 6.0 * roll(building, 4),
             BuildingKind::Shed | BuildingKind::Plain | BuildingKind::Station => {
                 25.0 + 10.0 * roll(building, 4)
             }
@@ -461,72 +559,143 @@ impl Shell {
     }
 }
 
-/// A building's wall and roof colours (tagged, else from palettes by its kind) and
-/// whether it is half-timbered (some houses in an old core).
-fn looks(building: &Building) -> ([f32; 4], [f32; 4], bool) {
-    let kind = building.kind;
-    let timbered = kind == BuildingKind::House && building.core && roll(building, 5) < 0.15;
-    let wall = match (building.wall_colour, kind) {
-        (Some(c), _) => c,
-        (None, BuildingKind::Barn | BuildingKind::Shed) => pick(&BOARDS, roll(building, 6)),
-        (None, BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station) => {
-            pick(&PLAIN, roll(building, 6))
-        }
-        (None, BuildingKind::TransformerTower) if roll(building, 9) < 0.6 => {
-            pick(&BRICK, roll(building, 6))
-        }
-        (None, BuildingKind::TransformerTower) => pick(&RENDER[..3], roll(building, 6)),
-        (None, BuildingKind::Church) => pick(&RENDER[..3], roll(building, 6)),
-        // A light infill between the beams.
-        (None, _) if timbered => pick(&RENDER[..3], roll(building, 6)),
-        (None, _) => pick(&RENDER, roll(building, 6)),
-    };
-    let roof = match building.roof_colour {
-        Some(c) => c,
-        None if roll(building, 7) < 0.04 => GREEN_ROOF,
-        None => pick(&TILES, roll(building, 8)),
-    };
-    (wall, roof, timbered)
+/// What a building (or one part of it: a home's barn or garage under one outline) looks
+/// like: what it is, its walls' colour and make, its roof's tone and colour, whether it's
+/// half-timbered (some houses in an old core).
+struct Look {
+    kind: BuildingKind,
+    wall: [f32; 4],
+    skin: Skin,
+    tone: RoofTone,
+    roof: [f32; 4],
+    /// A flat roof's colour.
+    flat: [f32; 4],
+    timbered: bool,
+    /// Its roof's small flat tiles (an old core's, a church's).
+    old: bool,
+    /// Its gate's or garage door's colour.
+    gate: [f32; 4],
 }
 
-/// What a building's walls are made of (`looks` gives their colour).
-fn wall_skin(building: &Building) -> Skin {
-    let r = roll(building, 23);
-    match building.kind {
-        BuildingKind::Barn | BuildingKind::Shed if building.wall_colour.is_none() => Skin::Boards,
-        BuildingKind::TransformerTower
-            if building.wall_colour.is_none() && roll(building, 9) < 0.6 =>
-        {
-            Skin::Brick
+impl Look {
+    /// The look of `building`'s part `part` (0: the building itself), a `kind` with a roof
+    /// of `tone`: tagged colours, else picked by its kind and the building's id.
+    fn of(building: &Building, kind: BuildingKind, tone: Option<RoofTone>, part: usize) -> Self {
+        // (Parts of the building's own kind look alike: one house in one colour.)
+        let own = kind == building.kind;
+        let salts = if own { 0 } else { 64 * part as u32 };
+        let r = |salt: u32| roll(building, salt + salts);
+        let timbered = kind == BuildingKind::House && building.core && roll(building, 5) < 0.15;
+        let tagged = building.wall_colour.filter(|_| own);
+        let brick = kind == BuildingKind::TransformerTower && roll(building, 9) < 0.6;
+        let (wall, skin) = match kind {
+            BuildingKind::Barn => match r(23) {
+                // Plastered or sandstone barns are an old core's; boarded ones everywhere.
+                x if x < if building.core { 0.35 } else { 0.55 } => {
+                    (pick(&BOARDS, r(6)), Skin::Boards)
+                }
+                x if x < 0.8 => (pick(&BARN_PLASTER, r(6)), Skin::Stone),
+                _ => (pick(&SANDSTONE, r(6)), Skin::Ashlar),
+            },
+            BuildingKind::Shed | BuildingKind::Carport => (pick(&BOARDS, r(6)), Skin::Boards),
+            BuildingKind::Hall if r(23) < 0.25 => (pick(&BOARDS, r(6)), Skin::Boards),
+            BuildingKind::Hall => (pick(&SIDING, r(6)), Skin::Siding),
+            BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station => {
+                (pick(&PLAIN, r(6)), Skin::Rendered)
+            }
+            BuildingKind::TransformerTower if brick => (pick(&BRICK, r(6)), Skin::Brick),
+            BuildingKind::TransformerTower => (pick(&RENDER[..3], r(6)), Skin::Rendered),
+            BuildingKind::Church => (pick(&RENDER[..3], r(6)), Skin::Stone),
+            BuildingKind::House => {
+                let skin = match (building.core, r(23)) {
+                    (true, ..0.6) | (false, 0.85..) => Skin::Stone,
+                    (true, ..0.8) | (false, ..0.45) => Skin::Painted,
+                    _ => Skin::Rendered,
+                };
+                // (A light infill between the beams.)
+                let palette = if timbered { &RENDER[..3] } else { &RENDER[..] };
+                (pick(palette, r(6)), skin)
+            }
+        };
+        let (wall, skin) = match (tagged, skin) {
+            (Some(c), Skin::Boards | Skin::Brick | Skin::Ashlar) => (c, Skin::Rendered),
+            (Some(c), skin) => (c, skin),
+            (None, skin) => (wall, skin),
+        };
+        let tone = tone.unwrap_or_else(|| match kind {
+            BuildingKind::Hall | BuildingKind::Carport => RoofTone::Metal,
+            _ => pick(&TONES, r(8)),
+        });
+        // No two roofs quite alike.
+        let own_shade = 0.86 + 0.28 * r(7);
+        let browner = 0.3 * r(27);
+        let of_tone = |t: RoofTone| {
+            let (own, brown) = (ROOFS[t as usize], ROOFS[RoofTone::Brown as usize]);
+            let clay = matches!(t, RoofTone::Red | RoofTone::Weathered);
+            let by = if clay { browner } else { 0.0 };
+            shade(
+                std::array::from_fn(|k| own[k] + (brown[k] - own[k]) * by),
+                own_shade,
+            )
+        };
+        let flat = match tone {
+            RoofTone::Dark => shade(FLAT_ROOF, 0.45 * own_shade),
+            RoofTone::Grey => shade(FLAT_ROOF, own_shade),
+            // (Clay on a flat roof: a box the map has no slopes for.)
+            _ => of_tone(tone),
+        };
+        let tagged = building.roof_colour.filter(|_| own);
+        Self {
+            kind,
+            wall,
+            skin,
+            tone,
+            roof: tagged.unwrap_or_else(|| of_tone(tone)),
+            flat: tagged.unwrap_or(flat),
+            timbered,
+            old: match kind {
+                BuildingKind::Church => true,
+                BuildingKind::House | BuildingKind::Barn | BuildingKind::Shed => {
+                    r(24) < if building.core { 0.7 } else { 0.15 }
+                }
+                _ => false,
+            },
+            gate: match kind {
+                BuildingKind::Garage => pick(&GARAGE_DOORS, r(17)),
+                BuildingKind::Hall => pick(&ROLLER_DOORS, r(17)),
+                _ => pick(&GATES, r(17)),
+            },
         }
-        BuildingKind::Church => Skin::Stone,
-        BuildingKind::House => match (building.core, r) {
-            (true, ..0.6) | (false, 0.85..) => Skin::Stone,
-            (true, ..0.8) | (false, ..0.45) => Skin::Painted,
-            _ => Skin::Rendered,
-        },
-        _ => Skin::Rendered,
     }
-}
 
-/// What a building's roof face with this normal's `y` is covered with: too flat for tiles
-/// (sheds' and halls' under some 25°, any under 20°) sheet metal; an old core's houses and
-/// churches mostly small flat tiles.
-fn roof_skin(building: &Building, y: f32) -> Skin {
-    let least = match building.kind {
-        BuildingKind::House | BuildingKind::Church => 0.94,
-        _ => 0.9,
-    };
-    let old = match building.kind {
-        BuildingKind::Church => true,
-        BuildingKind::Garage | BuildingKind::Plain | BuildingKind::Station => false,
-        _ => roll(building, 24) < if building.core { 0.7 } else { 0.15 },
-    };
-    match y {
-        0.97.. => Skin::Flat,
-        y if y > least => Skin::Sheet,
-        _ if old => Skin::PlainTiles,
-        _ => Skin::Pantiles,
+    /// What a roof face with this normal's `y` is covered with, and its colour: under some
+    /// 14° a flat roof (sheet metal where it looks so); clay tiles down to there, the other
+    /// tones only from 20° (barns, halls and sheds with a grey roof have fibre cement, drawn
+    /// as sheets, at any slope).
+    fn cover(&self, y: f32) -> ([f32; 4], Skin) {
+        let clay = matches!(
+            self.tone,
+            RoofTone::Red | RoofTone::Weathered | RoofTone::Brown
+        );
+        let home = matches!(
+            self.kind,
+            BuildingKind::House | BuildingKind::Church | BuildingKind::Plain
+        );
+        let skin = match (y, self.tone) {
+            (0.97.., RoofTone::Metal) => Skin::Sheet,
+            (0.97.., _) => return (self.flat, Skin::Flat),
+            (_, RoofTone::Metal) => Skin::Sheet,
+            (_, RoofTone::Grey) if !home => Skin::Sheet,
+            (y, _) if y > 0.94 && !clay => Skin::Sheet,
+            _ if self.old => Skin::PlainTiles,
+            _ => Skin::Pantiles,
+        };
+        (self.roof, skin)
+    }
+
+    /// Whether it has gutters, a chimney and dormers.
+    fn lived_in(&self) -> bool {
+        matches!(self.kind, BuildingKind::House | BuildingKind::Plain)
     }
 }
 
@@ -534,10 +703,7 @@ fn roof_skin(building: &Building, y: f32) -> Skin {
 struct House<'a> {
     building: &'a Building,
     shell: Shell,
-    wall: [f32; 4],
-    roof: [f32; 4],
-    /// Half-timbered (dark beams over a light infill, in the detailed level).
-    timbered: bool,
+    look: Look,
     /// The side (0 to 3, `Footprint::corners` k to k + 1) facing the road, if any.
     front: Option<usize>,
     /// The windows: per wall side, their centres along the side (m from its start) and
@@ -564,10 +730,15 @@ struct Window {
 }
 
 impl<'a> House<'a> {
-    /// The house on a building's outline; `near` says where other buildings stand.
-    fn of(terrain: &Terrain, building: &'a Building, near: &dyn Fn(Vec2) -> bool) -> Option<Self> {
+    /// The house on a building's outline; `near` says where other buildings stand and how
+    /// high their roofs are there.
+    fn of(
+        terrain: &Terrain,
+        building: &'a Building,
+        near: &dyn Fn(Vec2) -> Option<f32>,
+    ) -> Option<Self> {
         let shell = Shell::of(terrain, building)?;
-        let (wall, roof, timbered) = looks(building);
+        let look = Look::of(building, building.kind, building.tone, 0);
         let corners = shell.footprint.corners();
         let front = building.front.map(|dir| {
             (0..4)
@@ -584,9 +755,7 @@ impl<'a> House<'a> {
         let mut house = Self {
             building,
             shell,
-            wall,
-            roof,
-            timbered,
+            look,
             front,
             windows: Vec::new(),
             door_ground: 0.0,
@@ -598,7 +767,7 @@ impl<'a> House<'a> {
         house.close = std::array::from_fn(|k| {
             let (c0, along, out) = house.side(k);
             let length = corners[k].distance(corners[(k + 1) % 4]);
-            near(c0 + along * length / 2.0 + out * 0.45)
+            near(c0 + along * length / 2.0 + out * 0.45).is_some()
         });
         let (faces, gables) = house.roof();
         house.gables = gables;
@@ -607,7 +776,7 @@ impl<'a> House<'a> {
             let d = p - f.center;
             let own =
                 d.dot(f.axis).abs() < f.length / 2.0 && d.dot(f.axis.perp()).abs() < f.width / 2.0;
-            own || near(p)
+            if own { Some(f32::INFINITY) } else { near(p) }
         };
         house.faces = (faces.iter())
             .map(|points| {
@@ -637,8 +806,8 @@ impl<'a> House<'a> {
         self.shell.top - 0.3 - self.shell.storeys * STOREY
     }
 
-    /// Windows in rows per storey along every wall long enough (barns and garages few or
-    /// none), leaving room for the door; attic windows in the gables.
+    /// Windows in rows per storey along every wall long enough (barns few or none, garages,
+    /// sheds and halls none), leaving room for the door; attic windows in the gables.
     fn place_windows(&mut self) {
         let kind = self.shell.kind;
         if self.shell.footprint.area() < SHED_AREA
@@ -648,7 +817,10 @@ impl<'a> House<'a> {
                     | BuildingKind::Shed
                     | BuildingKind::TransformerTower
                     | BuildingKind::Station
+                    | BuildingKind::Hall
+                    | BuildingKind::Carport
             )
+            || (kind == BuildingKind::Barn && roll(self.building, 26) < BARE_BARNS)
         {
             return;
         }
@@ -711,7 +883,7 @@ impl<'a> House<'a> {
             let (c0, along, out) = self.side(w.side);
             let c = c0 + along * w.along + out * PROUD;
             let half = along * w.size.x / 2.0;
-            let target = if (w.seed >> 7) % 100 < LIT {
+            let target = if (w.seed >> 7) % 100 < LIT && self.shell.kind != BuildingKind::Barn {
                 &mut *lit
             } else {
                 &mut *glass
@@ -757,7 +929,20 @@ impl<'a> House<'a> {
         let shell = &self.shell;
         let corners = self.corners();
         let (bottom, top) = (shell.bottom, shell.top);
-        for k in 0..4 {
+        let open = shell.kind == BuildingKind::Carport;
+        if open {
+            let ring: Vec<Vec2> = corners.to_vec();
+            let posts = posts(&[ring], |_, p| !self.close_at(p));
+            carport(
+                mesh,
+                &posts.iter().map(|&p| (p, bottom, top)).collect::<Vec<_>>(),
+                self.faces.iter().map(|(f, _)| {
+                    let fan = (1..f.points.len() - 1).map(|i| [0, i, i + 1]).collect();
+                    (f.points.as_slice(), fan)
+                }),
+            );
+        }
+        for k in (0..4).filter(|_| !open) {
             let (c0, c1) = (corners[k], corners[(k + 1) % 4]);
             let q = [at(c0, bottom), at(c1, bottom), at(c1, top), at(c0, top)];
             self.wall_face(mesh, k, &q);
@@ -766,12 +951,7 @@ impl<'a> House<'a> {
             self.wall_face(mesh, *k, points);
         }
         for (face, normal) in &self.faces {
-            let skin = roof_skin(self.building, normal.y);
-            let color = if self.shell.roof == RoofShape::Flat {
-                FLAT_ROOF
-            } else {
-                self.roof
-            };
+            let (color, skin) = self.look.cover(normal.y);
             for i in 1..face.points.len() - 1 {
                 let tri = [0, i, i + 1];
                 mesh.surface(
@@ -786,6 +966,32 @@ impl<'a> House<'a> {
         if shell.kind == BuildingKind::Church {
             self.tower(mesh, false);
         }
+        for (c, along, out, size) in self.gates() {
+            leaf(mesh, c, along, out, self.door_ground, size, self.look.gate);
+        }
+    }
+
+    /// Whether a point of the outline is on a side another building stands against.
+    fn close_at(&self, p: Vec2) -> bool {
+        (0..4).any(|k| {
+            let (c0, _, out) = self.side(k);
+            self.close[k] && (p - c0).dot(out).abs() < 0.3
+        })
+    }
+
+    /// A barn's gate, a garage's or a hall's doors on the side facing the road: each one's
+    /// middle, the way along the wall and out of it, its size.
+    fn gates(&self) -> Vec<(Vec2, Vec2, Vec2, Vec2)> {
+        let Some(k) = self.front.filter(|&k| !self.close[k]) else {
+            return Vec::new();
+        };
+        let (c0, along, out) = self.side(k);
+        let corners = self.corners();
+        let length = corners[k].distance(corners[(k + 1) % 4]);
+        let room = self.shell.top - 0.35 - self.door_ground;
+        (gates(self.shell.kind, length, room).into_iter())
+            .map(|(a, size)| (c0 + along * a, along, out, size))
+            .collect()
     }
 
     /// A wall's face on side `k` (convex, its points round).
@@ -800,13 +1006,13 @@ impl<'a> House<'a> {
                 place_wall(p.y, floor, ground, self.under(k, p))
             })
             .collect();
-        let skin = wall_skin(self.building);
+        let skin = self.look.skin;
         for i in 1..points.len() - 1 {
             let tri = [0, i, i + 1];
             mesh.surface(
                 tri.map(|i| points[i]),
                 tri.map(|i| places[i]),
-                self.wall,
+                self.look.wall,
                 skin,
                 out.extend(0.0).xzy(),
             );
@@ -930,7 +1136,7 @@ impl<'a> House<'a> {
             )
         };
         let middle = at(c, (shell.bottom + top) / 2.0);
-        let tower_wall = shade(self.wall, 0.97);
+        let tower_wall = shade(self.look.wall, 0.97);
         for k in 0..4 {
             let q = [
                 corner(k, shell.bottom),
@@ -1246,6 +1452,7 @@ impl<'a> House<'a> {
                 } else {
                     FRAME
                 },
+                true,
             );
             if kind != BuildingKind::Barn {
                 slab(
@@ -1292,23 +1499,31 @@ impl<'a> House<'a> {
                 );
             }
         }
+        for (c, along, out, size) in self.gates() {
+            gate_lines(
+                mesh,
+                kind,
+                c,
+                along,
+                out,
+                self.door_ground,
+                size,
+                self.look.gate,
+            );
+        }
         // The door, on the side facing the road (else the first long side).
         let corners = self.corners();
         let power = matches!(kind, BuildingKind::TransformerTower | BuildingKind::Station);
-        if !matches!(kind, BuildingKind::Shed) && (self.shell.footprint.area() >= 12.0 || power) {
+        let lived = matches!(
+            kind,
+            BuildingKind::House | BuildingKind::Plain | BuildingKind::Church
+        );
+        if power || (lived && self.shell.footprint.area() >= 12.0) {
             let k = self.front.unwrap_or(0);
             let (c0, along, out) = self.side(k);
             let length = corners[k].distance(corners[(k + 1) % 4]);
             let c = c0 + along * length / 2.0;
             let (size, color) = match kind {
-                BuildingKind::Garage => (
-                    Vec2::new((length - 1.0).clamp(2.4, 5.0), 2.1),
-                    shade(PLAIN[1], 0.9),
-                ),
-                BuildingKind::Barn => (
-                    Vec2::new((length * 0.35).clamp(3.0, 4.5), 3.8),
-                    shade(self.wall, 0.7),
-                ),
                 BuildingKind::Church => (Vec2::new(1.8, 3.2), DOORS[0]),
                 BuildingKind::TransformerTower => (Vec2::new(1.0, 2.0), STEEL_DOOR),
                 BuildingKind::Station => {
@@ -1317,19 +1532,7 @@ impl<'a> House<'a> {
                 _ => (DOOR, pick(&DOORS, roll(b, 17))),
             };
             let sill = self.door_ground;
-            let h = along * size.x / 2.0;
-            let p = c + out * PROUD;
-            quad(
-                mesh,
-                [
-                    at(p - h, sill),
-                    at(p + h, sill),
-                    at(p + h, sill + size.y),
-                    at(p - h, sill + size.y),
-                ],
-                color,
-                out.extend(0.0).xzy(),
-            );
+            leaf(mesh, c, along, out, sill, size, color);
             frame(
                 mesh,
                 c,
@@ -1342,6 +1545,7 @@ impl<'a> House<'a> {
                 } else {
                     BEAM
                 },
+                true,
             );
             if kind == BuildingKind::House {
                 // A step before it.
@@ -1358,7 +1562,7 @@ impl<'a> House<'a> {
                 );
             }
         }
-        if self.timbered {
+        if self.look.timbered {
             self.beams(mesh);
         }
         if kind == BuildingKind::Church {
@@ -1378,7 +1582,7 @@ impl<'a> House<'a> {
     /// chimney and dormers.
     fn pitched_house(&self) -> bool {
         let pitched = !matches!(self.shell.roof, RoofShape::Flat | RoofShape::Skillion);
-        pitched && matches!(self.shell.kind, BuildingKind::House | BuildingKind::Plain)
+        pitched && self.look.lived_in()
     }
 
     /// The chimney and dormers, the details whose shadows show (on the roof): with the
@@ -1496,7 +1700,7 @@ impl<'a> House<'a> {
                     c(w / 2.0, p_front, y1),
                     c(-w / 2.0, p_front, y1),
                 ],
-                self.wall,
+                self.look.wall,
                 n3,
             );
             let glass = [
@@ -1513,7 +1717,7 @@ impl<'a> House<'a> {
                         c(e * w / 2.0, p_front, y1),
                         c(e * w / 2.0, p_back, y1 + 0.5),
                     ],
-                    self.wall,
+                    self.look.wall,
                     (f.axis * e).extend(0.0).xzy(),
                 );
             }
@@ -1526,14 +1730,15 @@ impl<'a> House<'a> {
                     c(e * (w / 2.0 + 0.1), p_back, y1 - 0.05),
                 ];
                 let (run, up) = (q[0].distance(q[3]), q[0].distance(q[1]));
+                let (roof, skin) = self.look.cover(0.8);
                 let places = [(0.0, 0.0), (0.0, up), (run, up), (run, 0.0)]
                     .map(|(a, t)| Vec4::new(a, t, up - t, 0.0));
                 for tri in [[0, 1, 2], [0, 2, 3]] {
                     mesh.surface(
                         tri.map(|i| q[i]),
                         tri.map(|i| places[i]),
-                        self.roof,
-                        roof_skin(b, 0.8),
+                        roof,
+                        skin,
                         Vec3::Y + (f.axis * e).extend(0.0).xzy(),
                     );
                 }
@@ -1544,7 +1749,7 @@ impl<'a> House<'a> {
                     c(w / 2.0, p_front, y1),
                     c(0.0, p_front, ridge_y),
                 ],
-                self.wall,
+                self.look.wall,
                 n3,
             );
         }
@@ -1682,7 +1887,9 @@ fn gutters(mesh: &mut FlatMesh, face: &Eaves) {
     }
 }
 
-/// A frame round an opening on a wall (in the frame's colour): four bars 8 cm wide.
+/// A frame round an opening on a wall (in the frame's colour): four bars 8 cm wide, and
+/// one down its middle if `cross`.
+#[allow(clippy::too_many_arguments)]
 fn frame(
     mesh: &mut FlatMesh,
     c: Vec2,
@@ -1691,6 +1898,7 @@ fn frame(
     sill: f32,
     size: Vec2,
     color: [f32; 4],
+    cross: bool,
 ) {
     let n = out.extend(0.0).xzy();
     let p = c + out * (PROUD + 0.01);
@@ -1712,8 +1920,163 @@ fn frame(
     rect(mesh, -h - b, -h, sill, sill + size.y);
     rect(mesh, h, h + b, sill, sill + size.y);
     rect(mesh, -h - b, h + b, sill - b, sill);
-    // A cross bar.
-    rect(mesh, -b / 4.0, b / 4.0, sill, sill + size.y);
+    if cross {
+        rect(mesh, -b / 4.0, b / 4.0, sill, sill + size.y);
+    }
+}
+
+/// The doors in a wall `length` long with `room` over the ground (m): a barn's one gate,
+/// garage doors side by side, a hall's roller doors: where along it each is, its size.
+fn gates(kind: BuildingKind, length: f32, room: f32) -> Vec<(f32, Vec2)> {
+    // (The most of them, how far apart, their widths' least and most, their height.)
+    let (most, apart, least, widest, height) = match kind {
+        BuildingKind::Barn => (1, 9.0, 2.2, 3.8, 3.6),
+        BuildingKind::Garage => (4, 2.9, 2.0, 2.5, 2.1),
+        BuildingKind::Hall => (3, 6.5, 2.6, 4.0, 3.8),
+        _ => return Vec::new(),
+    };
+    let height = f32::min(height, room);
+    let count = (length / apart).floor().clamp(1.0, most as f32);
+    let width = (length / count - 0.5).min(widest);
+    if width < least || height < 1.8 {
+        return Vec::new();
+    }
+    let step = f32::min(length / count, widest + 1.2);
+    (0..count as usize)
+        .map(|k| {
+            let along = length / 2.0 + (k as f32 - (count - 1.0) / 2.0) * step;
+            (along, Vec2::new(width, height))
+        })
+        .collect()
+}
+
+/// A door's or gate's leaf on a wall, its foot's middle at `c`, `sill` (y).
+fn leaf(
+    mesh: &mut FlatMesh,
+    c: Vec2,
+    along: Vec2,
+    out: Vec2,
+    sill: f32,
+    size: Vec2,
+    color: [f32; 4],
+) {
+    let h = along * size.x / 2.0;
+    let p = c + out * PROUD;
+    quad(
+        mesh,
+        [
+            at(p - h, sill),
+            at(p + h, sill),
+            at(p + h, sill + size.y),
+            at(p - h, sill + size.y),
+        ],
+        color,
+        out.extend(0.0).xzy(),
+    );
+}
+
+/// What the detailed level adds to a gate: its frame; a barn's two leaves with a brace
+/// each, a garage's or roller door's lines across.
+#[allow(clippy::too_many_arguments)]
+fn gate_lines(
+    mesh: &mut FlatMesh,
+    kind: BuildingKind,
+    c: Vec2,
+    along: Vec2,
+    out: Vec2,
+    sill: f32,
+    size: Vec2,
+    color: [f32; 4],
+) {
+    let barn = kind == BuildingKind::Barn;
+    let rim = if barn { BEAM } else { shade(color, 0.6) };
+    frame(mesh, c, along, out, sill, size, rim, barn);
+    let n = out.extend(0.0).xzy();
+    let p = c + out * (PROUD + 0.008);
+    let mut bar = |a: Vec2, b: Vec2, t: f32| {
+        let (a, b) = (
+            at(p + along * a.x, sill + a.y),
+            at(p + along * b.x, sill + b.y),
+        );
+        let across = n.cross((b - a).normalize_or_zero()) * t / 2.0;
+        quad(
+            mesh,
+            [a - across, b - across, b + across, a + across],
+            shade(color, 0.62),
+            n,
+        );
+    };
+    let half = size.x / 2.0;
+    if barn {
+        for s in [-1.0, 1.0] {
+            bar(
+                Vec2::new(s * (half - 0.1), 0.25),
+                Vec2::new(s * 0.1, size.y - 0.25),
+                0.14,
+            );
+        }
+        return;
+    }
+    let lines = if kind == BuildingKind::Hall { 5 } else { 3 };
+    for k in 1..=lines {
+        let y = size.y * k as f32 / (lines + 1) as f32;
+        bar(Vec2::new(-half, y), Vec2::new(half, y), 0.035);
+    }
+}
+
+/// Where a carport's posts stand: at its corners (a little in) and every few metres
+/// between, where `free` says so (the ring, the point on it).
+fn posts(rings: &[Vec<Vec2>], free: impl Fn(usize, Vec2) -> bool) -> Vec<Vec2> {
+    const APART: f32 = 4.5;
+    let mut out: Vec<Vec2> = Vec::new();
+    for (r, ring) in rings.iter().enumerate() {
+        let middle = ring.iter().copied().sum::<Vec2>() / ring.len() as f32;
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let n = (a.distance(b) / APART).round().max(1.0) as usize;
+            for k in 0..n {
+                let p = a.lerp(b, k as f32 / n as f32);
+                let q = p + (middle - p).clamp_length_max(0.2);
+                if free(r, p) && out.iter().all(|o| o.distance(q) > 1.2) {
+                    out.push(q);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Half a carport's post's side, and how thick its roof is (m).
+const POST: f32 = 0.07;
+const ROOF_BOARD: f32 = 0.2;
+
+/// A carport under its roof `faces`: its `posts` (each its place, foot and head), the
+/// boards round each face and its underside (its points and triangles).
+fn carport<'p>(
+    mesh: &mut FlatMesh,
+    posts: &[(Vec2, f32, f32)],
+    faces: impl Iterator<Item = (&'p [Vec3], Vec<[usize; 3]>)>,
+) {
+    for &(p, foot, head) in posts {
+        cuboid(mesh, p, Vec2::X, Vec2::splat(POST), foot, head, TIMBER);
+    }
+    let down = Vec3::Y * -ROOF_BOARD;
+    for (face, triangles) in faces {
+        let n = face.len();
+        let middle = face.iter().copied().sum::<Vec3>() / n as f32;
+        for i in 0..n {
+            let (a, b) = (face[i], face[(i + 1) % n]);
+            quad(
+                mesh,
+                [a, b, b + down, a + down],
+                TIMBER,
+                ((a + b) / 2.0 - middle).with_y(0.0),
+            );
+        }
+        for t in triangles {
+            mesh.facing(t.map(|i| face[i] + down), shade(TIMBER, 1.3), Vec3::NEG_Y);
+        }
+    }
 }
 
 /// A box against a wall: `half` along it, `depth` out from it, `height` up from `y`.
@@ -1791,6 +2154,7 @@ mod tests {
             wall_colour: None,
             front: Some(Vec2::Y),
             core: true,
+            tone: None,
             solar: 0.0,
             shape: None,
         }
@@ -1819,7 +2183,7 @@ mod tests {
                 _ => (BuildingKind::House, rect(9.0 + 6.0 * r, 8.0 + 3.0 * r)),
             };
             let b = building(kind, &outline, id);
-            let house = House::of(&terrain, &b, &|_| false).unwrap();
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
             let (mut glass, mut lit, mut s, mut d) = Default::default();
             house.glass(&mut glass, &mut lit);
             house.shell(&mut s);
@@ -1923,7 +2287,7 @@ mod tests {
             for (length, width) in [(14.0, 9.0), (9.0, 14.0)] {
                 let mut b = building(BuildingKind::House, &rect(length, width), 7);
                 (b.roof, b.solar) = (Some(shape), 0.5);
-                let house = House::of(&terrain, &b, &|_| false).unwrap();
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
                 let south = Vec2::Y;
                 let (mut panels, mut lines) = Default::default();
                 house.solar(south, &mut panels, Some(&mut lines));
@@ -2038,7 +2402,7 @@ mod tests {
         let terrain = Terrain::flat();
         let mesh = |id| {
             let b = building(BuildingKind::House, &rect(12.0, 9.0), id);
-            let house = House::of(&terrain, &b, &|_| false).unwrap();
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
             let mut m = HouseMesh::default();
             house.shell(&mut m);
             house.details(&mut m);
@@ -2049,12 +2413,63 @@ mod tests {
         assert!(looks.len() > 5, "{looks:?}");
     }
 
+    /// A barn has its gate and no door; a hall its
+    /// roller doors; a carport stands on posts, open under its roof.
+    #[test]
+    fn farm_buildings_look_like_farm_buildings() {
+        let terrain = Terrain::flat();
+        let build = |kind| {
+            let b = building(kind, &rect(16.0, 9.0), 11);
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
+            let mut m = HouseMesh::default();
+            house.shell(&mut m);
+            (house.gates().len(), house.look.skin, m, house.shell.top)
+        };
+        let (gates, skin, ..) = build(BuildingKind::Barn);
+        assert_eq!(gates, 1);
+        assert!(matches!(skin, Skin::Boards | Skin::Stone | Skin::Ashlar));
+        assert!(build(BuildingKind::Hall).0 >= 2);
+        assert_eq!(build(BuildingKind::House).0, 0);
+        // Between its posts nothing of a carport reaches down.
+        let (gates, _, carport, top) = build(BuildingKind::Carport);
+        assert_eq!(gates, 0);
+        let low = |m: &HouseMesh| {
+            (m.positions.chunks(3))
+                .filter(|t| t.iter().map(|p| p[1]).fold(f32::MAX, f32::min) < top - 1.0)
+                .map(|t| {
+                    let (a, b, c) = (Vec3::from(t[0]), Vec3::from(t[1]), Vec3::from(t[2]));
+                    (b - a).cross(c - a).length() / 2.0
+                })
+                .sum::<f32>()
+        };
+        let barn = build(BuildingKind::Barn).2;
+        assert!(
+            low(&carport) < 0.1 * low(&barn),
+            "{} {}",
+            low(&carport),
+            low(&barn)
+        );
+    }
+
+    /// No roof the game picks or the map tells of is green, and no red one is pink: clay
+    /// is much redder than blue.
+    #[test]
+    fn roofs_are_clay_grey_or_metal() {
+        for c in ROOFS {
+            assert!(c[1] <= c[0] * 1.05, "{c:?}");
+        }
+        for tone in [RoofTone::Red, RoofTone::Weathered, RoofTone::Brown] {
+            let c = ROOFS[tone as usize];
+            assert!(c[0] > 1.8 * c[1] && c[0] > 2.5 * c[2], "{c:?}");
+        }
+    }
+
     /// A church has a tower well above its nave's roof.
     #[test]
     fn a_church_has_a_tower() {
         let terrain = Terrain::flat();
         let b = building(BuildingKind::Church, &rect(30.0, 12.0), 7);
-        let house = House::of(&terrain, &b, &|_| false).unwrap();
+        let house = House::of(&terrain, &b, &|_| None).unwrap();
         let mut m = HouseMesh::default();
         house.shell(&mut m);
         let highest = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);

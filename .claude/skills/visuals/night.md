@@ -110,14 +110,21 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   bake), set on the game's ground (heights over the mean ground at the footprint's first
   ring; walls' feet lowered below the lowest ground under the footprint). The rest
   (OSM buildings the survey lacks) stand on each outline's fitted rectangle
-  (`Footprint`) with a roof by rule. Either way the kind is by the `building` tag
-  (`BuildingKind`), colours tagged or from palettes and half-timbering on some houses
-  in an old core (`looks`; the bake's `Building::core`: near a church). Every choice is
+  (`Footprint`) with a roof by rule. Either way the bake says what it is
+  (`BuildingKind`, a shape's part by part: `ShapePart::kind`) and its roof's tone
+  (`RoofTone`, measured in the aerial photo; `src/editor/CLAUDE.md`, "Roofs' tones"), and
+  `Look` makes of them walls, gates and roof (`Look::cover`: tiles, sheet metal or flat by
+  tone, slope and kind); half-timbering on some houses in an old core (the bake's
+  `Building::core`: near a church). Colours tagged in the map win. Every choice is
   hashed from the OSM id (`roll`). A shape is drawn by its own building
   (`Shape::building`); the others it stands for draw nothing.
+- Only homes get doors, flower boxes, shutters and chimneys. Barns: a gate where the bake
+  found a wall for it (`ShapePart::way`), small windows or none; halls: roller doors;
+  garages: doors; carports: posts and a roof, open, solid as those too
+  (`shaped::solids`). Gates' leaves are in the simple level, their lines in the detailed.
 - Walls and roofs have a surface, drawn by `house.wesl` (`surface::HouseMaterial`, both
   levels, every preset and the web): no picture, all worked out from the vertices. The
-  colour's alpha is what it's made of (`surface::Skin`; `wall_skin` and `roof_skin`
+  colour's alpha is what it's made of (`surface::Skin`; `Look` and `Look::cover`
   choose; 1, as a detail has: plain), the two UVs where on it the point is (`place_wall`:
   over the floor, the ground and under the roof's edges; a roof's along, up and below its
   top), as `Snorm16x2` shares of `REACH`. Add walls and roofs with `HouseMesh::surface`;
@@ -126,8 +133,8 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   fades out before it's finer than a pixel (`shown`): nothing flickers, and the simple
   houses far off are the same colour. Keep it so with a new pattern, and `fwidth` out of
   the branches.
-- Roofs hang over (`surface::Eaves`): a face's free edges (nothing of any building beyond
-  them, `Neighbours::built`) moved out in its own plane, in both levels and the shadows'
+- Roofs hang over (`surface::Eaves`): a face's free edges (no roof beyond them about as
+  high, `Neighbours::height`: one well below or above doesn't count) moved out in its own plane, in both levels and the shadows'
   stand-ins, so without more triangles; the boards and soffits under them only in the
   detailed one (from below the simple one's overhang isn't there: back faces). What hangs
   on an eave (gutters) starts from `Eaves::eaves`, not the wall's top.

@@ -46,6 +46,9 @@ pub(super) enum Skin {
     PlainTiles = 7,
     Sheet = 8,
     Flat = 9,
+    /// A wall of sandstone blocks all the way up; one of ribbed sheet metal.
+    Ashlar = 10,
+    Siding = 11,
 }
 
 /// The UVs' range (m either way; as the shader's): 16 bits, so steps of 4 mm.
@@ -133,6 +136,9 @@ pub(super) fn place_wall(y: f32, floor: f32, ground: f32, under: [f32; 2]) -> Ve
 const EAVE: f32 = 0.45;
 const DROP: f32 = 0.32;
 const VERGE: f32 = 0.22;
+/// A neighbour's roof this far under an edge, or this far over it, is in no edge's way (m).
+const BELOW: f32 = 0.4;
+const ABOVE: f32 = 0.6;
 /// How thick a roof's edge is (m).
 const THICK: f32 = 0.16;
 /// Faces smaller than this (m²; dormers' and porches') keep their edges.
@@ -151,9 +157,11 @@ pub(super) struct Eaves {
 
 impl Eaves {
     /// A sloped face's (its outer `points` round, its upward `normal`), given what stands
-    /// on the ground plan (`built`: this house's own footprint too, so that only an edge
-    /// over an outer wall is free).
-    pub(super) fn of(points: &[Vec3], normal: Vec3, built: &dyn Fn(Vec2) -> bool) -> Self {
+    /// on the ground plan (`built`: how high the roof there is, if any; this house's own
+    /// footprint stands in the way at any height, `f32::INFINITY`, so that only an edge
+    /// over an outer wall is free). A roof well below doesn't hinder an edge, and one well
+    /// above hides it.
+    pub(super) fn of(points: &[Vec3], normal: Vec3, built: &dyn Fn(Vec2) -> Option<f32>) -> Self {
         let n = points.len();
         let out = normal.xz().normalize_or(Vec2::X);
         let axis = Vec3::new(-out.y, 0.0, out.x);
@@ -189,9 +197,12 @@ impl Eaves {
                 let away = (axis * o.x + up * o.y).xz().normalize_or_zero();
                 let free = sloped
                     && away != Vec2::ZERO
-                    && [0.1, 0.5, 0.9]
-                        .iter()
-                        .all(|&t| !built(points[i].xz().lerp(points[j].xz(), t) + away * 0.45));
+                    && [0.1, 0.5, 0.9].iter().all(|&t| {
+                        let edge = points[i].lerp(points[j], t);
+                        built(edge.xz() + away * 0.45).is_none_or(|top| {
+                            top < edge.y - BELOW || (top > edge.y + ABOVE && top.is_finite())
+                        })
+                    });
                 (o, if free { reach } else { 0.0 }, level)
             })
             .collect();

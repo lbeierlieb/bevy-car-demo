@@ -1,7 +1,8 @@
 //! Houses with the survey's real shape (`Terrain::shapes`, LoD2): their own walls and roof
 //! faces, set on the game's ground (the faces' heights over the mean of the ground at the
 //! footprint's first ring; the walls' feet lowered below the lowest ground under the
-//! footprint, so no gaps), looks by the OSM building as the boxes' (`looks`). The details
+//! footprint, so no gaps), looks as the boxes' (`Look`), each part its own kind and roof
+//! tone (a home's barn or garage under one outline with it). The details
 //! go on any wall's polygon: windows in rows per storey where they fit (gables get
 //! theirs under the roof), the door on the wall facing the road, frames, sills,
 //! shutters, window boxes, half-timbering and a barn's battens clipped to the wall;
@@ -46,8 +47,19 @@ struct Wall {
     footed: bool,
 }
 
+/// A door, a gate or a garage door: its wall, where along it its middle is, its sill (y),
+/// its size.
+#[derive(Clone, Copy)]
+struct Opening {
+    wall: usize,
+    along: f32,
+    sill: f32,
+    size: Vec2,
+}
+
 /// A roof face: its points (world) and outward normal.
 struct Roof {
+    part: usize,
     points: Vec<Vec3>,
     normal: Vec3,
     triangles: Vec<[u16; 3]>,
@@ -78,17 +90,19 @@ struct Window {
 /// A house of the survey's shape, ready to draw.
 pub(super) struct Shaped<'a> {
     building: &'a Building,
-    kind: BuildingKind,
-    wall: [f32; 4],
-    roof: [f32; 4],
-    timbered: bool,
+    /// What each part looks like (a home's barn or garage is a part of its own).
+    looks: Vec<Look>,
     parts: Vec<Placed>,
     walls: Vec<Wall>,
     shell_walls: Vec<WallFace>,
     roofs: Vec<Roof>,
     windows: Vec<Window>,
-    /// The door: its wall, where along it, its sill (y).
-    door: Option<(usize, f32, f32)>,
+    /// The house's door.
+    door: Option<Opening>,
+    /// The barns', garages' and halls' (drawn on both levels).
+    gates: Vec<Opening>,
+    /// Where the carports' posts stand: their part, place, foot and head (y).
+    posts: Vec<(Vec2, f32, f32)>,
     /// Per part, its floor (y) and storey height (m).
     floors: Vec<(f32, f32)>,
     shape: &'a Shape,
@@ -245,19 +259,62 @@ impl Neighbours {
         Self { cells }
     }
 
-    /// Whether `p` is inside a building or a shape's part.
-    pub(super) fn built(&self, terrain: &Terrain, p: Vec2) -> bool {
+    /// The buildings and shapes' parts `p` is inside.
+    fn at<'n>(&'n self, terrain: &'n Terrain, p: Vec2) -> impl Iterator<Item = Ring> + 'n {
         let cell = (
             (p.x / NEAR_CELL).floor() as i32,
             (p.y / NEAR_CELL).floor() as i32,
         );
-        self.cells.get(&cell).is_some_and(|rings| {
-            rings.iter().any(|&r| match r {
-                Ring::Outline(i) => inside_ring(&terrain.buildings[i].outline, p),
-                Ring::Part(s, k) => inside(&terrain.shapes[s].parts[k].footprint, p),
-            })
+        (self.cells.get(&cell).into_iter().flatten().copied()).filter(move |&r| match r {
+            Ring::Outline(i) => inside_ring(&terrain.buildings[i].outline, p),
+            Ring::Part(s, k) => inside(&terrain.shapes[s].parts[k].footprint, p),
         })
     }
+
+    /// Whether `p` is inside a building or a shape's part.
+    pub(super) fn built(&self, terrain: &Terrain, p: Vec2) -> bool {
+        self.at(terrain, p).next().is_some()
+    }
+
+    /// How high the roof over `p` is (y), if a building or a shape's part stands there (the
+    /// highest; a fitted box's its walls' top).
+    pub(super) fn height(&self, terrain: &Terrain, p: Vec2) -> Option<f32> {
+        (self.at(terrain, p))
+            .map(|r| match r {
+                Ring::Outline(i) => {
+                    Shell::of(terrain, &terrain.buildings[i]).map_or(f32::INFINITY, |s| s.top)
+                }
+                Ring::Part(s, k) => roof_height(terrain, &terrain.shapes[s].parts[k], p),
+            })
+            .reduce(f32::max)
+    }
+}
+
+/// How high a part's roof is over `p` (y; its highest point where no face lies there).
+fn roof_height(terrain: &Terrain, part: &ShapePart, p: Vec2) -> f32 {
+    let first = &part.footprint[0];
+    let base = first
+        .iter()
+        .map(|&q| terrain.sample(q.x, q.y).0)
+        .sum::<f32>()
+        / first.len() as f32;
+    let over = |f: &crate::terrain::ShapeFace| -> Option<f32> {
+        let ring: Vec<Vec2> = f.points.iter().map(|q| q.xz()).collect();
+        let n = newell(&f.points).normalize_or_zero();
+        if !f.roof || n.y.abs() < 0.15 || !inside_ring(&ring, p) {
+            return None;
+        }
+        let q = f.points[0];
+        Some(q.y - ((p.x - q.x) * n.x + (p.y - q.z) * n.z) / n.y)
+    };
+    let top = || {
+        (part.faces.iter().flat_map(|f| &f.points))
+            .map(|q| q.y)
+            .fold(0.0, f32::max)
+    };
+    base + (part.faces.iter().filter_map(over))
+        .reduce(f32::max)
+        .unwrap_or_else(top)
 }
 
 impl<'a> Shaped<'a> {
@@ -267,8 +324,10 @@ impl<'a> Shaped<'a> {
         shape: &'a Shape,
         neighbours: &Neighbours,
     ) -> Self {
-        let kind = building.kind;
-        let (wall, roof, timbered) = looks(building);
+        let looks: Vec<Look> = (shape.parts.iter().enumerate())
+            .map(|(k, part)| Look::of(building, part.kind, part.tone, k))
+            .collect();
+        let mut posts = Vec::new();
         let mut parts = Vec::new();
         let mut walls = Vec::new();
         let mut shell_walls = Vec::new();
@@ -282,13 +341,39 @@ impl<'a> Shaped<'a> {
                     .count()
                     > 0
         };
+        // How high what stands there is; a part's own footprint in the way at any height.
+        let height = |k: usize, p: Vec2| {
+            if inside(&shape.parts[k].footprint, p) {
+                Some(f32::INFINITY)
+            } else {
+                neighbours.height(terrain, p)
+            }
+        };
         for (k, part) in shape.parts.iter().enumerate() {
             let placed = place(terrain, part);
             // The ground floor at about the mean ground (the survey's ground is its
             // lowest): the base strip's top too.
             let floor = placed.ground.max(placed.base) + 0.3;
             let sloped = placed.top - placed.eave > 0.5;
-            for (f, face) in part.faces.iter().enumerate() {
+            let open = part.kind == BuildingKind::Carport;
+            if open {
+                // (Where nothing stands against it.)
+                let at = super::posts(&part.footprint, |_, p| {
+                    [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                        .iter()
+                        .all(|d| height(k, p + *d * 0.45).is_none_or(f32::is_infinite))
+                });
+                posts.extend(at.into_iter().map(|p| {
+                    let head = roof_height(terrain, part, p) - ROOF_BOARD / 2.0;
+                    (p, placed.low, head)
+                }));
+            }
+            for (f, face) in part
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.roof || !open)
+            {
                 let points: Vec<Vec3> = (face.points.iter())
                     .map(|p| {
                         let y = if !face.roof && p.y <= part.ground + 0.05 {
@@ -305,7 +390,8 @@ impl<'a> Shaped<'a> {
                         normal = -normal;
                     }
                     roofs.push(Roof {
-                        drawn: Eaves::of(&points, normal, &built),
+                        part: k,
+                        drawn: Eaves::of(&points, normal, &|p| height(k, p)),
                         points,
                         normal,
                         triangles: face.triangles.clone(),
@@ -368,93 +454,154 @@ impl<'a> Shaped<'a> {
         }
         let mut house = Self {
             building,
-            kind,
-            wall,
-            roof,
-            timbered,
+            looks,
             parts,
             walls,
             shell_walls,
             roofs,
             windows: Vec::new(),
             door: None,
+            gates: Vec::new(),
+            posts,
             floors,
             shape,
         };
         house.place_door(terrain, &built);
+        house.place_gates(terrain, &built);
         house.place_windows(&built);
         house
     }
 
-    /// The door on the footed wall facing the road best (else the longest), in its middle.
+    /// The kind of the part a wall belongs to.
+    fn kind_of(&self, wall: &Wall) -> BuildingKind {
+        self.looks[wall.part].kind
+    }
+
+    /// The house's door on the footed wall facing the road best (else the longest), in its
+    /// middle: a home's, a shop's, a church's or the power's buildings' walls only.
     fn place_door(&mut self, terrain: &Terrain, built: &dyn Fn(Vec2) -> bool) {
-        let kind = self.kind;
-        let power = matches!(kind, BuildingKind::TransformerTower | BuildingKind::Station);
-        let area: f32 = (self.shape.parts.iter())
-            .map(|p| ring_area(&p.footprint[0]))
-            .sum();
-        if kind == BuildingKind::Shed || (area < 12.0 && !power) {
-            return;
-        }
+        let power = |k| matches!(k, BuildingKind::TransformerTower | BuildingKind::Station);
+        let lived = |k| {
+            matches!(
+                k,
+                BuildingKind::House | BuildingKind::Plain | BuildingKind::Church
+            )
+        };
+        let area = |part: usize| ring_area(&self.shape.parts[part].footprint[0]);
         let score = |w: &Wall| match self.building.front {
             Some(front) => w.out.dot(front) * 100.0 + w.length.min(20.0),
             None => w.length,
         };
         let Some((k, wall)) = (self.walls.iter().enumerate())
-            .filter(|(_, w)| w.footed && w.length >= 2.5)
+            .filter(|(_, w)| {
+                let kind = self.kind_of(w);
+                w.footed
+                    && w.length >= 2.5
+                    && (power(kind) || (lived(kind) && area(w.part) >= 12.0))
+            })
             .max_by(|a, b| score(a.1).total_cmp(&score(b.1)))
         else {
             return;
         };
-        let along = wall.length / 2.0;
-        let c = wall.start + wall.along * along;
-        if built(c + wall.out * 0.4) {
-            return;
-        }
-        let low = self.parts[wall.part].low;
-        let sill = terrain.sample(c.x, c.y).0.max(low + 0.3);
-        let size = self.door_size(wall.length);
-        if fits(
-            &wall.poly,
-            Vec2::new(along - size.x / 2.0, sill + MARGIN),
-            Vec2::new(along + size.x / 2.0, sill + size.y),
-        ) {
-            self.door = Some((k, along, sill));
-        }
-    }
-
-    fn door_size(&self, length: f32) -> Vec2 {
-        match self.kind {
-            BuildingKind::Garage => Vec2::new((length - 1.0).clamp(2.4, 5.0), 2.1),
-            BuildingKind::Barn => Vec2::new((length * 0.35).clamp(3.0, 4.5), 3.8),
+        let size = match self.kind_of(wall) {
             BuildingKind::Church => Vec2::new(1.8, 3.2),
             BuildingKind::TransformerTower => Vec2::new(1.0, 2.0),
-            BuildingKind::Station => Vec2::new((length - 0.8).clamp(0.9, 1.8), 2.0),
+            BuildingKind::Station => Vec2::new((wall.length - 0.8).clamp(0.9, 1.8), 2.0),
             _ => DOOR,
+        };
+        self.door = self.opening(terrain, k, wall.length / 2.0, size, built);
+    }
+
+    /// An opening of `size` in wall `wall` with its middle `along` it, if it fits and
+    /// nothing stands before it.
+    fn opening(
+        &self,
+        terrain: &Terrain,
+        wall: usize,
+        along: f32,
+        size: Vec2,
+        built: &dyn Fn(Vec2) -> bool,
+    ) -> Option<Opening> {
+        let w = &self.walls[wall];
+        let half = size.x / 2.0;
+        let blocked = [-0.9, 0.0, 0.9]
+            .iter()
+            .any(|t| built(w.start + w.along * (along + t * half) + w.out * 0.4));
+        let c = w.start + w.along * along;
+        let sill = (terrain.sample(c.x, c.y).0).max(self.parts[w.part].low + 0.3);
+        let fits = fits(
+            &w.poly,
+            Vec2::new(along - half, sill + MARGIN),
+            Vec2::new(along + half, sill + size.y),
+        );
+        (fits && !blocked).then_some(Opening {
+            wall,
+            along,
+            sill,
+            size,
+        })
+    }
+
+    /// The barns', garages' and halls' gates: on each such part's wall that faces the way
+    /// the map says (its yard, the drive: `ShapePart::way`), as many as fit, a barn's lower
+    /// or beside the middle where it has to; none where it says none.
+    fn place_gates(&mut self, terrain: &Terrain, built: &dyn Fn(Vec2) -> bool) {
+        for (p, part) in self.shape.parts.iter().enumerate() {
+            let Some(way) = part.way else { continue };
+            let mut walls: Vec<usize> = (0..self.walls.len())
+                .filter(|&k| {
+                    let w = &self.walls[k];
+                    w.part == p && w.footed && w.out.dot(way) > 0.8
+                })
+                .collect();
+            walls.sort_by(|&a, &b| self.walls[b].length.total_cmp(&self.walls[a].length));
+            for k in walls {
+                let w = &self.walls[k];
+                // How tall the wall is over its foot, at its middle.
+                let c = w.start + w.along * w.length / 2.0;
+                let ground = terrain.sample(c.x, c.y).0;
+                let top = (spans(&w.poly, w.length / 2.0, true).last()).map_or(ground, |s| s.1);
+                let wanted = super::gates(part.kind, w.length, top - ground - MARGIN - 0.05);
+                let mut found: Vec<Opening> = (wanted.iter())
+                    .filter_map(|&(along, size)| self.opening(terrain, k, along, size, built))
+                    .collect();
+                if let (true, Some(&(_, size))) = (found.is_empty(), wanted.first()) {
+                    // Beside the middle, or a smaller one.
+                    let tries = [
+                        (0.5, 0.8),
+                        (0.3, 1.0),
+                        (0.7, 1.0),
+                        (0.25, 0.75),
+                        (0.75, 0.75),
+                    ];
+                    found.extend(tries.iter().find_map(|&(t, by)| {
+                        let size = Vec2::new((size.x * by).max(2.0), (size.y * by).max(2.0));
+                        self.opening(terrain, k, w.length * t, size, built)
+                    }));
+                }
+                if !found.is_empty() {
+                    self.gates.extend(found);
+                    break;
+                }
+            }
         }
     }
 
     /// Windows in rows per storey along every wall where they fit (gables up under the
-    /// roof), the door's place left free; barns and churches one row, garages, sheds and
-    /// the power's buildings none.
+    /// roof), the doors' places left free; churches one row, barns one of small ones or
+    /// none, garages, sheds, halls and the power's buildings none.
     fn place_windows(&mut self, built: &dyn Fn(Vec2) -> bool) {
-        let kind = self.kind;
-        let area: f32 = (self.shape.parts.iter())
-            .map(|p| ring_area(&p.footprint[0]))
-            .sum();
-        if area < SHED_AREA
-            || matches!(
-                kind,
-                BuildingKind::Garage
-                    | BuildingKind::Shed
-                    | BuildingKind::TransformerTower
-                    | BuildingKind::Station
-            )
-        {
-            return;
-        }
         let id = self.building.id as u32;
         for (k, wall) in self.walls.iter().enumerate() {
+            let kind = self.kind_of(wall);
+            let bare = match kind {
+                BuildingKind::House | BuildingKind::Church | BuildingKind::Plain => false,
+                BuildingKind::Barn => roll(self.building, 26 + 64 * wall.part as u32) < BARE_BARNS,
+                _ => true,
+            };
+            if bare || ring_area(&self.shape.parts[wall.part].footprint[0]) < SHED_AREA {
+                continue;
+            }
             let (floor, storey) = self.floors[wall.part];
             let (spacing, size) = match kind {
                 BuildingKind::Barn => (8.0, Vec2::new(0.8, 0.6)),
@@ -493,11 +640,10 @@ impl<'a> Shaped<'a> {
                     .collect();
                 for (i, &along) in places.iter().enumerate() {
                     let i = i as u32;
-                    if self.door.is_some_and(|(dk, da, ds)| {
-                        dk == k
-                            && (along - da).abs()
-                                < (self.door_size(wall.length).x + size.x) / 2.0 + 0.3
-                            && sill < ds + self.door_size(wall.length).y + 0.3
+                    if (self.door.iter().chain(&self.gates)).any(|d| {
+                        d.wall == k
+                            && (along - d.along).abs() < (d.size.x + size.x) / 2.0 + 0.3
+                            && sill < d.sill + d.size.y + 0.3
                     }) {
                         continue;
                     }
@@ -530,7 +676,8 @@ impl<'a> Shaped<'a> {
             let wall = &self.walls[w.wall];
             let c = wall.start + wall.along * w.along + wall.out * PROUD;
             let half = wall.along * w.size.x / 2.0;
-            let target = if (w.seed >> 7) % 100 < LIT {
+            let barn = self.kind_of(wall) == BuildingKind::Barn;
+            let target = if (w.seed >> 7) % 100 < LIT && !barn {
                 &mut *lit
             } else {
                 &mut *glass
@@ -551,52 +698,56 @@ impl<'a> Shaped<'a> {
 
     /// The walls and roof faces: the simple level (and the base of the detailed).
     pub(super) fn shell(&self, mesh: &mut HouseMesh) {
-        let skin = wall_skin(self.building);
         for wall in &self.shell_walls {
+            let look = &self.looks[wall.part];
             for t in &self.shape.parts[wall.part].faces[wall.face].triangles {
                 mesh.surface(
                     t.map(|i| wall.points[usize::from(i)]),
                     t.map(|i| wall.places[usize::from(i)]),
-                    self.wall,
-                    skin,
+                    look.wall,
+                    look.skin,
                     wall.normal,
                 );
             }
         }
-        let tagged = self.building.roof_colour.is_some();
         for roof in &self.roofs {
-            let colour = if roof.normal.y > 0.97 && !tagged {
-                FLAT_ROOF
-            } else {
-                self.roof
-            };
+            let (colour, skin) = self.looks[roof.part].cover(roof.normal.y);
             for t in &roof.triangles {
                 mesh.surface(
                     t.map(|i| roof.drawn.points[usize::from(i)]),
                     t.map(|i| roof.drawn.places[usize::from(i)]),
                     colour,
-                    roof_skin(self.building, roof.normal.y),
+                    skin,
                     roof.normal,
                 );
             }
         }
-    }
-
-    /// Whether it has a pitched roof and is a house or a plain building: those have
-    /// gutters and a chimney.
-    fn pitched_house(&self) -> bool {
-        matches!(self.kind, BuildingKind::House | BuildingKind::Plain)
-            && self.roofs.iter().any(|r| r.normal.y < 0.97)
+        for g in &self.gates {
+            let wall = &self.walls[g.wall];
+            let c = wall.start + wall.along * g.along;
+            let color = self.looks[wall.part].gate;
+            leaf(mesh, c, wall.along, wall.out, g.sill, g.size, color);
+        }
+        let open = |r: &&Roof| self.looks[r.part].kind == BuildingKind::Carport;
+        carport(
+            mesh,
+            &self.posts,
+            self.roofs.iter().filter(open).map(|r| {
+                let triangles = r.triangles.iter().map(|t| t.map(usize::from)).collect();
+                (r.drawn.points.as_slice(), triangles)
+            }),
+        );
     }
 
     /// The chimney: what casts a shadow beyond the shell.
     pub(super) fn roof_details(&self, mesh: &mut FlatMesh) {
-        if !self.pitched_house() || roll(self.building, 18) >= 0.8 {
+        if roll(self.building, 18) >= 0.8 {
             return;
         }
-        // On the biggest sloped face, a metre down from its ridge.
+        // On the biggest sloped face of a house or a plain building, a metre down from its
+        // ridge.
         let Some(face) = (self.roofs.iter())
-            .filter(|r| (0.2..0.97).contains(&r.normal.y))
+            .filter(|r| (0.2..0.97).contains(&r.normal.y) && self.looks[r.part].lived_in())
             .max_by(|a, b| face_area(a).total_cmp(&face_area(b)))
         else {
             return;
@@ -633,9 +784,8 @@ impl<'a> Shaped<'a> {
     /// What the detailed level adds.
     pub(super) fn details(&self, mesh: &mut FlatMesh) {
         let b = self.building;
-        let kind = self.kind;
-        let shutters = kind == BuildingKind::House && roll(b, 13) < 0.3;
-        let boxes = kind == BuildingKind::House && roll(b, 14) < 0.25;
+        let shuttered = roll(b, 13) < 0.3;
+        let boxed = roll(b, 14) < 0.25;
         let shutter = pick(&SHUTTERS, roll(b, 15));
         let flowers = pick(&FLOWERS, roll(b, 16));
         for w in &self.windows {
@@ -643,7 +793,10 @@ impl<'a> Shaped<'a> {
             let (along, out) = (wall.along, wall.out);
             let c = wall.start + along * w.along;
             let (half, size) = (w.size.x / 2.0, w.size);
+            let kind = self.kind_of(wall);
             let barn = kind == BuildingKind::Barn;
+            let shutters = kind == BuildingKind::House && shuttered;
+            let boxes = kind == BuildingKind::House && boxed;
             frame(
                 mesh,
                 c,
@@ -652,6 +805,7 @@ impl<'a> Shaped<'a> {
                 w.sill,
                 size,
                 if barn { BEAM } else { FRAME },
+                true,
             );
             if !barn {
                 slab(
@@ -703,40 +857,35 @@ impl<'a> Shaped<'a> {
                 );
             }
         }
-        if let Some((k, a, sill)) = self.door {
-            let wall = &self.walls[k];
-            let size = self.door_size(wall.length);
+        for g in &self.gates {
+            let wall = &self.walls[g.wall];
+            let c = wall.start + wall.along * g.along;
+            let look = &self.looks[wall.part];
+            gate_lines(
+                mesh, look.kind, c, wall.along, wall.out, g.sill, g.size, look.gate,
+            );
+        }
+        if let Some(d) = self.door {
+            let wall = &self.walls[d.wall];
+            let kind = self.kind_of(wall);
             let (along, out) = (wall.along, wall.out);
-            let c = wall.start + along * a;
+            let c = wall.start + along * d.along;
             let color = match kind {
-                BuildingKind::Garage => shade(PLAIN[1], 0.9),
-                BuildingKind::Barn => shade(self.wall, 0.7),
                 BuildingKind::Church => DOORS[0],
                 BuildingKind::TransformerTower | BuildingKind::Station => STEEL_DOOR,
                 _ => pick(&DOORS, roll(b, 17)),
             };
-            let h = along * size.x / 2.0;
-            let p = c + out * PROUD;
-            quad(
-                mesh,
-                [
-                    at(p - h, sill),
-                    at(p + h, sill),
-                    at(p + h, sill + size.y),
-                    at(p - h, sill + size.y),
-                ],
-                color,
-                out.extend(0.0).xzy(),
-            );
+            leaf(mesh, c, along, out, d.sill, d.size, color);
             let house = kind == BuildingKind::House;
             frame(
                 mesh,
                 c,
                 along,
                 out,
-                sill,
-                size,
+                d.sill,
+                d.size,
                 if house { FRAME } else { BEAM },
+                true,
             );
             if house {
                 slab(
@@ -744,21 +893,23 @@ impl<'a> Shaped<'a> {
                     c,
                     along,
                     out,
-                    sill - 0.2,
-                    size.x / 2.0 + 0.2,
+                    d.sill - 0.2,
+                    d.size.x / 2.0 + 0.2,
                     0.5,
                     0.2,
                     SILL_STONE,
                 );
             }
         }
-        if self.timbered {
-            self.beams(mesh);
-        }
+        self.beams(mesh);
         let trim = pick(&TRIM, roll(b, 25));
         for roof in &self.roofs {
+            let look = &self.looks[roof.part];
+            if look.kind == BuildingKind::Carport {
+                continue;
+            }
             roof.drawn.edges(mesh, roof.normal, trim);
-            if self.pitched_house() {
+            if look.lived_in() && roof.normal.y < 0.97 {
                 gutters(mesh, &roof.drawn);
             }
         }
@@ -781,10 +932,14 @@ impl<'a> Shaped<'a> {
     }
 
     /// Dark beams over the walls, clipped to each wall: sills and plates at each floor,
-    /// posts about a metre apart (between the windows), braces at the ends.
+    /// posts about a metre apart (between the windows), braces at the ends: on the parts
+    /// half-timbered.
     fn beams(&self, mesh: &mut FlatMesh) {
         const T: f32 = 0.18;
         for (k, wall) in self.walls.iter().enumerate() {
+            if !self.looks[wall.part].timbered {
+                continue;
+            }
             let (floor, storey) = self.floors[wall.part];
             let top = wall.poly.iter().map(|p| p.y).fold(f32::MIN, f32::max);
             let bands: Vec<(f32, f32)> = (0..20)
@@ -914,17 +1069,35 @@ impl<'a> Shaped<'a> {
 
 /// A shape's collision boxes: each part's footprint covered (`cover`), from below the
 /// lowest ground under it to its highest point.
+///
+/// A carport's: its posts, and its roof over them (a car drives in under it).
 pub fn solids(terrain: &Terrain, shape: &Shape) -> Vec<Upright> {
     let mut out = Vec::new();
     for part in &shape.parts {
         let placed = place(terrain, part);
+        let open = part.kind == BuildingKind::Carport;
+        if open {
+            let at = super::posts(&part.footprint, |_, _| true);
+            out.extend(at.into_iter().map(|center| Upright {
+                center,
+                half: Vec2::splat(POST),
+                bottom: placed.low,
+                top: placed.eave,
+                angle: 0.0,
+            }));
+        }
+        let bottom = if open {
+            placed.eave - ROOF_BOARD
+        } else {
+            placed.low
+        };
         out.extend(
             cover(&part.footprint)
                 .into_iter()
                 .map(|(center, half, angle)| Upright {
                     center,
                     half,
-                    bottom: placed.low,
+                    bottom,
                     top: placed.top,
                     angle,
                 }),
