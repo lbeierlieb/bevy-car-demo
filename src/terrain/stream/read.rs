@@ -355,6 +355,11 @@ fn read_group(
             }
             _ => return Err(format!("a coarse chunk {index} with a village layer")),
         };
+        let borders = {
+            use crate::terrain::village::Border;
+            let bytes = r.count(Border::BYTES)? * Border::BYTES;
+            Border::checked(r.take(bytes)?, 2 * village.len())?
+        };
         let edgings = (0..r.count(1 + 4 + 2 * 8)?)
             .map(|_| r.edging(&terrain.layout))
             .collect::<Result<_, _>>()?;
@@ -377,6 +382,7 @@ fn read_group(
             splits,
             tint,
             village,
+            borders,
             edgings,
         }));
         let side = (n + 1) * (n + 1);

@@ -98,8 +98,9 @@ impl Terrain {
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
         // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
-        // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings.)
-        if !(40..=49).contains(&version) {
+        // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
+        // borders' lines.)
+        if !(40..=50).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -184,6 +185,7 @@ impl Terrain {
                 splits: Vec::new(),
                 tint: Vec::new(),
                 village: Vec::new(),
+                borders: Vec::new(),
                 edgings: Vec::new(),
             });
         }
@@ -442,6 +444,18 @@ impl Terrain {
                     .ok_or_else(|| format!("an edging on chunk {k}"))?
                     .edgings
                     .push(edging);
+            }
+        }
+        if version >= 50 {
+            // The borders' lines of the villages' layers, by the chunk as the edgings.
+            for _ in 0..r.count(4 + 4)? {
+                let k = r.u32()? as usize;
+                let count = r.count(super::village::Border::BYTES)?;
+                let bytes = r.take(count * super::village::Border::BYTES)?;
+                let chunk = (chunks.get_mut(k))
+                    .filter(|c| !c.village.is_empty())
+                    .ok_or_else(|| format!("borders on chunk {k} without a village layer"))?;
+                chunk.borders = super::village::Border::checked(bytes, 2 * chunk.village.len())?;
             }
         }
         // (What follows is never read, but a file damaged there is damaged.)
@@ -1503,7 +1517,9 @@ pub(super) mod tests {
         out.push(format::edging::SETTS);
         u32s(&mut out, 2);
         floats(&mut out, &[-20.0, -20.0, -10.0, -20.0]);
-        out[4..8].copy_from_slice(&49u32.to_le_bytes());
+        // No borders' lines.
+        u32s(&mut out, 0);
+        out[4..8].copy_from_slice(&50u32.to_le_bytes());
         out
     }
 
@@ -1531,7 +1547,7 @@ pub(super) mod tests {
         );
         let mut old = content;
         old[4..8].copy_from_slice(&47u32.to_le_bytes());
-        old.truncate(old.len() - 4 - 29);
+        old.truncate(old.len() - 4 - 29 - 4);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
         assert_eq!(old.buildings[0].tone, None);
         assert_eq!(old.shapes[0].parts[0].kind, BuildingKind::House);
@@ -1555,7 +1571,7 @@ pub(super) mod tests {
                 edgings[0].points,
                 [Vec2::new(-20.0, -20.0), Vec2::new(-10.0, -20.0)]
             );
-            assert!(terrain.has_edgings(0) && !terrain.has_edgings(1));
+            assert!(terrain.chunk(1).unwrap().edgings.is_empty());
         }
         let (mut ground, mut paint) = <(FlatMesh, FlatMesh)>::default();
         whole.ground_mesh(0, false, &mut ground);
@@ -1570,9 +1586,9 @@ pub(super) mod tests {
         assert!((area - 10.0 * wide).abs() < 1e-3, "{area}");
         let mut old = content;
         old[4..8].copy_from_slice(&48u32.to_le_bytes());
-        old.truncate(old.len() - 29);
+        old.truncate(old.len() - 29 - 4);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
-        assert!(!old.has_edgings(0));
+        assert!(old.chunk(0).unwrap().edgings.is_empty());
     }
 
     /// A building's survey shape reads as written: the building takes it, its part's

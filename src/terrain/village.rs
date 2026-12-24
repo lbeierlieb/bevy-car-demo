@@ -12,6 +12,46 @@
 use super::*;
 use format::village::{self, NONE, SUB};
 
+/// The line a border between two classes takes through a cell of a layer (`village::RIM`),
+/// only drawn: the wheels go by the cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Border {
+    /// The cell in its chunk's layer.
+    pub cell: u16,
+    /// The class beyond the line.
+    pub other: u8,
+    pub from: u8,
+    pub to: u8,
+}
+
+impl Border {
+    /// Its bytes in the map's files.
+    pub const BYTES: usize = 5;
+
+    pub fn bytes(self) -> [u8; Self::BYTES] {
+        let [a, b] = self.cell.to_le_bytes();
+        [a, b, self.other, self.from, self.to]
+    }
+
+    /// The borders of a layer of `cells` cells as read.
+    pub fn checked(bytes: &[u8], cells: usize) -> Result<Vec<Self>, String> {
+        (bytes.as_chunks::<{ Self::BYTES }>().0.iter())
+            .map(|&[a, b, other, from, to]| {
+                let cell = u16::from_le_bytes([a, b]);
+                if usize::from(cell) >= cells || other >= village::COUNT {
+                    return Err(format!("a border of cell {cell} to class {other}"));
+                }
+                Ok(Self {
+                    cell,
+                    other,
+                    from,
+                    to,
+                })
+            })
+            .collect()
+    }
+}
+
 /// A chunk's layer's bytes (`chunk_cells` cells a side).
 pub(super) fn layer_bytes(chunk_cells: usize) -> usize {
     (chunk_cells * SUB).pow(2) / 2
@@ -98,11 +138,55 @@ impl Terrain {
         village_surface(class).unwrap_or_else(|| land_surface(self.class_in(chunk, gx, gz)))
     }
 
-    /// Chunk `index`'s layer as the file has it (`village_side` cells a side, two a byte),
-    /// if it has one and is here.
-    pub fn village_layer(&self, index: usize) -> Option<&[u8]> {
-        let chunk = self.chunk_here(index)?;
-        (!chunk.village.is_empty()).then_some(&chunk.village[..])
+    /// Chunk `index`'s layer as it's drawn (`shaders/ground.wesl`), if it has one and is
+    /// here: per cell, 4 bytes added to `out`, its class (low 4 bits), the class beyond the
+    /// line through it (the next 3), whether it has neither a line nor all its neighbours'
+    /// class (the 8th; only where lines are), the line's two ends.
+    pub fn village_texels(&self, index: usize, out: &mut Vec<u8>) -> bool {
+        let Some(chunk) = (self.chunk_here(index)).filter(|c| !c.village.is_empty()) else {
+            return false;
+        };
+        let start = out.len();
+        out.extend((chunk.village.iter()).flat_map(|b| [b & 15, 0, 0, 0, b >> 4, 0, 0, 0]));
+        if chunk.borders.is_empty() {
+            return true;
+        }
+        let texels = &mut out[start..];
+        for b in &chunk.borders {
+            let texel = &mut texels[4 * usize::from(b.cell)..][..4];
+            texel[0] |= b.other << 4;
+            (texel[1], texel[2]) = (b.from, b.to);
+        }
+        let side = self.village_side();
+        let plain = |t: &[u8], k: usize| (t[4 * k + 1] == t[4 * k + 2]).then_some(t[4 * k] & 15);
+        for k in 0..side * side {
+            let Some(own) = plain(texels, k) else {
+                continue;
+            };
+            let near = [
+                (k % side > 0).then(|| k - 1),
+                (k % side + 1 < side).then_some(k + 1),
+                k.checked_sub(side),
+                (k + side < side * side).then_some(k + side),
+            ];
+            let other = |k| plain(texels, k).is_some_and(|c| c != own);
+            if near.into_iter().flatten().any(other) {
+                texels[4 * k] |= 128;
+            }
+        }
+        true
+    }
+
+    /// Whether chunk `index` has a layer and is here.
+    pub fn has_village_layer(&self, index: usize) -> bool {
+        self.chunk_here(index)
+            .is_some_and(|c| !c.village.is_empty())
+    }
+
+    /// Whether chunk `index` has lines for its layer's borders: the parcel map is traced.
+    pub fn has_village_borders(&self, index: usize) -> bool {
+        self.chunk_here(index)
+            .is_some_and(|c| !c.borders.is_empty())
     }
 
     /// A layer's cells a chunk's side.

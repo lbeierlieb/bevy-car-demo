@@ -55,18 +55,24 @@ pub mod village {
     pub const SOIL: u8 = 5;
     /// How many classes there are (`NONE` included).
     pub const COUNT: u8 = 6;
+    /// Where the parcel map is traced, a layer's cells on a border between two classes have
+    /// the line it takes through them: from one point of the cell's rim to another, the
+    /// cell's own class on the side towards +z of a line towards +x. A point is told by how
+    /// many of these steps a side it is round the rim: along the side towards -z from its -x
+    /// end, along the +x side, back along the +z and the -x side.
+    pub const RIM: u32 = 64;
 }
 
 /// The edgings of the street space (the bake's `yards.rs` lays them where the parcel map is
 /// traced, the game's `edging.rs` draws them): lines of stones flush with the ground.
 pub mod edging {
-    /// Light kerbstones along a property line.
+    /// Kerbstones along a property line between paving and green.
     pub const KERBSTONE: u8 = 0;
     /// Setts along a carriageway's edge.
     pub const SETTS: u8 = 1;
     pub const COUNT: u8 = 2;
     /// Per kind how wide it is (m).
-    pub const WIDTH: [f64; COUNT as usize] = [0.2, 0.34];
+    pub const WIDTH: [f64; COUNT as usize] = [0.12, 0.3];
 }
 
 /// The motorway's cross-section (m): the bake sets the carriageways' widths by it, the

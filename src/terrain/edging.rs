@@ -16,8 +16,9 @@ const LIFT: f32 = 0.006;
 const PIECE: f32 = 6.0;
 /// The ground's triangles are looked up by squares this wide (m).
 const SQUARE: f32 = 4.0;
-/// Granite kerbstones, light; setts, darker (linear, as the ground's classes).
-const STONE: [f32; 4] = [0.30, 0.29, 0.275, 1.0];
+/// Kerbstones, a little lighter than the pavers; setts, darker (linear, as the ground's
+/// classes).
+const STONE: [f32; 4] = [0.235, 0.226, 0.213, 1.0];
 const SETT: [f32; 4] = [0.125, 0.12, 0.115, 1.0];
 
 /// An edging of a chunk: its kind (`format::edging`) and middle line.
@@ -53,14 +54,6 @@ impl Edging {
                 [p[k] - across * reach, p[k] + across * reach]
             })
             .collect()
-    }
-}
-
-impl Terrain {
-    /// Whether chunk `index` has edgings: the parcel map is traced there, and the villages'
-    /// ground drawn with straighter borders (`shaders/ground.wesl`).
-    pub fn has_edgings(&self, index: usize) -> bool {
-        self.chunk(index).is_some_and(|c| !c.edgings.is_empty())
     }
 }
 

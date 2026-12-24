@@ -606,6 +606,9 @@ struct Chunk {
     /// The villages' ground at half a metre (`format::village`: its cells packed two a
     /// byte; empty where it has none, and for a map older than version 47).
     village: Vec<u8>,
+    /// The lines of its borders where the parcel map is traced (by the cell; none in a map
+    /// older than version 50).
+    borders: Vec<village::Border>,
     /// The edgings on it (none in a map older than version 49).
     edgings: Vec<edging::Edging>,
 }

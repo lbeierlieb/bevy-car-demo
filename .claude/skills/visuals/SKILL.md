@@ -122,8 +122,8 @@ steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunk
 Every chunk's ground shares one material (`ground::GroundMaterial`, the standard material
 extended), so the chunks still batch. Near the eye it draws the villages' ground at half
 a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
-`texture_2d_array` of `R8Uint` (`ground::SLOTS` layers of a chunk's layer as the map
-has it, two cells a texel: no unpacking), a chunk's slot and index in its ground mesh's
+`texture_2d_array` of `R32Uint` (`ground::SLOTS` layers, a cell a texel,
+`Terrain::village_texels`), a chunk's slot and index in its ground mesh's
 `MeshTag` (the car lamps' way, `night.md`).
 - Slots (`ground::assign`): a chunk with a layer takes one once its nearest point is
   within the detail's fade end (`KEEP`), gives it back beyond `RELEASE`; `SLOTS` covers
@@ -135,18 +135,19 @@ has it, two cells a texel: no unpacking), a chunk's slot and index in its ground
   the image's texture (`RenderQueue::write_texture` from the `Terrain` clone the chunk was
   built from); the `Image` asset is never written (that uploads the whole array again).
   The lists keep their room: nothing allocated a frame. An array of 32 slots of Gerach's
-  96 m chunks is 576 KiB.
+  96 m chunks is 4.5 MiB.
 - The look (user's decision: flat colours, a subtle pattern, no photo textures): each
   class a colour (`palette`) with a pattern in world space, seamless across chunks
   (pavers: 20 × 10 cm stones in a running bond with dark joints; gravel grainy; lawn and
   soil mottled; asphalt a fine grain), each pattern fading as a pixel covers more ground
   than its grain (`fine`); the borders soft between the four nearest cells (`SOFT`,
   softer far off). The layer's `NONE` is the vertex colour (the cell's land use, tinted).
-  Where the parcel map is traced (a chunk with edgings, `Terrain::has_edgings`: the tag's
-  top bit) the borders run straight instead (`smooth_weights`, nine cells): a trial, as
-  the street space there.
-- Edgings (`src/terrain/edging.rs`: kerbstones along property lines, setts along the
-  carriageway) are paint in the road markings' mesh, laid on the ground's triangles as
+  Where the parcel map is traced (`Terrain::has_village_borders`: the tag's top bit) a
+  border runs along the line the map has for each cell it crosses (`on_rim`: one texel
+  read, two classes), sharp to `EDGE`; a cell with no line but another class beside it
+  (its own flag in the texel) and pixels wider than `LINES` take the four cells' way.
+- Edgings (`src/terrain/edging.rs`: setts along the carriageway, a kerb on property lines
+  between paving and green) are paint in the road markings' mesh, laid on the ground's triangles as
   drawn: beside a road those aren't the grid's, `Terrain::drape` would hide half of them.
 - The detail fades out with the distance (`FADE`) and as a pixel covers more than a cell
   (`FOOT_FULL` to `FOOT_GONE`: at driving height some 40 m ahead), into the 2 m cells'

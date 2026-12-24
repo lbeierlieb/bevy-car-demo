@@ -1153,7 +1153,7 @@ fn spawn_chunk(
             Layer::Ground => {
                 let material = MeshMaterial3d(scenery.ground_material.clone());
                 let mut ground = commands.spawn((mesh, material, NotShadowCaster));
-                if scenery.terrain.village_layer(index).is_some() {
+                if scenery.terrain.has_village_layer(index) {
                     ground.insert((ground::VillageGround(index), MeshTag::new(0)));
                 }
                 ground

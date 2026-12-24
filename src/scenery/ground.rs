@@ -7,8 +7,8 @@
 //!   slot, kept until it's beyond `RELEASE` (`assign`); the slot is in the ground mesh's
 //!   tag (`tag`), so taking or leaving one changes that mesh's tag alone, never the
 //!   material (a material written makes bevy prepare every chunk's ground again).
-//! - A slot's texture is written once, when it's given (`Uploads`, the bytes as the map
-//!   has them, two cells a texel), straight into the image's texture on the render
+//! - A slot's texture is written once, when it's given (`Uploads`, a texel a cell:
+//!   `Terrain::village_texels`), straight into the image's texture on the render
 //!   world's queue (`write`): the `Image` asset is never written (that would upload all
 //!   of it again). Nothing is allocated a frame: the lists keep their room.
 //! - The shader fades the detail out before `KEEP` (`FADE`), so a chunk's slot is there
@@ -122,18 +122,18 @@ struct Pending {
     list: Vec<Upload>,
 }
 
-/// The array of `SLOTS` layers for `terrain`'s chunks: two cells a texel, never written
+/// The array of `SLOTS` layers for `terrain`'s chunks: a cell a texel, never written
 /// as an asset (its texture is, `write`).
 fn array(terrain: &Terrain) -> Image {
-    let side = terrain.village_side().max(2) as u32;
+    let side = terrain.village_side().max(1) as u32;
     let mut image = Image::new_uninit(
         Extent3d {
-            width: side / 2,
+            width: side,
             height: side,
             depth_or_array_layers: SLOTS as u32,
         },
         TextureDimension::D2,
-        TextureFormat::R8Uint,
+        TextureFormat::R32Uint,
         RenderAssetUsages::RENDER_WORLD,
     );
     image.texture_view_descriptor = Some(TextureViewDescriptor {
@@ -193,7 +193,8 @@ pub(super) fn wet(
 }
 
 /// The ground mesh's tag for a slot (none: 0): the slot + 1, the chunk's index above it
-/// (as `shaders/ground.wesl` reads it), the top bit where the parcel map is traced.
+/// (as `shaders/ground.wesl` reads it), the top bit where its borders have
+/// lines (the parcel map is traced there).
 fn tag(slot: Option<usize>, index: usize, traced: bool) -> u32 {
     slot.map_or(0, |slot| {
         u32::from(traced) << 31 | (index as u32) << 8 | (slot as u32 + 1)
@@ -262,7 +263,7 @@ pub(super) fn assign(
             mesh_tag.set_if_neq(MeshTag::new(tag(
                 Some(slot),
                 index,
-                terrain.has_edgings(index),
+                terrain.has_village_borders(index),
             )));
             uploads.list.push(Upload {
                 slot: slot as u32,
@@ -292,6 +293,7 @@ fn write(
     mut pending: ResMut<Pending>,
     images: Res<RenderAssets<GpuImage>>,
     queue: Res<RenderQueue>,
+    mut bytes: Local<Vec<u8>>,
 ) {
     if pending.list.is_empty() {
         return;
@@ -301,10 +303,9 @@ fn write(
     };
     let size = image.texture_descriptor.size;
     for upload in pending.list.drain(..) {
-        let Some(bytes) = upload.terrain.village_layer(upload.index) else {
-            continue;
-        };
-        if bytes.len() != (size.width * size.height) as usize {
+        bytes.clear();
+        upload.terrain.village_texels(upload.index, &mut bytes);
+        if bytes.len() != (4 * size.width * size.height) as usize {
             continue;
         }
         queue.write_texture(
@@ -318,10 +319,10 @@ fn write(
                 },
                 aspect: TextureAspect::All,
             },
-            bytes,
+            &bytes,
             TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(size.width),
+                bytes_per_row: Some(4 * size.width),
                 rows_per_image: Some(size.height),
             },
             Extent3d {

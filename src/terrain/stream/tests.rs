@@ -177,6 +177,7 @@ fn check_chunk(whole: &Terrain, part: &Terrain, index: usize) {
                 && a.classes == b.classes
                 && a.tint == b.tint
                 && a.village == b.village
+                && a.borders == b.borders
                 && a.edgings == b.edgings
         );
         match (whole.lakes[index].as_deref(), part.lakes[index].as_deref()) {
