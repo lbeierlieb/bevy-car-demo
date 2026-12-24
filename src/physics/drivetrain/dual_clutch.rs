@@ -7,8 +7,9 @@
 //! Pulling away the gearbox works the clutch by the pedal: the more pedal, the higher the
 //! engine speed it lets the engine reach before the clutch bites (`LAUNCH`), so it pulls
 //! away gently or with the engine on its torque. Off the brake with the pedal up it
-//! creeps (`CREEP`). Once the engine and the gear meet it stays shut until the gear's
-//! speed falls near idle (`OPEN_RPM`).
+//! creeps (`CREEP`). Pulling away ends with the engine and the gear meeting there or with
+//! the first shift, which closes the clutch (`CLOSING`: the engine is pulled to the gear's speed);
+//! from then on it stays shut until the gear's speed falls near idle (`OPEN_RPM`).
 //!
 //! Launch control: standing in a forward gear with the brake and the throttle held down,
 //! the engine is held at the top of `LAUNCH`, the clutch open; letting go of the brake
@@ -41,6 +42,9 @@ const MARGIN: f32 = 1.15;
 /// the gear's speed under this over idle.
 const SHUT_SLIP: f32 = 40.0;
 const OPEN_RPM: f32 = 150.0;
+/// `Drivetrain::lockup` with the clutch closing: the gearbox has shifted, the engine isn't at the
+/// gear's speed yet (0: open or pulling away; 1: shut).
+const CLOSING: f32 = 0.5;
 /// The pedal past this, braking and standing in a forward gear (its input shaft under
 /// `STANDING` rpm): launch control.
 const LAUNCH_PEDAL: f32 = 0.9;
@@ -89,8 +93,8 @@ impl Drivetrain {
     }
 
     /// What the clutch passes at most this step (N·m) with the gear's side at `turbine`
-    /// (rad/s), and whether it's shut (`lockup` 1): shut it passes all it can; pulling away
-    /// it bites by the engine's speed against the launch speed for the pedal; open with the
+    /// (rad/s), and whether it's shut (`lockup` 1): shut or closing it passes all it can; pulling
+    /// away it bites by the engine's speed against the launch speed for the pedal; open with the
     /// pedal up `braking`, or under launch control.
     pub(super) fn dual_clutch(
         &mut self,
@@ -107,13 +111,19 @@ impl Drivetrain {
             return 0.0;
         }
         let open = gear_rpm.abs() < engine.idle_rpm() + OPEN_RPM && self.shift.is_none();
-        // It shuts once the gear has come up to where the engine was let go to (pulling
-        // away, the engine stays on the bite until then).
+        // Pulling away, the engine stays on the bite until the gear has come up to where it was
+        // let go to and the two meet. D shifts up before that: the first shift, or going into gear
+        // on the move, closes the clutch, whatever the pedal.
         let up = gear_rpm.abs() > self.launch_rpm(pedal) - BITE_FROM;
-        if self.lockup >= 1.0 && open {
+        if open {
             self.lockup = 0.0;
-        } else if !open && up && (self.rpm - gear_rpm.abs()).abs() < SHUT_SLIP {
-            self.lockup = 1.0;
+        } else if self.lockup < 1.0 {
+            if self.shift.is_some() || self.engaged < 1.0 {
+                self.lockup = CLOSING;
+            }
+            if (up || self.lockup > 0.0) && (self.rpm - gear_rpm.abs()).abs() < SHUT_SLIP {
+                self.lockup = 1.0;
+            }
         }
         // Down a gear the new clutch slips until the blip has brought the engine up to
         // the gear's speed.
@@ -123,7 +133,7 @@ impl Drivetrain {
         if self.matching {
             return full;
         }
-        if self.lockup >= 1.0 || self.shift.is_some() {
+        if self.lockup > 0.0 {
             return full;
         }
         if braking && pedal < 0.05 {

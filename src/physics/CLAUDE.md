@@ -268,10 +268,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Dual-clutch gearboxes** (`Automatic::dual_clutch`, `drivetrain/dual_clutch.rs`;
   the Shrike's): the automatic's lever, controller, shift points and M without the
   converter (user's decision: D and S exactly as a converter's; D floored shifts early,
-  so a Shrike is much slower in D than in S), so
+  the engine pulling from under 2500 rpm, so a Shrike is much slower in D than in S), so
   everything that asks `EngineSetup::automatic` treats one as an automatic (the lever,
   the starter in P or N, traffic, the AI). Its clutch bites by the pedal pulling away
-  and creeps off the brake; slipping it never passes more than the engine makes and a
+  and creeps off the brake; pulling away ends with the first shift at the latest (D shifts up
+  before a gear reaches the speed the engine is let go to), then it closes and stays shut
+  (`lockup`, `CLOSING`) until the gear is near idle; slipping it never passes more than the engine makes and a
   little (`limit`: a clutch dump's spike broke the rear shafts and, matching a
   downshift's revs, locked a rear wheel braking). Launch
   control: standing, braking, the pedal floored. `clutch_heat` (state) and

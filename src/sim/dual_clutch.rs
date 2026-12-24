@@ -249,3 +249,213 @@ fn racers_put_a_dual_clutch_gearbox_in_s() {
         car.drivetrain.presses_to(&engine, 1)
     );
 }
+
+/// How far the engine and the gear are apart (rpm).
+fn slip(car: &Car) -> f32 {
+    (car.drivetrain.rpm - turbine(car)).abs()
+}
+
+/// Having pulled away the clutch is shut, whatever the pedal: it slips until the first shift
+/// is through and the engine at the gear's speed, half a second at most, then only in the
+/// shifts and as long after each (with the pedal between half and floored D shifts up before the
+/// gear reaches the speed the engine is let go to: it slipped in every gear, for good). The
+/// clutches stay cool.
+#[test]
+fn having_pulled_away_the_clutch_is_shut() {
+    let catalogue = crate::catalogue::builtin();
+    for trim in ["shrike.3-6", "shrike.4-0-r", "shrike.3-7-tt"] {
+        for selector in [Selector::Drive, Selector::Sport] {
+            for pedal in [0.2, 0.35, 0.5, 0.6, 0.7, 0.85, 1.0] {
+                let terrain = Terrain::flat();
+                let mut car = Car::standing(CarSetup::of_trim(&catalogue, trim).unwrap(), &terrain);
+                car.traction_control = true;
+                lever(&mut car, selector);
+                let (mut time, mut settled, mut slipped) = (0.0, 0.0, 0.0f32);
+                let mut shifts = 0;
+                while time < 15.0 {
+                    car.controls.throttle = pedal;
+                    car.controls.steer = crate::sim::steer_straight(&car, crate::car::STANDING_YAW);
+                    let before = car.drivetrain.selected_gear();
+                    step_car(&mut car, &terrain, DT);
+                    time += DT;
+                    let d = &car.drivetrain;
+                    shifts += usize::from(d.selected_gear() != before);
+                    // (On the limiter, or a wheel spinning, the two are apart for a step.)
+                    settled = match shifts > 0 && d.selected_gear() == d.gear {
+                        true => settled + DT,
+                        false => 0.0,
+                    };
+                    if settled > 0.5 && slip(&car) > 100.0 {
+                        slipped += DT;
+                    }
+                }
+                let heat = car.drivetrain.clutch_heat;
+                println!(
+                    "{trim} {selector:?} at {pedal}: {shifts} shifts, slipping {slipped:.2} s \
+                     past them, {heat:.0} K"
+                );
+                assert!(shifts > 0, "{trim} {selector:?} at {pedal}");
+                assert!(slipped < 0.1, "{trim} {selector:?} at {pedal}: {slipped} s");
+                assert!(heat < 10.0, "{trim} {selector:?} at {pedal}: {heat} K");
+            }
+        }
+    }
+}
+
+/// Everyday driving in D: away on half the pedal, cruising, floored (it kicks down and the
+/// clutch is soon shut again), N and back into D on the move with the pedal floored, and
+/// braked to a stand: the engine never stalls, idles standing, and the car pulls away again.
+#[test]
+fn it_drives_through_town_without_slipping_or_stalling() {
+    let (mut car, terrain) = standing(Selector::Drive);
+    let drive = |car: &mut Car, pedals: (f32, f32), seconds: f32| {
+        let (mut slipped, mut lowest) = (0.0, f32::MAX);
+        for step in 0..(seconds / DT) as usize {
+            (car.controls.throttle, car.controls.brake) = pedals;
+            car.controls.steer = crate::sim::steer_straight(car, crate::car::STANDING_YAW);
+            step_car(car, &terrain, DT);
+            assert!(car.drivetrain.running);
+            lowest = f32::min(lowest, car.drivetrain.rpm);
+            let shifting = car.drivetrain.selected_gear() != car.drivetrain.gear;
+            if step as f32 * DT > 1.0 && !shifting && slip(car) > 100.0 {
+                slipped += DT;
+            }
+        }
+        println!(
+            "{pedals:?} for {seconds} s: {:.0} km/h in {}, {:.0} rpm, slipping {slipped:.2} s",
+            car.forward_speed() * 3.6,
+            car.drivetrain.gear_label(&car.setup.engine),
+            car.drivetrain.rpm
+        );
+        (slipped, lowest)
+    };
+    let idle = car.setup.engine.idle_rpm();
+    drive(&mut car, (0.5, 0.0), 6.0);
+    assert!(drive(&mut car, (0.15, 0.0), 6.0).0 < 0.1);
+    let gear = car.drivetrain.gear;
+    let speed = car.forward_speed();
+    let (slipped, _) = drive(&mut car, (1.0, 0.0), 4.0);
+    assert!(
+        slipped < 0.6 && car.forward_speed() > speed + 5.0,
+        "{slipped} s"
+    );
+    assert!(gear > 2, "cruising in {gear}");
+    lever(&mut car, Selector::Neutral);
+    drive(&mut car, (0.0, 0.0), 1.0);
+    let place = car.forward_speed() / car.setup.rear.tire.radius;
+    let engine = car.setup.engine.clone();
+    assert!(
+        !car.drivetrain
+            .move_lever(&engine, 1, car.forward_speed(), place)
+    );
+    assert!(drive(&mut car, (0.5, 0.0), 4.0).0 < 0.3);
+    let (_, lowest) = drive(&mut car, (0.0, 0.3), 14.0);
+    assert!(
+        car.forward_speed().abs() < 0.1 && lowest > idle - 200.0,
+        "{lowest} rpm"
+    );
+    assert!((car.drivetrain.rpm - idle).abs() < 100.0);
+    drive(&mut car, (0.3, 0.0), 5.0);
+    assert!(car.forward_speed() > 5.0 && slip(&car) < 100.0);
+}
+/// How a drive went for the clutch: the time its engine and gear were apart by over
+/// `APART` rpm (s) after the car first got going and outside the shifts, how much of that with
+/// the gear past `DRIVING` rpm, the gear's highest speed while they were (rpm), the clutches'
+/// highest heat (K) and wear.
+#[derive(Clone, Copy, Debug, Default)]
+struct Slip {
+    apart: f32,
+    driving: f32,
+    until: f32,
+    heat: f32,
+    wear: f32,
+}
+
+const APART: f32 = 60.0;
+const DRIVING: f32 = 1500.0;
+
+impl Slip {
+    /// Counts the step `car` has just done.
+    fn watch(&mut self, car: &Car, shifting: bool) {
+        let d = &car.drivetrain;
+        let gear = turbine(car);
+        if d.gear >= 1 && !shifting && (d.rpm - gear).abs() > APART && car.controls.brake == 0.0 {
+            self.apart += DT;
+            if gear > DRIVING {
+                self.driving += DT;
+            }
+            self.until = self.until.max(gear);
+        }
+        self.heat = self.heat.max(d.clutch_heat);
+        self.wear = d.clutch_wear;
+    }
+}
+
+/// What the clutch does over some drives of the Shrikes: `cargo test --profile release-dev
+/// clutch_drives -- --ignored --nocapture` (`TRACE=1` every 0.1 s).
+#[test]
+#[ignore]
+fn clutch_drives() {
+    let trace = std::env::var("TRACE").is_ok();
+    let catalogue = crate::catalogue::builtin();
+    for trim in ["shrike.3-6", "shrike.4-0-r", "shrike.3-7-tt"] {
+        for selector in [Selector::Drive, Selector::Sport, Selector::Manual] {
+            for pedal in [0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0] {
+                for rolling in [0.0, 15.0] {
+                    let terrain = Terrain::flat();
+                    let mut car =
+                        Car::standing(CarSetup::of_trim(&catalogue, trim).unwrap(), &terrain);
+                    car.traction_control = true;
+                    lever(&mut car, selector);
+                    // In M in second, rolling: a pull away in too high a gear.
+                    if rolling > 0.0 {
+                        if selector == Selector::Manual {
+                            let engine = car.setup.engine.clone();
+                            car.drivetrain.shift_by(&engine, 1, 0.0, 0.0);
+                        }
+                        while car.forward_speed() < rolling / 3.6 {
+                            car.controls.throttle = 0.12;
+                            step_car(&mut car, &terrain, DT);
+                        }
+                    }
+                    let (mut slip, mut time, mut hundred) = (Slip::default(), 0.0, None);
+                    let mut next = 0.0;
+                    while time < 20.0 {
+                        car.controls.throttle = pedal;
+                        car.controls.steer =
+                            crate::sim::steer_straight(&car, crate::car::STANDING_YAW);
+                        step_car(&mut car, &terrain, DT);
+                        time += DT;
+                        let d = &car.drivetrain;
+                        slip.watch(&car, d.selected_gear() != d.gear);
+                        if hundred.is_none() && car.forward_speed() > 100.0 / 3.6 {
+                            hundred = Some(time);
+                        }
+                        if trace && time >= next && hundred.is_none() {
+                            next += 0.1;
+                            println!(
+                                "  {time:5.2} {:5.1} km/h {} {:5.0} rpm gear {:5.0} {:4.0} K",
+                                car.forward_speed() * 3.6,
+                                d.gear_label(&car.setup.engine),
+                                d.rpm,
+                                turbine(&car),
+                                d.clutch_heat
+                            );
+                        }
+                    }
+                    println!(
+                        "{trim} {selector:?} {pedal} from {rolling}: 100 in {hundred:5.2?}, \
+                         after 20 s {:.0} km/h, slipping {:.2} s ({:.2} s past 1500 rpm), up to \
+                         {:.0} rpm, {:.0} K, wear {:.6}",
+                        car.forward_speed() * 3.6,
+                        slip.apart,
+                        slip.driving,
+                        slip.until,
+                        slip.heat,
+                        slip.wear
+                    );
+                }
+            }
+        }
+    }
+}
