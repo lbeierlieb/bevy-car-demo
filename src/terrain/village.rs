@@ -315,4 +315,71 @@ mod tests {
             }
         }
     }
+
+    /// A point of a cell's rim (`village::RIM`), as the shader has it.
+    fn on_rim(at: u8) -> (f32, f32) {
+        let t = f32::from(at & 63) / village::RIM as f32;
+        match at >> 6 {
+            0 => (t, 0.0),
+            1 => (1.0, t),
+            2 => (1.0 - t, 1.0),
+            _ => (0.0, 1.0 - t),
+        }
+    }
+
+    /// Where the parcel map is traced, a border's line through a cell has the cell's own
+    /// class where its middle is, goes on in the next cell, and is drawn (a texel's ends);
+    /// a chunk without lines is drawn from its classes alone.
+    #[test]
+    fn the_traced_grounds_borders_run_on_from_cell_to_cell() {
+        let terrain = Terrain::baked_whole();
+        let side = terrain.village_side();
+        let mut texels = Vec::new();
+        let (mut ends, mut joined, mut bordered) = (0, 0, 0);
+        for index in 0..terrain.chunk_count() {
+            texels.clear();
+            if !terrain.village_texels(index, &mut texels) {
+                continue;
+            }
+            assert_eq!(texels.len(), 4 * side * side);
+            if !terrain.has_village_borders(index) {
+                assert!((texels.as_chunks::<4>().0.iter()).all(|t| t[0] < village::COUNT));
+                continue;
+            }
+            bordered += 1;
+            let mut count = std::collections::HashMap::new();
+            for border in &terrain.chunk(index).unwrap().borders {
+                let k = usize::from(border.cell);
+                let texel = &texels[4 * k..][..4];
+                let own = texel[0] & 15;
+                assert!(own != border.other && own != NONE && border.other != NONE);
+                assert_eq!(
+                    [texel[0] >> 4, texel[1], texel[2]],
+                    [border.other, border.from, border.to]
+                );
+                let (a, b) = (on_rim(border.from), on_rim(border.to));
+                let middle = (b.0 - a.0) * (0.5 - a.1) - (b.1 - a.1) * (0.5 - a.0);
+                assert!(middle >= -1e-3, "{border:?}: its middle is beyond it");
+                for p in [a, b] {
+                    let whole = |v: f32| (v * village::RIM as f32).round() as i32;
+                    let at = (
+                        whole((k % side) as f32 + p.0),
+                        whole((k / side) as f32 + p.1),
+                    );
+                    // (At the chunk's rim the next is another chunk's.)
+                    if [at.0, at.1]
+                        .iter()
+                        .all(|&v| v > 0 && v < whole(side as f32))
+                    {
+                        *count.entry(at).or_insert(0) += 1;
+                    }
+                }
+            }
+            ends += count.len();
+            joined += count.values().filter(|&&c| c > 1).count();
+        }
+        println!("{bordered} chunks with borders, {joined} of {ends} ends go on");
+        assert!(bordered > 50, "{bordered} chunks");
+        assert!(10 * joined > 9 * ends, "{joined} of {ends} ends go on");
+    }
 }
