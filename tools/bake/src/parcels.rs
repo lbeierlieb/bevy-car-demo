@@ -22,7 +22,8 @@
 //! (`Parcels::streets`); a white building plot isn't one, nor is the railway's land.
 //!
 //! `bake parcels <east>_<north> <out.png>` draws a tile's lines over the aerial photo and
-//! says how well they lie on the picture's (`check`).
+//! says how well they lie on the picture's (`check`); `bake parcels <map.parcels>` says it of
+//! every listed tile.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -843,15 +844,23 @@ fn read(file: &[u8]) -> Option<Tile> {
 
 /// A tile: from the cache, else boiled down from its picture (fetched once).
 fn tile(at: (i64, i64)) -> Result<Tile, Error> {
-    let name = format!("parcels/parcels_{}_{}.bin", at.0, at.1);
-    let path = std::path::Path::new(crate::CACHE).join(&name);
-    if let Some(tile) = std::fs::read(&path).ok().and_then(|b| read(&b)) {
+    if let Some(tile) = std::fs::read(cache(at)).ok().and_then(|b| read(&b)) {
         return Ok(tile);
     }
     let (tile, ..) = boil(&pixels(at)?);
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, write(&tile))?;
+    keep(at, &tile)?;
     Ok(tile)
+}
+
+fn cache(at: (i64, i64)) -> std::path::PathBuf {
+    std::path::Path::new(crate::CACHE).join(format!("parcels/parcels_{}_{}.bin", at.0, at.1))
+}
+
+fn keep(at: (i64, i64), tile: &Tile) -> Result<(), Error> {
+    let path = cache(at);
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(&path, write(tile))?;
+    Ok(())
 }
 
 fn pixels(at: (i64, i64)) -> Result<Vec<u8>, Error> {
@@ -1389,16 +1398,13 @@ fn check(fills: &[u8], label: &[u32], tile: &Tile) -> Check {
     }
 }
 
-/// `bake parcels`: a tile's lines over the aerial photo, 10 cm a pixel (white parcels
-/// brightened, traced lines yellow, walls red, the picture's other lines magenta), and how well they lie.
-pub fn draw(name: &str, out: &str) -> Result<(), Error> {
-    let at = (name.split_once('_'))
-        .and_then(|(e, n)| Some((e.parse().ok()?, n.parse().ok()?)))
-        .ok_or("a tile is <east>_<north> (m)")?;
-    let (tile, fills, label) = boil(&pixels(at)?);
-    let c = check(&fills, &label, &tile);
-    let share = |s: f64| c.off[((c.off.len() - 1) as f64 * s) as usize];
-    println!(
+/// How good a tile's trace is, in words.
+fn quality(c: &Check, tile: &Tile) -> String {
+    let share = |s: f64| {
+        let last = c.off.len().saturating_sub(1) as f64;
+        c.off.get((last * s) as usize).copied().unwrap_or(0.0)
+    };
+    format!(
         "{} parcels, {} lines, {:.0} m, {} walls; off the picture's lines: median {:.3} m, 95 % {:.3} m, 99 % {:.3} m, false lines {:.1} m; of {:.0} m drawn between parcels {:.0} m missed ({:.2} %)",
         tile.parcels.len(),
         tile.lines.len(),
@@ -1411,7 +1417,34 @@ pub fn draw(name: &str, out: &str) -> Result<(), Error> {
         c.drawn,
         c.missed,
         c.missed / c.drawn.max(1.0) * 100.0
-    );
+    )
+}
+
+/// `bake parcels <map.parcels>`: fetches and boils down every tile of the list and says how
+/// good each trace is.
+pub fn check_all(list: &str) -> Result<(), Error> {
+    for at in places(&std::fs::read_to_string(list)?)? {
+        let (tile, fills, label) = boil(&pixels(at)?);
+        println!(
+            "{} {}: {}",
+            at.0,
+            at.1,
+            quality(&check(&fills, &label, &tile), &tile)
+        );
+        keep(at, &tile)?;
+    }
+    Ok(())
+}
+
+/// `bake parcels <east>_<north> <out.png>`: a tile's lines over the aerial photo, 10 cm a
+/// pixel (white parcels brightened, traced lines yellow, walls red, the picture's other
+/// lines magenta), and how well they lie.
+pub fn draw(name: &str, out: &str) -> Result<(), Error> {
+    let at = (name.split_once('_'))
+        .and_then(|(e, n)| Some((e.parse().ok()?, n.parse().ok()?)))
+        .ok_or("a tile is <east>_<north> (m)")?;
+    let (tile, fills, label) = boil(&pixels(at)?);
+    println!("{}", quality(&check(&fills, &label, &tile), &tile));
     let mut photo = crate::surfaces::Photo::default();
     let mut tiles = BTreeSet::new();
     let (e, n) = (at.0 as f64, at.1 as f64);

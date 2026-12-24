@@ -1161,6 +1161,7 @@ const USAGE: &str = "usage:
   bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
   bake photo <east_km>_<north_km> <out.png>
   bake parcels <east>_<north> <out.png>
+  bake parcels <map.parcels>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
 fn main() -> Result<(), Error> {
@@ -1188,6 +1189,7 @@ fn main() -> Result<(), Error> {
         }
         [command, tile, out] if command == "photo" => photo::picture(tile, out),
         [command, tile, out] if command == "parcels" => parcels::draw(tile, out),
+        [command, list] if command == "parcels" => parcels::check_all(list),
         [command, tile, x, y, size, dir] if command == "canopy" => {
             canopy::picture(tile, x.parse()?, y.parse()?, size.parse()?, dir)
         }
