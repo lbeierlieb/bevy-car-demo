@@ -481,11 +481,11 @@ impl Fitted {
                         match self.side {
                             Side::Left => {
                                 let [a, b, c, d] = face.map(left);
-                                builder.quad(d, c, b, a, tone);
+                                builder.quad(a, b, c, d, tone);
                             }
                             _ => {
                                 let [a, b, c, d] = face;
-                                builder.quad(a, b, c, d, tone);
+                                builder.quad(d, c, b, a, tone);
                             }
                         }
                     }
@@ -555,6 +555,48 @@ mod tests {
                 let normal = super::super::face_normal(a, b, c).unwrap();
                 let out = ((a + b + c) / 3.0 - middle).with_x(0.0);
                 assert!(normal.dot(out) > -0.004, "{angle}: {normal} {out}");
+            }
+        }
+    }
+
+    /// A flare is seen from beside the car, on either side, and dark from under the arch.
+    #[test]
+    fn a_flares_faces_point_out() {
+        let edge: Vec<Vec3> = (0..=12)
+            .map(|n| std::f32::consts::PI * n as f32 / 12.0)
+            .map(|t| {
+                Vec3::new(
+                    0.83,
+                    0.31 + 0.32 * crate::maths::sin(t),
+                    -1.3 - 0.33 * crate::maths::cos(t),
+                )
+            })
+            .collect();
+        for (side, out) in [(Side::Left, -1.0), (Side::Right, 1.0)] {
+            let mut builder = Builder::default();
+            let fitted = Fitted {
+                panel: Panel::Flare,
+                addon: Addon::Flare {
+                    edge: edge.clone(),
+                    out: 0.06,
+                },
+                angle: 0.0,
+                side,
+                color: [1.0; 3],
+            };
+            fitted.fill(&mut builder);
+            // (Three bands of two triangles each, the first under the lip.)
+            let faces: Vec<[Vec3; 3]> = builder.corners().collect();
+            assert_eq!(faces.len(), 12 * 6);
+            for (n, &[a, b, c]) in faces.iter().enumerate() {
+                let normal = super::super::face_normal(a, b, c).unwrap();
+                match n % 6 {
+                    0 | 1 => {
+                        let middle = Vec3::new(0.0, 0.31, -1.3);
+                        assert!(normal.dot((a - middle).with_x(0.0)) < 0.0, "{n}: {normal}");
+                    }
+                    _ => assert!(normal.x * out > -0.05, "{side:?} {n}: {normal}"),
+                }
             }
         }
     }
