@@ -694,12 +694,10 @@ Engines and parts:
   again (turbine areas, wastegates) once the exhaust work is done, with the D23T's.
 - The H50 is still port-injected; direct injection was meant for it too. With it (some 7 % more
   torque than now in the middle) the Harlow needs stronger rear shafts, prop shaft, clutch and
-  gearbox, and lifting off at 140 without the countersteer help it no longer spins, which
-  `the_harlow_lifting_off_at_140_is_caught_on_keys` asks for (the next item): that scene first.
-- Knife-edge handling tests that flip on any small change in the engines: the Harlow
-  5.0 lifting off on keys without the help spins at some speeds and recovers at others
-  a few km/h apart (the test is at 140, where it spins), the Vireo 2.0 off the edge held on keys
-  snaps back 7-13° by the speed (bound 9°). Make the scenes or the cars decide clearly.
+  gearbox.
+- A knife-edge handling test that flips on any small change in the engines: the Vireo 2.0 off the
+  edge held on keys snaps back 7-13° by the speed (bound 9°). Make the scene or the car decide
+  clearly, as the Harlow's lift-off does (`lift_off_margins`).
 - Traffic drawn after a long hiccup: a car that changed lanes while it was carried on is
   corrected a long way sideways and wobbles while it is (`traffic_drawn_after_a_hiccup`
   allows up to 8 times the calm jitter).

@@ -49,7 +49,9 @@ enum Scene {
     /// A left bend on asphalt at `kmh`, the left key held (or the stick fully left) with
     /// the speed held on the gas, then off the gas key.
     LiftOff(f32),
-    /// The same on grass.
+    /// The same in a gear the driver holds: a low one, the engine brakes the rears hard.
+    LiftOffIn(f32, i8),
+    /// As `LiftOff` on grass.
     GrassLiftOff(f32),
     /// Straight on at `kmh` with the right-hand wheels on the grass beside the road, then
     /// steering left back onto it, off the gas key.
@@ -75,16 +77,53 @@ struct Sample {
     steer: f32,
 }
 
+/// How a run differs a little from the scene as it is, to see how clearly it decides.
+#[derive(Clone, Copy, Debug)]
+struct Nudge {
+    /// The gas let go this much later (s), and the driver reacting this much later (s).
+    lift: f32,
+    reaction: f32,
+    /// The front wheels turned this many times as far as the filter has them.
+    steer: f32,
+    /// The engine's displacement, and so its torque, this many times as much.
+    power: f32,
+}
+
+impl Nudge {
+    const NONE: Self = Self {
+        lift: 0.0,
+        reaction: 0.0,
+        steer: 1.0,
+        power: 1.0,
+    };
+}
+
 /// `trim` on warm tires in `scene`, steered by `hands`, with `help`, the driver doing
 /// `after` once it's caught: step by step.
 fn run(trim: &str, scene: Scene, hands: Hands, help: Help, after: After) -> Vec<Sample> {
+    run_nudged(trim, scene, hands, help, after, Nudge::NONE)
+}
+
+/// `run`, a little different (`nudge`).
+fn run_nudged(
+    trim: &str,
+    scene: Scene,
+    hands: Hands,
+    help: Help,
+    after: After,
+    nudge: Nudge,
+) -> Vec<Sample> {
     let (terrain, x, kmh) = match scene {
-        Scene::LiftOff(kmh) => (Terrain::flat(), 0.0, kmh),
+        Scene::LiftOff(kmh) | Scene::LiftOffIn(kmh, _) => (Terrain::flat(), 0.0, kmh),
         Scene::GrassLiftOff(kmh) => (Terrain::empty(), 0.0, kmh),
         // The road is 6 m wide along z: the right-hand wheels just past its edge.
         Scene::OffTheEdge(kmh) => (Terrain::flat_meadow(), 3.6, kmh),
     };
-    let mut car = Car::spawn_at(factory(trim), &terrain, x, 300.0, 0.0);
+    let mut setup = factory(trim);
+    setup.engine.build.hardware.stroke *= nudge.power;
+    setup.engine.build.ecu.displacement *= nudge.power;
+    let (lift, reaction) = (LIFT + nudge.lift, REACTION + nudge.reaction);
+    let mut car = Car::spawn_at(setup, &terrain, x, 300.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
     let speed = kmh / 3.6;
@@ -94,21 +133,27 @@ fn run(trim: &str, scene: Scene, hands: Hands, help: Help, after: After) -> Vec<
         let omega = speed / car.setup.rear.tire.radius;
         car.drivetrain.move_lever(&engine, 1, speed, omega);
     } else {
-        car.drivetrain.automatic = true;
+        let held = match scene {
+            Scene::LiftOffIn(_, gear) => Some(gear),
+            _ => None,
+        };
         let gear = super::aero::gear_for(&car.setup, speed);
-        car.drivetrain.shift_to(&engine, gear);
+        // (In a gear of the driver's own nothing shifts by itself.)
+        car.drivetrain.automatic = held.is_none();
+        car.drivetrain.shift_to(&engine, held.unwrap_or(gear));
     }
     let bend = !matches!(scene, Scene::OffTheEdge(_));
     let (mut noticed, mut countering, mut done) = (None, false, false);
     let mut samples = Vec::new();
     let mut t = 0.0;
-    while t < LIFT + WATCH {
+    let mut steer = 0.0;
+    while t < lift + WATCH {
         let (slip, _) = slip_and_yaw(&car);
         let slip = slip.to_degrees();
-        if t >= LIFT && noticed.is_none() && -slip > NOTICE {
+        if t >= lift && noticed.is_none() && -slip > NOTICE {
             noticed = Some(t);
         }
-        if noticed.is_some_and(|at| t > at + REACTION) && !done {
+        if noticed.is_some_and(|at| t > at + reaction) && !done {
             countering = true;
         }
         if countering && after == After::LetGo && -slip < 1.0 {
@@ -116,7 +161,7 @@ fn run(trim: &str, scene: Scene, hands: Hands, help: Help, after: After) -> Vec<
         }
         let towards = if countering {
             -1.0
-        } else if done || (t < LIFT && !bend) {
+        } else if done || (t < lift && !bend) {
             0.0
         } else {
             1.0
@@ -138,7 +183,7 @@ fn run(trim: &str, scene: Scene, hands: Hands, help: Help, after: After) -> Vec<
             },
         };
         asked.countersteer_help = countersteer_help;
-        if t < LIFT {
+        if t < lift {
             // The speed held on an analogue pedal (the bend slows the car).
             asked.throttle = (0.4 + 0.5 * (speed - car.forward_speed())).clamp(0.0, 1.0);
         } else {
@@ -150,7 +195,13 @@ fn run(trim: &str, scene: Scene, hands: Hands, help: Help, after: After) -> Vec<
             abs: true,
             ..default()
         };
-        let input = filter::filtered(input, &asked, Some(&car), STEP);
+        // (The filter goes on from where it had the wheels.)
+        if nudge.steer != 1.0 {
+            car.controls.steer = steer;
+        }
+        let mut input = filter::filtered(input, &asked, Some(&car), STEP);
+        steer = input.steer;
+        input.steer *= nudge.steer;
         car.drive(&input, STEP);
         step_car(&mut car, &terrain, STEP);
         t += STEP;
@@ -194,7 +245,12 @@ impl std::fmt::Display for Outcome {
 }
 
 fn outcome(samples: &[Sample], after: After) -> Outcome {
-    let from: Vec<&Sample> = samples.iter().filter(|s| s.t >= LIFT).collect();
+    outcome_from(samples, after, LIFT)
+}
+
+/// `outcome`, the gas let go at `lift` (s).
+fn outcome_from(samples: &[Sample], after: After, lift: f32) -> Outcome {
+    let from: Vec<&Sample> = samples.iter().filter(|s| s.t >= lift).collect();
     let deepest = from.iter().map(|s| -s.slip).fold(0.0, f32::max);
     let spun = from.iter().any(|s| s.slip.abs() > 60.0);
     let at = from.iter().position(|s| -s.slip == deepest).unwrap_or(0);
@@ -202,7 +258,7 @@ fn outcome(samples: &[Sample], after: After) -> Outcome {
     let calm = |s: &Sample| s.slip.abs() < 3.0 && (after == After::Hold || s.yaw.abs() < 5.0);
     let settled = match from.iter().rposition(|s| !calm(s)) {
         None => Some(0.0),
-        Some(last) if last + 1 < from.len() && !spun => Some(from[last + 1].t - LIFT),
+        Some(last) if last + 1 < from.len() && !spun => Some(from[last + 1].t - lift),
         Some(_) => None,
     };
     let last = from.last().expect("a run");
@@ -239,6 +295,7 @@ fn countersteer_runs() {
                     let mut out = String::new();
                     for scene in [
                         Scene::LiftOff(140.0),
+                        Scene::LiftOffIn(110.0, 2),
                         Scene::GrassLiftOff(40.0),
                         Scene::OffTheEdge(80.0),
                     ] {
@@ -261,6 +318,81 @@ fn countersteer_runs() {
                                     }
                                     out += &format!("{name:52} {}\n", outcome(&samples, after));
                                 }
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for line in lines {
+        print!("{line}");
+    }
+}
+
+/// How clearly a scene decides: the Harlow 5.0 lifting off in second at speeds around the
+/// test's, each a little different (`Nudge`). The verdicts of
+/// `the_harlow_lifting_off_in_second_is_caught_on_keys` should be the same in all of them.
+/// `cargo test --profile release-dev lift_off_margins -- --ignored --nocapture` (`TRIM`,
+/// `SPEEDS=a,b` in km/h, `GEAR`: 0 for the one that suits the speed).
+#[test]
+#[ignore]
+fn lift_off_margins() {
+    let var = |name: &str, or: &str| std::env::var(name).unwrap_or(or.into());
+    let trim = var("TRIM", "harlow.5-0");
+    let gear: i8 = var("GEAR", "2").parse().unwrap();
+    let speeds = var("SPEEDS", "100,104,107,110,113,116");
+    let base = Nudge::NONE;
+    let nudges = [
+        base,
+        Nudge {
+            power: 0.95,
+            ..base
+        },
+        Nudge {
+            power: 1.05,
+            ..base
+        },
+        Nudge {
+            steer: 0.97,
+            ..base
+        },
+        Nudge {
+            steer: 1.03,
+            ..base
+        },
+        Nudge { lift: -0.1, ..base },
+        Nudge { lift: 0.1, ..base },
+        Nudge {
+            reaction: -0.05,
+            ..base
+        },
+        Nudge {
+            reaction: 0.05,
+            ..base
+        },
+    ];
+    let lines: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (speeds.split(','))
+            .map(|kmh| {
+                let trim = &trim;
+                scope.spawn(move || {
+                    let kmh: f32 = kmh.parse().unwrap();
+                    let scene = match gear {
+                        0 => Scene::LiftOff(kmh),
+                        gear => Scene::LiftOffIn(kmh, gear),
+                    };
+                    let mut out = String::new();
+                    for nudge in nudges {
+                        out += &format!("{trim} {scene:?} {nudge:?}\n");
+                        for after in [After::LetGo, After::Hold] {
+                            for help in [Help::Off, Help::Catch, Help::On] {
+                                let samples =
+                                    run_nudged(trim, scene, Hands::Keys, help, after, nudge);
+                                let came = outcome_from(&samples, after, LIFT + nudge.lift);
+                                out += &format!("  {after:?} {help:?}: {came}\n");
                             }
                         }
                     }
@@ -351,13 +483,20 @@ fn the_vireo_off_the_edge_is_caught_on_keys() {
     caught_and_held("vireo.2-0", Scene::OffTheEdge(80.0), Hands::Keys);
 }
 
-/// Lifting off in a bend at 140 km/h: the Harlow 5.0 spins without the help (helped from
-/// the catch, 3° back and settled in 1.6 s; on all along, it doesn't slide past 4°). How
-/// it goes without the help is a knife-edge a few km/h either way (see the backlog).
+/// Lifting off in a fast bend in second gear, the engine braking the rears hard: the Harlow
+/// 5.0 spins without the help, let go or held (the tail 15° out and more before that); helped
+/// from the catch it swings back a degree and settles in under two seconds, on all along the
+/// tail comes out 6°. It decides clearly, a few km/h either way too, as with a little more or less
+/// power, steering, or the lift and the driver a little later (`lift_off_margins`). In the gear
+/// that suits the speed the tail comes out only about as far as the driver notices at all
+/// (`NOTICE`), so whether there was a slide to catch was a matter of chance.
 #[test]
-fn the_harlow_lifting_off_at_140_is_caught_on_keys() {
-    caught_and_let_go("harlow.5-0", Scene::LiftOff(140.0), Hands::Keys, 9.0);
-    caught_and_held("harlow.5-0", Scene::LiftOff(140.0), Hands::Keys);
+fn the_harlow_lifting_off_in_second_is_caught_on_keys() {
+    for kmh in [107.0, 110.0, 113.0] {
+        let scene = Scene::LiftOffIn(kmh, 2);
+        caught_and_let_go("harlow.5-0", scene, Hands::Keys, 9.0);
+        caught_and_held("harlow.5-0", scene, Hands::Keys);
+    }
 }
 
 /// Lifting off in a bend on grass at 40 km/h, the Merrow spins before the driver reacts;
