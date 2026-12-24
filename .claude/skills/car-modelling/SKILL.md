@@ -174,10 +174,13 @@ Corwin and the Aldine did.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
    game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
    than the sources): copy them away, and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
-   three-quarter, the seat) and the model mended; the whole set only once the tests pass (a set takes the
-   better part of an hour), as one script in `nix develop -c` (outside it `python3` is missing and
+   three-quarter, the seat) and the model mended; the whole set only once the tests pass (fifty shots take
+   one to two hours: pick, don't take all), as one script in `nix develop -c` (outside it `python3` is missing and
    every shot fails). Day, dusk and night from both three-quarters, the
-   cockpit, every panel off, the add-ons, the lamps on. Judge lamps here, not in the sheets. Blinking lamps need
+   cockpit, every panel off, the add-ons, the lamps on. If the model changes after the set, retake only what shows the change and some ten
+   standard ones (both three-quarters in day, low sun and night, side, seat, widebody, panels off), and say
+   which pictures are of the earlier model; the old car's are never taken twice. Two-player pictures cost the
+   most, minutes each: one round. Judge lamps here, not in the sheets. Blinking lamps need
    three frames 0.2 s apart: two may both fall into the dark half.
 9. Commit the tools, the model with its figures, and the refits apart; `check.sh host` at the end.
 
