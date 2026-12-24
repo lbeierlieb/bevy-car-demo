@@ -308,9 +308,11 @@ fn one(tile: (i64, i64), boiled: &AtomicUsize) -> Result<Vec<Lod2>, Error> {
     let buildings = parse(&Product::Lod2.tile(tile)?)
         .map_err(|e| format!("lod2 tile {}_{}: {e}", tile.0, tile.1))?;
     std::fs::create_dir_all(crate::CACHE)?;
-    std::fs::write(&path, encode(&buildings, tile))?;
+    let file = encode(&buildings, tile);
+    std::fs::write(&path, &file)?;
     boiled.fetch_add(1, Ordering::Relaxed);
-    Ok(buildings)
+    // (As the next bake will read them: rounded alike, or its trees' outlines differ.)
+    Ok(decode(&file, tile).unwrap_or(buildings))
 }
 
 /// The buildings of these tiles (`(e, n)` in km, even), each once (a building is in one
