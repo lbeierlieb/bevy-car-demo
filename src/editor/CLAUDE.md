@@ -312,7 +312,8 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   cut round the pole (`lanterns::cut_gaps`), where a house stands at the verge on its
   wall (no pole, nothing solid). Kept clear of drives' mouths, gates and paths (`CLEAR`), junctions
   (`JUNCTION`), races' grids and checkpoints (`RACE`, the `events.cfg` beside the output,
-  as the open country), the map's barriers, houses, things, trees and water.
+  as the open country and the mapped things: a bake to a folder without a copy of it keeps
+  clear of none), the map's barriers, houses, things, trees and water.
   A second pass fills any stretch still without one within `SPACING` (the roads are taken
   one by one, so a street's middle piece could find its ends lit and no room while
   due). `village_streets_are_lit_every_fifty_metres` checks the gaps. The pole is solid (a

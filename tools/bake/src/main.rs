@@ -2583,7 +2583,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let events = std::path::Path::new(out).with_file_name("events.cfg");
     let races = std::fs::read_to_string(&events)
         .map(|e| country::race_points(&e))
-        .unwrap_or_default();
+        .unwrap_or_else(|e| {
+            eprintln!("no races kept clear of ({}: {e})", events.display());
+            Vec::new()
+        });
     let orchards: Vec<Vec<Vec<Point>>> = (areas.iter())
         .filter(|a| a.orchard)
         .map(|a| a.rings.clone())
