@@ -300,6 +300,10 @@ pub(crate) mod tests {
             let [was, is] = [stock, &car].map(|car| setup(&catalogue, car));
             let more = is.downforce_area[axle] - was.downforce_area[axle];
             assert!(more > 0.0, "{id}: {more}");
+            // And with the car down on its springs, more yet.
+            let low = [0.03; 2];
+            let down = is.downforce(low)[axle] - was.downforce(low)[axle];
+            assert!(down >= more - 1e-6, "{id}: {down} {more}");
         }
     }
 

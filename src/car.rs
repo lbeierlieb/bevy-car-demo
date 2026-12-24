@@ -897,8 +897,10 @@ impl CarSetup {
     pub fn downforce(&self, lowered: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|i| {
             let ground = self.ground_area[i];
-            let change = (self.ground_effect[i] * lowered[i])
-                .clamp((GROUND_LEAST - 1.0) * ground, (GROUND_MOST - 1.0) * ground);
+            let [least, most] = [GROUND_LEAST, GROUND_MOST].map(|share| (share - 1.0) * ground);
+            // (A splitter alone ahead of the front axle lifts the rear: less than nothing there.)
+            let change =
+                (self.ground_effect[i] * lowered[i]).clamp(least.min(most), least.max(most));
             self.downforce_area[i] + change
         })
     }
