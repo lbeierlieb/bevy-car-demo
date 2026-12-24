@@ -254,8 +254,8 @@ own config dirs, the second started a few seconds after the first, more frames f
 first (they take turns building). The second needs `PLACE` after it has joined, or the
 join puts it elsewhere: Anna with `PLACE="-2986,-1954,150"` and many frames, Ben with
 `PLACE="-2986,-1975,150"` sees her ahead, if she's been placed by Ben's shot (Anna 600
-frames, Ben 300 started 25 s later: one run of three showed her; start Ben later when she
-isn't there). `kill` the script's PID afterwards: it stops
+frames, Ben 300 started 25 s later: one run of three showed her). She comes and goes for a
+minute at a time while both are slow: give Ben 420 frames and `ALSO="240;280;320;360"`. `kill` the script's PID afterwards: it stops
 the server and the file server.
 
 Waiting for a shot or a server: see the root note's rule on `pkill -f` and `pgrep -f`
