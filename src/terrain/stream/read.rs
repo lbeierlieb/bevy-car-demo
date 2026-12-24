@@ -478,7 +478,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
         (0..count).map(|_| r.point(layout)).collect()
     };
     let mut items = Items::default();
-    for _ in 0..r.count(4 + 4 + 4 + 1 + 8 + 2 + 3 + 1 + 4 + 4)? {
+    for _ in 0..r.count(4 + 4 + 4 + 1 + 8 + 2 + 3 + 1 + 1 + 4 + 4)? {
         let k = place(r, List::Buildings, totals, &mut last)?;
         let levels = r.f32()?;
         let outline = points(r, 3)?;
@@ -504,6 +504,10 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
         let core = r.u8()? != 0;
         let tone = crate::terrain::file::tone(r)?;
         let age = crate::terrain::file::age(r)?;
+        let survey = match r.u8()? {
+            0 => None,
+            _ => Some(crate::terrain::file::survey_roof(r)?),
+        };
         let solar = r.f32()?;
         let shape = match r.u32()? {
             u32::MAX => None,
@@ -525,6 +529,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                 core,
                 tone,
                 age,
+                survey,
                 solar,
                 shape,
             },

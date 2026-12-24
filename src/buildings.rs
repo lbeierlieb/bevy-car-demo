@@ -131,6 +131,22 @@ impl RoofShape {
     }
 }
 
+/// The roof the survey tells of a building drawn as its outline's fitted box (the bake's
+/// `boxes.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurveyRoof {
+    /// Flat, gabled, hipped, half-hipped or a skillion.
+    pub shape: RoofShape,
+    /// The way its ridge runs; the way a skillion falls.
+    pub way: Vec2,
+    /// Its eaves over the mean ground at the outline's points, its ridge over the eaves (m).
+    pub eave: f32,
+    pub rise: f32,
+    /// How far up the gable walls reach at the ridge's far end and its near one (1: to the
+    /// ridge, 0: hipped from the eaves up).
+    pub knees: [f32; 2],
+}
+
 /// A roof's tone, as the bake measured it in the aerial photo (`format::looks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoofTone {
@@ -440,6 +456,18 @@ impl Footprint {
         self.length * self.width
     }
 
+    /// The same rectangle with its `axis` as near `way` as its sides go.
+    fn turned(mut self, way: Vec2) -> Self {
+        for _ in 0..3 {
+            if self.axis.dot(way) >= self.axis.perp().dot(way).abs() {
+                break;
+            }
+            self.axis = self.axis.perp();
+            (self.length, self.width) = (self.width, self.length);
+        }
+        self
+    }
+
     /// The four corners, going round.
     pub fn corners(&self) -> [Vec2; 4] {
         [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, p)| {
@@ -455,11 +483,16 @@ pub struct Shell {
     pub footprint: Footprint,
     pub bottom: f32,
     pub top: f32,
-    pub storeys: f32,
+    /// The ground floor's level (y), and a storey's height.
+    pub floor: f32,
+    pub storey: f32,
     pub kind: BuildingKind,
     pub roof: RoofShape,
     /// Rise of the ridge over the half width (tan of the pitch).
     pub pitch: f32,
+    /// How far up the roof the gable walls reach at the axis' far end and its near one (1:
+    /// to the ridge, 0: the roof hipped from the eaves up).
+    pub knees: [f32; 2],
 }
 
 impl Shell {
@@ -490,6 +523,9 @@ impl Shell {
         let grounds = footprint.corners().map(|c| terrain.sample(c.x, c.y).0);
         // Sink into the lowest corner; full wall height above the highest one.
         let bottom = grounds.iter().copied().fold(f32::MAX, f32::min) - 0.3;
+        if let Some(survey) = &building.survey {
+            return Some(Self::told(terrain, building, survey, footprint, bottom));
+        }
         let top = grounds.iter().copied().fold(f32::MIN, f32::max) + storeys * STOREY + 0.3;
         let r = roll(building, 2);
         let age = building.age;
@@ -548,15 +584,67 @@ impl Shell {
             RoofShape::Skillion => 0.25,
             _ => maths::tan(degrees * PI / 180.0),
         };
+        let knees = match roof {
+            RoofShape::HalfHipped => [0.6; 2],
+            RoofShape::Hipped | RoofShape::Pyramidal => [0.0; 2],
+            _ => [1.0; 2],
+        };
         Some(Self {
             footprint,
             bottom,
             top,
-            storeys,
+            floor: top - 0.3 - storeys * STOREY,
+            storey: STOREY,
             kind,
             roof,
             pitch,
+            knees,
         })
+    }
+
+    /// The walls with the roof the survey tells: its eaves over the mean ground, as the
+    /// survey's shapes stand; as many storeys (tagged, else of about `STOREY`) as fit under
+    /// them.
+    fn told(
+        terrain: &Terrain,
+        building: &Building,
+        survey: &SurveyRoof,
+        footprint: Footprint,
+        bottom: f32,
+    ) -> Self {
+        let ground = |p: &Vec2| terrain.sample(p.x, p.y).0;
+        let mean = building.outline.iter().map(ground).sum::<f32>() / building.outline.len() as f32;
+        let height = (survey.eave - 0.3).max(STOREY);
+        let storeys = if building.levels > 0.0 {
+            building.levels.round().max(1.0)
+        } else {
+            (height / STOREY).round().max(1.0)
+        };
+        // (A skillion is high towards its `axis.perp()`, against the way it falls.)
+        let (footprint, run) = match survey.shape {
+            RoofShape::Skillion => {
+                let footprint = footprint.turned(survey.way.perp());
+                let run = footprint.width;
+                (footprint, run)
+            }
+            _ => {
+                let footprint = footprint.turned(survey.way);
+                let run = footprint.width / 2.0;
+                (footprint, run)
+            }
+        };
+        Self {
+            footprint,
+            bottom,
+            top: (mean + survey.eave).max(bottom + 1.0),
+            floor: mean,
+            storey: (height / storeys).clamp(2.0, 4.0),
+            kind: building.kind,
+            roof: survey.shape,
+            // (No steeper than about 63°, on a box much narrower than the house.)
+            pitch: (survey.rise / run).min(2.0),
+            knees: survey.knees,
+        }
     }
 
     /// Height of the roof's top above the walls (none on a flat roof).
@@ -572,11 +660,6 @@ impl Shell {
 }
 
 impl Shell {
-    /// The floor of the ground storey (y).
-    fn floor(&self) -> f32 {
-        self.top - 0.3 - self.storeys * STOREY
-    }
-
     /// A wall side's start, direction along it, and outward normal (in the xz plane).
     fn side(&self, k: usize) -> (Vec2, Vec2, Vec2) {
         let corners = self.footprint.corners();
@@ -648,15 +731,24 @@ impl Shell {
                     w,
                     lower,
                     w * 0.35,
-                    0.0,
+                    [0.0; 2],
                 );
             }
-            RoofShape::Gabled => hip(&mut faces, &mut gables, &pt, half_l, half_w, 0.0, rise, 1.0),
-            RoofShape::HalfHipped => {
-                hip(&mut faces, &mut gables, &pt, half_l, half_w, 0.0, rise, 0.6)
-            }
-            RoofShape::Hipped | RoofShape::Pyramidal => {
-                hip(&mut faces, &mut gables, &pt, half_l, half_w, 0.0, rise, 0.0)
+            RoofShape::Gabled
+            | RoofShape::HalfHipped
+            | RoofShape::Hipped
+            | RoofShape::Pyramidal => {
+                let knees = shell.knees;
+                hip(
+                    &mut faces,
+                    &mut gables,
+                    &pt,
+                    half_l,
+                    half_w,
+                    0.0,
+                    rise,
+                    knees,
+                );
             }
         }
         (faces, gables)
@@ -758,8 +850,8 @@ impl<'a> House<'a> {
         let part = Part {
             look,
             kind: shell.kind,
-            floor: shell.floor() + 0.1,
-            storey: STOREY,
+            floor: shell.floor + 0.1,
+            storey: shell.storey,
             low: shell.bottom,
             eave: shell.top,
             area: shell.footprint.area(),
@@ -855,7 +947,7 @@ impl<'a> House<'a> {
     fn wall_face(&self, mesh: &mut HouseMesh, k: usize, points: &[Vec3], detailed: bool) {
         let (c0, along, out) = self.shell.side(k);
         let length = c0.distance(self.corners()[(k + 1) % 4]).max(1e-3);
-        let floor = self.shell.floor() + 0.3;
+        let floor = self.shell.floor + 0.3;
         let places: Vec<Vec4> = (points.iter())
             .map(|&p| {
                 let t = (p.xz() - c0).dot(along) / length;
@@ -885,7 +977,8 @@ impl<'a> House<'a> {
         // To a slope rising from the walls' top `s` along `across`.
         let slope =
             |s: f32| ((half + s) * shell.pitch - y) / (shell.pitch * shell.pitch + 1.0).sqrt();
-        let gable = k % 2 == 1;
+        // (Side 1 is at the axis' far end, 3 at its near one.)
+        let gable = k % 2 == 1 && shell.knees[k / 2] > 0.0;
         match shell.roof {
             _ if self.close[k] => [FAR; 2],
             RoofShape::Flat => [FAR; 2],
@@ -1023,10 +1116,14 @@ impl<'a> House<'a> {
                 let w = half_w - inset;
                 (s, s * w, 0.0, lower, w * 0.35, w)
             }
-            RoofShape::Gabled => (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, 0.0),
-            RoofShape::HalfHipped => (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, 0.4),
-            RoofShape::Hipped | RoofShape::Pyramidal => {
-                (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, half_w)
+            // (The hips take this much of the length at the top, none at the eave: a
+            // half-hipped roof's from its knee up, taken over the whole slope.)
+            RoofShape::Gabled
+            | RoofShape::HalfHipped
+            | RoofShape::Hipped
+            | RoofShape::Pyramidal => {
+                let hip = half_w * (1.0 - shell.knees[0].min(shell.knees[1]));
+                (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, hip)
             }
         };
         let half_l = match shell.roof {
@@ -1043,14 +1140,7 @@ impl<'a> House<'a> {
             y0: shell.top + y0,
             rise,
             half_l,
-            // The hips take this much of the length at the top, none at the eave (for a
-            // half-hipped roof from its knee up: approximated over the whole slope).
-            hip: hip
-                * if shell.roof == RoofShape::HalfHipped {
-                    0.4
-                } else {
-                    1.0
-                },
+            hip,
         })
     }
 
@@ -1412,10 +1502,10 @@ fn quad(mesh: &mut FlatMesh, q: [Vec3; 4], color: [f32; 4], outward: Vec3) {
     mesh.facing([q[0], q[2], q[3]], color, outward);
 }
 
-/// A roof between gabled (`f` 1), half-hipped and hipped (`f` 0) on a rectangle `half_l`
+/// A roof between gabled (`knees` 1), half-hipped and hipped (0) on a rectangle `half_l`
 /// by `half_w` at `y0` over the walls' top, rising `rise`: the long sides' faces up to
-/// the ridge, the ends' hips from `f` of the way up, gable walls under them (their sides 1
-/// and 3).
+/// the ridge, each end's hip from its knee's share of the way up (the far end's, side 1's,
+/// then the near one's, side 3's), gable walls under them.
 #[allow(clippy::too_many_arguments)]
 fn hip(
     faces: &mut Vec<Vec<Vec3>>,
@@ -1425,12 +1515,13 @@ fn hip(
     half_w: f32,
     y0: f32,
     rise: f32,
-    f: f32,
+    knees: [f32; 2],
 ) {
-    // The hip reaches in `d` along the ridge; the knee is `f` of the way up the end.
-    let d = (half_w * (1.0 - f)).min(half_l);
-    let (kp, ky) = (half_w * (1.0 - f), y0 + rise * f);
-    let ridge = half_l - d;
+    // How wide half a knee is and how high; each hip reaches in as far as that along the
+    // ridge (less where the two would meet: they share what there is).
+    let knee = knees.map(|f| (half_w * (1.0 - f), y0 + rise * f));
+    let share = (2.0 * half_l / (knee[0].0 + knee[1].0).max(1e-3)).min(1.0);
+    let ridge = [half_l - knee[0].0 * share, knee[1].0 * share - half_l];
     let top = y0 + rise;
     // (Without the points that fall together, for a gable or a full hip.)
     let distinct = |points: &[Vec3]| {
@@ -1446,14 +1537,15 @@ fn hip(
         faces.push(distinct(&[
             pt(-half_l, s * half_w, y0),
             pt(half_l, s * half_w, y0),
-            pt(half_l, s * kp, ky),
-            pt(ridge, 0.0, top),
-            pt(-ridge, 0.0, top),
-            pt(-half_l, s * kp, ky),
+            pt(half_l, s * knee[0].0, knee[0].1),
+            pt(ridge[0], 0.0, top),
+            pt(ridge[1], 0.0, top),
+            pt(-half_l, s * knee[1].0, knee[1].1),
         ]));
     }
-    for (side, e) in [(3, -1.0), (1, 1.0)] {
-        let a = e * half_l;
+    for (side, end) in [(3, 1), (1, 0)] {
+        let a = [half_l, -half_l][end];
+        let (f, (kp, ky)) = (knees[end], knee[end]);
         // The gable wall up to the knee (a triangle for a gable roof).
         if f > 0.0 {
             gables.push((
@@ -1468,7 +1560,11 @@ fn hip(
         }
         // The hip from the knee to the ridge's end.
         if f < 1.0 {
-            faces.push(vec![pt(a, -kp, ky), pt(a, kp, ky), pt(e * ridge, 0.0, top)]);
+            faces.push(vec![
+                pt(a, -kp, ky),
+                pt(a, kp, ky),
+                pt(ridge[end], 0.0, top),
+            ]);
         }
     }
 }
@@ -1748,6 +1844,7 @@ mod tests {
             core: true,
             age: None,
             tone: None,
+            survey: None,
             solar: 0.0,
             shape: None,
         }
@@ -1956,6 +2053,84 @@ mod tests {
                     let n = Vec3::from(panels.normals[0]);
                     assert!(n.z > 0.1 && n.y > 0.3, "{what}: {n:?}");
                     assert!(panels.positions.iter().all(|p| p[2] > f.center.y), "{what}");
+                }
+            }
+        }
+    }
+
+    /// A box takes the survey's roof: its ridge along the side the survey says (a long house's
+    /// across it too), its eaves and ridge as high, each end hipped or gabled, a skillion
+    /// falling the right way, the storeys filling the walls and no window through the eaves.
+    #[test]
+    fn a_box_takes_the_surveys_roof() {
+        let terrain = Terrain::flat();
+        let shapes = [
+            (RoofShape::Flat, [1.0, 1.0]),
+            (RoofShape::Gabled, [1.0, 1.0]),
+            (RoofShape::HalfHipped, [0.5, 0.7]),
+            (RoofShape::Hipped, [0.0, 0.0]),
+            (RoofShape::Hipped, [1.0, 0.0]),
+            (RoofShape::Skillion, [1.0, 1.0]),
+        ];
+        for (shape, knees) in shapes {
+            for way in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+                let mut b = building(BuildingKind::House, &rect(12.0, 8.0), 7);
+                let rise = if shape == RoofShape::Flat { 0.0 } else { 3.0 };
+                b.survey = Some(SurveyRoof {
+                    shape,
+                    way,
+                    eave: 5.6,
+                    rise,
+                    knees,
+                });
+                let what = format!("{shape:?} {knees:?} {way}");
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
+                let shell = &house.shell;
+                let ground = terrain.sample(0.0, 0.0).0;
+                assert!((shell.top - ground - 5.6).abs() < 1e-3, "{what}");
+                assert!((shell.roof_rise() - rise).abs() < 1e-3, "{what}");
+                assert!((shell.floor + 0.3 + 2.0 * shell.storey - shell.top).abs() < 1e-3);
+                let f = &shell.footprint;
+                assert!((f.length * f.width - 96.0).abs() < 1e-3, "{what}");
+                let (faces, gables) = shell.roof_faces();
+                let highest = faces.iter().flatten().map(|p| p.y).fold(f32::MIN, f32::max);
+                assert!((highest - ground - 5.6 - rise).abs() < 1e-3, "{what}");
+                let middle = |points: &[Vec3]| {
+                    points.iter().map(|p| p.xz()).sum::<Vec2>() / points.len() as f32 - f.center
+                };
+                match shape {
+                    RoofShape::Flat => {}
+                    RoofShape::Skillion => {
+                        let mut normal = shaped::newell(&faces[0]);
+                        normal *= normal.y.signum();
+                        assert!(normal.xz().normalize().dot(way) > 0.999, "{what}");
+                    }
+                    _ => {
+                        assert!(f.axis.dot(way) > 0.999, "{what}");
+                        // The gables' walls stand at the ends that have any, as high.
+                        for (end, knee) in [way, -way].into_iter().zip(knees) {
+                            let top = (gables.iter().filter(|g| middle(&g.1).dot(end) > 1.0))
+                                .flat_map(|g| &g.1)
+                                .map(|p| p.y - shell.top)
+                                .fold(0.0, f32::max);
+                            assert!((top - 3.0 * knee).abs() < 1e-3, "{what}: {top}");
+                        }
+                    }
+                }
+                let (mut glass, mut lit) = Default::default();
+                house.glass(&mut glass, &mut lit);
+                assert!(glass.triangles() + lit.triangles() > 8, "{what}");
+                for p in glass.positions.iter().chain(&lit.positions) {
+                    let d = (Vec2::new(p[0], p[2]) - f.center).dot(f.axis.perp()).abs();
+                    let roof = match shape {
+                        RoofShape::Flat => shell.top,
+                        RoofShape::Skillion => shell.top + rise,
+                        _ => shell.top + (f.width / 2.0 - d).max(0.0) * shell.pitch,
+                    };
+                    assert!(
+                        p[1] < roof,
+                        "{what}: glass at {p:?} over the roof at {roof}"
+                    );
                 }
             }
         }

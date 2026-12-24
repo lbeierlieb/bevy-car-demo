@@ -8,7 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use crate::buildings::{Age, BuildingKind, RoofShape, RoofTone};
+use crate::buildings::{Age, BuildingKind, RoofShape, RoofTone, SurveyRoof};
 use crate::fences::{Fence, FenceKind};
 use crate::physics::collision::Obstacles;
 use crate::physics::surface::Surface;
@@ -914,6 +914,9 @@ pub struct Building {
     pub tone: Option<RoofTone>,
     /// When it was built, if it's a home and the map tells.
     pub age: Option<Age>,
+    /// Its roof as the survey has it, if it's drawn as its outline's fitted box (no `shape`)
+    /// and the survey tells.
+    pub survey: Option<SurveyRoof>,
     /// The share of its roof's sun side solar panels cover (0: none; `buildings.rs`).
     pub solar: f32,
     /// Its real shape (in `Terrain::shapes`), if the survey has one: drawn and solid as

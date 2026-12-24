@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 9;
+pub(super) const VERSION: u32 = 10;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -758,7 +758,8 @@ impl Terrain {
 
 /// A building as the terrain holds it: its place, levels, outline, flat, OSM id, kind,
 /// roof, colours (whether tagged, then linear RGBA), front (whether it has one, then it),
-/// core, its roof's tone, its age, solar share, shape (its place, `u32::MAX`: none).
+/// core, its roof's tone, its age, its roof by the survey (whether it has one, then it as in
+/// the map file), solar share, shape (its place, `u32::MAX`: none).
 fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     out.u32(k);
     out.f32(b.levels);
@@ -788,6 +789,24 @@ fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     out.u8(u8::from(b.core));
     out.u8(byte_of(&b.tone, crate::buildings::RoofTone::from_byte)?);
     out.u8(byte_of(&b.age, crate::buildings::Age::from_byte)?);
+    match &b.survey {
+        Some(roof) => {
+            out.u8(1);
+            out.u8(byte_of(
+                &Some(roof.shape),
+                crate::buildings::RoofShape::from_byte,
+            )?);
+            let way = crate::maths::atan2(roof.way.y, roof.way.x);
+            out.u8(crate::terrain::format::looks::byte_of_way(f64::from(way)));
+            for v in [roof.eave, roof.rise] {
+                out.u16((v * 100.0).round() as u16);
+            }
+            for v in roof.knees {
+                out.u8((v * 255.0).round() as u8);
+            }
+        }
+        None => out.u8(0),
+    }
     out.f32(b.solar);
     out.u32(b.shape.unwrap_or(u32::MAX));
     Ok(())
