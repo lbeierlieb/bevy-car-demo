@@ -216,9 +216,8 @@ the roads near. An unsure roof takes its building's or its neighbours' (`settle`
 `tools/bake/src/yards.rs`, their headers have the rules; a trial in Gerach alone, the
 other villages go by the plots' rules below until the user has judged it):
 - `map/gerach.parcels` lists the 500 m tiles; each is one picture of the state's
-  Parzellarkarte (a map service, no vector data), fetched once into
-  the folder parcels of the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new
-  tile with `bake parcels <east>_<north> <out.png>`: it prints how far the lines are off the
+  Parzellarkarte (a map service, no vector data), fetched once into the folder parcels of
+  the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new tile with `bake parcels <east>_<north> <out.png>`: it prints how far the lines are off the
   picture's and draws them over the photo.
 - User's decision: the property lines say where the street ends, the photo what is grass
   or paving inside a yard.
@@ -228,7 +227,9 @@ other villages go by the plots' rules below until the user has judged it):
   version 49, by chunk) line the property line and the carriageway's edge. They are paint:
   flush, no kerb to climb, so traffic and AI drivers drive as before.
 - Drives over a yard that's paved anyway have no slab of their own (`DriveKind::Yard`);
-  short bits of raised sidewalk go (`yards::SIDEWALK`), long ones stay as mapped.
+  a drive runs on over it far enough for a car to stand off the road (`YARD_REACH`). A
+  barn's paved ground is the farm's `YARD`, where parked cars stand. Bits of raised
+  sidewalk that houses broke up go (`yards::sidewalk_bit`), others stay as mapped.
 - A plot there is the house's parcel (`Plot::yard`; its ring only says how far round), with
   its homeless neighbours (`ADOPT`); barns belong to the home on their parcel; fences stand
   on the property lines (`yards::borders`), none in a yard, none before a paved one.

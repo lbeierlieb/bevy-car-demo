@@ -34,12 +34,15 @@ const ADOPT_ALONG: f64 = 8.0;
 /// Borders in pieces of about this long (m) are judged by the ground this far either side.
 const PIECE: f64 = 3.0;
 const READ: f64 = 3.0;
-/// A border's piece shorter than this is left out, and a gap the photo makes in a front
-/// fence shorter than this closed (m).
+/// A border's piece shorter than this is left out (between two yards or at the back: the
+/// second), and a gap the photo makes in a front fence shorter than this closed (m).
 const SHORTEST: f64 = 4.0;
+const SHORTEST_SIDE: f64 = 8.0;
 const CLOSED: f64 = 2.5;
 /// A raised sidewalk shorter than this in the street space is left out (m).
 const SIDEWALK: f64 = 25.0;
+/// ...if a house stopped it this near one of its ends (m).
+const BROKEN_BY: f64 = 25.0;
 /// The survey's walls' height (m).
 const WALL: f64 = 1.2;
 
@@ -188,10 +191,14 @@ pub fn most<T: Copy + Ord>(outline: &[Point], of: impl Fn(Point) -> Option<T>) -
         .map(|(t, _)| t)
 }
 
-/// Whether a sidewalk beside a road is only a short bit in the traced street space.
-pub fn sidewalk_bit(parcels: &Parcels, points: &[Point]) -> bool {
+/// Whether a sidewalk beside a road is only a short bit in the traced street space that
+/// the houses (where they `stopped` it) left of a longer one.
+pub fn sidewalk_bit(parcels: &Parcels, points: &[Point], stopped: &[Point]) -> bool {
     let middle = parcels.at(points[points.len() / 2]);
-    length(points) < SIDEWALK && middle.is_some_and(|k| parcels.street[k as usize])
+    let near = |p: Point| (stopped.iter()).any(|s| (s.0 - p.0).hypot(s.1 - p.1) < BROKEN_BY);
+    length(points) < SIDEWALK
+        && middle.is_some_and(|k| parcels.street[k as usize])
+        && (near(points[0]) || near(points[points.len() - 1]))
 }
 
 fn length(points: &[Point]) -> f64 {
@@ -405,7 +412,7 @@ pub fn borders(
                 let (_, d) = plot.frame.local(p);
                 low[i] = !plot.far && d < plot.house_span.2;
             }
-            for run in runs(&points, &keep, SHORTEST) {
+            for run in runs(&points, &keep, if front { SHORTEST } else { SHORTEST_SIDE }) {
                 // (Lower in front of the house.)
                 let at = |p: &Point| points.iter().position(|q| q == p).unwrap();
                 let mut start = 0;

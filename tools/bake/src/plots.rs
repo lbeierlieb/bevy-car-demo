@@ -207,6 +207,8 @@ const YARD_CELLS: usize = 8000;
 /// (m).
 const PARCEL_SIDE: f64 = 40.0;
 const PARCEL_REAR: f64 = 60.0;
+/// ...and its drive runs on over a paved yard this far from the road's edge at most (m).
+const YARD_REACH: f64 = 12.0;
 
 /// A plot's frame: on its road's centreline at the foot of the house's middle, along
 /// the road, and from the road towards the house. `s` is along, `d` inward.
@@ -2075,6 +2077,18 @@ fn drive(
         }
         reached
     };
+    // On a traced parcel it runs on over a paved yard, for a car to stand clear of the road.
+    let run_on = |s: f64, e: f64, end: f64| -> f64 {
+        let Some((yards, _)) = &plot.yard else {
+            return end;
+        };
+        let paved = |d: f64| yards.class(frame.at(s, d)).is_some_and(hard);
+        let mut to = end;
+        while to < e + YARD_REACH && paved(to + 0.5) {
+            to += 0.5;
+        }
+        clear_to(s, DRIVE_WIDTH, end, to, None)
+    };
     let make = |s: f64, e: f64, end: f64, width: f64| Drive {
         house: plot.house,
         kind,
@@ -2129,7 +2143,7 @@ fn drive(
             return Some((
                 Drive {
                     kind,
-                    ..make(s, e, end, DRIVE_WIDTH)
+                    ..make(s, e, run_on(s, e, end), DRIVE_WIDTH)
                 },
                 None,
                 true,
@@ -2167,7 +2181,7 @@ fn drive(
         };
         let end = clear_to(s, DRIVE_WIDTH, e, hd0 + BESIDE_REACH, None);
         if end >= hd0 + BESIDE_LEAST {
-            return Some((make(s, e, end, DRIVE_WIDTH), None, false));
+            return Some((make(s, e, run_on(s, e, end), DRIVE_WIDTH), None, false));
         }
     }
     // In front of the house, beside the way to the door.

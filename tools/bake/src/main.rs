@@ -2353,7 +2353,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         traced_parcels(size, &frame, &roads, &driveways)?
     };
     if let Some(parcels) = &parcels {
-        strips.retain(|s| !yards::sidewalk_bit(parcels, &s.points));
+        let stops: Vec<Point> = stopped.iter().map(|s| s.at).collect();
+        strips.retain(|strip| !yards::sidewalk_bit(parcels, &strip.points, &stops));
     }
     let strip_length: f64 = (strips.iter().flat_map(|s| s.points.windows(2)))
         .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))

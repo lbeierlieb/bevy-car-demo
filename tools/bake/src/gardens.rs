@@ -209,18 +209,23 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
             (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
             |(a, b, c, d), &(s, t)| (a.min(s), b.max(s), c.min(t), d.max(t)),
         );
+        // On a traced parcel with a barn the paved ground all round is the farm's yard.
+        let barn = |k: u8| crate::houses::farm(k) || k == crate::houses::OUTLYING;
+        let paved_yard = plot.yard.is_some()
+            && (plot.farm || (plot.outbuildings.iter()).any(|&o| barn(map.houses[o].kind)));
         let mut d = d_lo.ceil();
         while d <= d_hi {
             let mut s = s_lo.ceil();
             while s <= s_hi {
                 let p = frame.at(s, d);
                 if plot.holds(p, 0.0) && map.road_at(p, 0.0, usize::MAX).is_none() {
-                    if !plot.farm {
+                    let paved = (map.ground)(p).is_some_and(hard);
+                    if !plot.farm && !(paved_yard && paved) {
                         // (Not where the photo shows hard ground: it stays as it is.)
-                        if !(map.ground)(p).is_some_and(hard) {
+                        if !paved {
                             made.lawn.push(p);
                         }
-                    } else if d < hd0 {
+                    } else if d < hd0 || (paved_yard && paved) {
                         made.yard.push(p);
                     }
                 }
