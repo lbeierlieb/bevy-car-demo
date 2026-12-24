@@ -8,7 +8,7 @@
 //!   three classes meet, where a border leaves a property line, else round in a ring). Along
 //!   a property line a chain is the line (`follow`); the others are straightened to within
 //!   `REACH` and their corners rounded (`smooth`).
-//! - The cells then go by the lines (`Outlined::kinds`: each its middle's class), and every
+//! - The cells then go by the lines (`Outlined::kinds`: each by the nearest's side), and every
 //!   cell a line crosses has it from rim to rim (`Outlined::borders`, `format::village::RIM`):
 //!   what the game draws.
 
@@ -28,6 +28,8 @@ const CORNER: f64 = 0.35;
 const SHARP: f64 = 0.55;
 /// A cell's edge this near a property line between its two sides' zones is on it (m).
 const NEAR: f64 = 0.8;
+/// No line moves a border farther than this (cells).
+const MOVED: i64 = 3;
 /// Property lines are straightened to within this for the ground (m).
 const LINE_REACH: f64 = 0.12;
 
@@ -445,45 +447,83 @@ fn smooth(points: &[Point]) -> Vec<Point> {
     out
 }
 
-/// Every cell's class by the lines: along a row of middles each line crossed says what's
-/// beyond it.
+/// Every cell's class by the lines: near one (`MOVED`) the class on its middle's side of the
+/// nearest, elsewhere, and round a line's end, its own.
 fn filled(cells: &Cells, raw: &[u8], paths: &[([u8; 2], bool, Vec<Point>)]) -> Vec<u8> {
-    let (nx, nz) = cells.size;
-    let mut rows: Vec<Vec<(f64, u8)>> = vec![Vec::new(); nz];
-    for (classes, _, points) in paths {
-        for s in points.windows(2) {
-            let ((ax, az), (bx, bz)) = (s[0], s[1]);
-            if az == bz {
-                continue;
-            }
-            let row = |z: f64| (z - cells.lo.1) / cells.cell - 0.5;
-            let (from, to) = (row(az.min(bz)), row(az.max(bz)));
-            for j in from.ceil().max(0.0) as usize..(to.ceil().max(0.0) as usize).min(nz) {
-                let z = cells.lo.1 + (j as f64 + 0.5) * cells.cell;
-                let x = ax + (bx - ax) * (z - az) / (bz - az);
-                // (Towards +z the first class is on the -x side.)
-                rows[j].push((x, classes[usize::from(bz > az)]));
-            }
-        }
-    }
+    let nx = cells.size.0;
     let mut kinds = raw.to_vec();
-    for (j, row) in rows.iter_mut().enumerate() {
-        row.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut next = 0;
-        let mut class = raw[j * nx];
-        for i in 0..nx {
-            let x = cells.lo.0 + (i as f64 + 0.5) * cells.cell;
-            while next < row.len() && row[next].0 <= x {
-                class = row[next].1;
-                next += 1;
-            }
-            let k = j * nx + i;
-            if raw[k] != village::NONE && class != village::NONE {
-                kinds[k] = class;
+    // (A band of rows at a time, for the memory.)
+    for (band, kinds) in kinds.chunks_mut(BAND * nx).enumerate() {
+        let sides = band_sides(cells, paths, band * BAND..band * BAND + kinds.len() / nx);
+        for (own, class) in kinds.iter_mut().zip(sides) {
+            if *own != village::NONE && class != village::NONE {
+                *own = class;
             }
         }
     }
     kinds
+}
+
+/// Rows of cells `filled` at once.
+const BAND: usize = 256;
+
+/// The class of each cell of some rows by the nearest line, `NONE` with none near or its end.
+fn band_sides(
+    cells: &Cells,
+    paths: &[([u8; 2], bool, Vec<Point>)],
+    rows: std::ops::Range<usize>,
+) -> Vec<u8> {
+    let nx = cells.size.0;
+    let reach = MOVED as f64;
+    let local = |p: Point| {
+        (
+            (p.0 - cells.lo.0) / cells.cell - 0.5,
+            (p.1 - cells.lo.1) / cells.cell - 0.5,
+        )
+    };
+    // Per cell how far the nearest line is, how far off its stretch's own way (of two
+    // stretches meeting at the nearest point the one more to the side tells), the class.
+    let mut nearest = vec![(f32::MAX, 0.0f32, village::NONE); nx * rows.len()];
+    for (classes, _, points) in paths {
+        let ring = points[0] == points[points.len() - 1];
+        for (n, s) in points.windows(2).enumerate() {
+            let (a, b) = (local(s[0]), local(s[1]));
+            let d = (b.0 - a.0, b.1 - a.1);
+            let length = d.0.hypot(d.1);
+            if length < 1e-9 {
+                continue;
+            }
+            let span = |a: f64, b: f64, n: std::ops::Range<usize>| {
+                let within = |v: f64| (v.max(0.0) as usize).clamp(n.start, n.end);
+                within((a.min(b) - reach).ceil())..within((a.max(b) + reach).floor() + 1.0)
+            };
+            for z in span(a.1, b.1, rows.clone()) {
+                for x in span(a.0, b.0, 0..nx) {
+                    let p = (x as f64 - a.0, z as f64 - a.1);
+                    let along = (p.0 * d.0 + p.1 * d.1) / length;
+                    let side = (d.0 * p.1 - d.1 * p.0) / length;
+                    let past = along - along.clamp(0.0, length);
+                    let far = side.hypot(past) as f32;
+                    if f64::from(far) > reach {
+                        continue;
+                    }
+                    let end =
+                        !ring && (n == 0 && past < 0.0 || n + 2 == points.len() && past > 0.0);
+                    let class = match side > 0.0 {
+                        _ if end => village::NONE,
+                        true => classes[0],
+                        false => classes[1],
+                    };
+                    let best = &mut nearest[(z - rows.start) * nx + x];
+                    let off = side.abs() as f32;
+                    if far < best.0 - 1e-4 || far < best.0 + 1e-4 && off > best.1 {
+                        *best = (far, off, class);
+                    }
+                }
+            }
+        }
+    }
+    nearest.into_iter().map(|n| n.2).collect()
 }
 
 /// Where round a cell's rim (`village::RIM` steps a side) a point (in cells from its corner)
@@ -665,6 +705,36 @@ mod tests {
         }
         assert!(count > 20, "{count} ends");
         most
+    }
+
+    /// Two lines close by each other may cross once straightened: no class runs on along a
+    /// row from there to where there's none of it near.
+    #[test]
+    fn no_class_runs_on_past_its_lines() {
+        for (slope, wide) in [(0.13, 0.5), (0.3, 0.6), (0.71, 0.7), (1.4, 0.8), (2.3, 1.2)] {
+            let of = |p: Point| {
+                let off = p.0 - 8.0 - slope * p.1;
+                if off < 0.0 {
+                    village::ASPHALT
+                } else if off < wide {
+                    village::LAWN
+                } else if off < 2.0 * wide {
+                    village::GRAVEL
+                } else {
+                    village::PAVERS
+                }
+            };
+            let out = made(of, Vec::new());
+            for (k, &kind) in out.kinds.iter().enumerate() {
+                let (x, z) = ((k % N) as i64, (k / N) as i64);
+                let near = (-MOVED..=MOVED).any(|v| {
+                    (-MOVED..=MOVED).any(|u| {
+                        of(((x + u) as f64 * 0.5 + 0.25, (z + v) as f64 * 0.5 + 0.25)) == kind
+                    })
+                });
+                assert!(near, "{kind} at {x}, {z} (slope {slope})");
+            }
+        }
     }
 
     /// A slanted border's steps become one straight line, the class either side right.
