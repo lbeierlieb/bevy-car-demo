@@ -141,3 +141,23 @@ class Line:
         off = (d - t[..., None] * way)[i, k]
         sign = np.sign(self.way[n, 0] * off[:, 1] - self.way[n, 1] * off[:, 0])
         return far[i, k] * sign, self.along[n] + t[i, k] * self.size[n]
+
+
+class Shape:
+    """A body's shape: a car's own is a function of points (x, a, z), their distance outside it."""
+
+    def onto(self, p, times=8):
+        """Points moved to the surface, straight along its slope."""
+        p = p.copy()
+        e, go = 2e-4, np.arange(len(p))
+        for _ in range(times):
+            q = p[go]
+            v = self(q)
+            g = np.stack([(self(q + d) - self(q - d)) / (2 * e) for d in np.eye(3) * e], axis=1)
+            step = (v / np.maximum((g * g).sum(1), 0.2))[:, None] * g
+            size = np.linalg.norm(step, axis=1)
+            p[go] = q - step * np.minimum(1, 0.04 / np.maximum(size, 1e-9))[:, None]
+            go = go[size > 1e-6]  # (each until it has arrived)
+            if not len(go):
+                break
+        return p

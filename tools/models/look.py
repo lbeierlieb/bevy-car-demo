@@ -254,6 +254,8 @@ def raster(view, corners, cull=True):
     x0, x1 = np.ceil(x.min(1) - 0.5).clip(0), np.floor(x.max(1) - 0.5).clip(max=w - 1)
     y0, y1 = np.ceil(y.min(1) - 0.5).clip(0), np.floor(y.max(1) - 0.5).clip(max=h - 1)
     ok = (x1 >= x0) & (y1 >= y0) & (np.abs(area) > 1e-9)
+    if not view.ortho:
+        ok &= z.max(1) < 100  # (not what reaches behind the eye, from the driver's seat)
     if cull:
         ok &= area < 0  # (counter-clockwise, y down)
     pick = np.flatnonzero(ok)
@@ -441,6 +443,10 @@ ANGLED = {
     "flank": ((0.5, 5.0, 1.5), (0.1, 0.0, 0.70), 38),
     "over": ((4.5, 1.2, 4.0), (0.2, 0.0, 0.7), 48),
 }
+# From the driver's seat, as the game opens (`DRIVER_FOV` in src/camera.rs): turned so far to the left
+# and up (degrees). With --inside: nothing is drawn of the glass.
+SEAT = {"seat": (0, 0), "seatleft": (38, -3), "seatright": (-38, 0), "seatback": (180, -3)}
+SEAT_LENS = 18 / math.tan(0.95 / 2)  # (over the picture's shape)
 SHEET = ["front34", "rear34", "low34", "lowrear34", "side", "top", "front", "rear"]
 
 
@@ -448,6 +454,14 @@ def view(name, model, size, close=None):
     """A standard view at `size` pixels; `close` (x, a, z, across): from the same side, but
     of the `across` metres round that point only."""
     d = model.dims
+    if name in SEAT:
+        import measure
+
+        x, z, left = measure.chassis(model.car)["eye"]
+        turn, up = np.radians(SEAT[name])
+        eye = np.array((x, -left, z))
+        way = np.array((-math.cos(turn) * math.cos(up), -math.sin(turn) * math.cos(up), math.sin(up)))
+        return View(size, eye=eye, target=eye + way, lens=SEAT_LENS * size[1] / size[0])
     if close:
         *point, across = close
         if name in ANGLED:
@@ -465,7 +479,7 @@ def view(name, model, size, close=None):
         at = lambda p: (middle - p[0] * k, p[1] * k, p[2] * min(k, 1.05))  # noqa: E731
         return View(size, eye=at(eye), target=at(target), lens=lens)
     if name not in STRAIGHT:
-        sys.exit(f"no view {name}: {', '.join([*STRAIGHT, *ANGLED])}")
+        sys.exit(f"no view {name}: {', '.join([*STRAIGHT, *ANGLED, *SEAT])}")
     right, up, out = STRAIGHT[name]
     across = name in ("front", "rear")
     height = model.corners[..., 2].max()
@@ -540,7 +554,7 @@ def tiled(pictures, columns, gap=6):
 
 def cell(name, width):
     """A view's size in a sheet with cells `width` wide."""
-    return (width, round(width * (0.52 if name in ANGLED else 0.62 if name in ("front", "rear") else 0.45)))
+    return (width, round(width * (0.5625 if name in SEAT else 0.52 if name in ANGLED else 0.62 if name in ("front", "rear") else 0.45)))
 
 
 def out_path(args, model_car, name):
@@ -936,7 +950,7 @@ def main():
     p = commands.add_parser("sheet", help="the standard views on one sheet")
     p.add_argument("model")
     dress(p)
-    p.add_argument("--views", help=f"of {','.join([*STRAIGHT, *ANGLED])}")
+    p.add_argument("--views", help=f"of {','.join([*STRAIGHT, *ANGLED, *SEAT])}")
     p.add_argument("--size", type=int, default=560, help="a view's width in pixels")
     p.add_argument("--columns", type=int, default=2)
     close(p)

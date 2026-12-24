@@ -17,7 +17,7 @@ up; functions take arrays."""
 
 import numpy as np
 
-from curves import Curve, Line, fades, fall, join, meet, slope, smooth
+from curves import Curve, Line, Shape, fades, fall, join, meet, slope, smooth
 
 
 # --- The wall ---------------------------------------------------------------------------------
@@ -161,7 +161,7 @@ def folds(x, a, z):
 # --- All together -----------------------------------------------------------------------------
 
 
-class Form:
+class Form(Shape):
     """The distance outside the car (points (x, a, z))."""
 
     def __init__(self):
@@ -204,22 +204,6 @@ class Form:
             behind = (x - back(a, z)) / slope(back, a, z)
             out[rear] = meet(out[rear], behind, np.interp(z, (0.56, 0.62, 0.70, 0.90, 1.05, 1.20), (0.018, 0.045, 0.080, 0.080, 0.045, 0.022)))
         return out
-
-    def onto(self, p, times=8):
-        """Points moved to the surface, straight along its slope."""
-        p = p.copy()
-        e, go = 2e-4, np.arange(len(p))
-        for _ in range(times):
-            q = p[go]
-            v = self(q)
-            g = np.stack([(self(q + d) - self(q - d)) / (2 * e) for d in np.eye(3) * e], axis=1)
-            step = (v / np.maximum((g * g).sum(1), 0.2))[:, None] * g
-            size = np.linalg.norm(step, axis=1)
-            p[go] = q - step * np.minimum(1, 0.04 / np.maximum(size, 1e-9))[:, None]
-            go = go[size > 1e-6]  # (each until it has arrived)
-            if not len(go):
-                break
-        return p
 
     def folded(self, points, normals):
         """The sheet's points with the drawn edges folded in."""
