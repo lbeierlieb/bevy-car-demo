@@ -404,6 +404,9 @@ pub(super) struct Look {
     pub style: Style,
 }
 
+/// A fire station's doors and what's written over them.
+pub(super) const FIRE_RED: Rgba = [0.50, 0.025, 0.02, 1.0];
+
 impl Look {
     /// The look of `building`'s part `part` (0: the building itself), a `kind` with a roof
     /// of `tone`: tagged colours, else picked by its kind, its age and the building's id.
@@ -433,9 +436,10 @@ impl Look {
             BuildingKind::Shed | BuildingKind::Carport => (pick(&BOARDS, r(6)), Skin::Boards),
             BuildingKind::Hall if r(23) < 0.25 => (pick(&BOARDS, r(6)), Skin::Boards),
             BuildingKind::Hall => (pick(&SIDING, r(6)), Skin::Siding),
-            BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station => {
-                (pick(&PLAIN, r(6)), Skin::Rendered)
-            }
+            BuildingKind::Plain
+            | BuildingKind::FireStation
+            | BuildingKind::Garage
+            | BuildingKind::Station => (pick(&PLAIN, r(6)), Skin::Rendered),
             BuildingKind::TransformerTower if brick => (pick(&BRICK, r(6)), Skin::Brick),
             BuildingKind::TransformerTower => (pick(&RENDER, r(6)), Skin::Rendered),
             BuildingKind::Church => (pick(&RENDER, r(6)), Skin::Stone),
@@ -504,6 +508,7 @@ impl Look {
             gate: match kind {
                 BuildingKind::Garage => pick(&GARAGE_DOORS, r(17)),
                 BuildingKind::Hall => pick(&ROLLER_DOORS, r(17)),
+                BuildingKind::FireStation => FIRE_RED,
                 _ => pick(&GATES, r(17)),
             },
             style: match kind {
@@ -524,7 +529,10 @@ impl Look {
         );
         let home = matches!(
             self.kind,
-            BuildingKind::House | BuildingKind::Church | BuildingKind::Plain
+            BuildingKind::House
+                | BuildingKind::Church
+                | BuildingKind::Plain
+                | BuildingKind::FireStation
         );
         let skin = match (y, self.tone) {
             (0.97.., RoofTone::Metal) => Skin::Sheet,
@@ -540,7 +548,10 @@ impl Look {
 
     /// Whether it has gutters, a chimney and dormers.
     pub(super) fn lived_in(&self) -> bool {
-        matches!(self.kind, BuildingKind::House | BuildingKind::Plain)
+        matches!(
+            self.kind,
+            BuildingKind::House | BuildingKind::Plain | BuildingKind::FireStation
+        )
     }
 
     /// The boards along the roof's edges.

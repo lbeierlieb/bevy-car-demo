@@ -74,6 +74,9 @@ pub enum BuildingKind {
     Hall,
     /// A roof on posts: carports, wood stores.
     Carport,
+    /// A fire station (`amenity=fire_station`): plain, its bays' red doors to the road,
+    /// "FEUERWEHR" over them.
+    FireStation,
 }
 
 impl BuildingKind {
@@ -90,6 +93,7 @@ impl BuildingKind {
             Self::Station,
             Self::Hall,
             Self::Carport,
+            Self::FireStation,
         ]
         .get(usize::from(byte))
         .copied()
@@ -475,6 +479,7 @@ impl Shell {
             BuildingKind::Station => 0.95,
             BuildingKind::Hall => 1.6 + 0.4 * roll(building, 1),
             BuildingKind::Carport => 0.85,
+            BuildingKind::FireStation => 1.7,
             BuildingKind::Plain if area > 400.0 => 3.0,
             BuildingKind::Plain => 2.0,
             // Town blocks (pieces of split outlines) have three.
@@ -502,6 +507,7 @@ impl Shell {
                 BuildingKind::Station => RoofShape::Gabled,
                 BuildingKind::Shed if area < 12.0 || r < 0.5 => RoofShape::Flat,
                 BuildingKind::Shed => RoofShape::Gabled,
+                BuildingKind::FireStation => RoofShape::Gabled,
                 BuildingKind::Plain if r < 0.7 => RoofShape::Flat,
                 BuildingKind::Plain => RoofShape::Hipped,
                 BuildingKind::Church => RoofShape::Gabled,
@@ -524,9 +530,10 @@ impl Shell {
             BuildingKind::Church => 52.0 + 4.0 * roll(building, 4),
             BuildingKind::Barn => 40.0 + 10.0 * roll(building, 4),
             BuildingKind::Hall => 12.0 + 6.0 * roll(building, 4),
-            BuildingKind::Shed | BuildingKind::Plain | BuildingKind::Station => {
-                25.0 + 10.0 * roll(building, 4)
-            }
+            BuildingKind::Shed
+            | BuildingKind::Plain
+            | BuildingKind::FireStation
+            | BuildingKind::Station => 25.0 + 10.0 * roll(building, 4),
             _ => match age {
                 Some(Age::Old | Age::Timbered) => 45.0 + 7.0 * roll(building, 4),
                 Some(Age::Postwar) => 28.0 + 8.0 * roll(building, 4),
@@ -735,10 +742,13 @@ impl<'a> House<'a> {
                 }
             })
             .collect();
-        // A barn's gate, a garage's or a hall's doors are on the side facing the road.
+        // A barn's gate, a garage's, a hall's or a fire station's doors are on the side facing the road.
         let gated = matches!(
             shell.kind,
-            BuildingKind::Barn | BuildingKind::Garage | BuildingKind::Hall
+            BuildingKind::Barn
+                | BuildingKind::Garage
+                | BuildingKind::Hall
+                | BuildingKind::FireStation
         );
         let way = building.front.filter(|_| gated).and_then(|dir| {
             let out = |k: usize| sides[k].2.dot(dir);
@@ -1534,6 +1544,7 @@ fn gates(kind: BuildingKind, length: f32, room: f32) -> Vec<(f32, Vec2)> {
         BuildingKind::Barn => (1, 9.0, 2.2, 3.8, 3.6),
         BuildingKind::Garage => (4, 2.9, 2.0, 2.5, 2.1),
         BuildingKind::Hall => (3, 6.5, 2.6, 4.0, 3.8),
+        BuildingKind::FireStation => (4, 4.6, 2.4, 3.5, 3.4),
         _ => return Vec::new(),
     };
     let height = f32::min(height, room);
@@ -1593,7 +1604,11 @@ fn gate_lines(
         }
         return;
     }
-    let lines = if kind == BuildingKind::Hall { 5 } else { 3 };
+    let lines = if matches!(kind, BuildingKind::Hall | BuildingKind::FireStation) {
+        5
+    } else {
+        3
+    };
     for k in 1..=lines {
         let y = size.y * k as f32 / (lines + 1) as f32;
         bar(Vec2::new(-half, y), Vec2::new(half, y), 0.035);

@@ -18,6 +18,7 @@ use super::shaped::spans;
 use super::style::{Look, Railing, Rgba, Timber};
 use super::surface::Skin;
 use super::*;
+use crate::things::{letters, signs::Face};
 
 /// A wall's details keep this far (m) off its polygon's edges (corners, roof lines).
 pub(super) const MARGIN: f32 = 0.25;
@@ -267,7 +268,14 @@ impl<'a> Facades<'a> {
             stairs: None,
             corners: Vec::new(),
         };
-        out.place_door(site);
+        // (A fire station's bays take the wall to the road: no door there.)
+        let fire = out
+            .parts
+            .iter()
+            .any(|p| p.kind == BuildingKind::FireStation);
+        if !fire {
+            out.place_door(site);
+        }
         out.place_gates(site);
         out.place_balconies(site);
         out.place_windows(site);
@@ -286,7 +294,10 @@ impl<'a> Facades<'a> {
         let lived = |k| {
             matches!(
                 k,
-                BuildingKind::House | BuildingKind::Plain | BuildingKind::Church
+                BuildingKind::House
+                    | BuildingKind::Plain
+                    | BuildingKind::FireStation
+                    | BuildingKind::Church
             )
         };
         let score = |w: &Wall| match self.building.front {
@@ -508,7 +519,10 @@ impl<'a> Facades<'a> {
             let part = self.part(wall);
             let kind = part.kind;
             let bare = match kind {
-                BuildingKind::House | BuildingKind::Church | BuildingKind::Plain => false,
+                BuildingKind::House
+                | BuildingKind::Church
+                | BuildingKind::Plain
+                | BuildingKind::FireStation => false,
                 BuildingKind::Barn => roll(self.building, 26 + 64 * wall.part as u32) < BARE_BARNS,
                 _ => true,
             };
@@ -641,6 +655,38 @@ impl<'a> Facades<'a> {
             let (u, y) = sides(&w.place);
             wall.rect(target, u, y, PROUD, GLASS);
         }
+        self.fire_station(glass);
+    }
+
+    /// What's written over a fire station's doors, the widest wall of them, where the wall
+    /// has room.
+    fn fire_station(&self, mesh: &mut FlatMesh) {
+        let Some(first) = (self.gates.iter())
+            .find(|g| self.part(&self.walls[g.wall]).kind == BuildingKind::FireStation)
+        else {
+            return;
+        };
+        let wall = &self.walls[first.wall];
+        let over = (self.gates.iter().filter(|g| g.wall == first.wall))
+            .map(|g| g.sill + g.size.y)
+            .fold(f32::MIN, f32::max);
+        const TEXT: &str = "FEUERWEHR";
+        const SIZE: f32 = 0.42;
+        let half = Vec2::new(letters::width(TEXT) * SIZE / 2.0, SIZE / 2.0);
+        let middle = Vec2::new(wall.length / 2.0, over + 0.22 + half.y);
+        if !fits(&wall.poly, middle - half, middle + half) {
+            return;
+        }
+        // (Read from outside, whichever way the wall runs.)
+        let out = Vec3::new(wall.out.x, 0.0, wall.out.y);
+        let face = Face {
+            middle: wall.at(middle.x, middle.y, PROUD),
+            right: Vec3::Y.cross(out),
+            out,
+        };
+        letters::text(mesh, &face, TEXT, Vec2::ZERO, SIZE, 100.0, 45.0, |_| {
+            style::FIRE_RED
+        });
     }
 
     /// What both levels have on the walls (`detailed`: this is the detailed one's).

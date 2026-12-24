@@ -16,7 +16,9 @@ use std::collections::{HashMap, HashSet};
 use crate::Point;
 use crate::fences::Fence;
 use crate::gardens::{Index, add, dot, fit, scale, to_segment};
-use crate::houses::{BARN, CARPORT, CHURCH, GARAGE, HALL, HOUSE, PLAIN, SHED, STATION};
+use crate::houses::{
+    BARN, CARPORT, CHURCH, FIRE_STATION, GARAGE, HALL, HOUSE, PLAIN, SHED, STATION,
+};
 use crate::lod2::Purpose;
 use crate::plots::{Drive, DriveKind, Map, hard};
 use crate::shapes::{Part, Shape, area, inside_ring};
@@ -309,7 +311,7 @@ pub fn gates(
     let best = |s: usize, k: usize, part: &Part| -> Option<(Point, Point)> {
         let sort = match part.kind {
             BARN => 0,
-            HALL => 1,
+            HALL | FIRE_STATION => 1,
             _ => 2,
         };
         if part.eave() < GATE_EAVE {
@@ -370,7 +372,11 @@ pub fn gates(
             let score = ground
                 + if drive { 3.0 } else { 0.0 }
                 + 0.3 * towards(home)
-                + if sort == 2 { 0.8 } else { 0.35 } * towards(road)
+                + if sort == 2 || part.kind == FIRE_STATION {
+                    0.8
+                } else {
+                    0.35
+                } * towards(road)
                 + 0.25 * (len / 12.0).min(1.0)
                 + 0.1 * (room / BEFORE).min(1.0);
             if score >= LEAST_SCORE && found.is_none_or(|(f, ..)| score > f) {
@@ -381,7 +387,7 @@ pub fn gates(
     };
     let ways: Vec<(usize, usize, Option<(Point, Point)>)> = (shapes.iter().enumerate())
         .flat_map(|(s, shape)| (shape.parts.iter().enumerate()).map(move |(k, p)| (s, k, p)))
-        .filter(|(_, _, p)| matches!(p.kind, BARN | HALL | GARAGE))
+        .filter(|(_, _, p)| matches!(p.kind, BARN | HALL | GARAGE | FIRE_STATION))
         .map(|(s, k, p)| (s, k, best(s, k, p)))
         .collect();
     let without = ways.iter().filter(|w| w.2.is_none()).count();
@@ -402,7 +408,7 @@ pub fn gates(
         let Some(front) = house.front.filter(|_| !shaped.contains(&b)) else {
             continue;
         };
-        if matches!(kinds[b], BARN | HALL | GARAGE) {
+        if matches!(kinds[b], BARN | HALL | GARAGE | FIRE_STATION) {
             let (c, axis, hl, hw) = fit(house.outline);
             let across = (-axis.1, axis.0);
             let (a, w) = (dot(front, axis), dot(front, across));

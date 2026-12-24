@@ -14,6 +14,9 @@ pub fn kind(tags: &crate::Tags) -> u8 {
     if tag("amenity") == Some("place_of_worship") {
         return CHURCH;
     }
+    if tag("amenity") == Some("fire_station") || tag("building") == Some("fire_station") {
+        return FIRE_STATION;
+    }
     if tag("building") == Some("transformer_tower") {
         return TRANSFORMER_TOWER;
     }
@@ -29,7 +32,7 @@ pub fn kind(tags: &crate::Tags) -> u8 {
         "industrial" | "warehouse" | "manufacture" => HALL,
         "school" | "commercial" | "retail" | "office" | "public" | "hospital" | "kindergarten"
         | "civic" | "government" | "university" | "college" | "supermarket" | "service"
-        | "sports_hall" | "fire_station" | "train_station" | "hotel" | "transportation" => PLAIN,
+        | "sports_hall" | "train_station" | "hotel" | "transportation" => PLAIN,
         _ => HOUSE,
     }
 }
@@ -60,7 +63,9 @@ pub const STATION: u8 = 7;
 /// A works' or farm's hall; a roof on posts.
 pub const HALL: u8 = 8;
 pub const CARPORT: u8 = 9;
-pub const KINDS: usize = 10;
+/// A fire station: its bays' doors to the road.
+pub const FIRE_STATION: u8 = 10;
+pub const KINDS: usize = 11;
 
 /// For the plots and gardens alone: a barn or hall the survey tells of (a tagged one is a
 /// `BARN`): with its home's plot, a farm's if there's enough of them (`plots::FARM_BARNS`).
@@ -76,7 +81,7 @@ pub fn for_plots(tag: Option<u8>, kind: u8, area: f64) -> u8 {
     match (tag, kind) {
         (_, TRANSFORMER_TOWER | STATION) => HOUSE,
         (_, CARPORT) => GARAGE,
-        (Some(_), HALL) => PLAIN,
+        (Some(_), HALL) | (_, FIRE_STATION) => PLAIN,
         (Some(kind), _) => kind,
         (None, BARN | HALL | SHED) if area < SMALL => HOUSE,
         (None, BARN | HALL) => OUTLYING,

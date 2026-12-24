@@ -621,7 +621,7 @@ fn roof_tones(
     // Homes, farm buildings and halls, the small ones: roofs alike.
     let sort = |kind: u8| match kind {
         houses::BARN | houses::SHED => 1,
-        houses::HALL | houses::PLAIN => 2,
+        houses::HALL | houses::PLAIN | houses::FIRE_STATION => 2,
         houses::GARAGE | houses::CARPORT => 3,
         _ => 0,
     };
