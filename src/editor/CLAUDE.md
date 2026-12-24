@@ -243,7 +243,7 @@ other villages go by the plots' rules below until the user has judged it):
   paving meets paving. They are paint: flush, no kerb to climb, so traffic and AI drivers
   drive as before.
 - The ground's borders there are lines, not cells' steps (`tools/bake/src/outlines.rs`; file
-  version 50, stream version 7, `terrain::village::Border`): exactly the property line where
+  version 54, stream version 11, `terrain::village::Border`): exactly the property line where
   they run along one, else straight pieces with rounded corners, up to the walls and the
   drives' slabs. Only drawn; the wheels go by the cells, which go by the lines.
 - Dry grass is told from soil and paving there by its yellowish green (`DRY_GREEN` in

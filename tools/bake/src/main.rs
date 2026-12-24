@@ -3728,7 +3728,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&53u32.to_le_bytes());
+    put(&54u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -4171,14 +4171,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     put(&edging_bytes);
     // The lines of the layers' borders where the parcels are traced, by the chunk.
     let mut border_bytes = Vec::new();
-    let bordered: Vec<(u32, &Vec<u8>)> = (village_layers.borders.iter())
+    let bordered: Vec<(u32, &Vec<_>)> = (village_layers.borders.iter())
         .filter_map(|(c, b)| Some((*place.get(c)?, b)))
         .collect();
     border_bytes.extend((bordered.len() as u32).to_le_bytes());
     for (chunk, borders) in &bordered {
         border_bytes.extend(chunk.to_le_bytes());
-        border_bytes.extend(((borders.len() / surfaces::BORDER) as u32).to_le_bytes());
-        border_bytes.extend_from_slice(borders);
+        border_bytes.extend((borders.len() as u32).to_le_bytes());
+        border_bytes.extend(format::village::packed(borders));
     }
     put(&border_bytes);
     // When each home was built, a byte a building.

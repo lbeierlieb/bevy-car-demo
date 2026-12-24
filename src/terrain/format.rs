@@ -61,6 +61,43 @@ pub mod village {
     /// many of these steps a side it is round the rim: along the side towards -z from its -x
     /// end, along the +x side, back along the +z and the -x side.
     pub const RIM: u32 = 64;
+    /// A border's bytes: its cell in the layer (u16), the class beyond its line, from where
+    /// to where on the rim.
+    pub const BORDER: usize = 5;
+
+    /// A layer's borders as the files have them (file version 54): each byte of all of them
+    /// together, the cells (in order) as the steps between them. Alike bytes side by side
+    /// pack to two thirds.
+    pub fn packed(borders: &[[u8; BORDER]]) -> Vec<u8> {
+        let mut out = vec![0; borders.len() * BORDER];
+        let mut before = 0;
+        for (i, border) in borders.iter().enumerate() {
+            let cell = u16::from_le_bytes([border[0], border[1]]);
+            let [low, high] = cell.wrapping_sub(before).to_le_bytes();
+            before = cell;
+            for (k, byte) in [low, high, border[2], border[3], border[4]]
+                .into_iter()
+                .enumerate()
+            {
+                out[k * borders.len() + i] = byte;
+            }
+        }
+        out
+    }
+
+    /// The borders `packed` made these bytes of.
+    pub fn unpacked(bytes: &[u8]) -> Vec<[u8; BORDER]> {
+        let count = bytes.len() / BORDER;
+        let mut cell = 0u16;
+        (0..count)
+            .map(|i| {
+                let [low, high, other, from, to] = std::array::from_fn(|k| bytes[k * count + i]);
+                cell = cell.wrapping_add(u16::from_le_bytes([low, high]));
+                let [low, high] = cell.to_le_bytes();
+                [low, high, other, from, to]
+            })
+            .collect()
+    }
 }
 
 /// The edgings of the street space (the bake's `yards.rs` lays them where the parcel map is

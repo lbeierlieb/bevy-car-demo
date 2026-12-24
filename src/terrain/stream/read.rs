@@ -360,7 +360,8 @@ fn read_group(
         let borders = {
             use crate::terrain::village::Border;
             let bytes = r.count(Border::BYTES)? * Border::BYTES;
-            Border::checked(r.take(bytes)?, 2 * village.len())?
+            let borders = crate::terrain::format::village::unpacked(r.take(bytes)?);
+            Border::checked(&borders, 2 * village.len())?
         };
         let edgings = (0..r.count(1 + 4 + 2 * 8)?)
             .map(|_| r.edging(&terrain.layout))

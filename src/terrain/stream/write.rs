@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 10;
+pub(super) const VERSION: u32 = 11;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -595,9 +595,8 @@ impl Terrain {
             out.u8(u8::from(!chunk.village.is_empty()));
             out.0.extend_from_slice(&chunk.village);
             out.len(chunk.borders.len());
-            for border in &chunk.borders {
-                out.0.extend_from_slice(&border.bytes());
-            }
+            let borders: Vec<_> = chunk.borders.iter().map(|b| b.bytes()).collect();
+            (out.0).extend(crate::terrain::format::village::packed(&borders));
             out.len(chunk.edgings.len());
             for edging in &chunk.edgings {
                 out.u8(edging.kind);

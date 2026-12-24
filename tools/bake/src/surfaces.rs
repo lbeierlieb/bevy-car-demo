@@ -177,17 +177,13 @@ pub struct Line {
     pub colour: [u8; 3],
 }
 
-/// A border's bytes (`Layers::borders`).
-pub const BORDER: usize = 5;
-
 /// The layers: per chunk with one its cells packed (`format::village`), and what's worth
 /// logging.
 #[derive(Default)]
 pub struct Layers {
     pub chunks: BTreeMap<usize, Vec<u8>>,
-    /// The lines of its borders (`BORDER` bytes each: the cell in the layer (u16), the class
-    /// beyond, the two ends) of a chunk with any.
-    pub borders: BTreeMap<usize, Vec<u8>>,
+    /// The lines of its borders (`village::BORDER`) of a chunk with any.
+    pub borders: BTreeMap<usize, Vec<[u8; village::BORDER]>>,
     /// Cells per class (`village`), seen and ruled.
     pub seen: [usize; village::COUNT as usize],
     pub ruled: [usize; village::COUNT as usize],
@@ -1575,20 +1571,20 @@ pub fn layers(map: &Map, seen: &Seen) -> Result<Layers, Error> {
         }
         if let Some(yards) = map.yards {
             let x0 = origin(map.lo, map.chunks, c);
-            let mut bytes = Vec::new();
+            let mut borders = Vec::new();
             for j in 0..N {
                 for i in 0..N {
                     let line = yards.border(middle(x0, i + MARGIN, j + MARGIN));
                     if unpack(&packed, i, j) != village::NONE
                         && let Some(b) = line
                     {
-                        bytes.extend(((j * N + i) as u16).to_le_bytes());
-                        bytes.extend([b.other, b.from, b.to]);
+                        let [low, high] = ((j * N + i) as u16).to_le_bytes();
+                        borders.push([low, high, b.other, b.from, b.to]);
                     }
                 }
             }
-            if !bytes.is_empty() {
-                layers.borders.insert(c, bytes);
+            if !borders.is_empty() {
+                layers.borders.insert(c, borders);
             }
         }
         layers.chunks.insert(c, packed);

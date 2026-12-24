@@ -25,17 +25,16 @@ pub(super) struct Border {
 }
 
 impl Border {
-    /// Its bytes in the map's files.
-    pub const BYTES: usize = 5;
+    pub const BYTES: usize = village::BORDER;
 
     pub fn bytes(self) -> [u8; Self::BYTES] {
         let [a, b] = self.cell.to_le_bytes();
         [a, b, self.other, self.from, self.to]
     }
 
-    /// The borders of a layer of `cells` cells as read.
-    pub fn checked(bytes: &[u8], cells: usize) -> Result<Vec<Self>, String> {
-        (bytes.as_chunks::<{ Self::BYTES }>().0.iter())
+    /// The borders of a layer of `cells` cells as read (`village::unpacked`).
+    pub fn checked(borders: &[[u8; Self::BYTES]], cells: usize) -> Result<Vec<Self>, String> {
+        (borders.iter())
             .map(|&[a, b, other, from, to]| {
                 let cell = u16::from_le_bytes([a, b]);
                 if usize::from(cell) >= cells || other >= village::COUNT {
@@ -314,6 +313,15 @@ mod tests {
                 assert_eq!(whole.village_class(x, z), packed, "({u}, {v})");
             }
         }
+    }
+
+    #[test]
+    fn borders_pack_and_unpack() {
+        let borders = [[3, 0, 4, 9, 200], [4, 0, 2, 72, 137], [1, 7, 4, 0, 128]];
+        let packed = village::packed(&borders);
+        assert_eq!(packed[..6], [3, 1, 253, 0, 0, 6]);
+        assert_eq!(village::unpacked(&packed), borders);
+        assert!(village::unpacked(&village::packed(&[])).is_empty());
     }
 
     /// A point of a cell's rim (`village::RIM`), as the shader has it.

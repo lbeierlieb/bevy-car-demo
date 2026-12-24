@@ -99,8 +99,9 @@ impl Terrain {
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
         // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
         // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
-        // borders' lines, one of 50 no homes' ages, one of 51 no place-name signs.)
-        if !(40..=53).contains(&version) {
+        // borders' lines, one of 50 no homes' ages, one of 51 no place-name signs, one of 53
+        // the borders one after the other.)
+        if !(40..=54).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -454,10 +455,15 @@ impl Terrain {
                 let k = r.u32()? as usize;
                 let count = r.count(super::village::Border::BYTES)?;
                 let bytes = r.take(count * super::village::Border::BYTES)?;
+                let borders = if version >= 54 {
+                    super::format::village::unpacked(bytes)
+                } else {
+                    bytes.as_chunks().0.to_vec()
+                };
                 let chunk = (chunks.get_mut(k))
                     .filter(|c| !c.village.is_empty())
                     .ok_or_else(|| format!("borders on chunk {k} without a village layer"))?;
-                chunk.borders = super::village::Border::checked(bytes, 2 * chunk.village.len())?;
+                chunk.borders = super::village::Border::checked(&borders, 2 * chunk.village.len())?;
             }
         }
         if version >= 51 {
@@ -1624,7 +1630,7 @@ pub(super) mod tests {
             out.extend_from_slice(&cm.to_le_bytes());
         }
         out.extend_from_slice(&[255, 0]);
-        out[4..8].copy_from_slice(&53u32.to_le_bytes());
+        out[4..8].copy_from_slice(&54u32.to_le_bytes());
         out
     }
 
