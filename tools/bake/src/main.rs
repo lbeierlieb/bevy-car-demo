@@ -7,7 +7,8 @@
 //! `bake detail …` adds the world's detail (power lines, crosses, bus stops …) to areas
 //! imported before import fetched it (`detail.rs`); `bake route …` adds a train route and
 //! its tracks (`rails.rs`); `bake tiles …` and `bake fetch …` list and download the
-//! survey's tiles (`survey.rs`); `bake <map.osm> …` bakes from the map file.
+//! survey's tiles (`survey.rs`); `bake parcels …` draws the parcel map's traced lines
+//! (`parcels.rs`); `bake <map.osm> …` bakes from the map file.
 //!
 //! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian or the Saxon surveying
 //! administration (`Region`, picked from the map's centre), so this only works inside
@@ -38,6 +39,7 @@ mod motorway;
 #[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
 mod osm;
+mod parcels;
 mod photo;
 mod plots;
 mod power;
@@ -62,6 +64,7 @@ mod things;
 mod underpass;
 mod water;
 mod wayside;
+mod yards;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -213,7 +216,7 @@ fn cached(name: &str, fetch: impl FnOnce() -> Result<Vec<u8>, Error>) -> Result<
         return Ok(bytes);
     }
     let bytes = fetch()?;
-    std::fs::create_dir_all(CACHE)?;
+    std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(&path, &bytes)?;
     Ok(bytes)
 }
@@ -227,8 +230,12 @@ fn read_body(mut response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, 
 }
 
 fn get(url: &str) -> Result<Vec<u8>, Error> {
+    get_as(url, USER_AGENT)
+}
+
+fn get_as(url: &str, agent: &str) -> Result<Vec<u8>, Error> {
     eprintln!("GET {url}");
-    read_body(ureq::get(url).header("User-Agent", USER_AGENT).call()?)
+    read_body(ureq::get(url).header("User-Agent", agent).call()?)
 }
 
 /// Where the lidar terrain model (DGM1: one-metre pixels of ground height, float32
@@ -712,7 +719,8 @@ fn plots_and_borders(
     // no border left standing alone.
     let fronts = std::mem::take(&mut gardens.fences)
         .into_iter()
-        .map(|f| (f, false));
+        .map(|f| (f, false))
+        .chain(plots.lines.iter().cloned());
     let borders = plots.fences.iter().map(|f| (f.clone(), true));
     let (borders, fronts): (Vec<_>, Vec<_>) = plots::one_border(fronts.chain(borders).collect())
         .into_iter()
@@ -1147,6 +1155,7 @@ const USAGE: &str = "usage:
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
   bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
   bake photo <east_km>_<north_km> <out.png>
+  bake parcels <east>_<north> <out.png>
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
 fn main() -> Result<(), Error> {
@@ -1173,12 +1182,41 @@ fn main() -> Result<(), Error> {
             })
         }
         [command, tile, out] if command == "photo" => photo::picture(tile, out),
+        [command, tile, out] if command == "parcels" => parcels::draw(tile, out),
         [command, tile, x, y, size, dir] if command == "canopy" => {
             canopy::picture(tile, x.parse()?, y.parse()?, size.parse()?, dir)
         }
         [map, lat, lon, size, out] => bake(map, lat, lon, size, out),
         _ => Err(USAGE.into()),
     }
+}
+
+/// The traced parcels of the places listed beside the chunk list `size`
+/// (`map/<name>.parcels`), if any: which are the street's told by the roads.
+fn traced_parcels(
+    size: &str,
+    frame: &osm::Frame,
+    roads: &[Road],
+    driveways: &[bool],
+) -> Result<Option<parcels::Parcels>, Error> {
+    let list = std::path::Path::new(size).with_extension("parcels");
+    if !size.ends_with(".chunks") || !list.exists() {
+        return Ok(None);
+    }
+    let places = parcels::places(&std::fs::read_to_string(list)?)?;
+    let mut parcels = parcels::Parcels::load(&places, (frame.east, frame.north))?;
+    parcels.streets(
+        (roads.iter().enumerate())
+            .filter(|(r, road)| road.drivable() && !road.path && !road.bridge && !driveways[*r])
+            .map(|(_, road)| road.points.as_slice()),
+    );
+    eprintln!(
+        "{} parcels traced on {} tiles, {} of them the street's",
+        parcels.list.len(),
+        places.len(),
+        parcels.street.iter().filter(|&&s| s).count()
+    );
+    Ok(Some(parcels))
 }
 
 /// The map's centre, and its chunks: those of the chunk list `size` names (a `.chunks`
@@ -2302,7 +2340,21 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     eprintln!("{} curbed corners at junctions", corners.len());
     // Sidewalks and cycle tracks beside the roads tagged so, on the roads' edges as they
     // now lie (a road of their own each, with no node and no profile).
-    let (strips, stopped) = sidewalks::strips(&roads, &road_sides, &corners, &outlines);
+    let (mut strips, stopped) = sidewalks::strips(&roads, &road_sides, &corners, &outlines);
+    let is_driveway = |way: &i64| {
+        (osm.ways.get(way)).is_some_and(|way| {
+            (way.meta.tags.get("service")).is_some_and(|service| service == "driveway")
+        })
+    };
+    // (Where the parcels are traced the street space is paved: no short bits of sidewalk
+    // between houses there.)
+    let parcels = {
+        let driveways: Vec<bool> = road_ways.iter().map(is_driveway).collect();
+        traced_parcels(size, &frame, &roads, &driveways)?
+    };
+    if let Some(parcels) = &parcels {
+        strips.retain(|s| !yards::sidewalk_bit(parcels, &s.points));
+    }
     let strip_length: f64 = (strips.iter().flat_map(|s| s.points.windows(2)))
         .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
         .sum();
@@ -2463,6 +2515,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     )?;
     // (`BAKE_SURFACES`' pictures: the fences by rule alone.)
     let mut lines_before: Vec<surfaces::Line> = Vec::new();
+    // Where the parcels are traced: the ground and the edgings (`yards.rs`).
+    let mut traced: Option<std::sync::Arc<yards::Yards>> = None;
+    let mut edgings: Vec<yards::Edging> = Vec::new();
 
     // Plots, their borders and drives, and their front gardens (after the mapped barriers
     // are settled: they keep off them); lawns and farms' yards on the land use grid.
@@ -2478,16 +2533,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let corner_outlines: Vec<Vec<Point>> = (corners.iter())
         .map(|c| c.points.iter().map(|p| (p.0, p.1)).collect())
         .collect();
-    let driveways: Vec<bool> = (road_ways.iter())
-        .map(|w| {
-            (osm.ways.get(w)).is_some_and(|way| {
-                way.meta
-                    .tags
-                    .get("service")
-                    .is_some_and(|s| s == "driveway")
-            })
-        })
-        .collect();
+    let driveways: Vec<bool> = road_ways.iter().map(is_driveway).collect();
     // The races' grid spots, checkpoints and drag strips' starts of the `events.cfg` beside
     // the output (the lanterns and the open country keep off them).
     let events = std::path::Path::new(out).with_file_name("events.cfg");
@@ -2544,7 +2590,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         )
         .with_ground(&ground_at)
         .with_farmyards(&in_farmyard);
-        let (plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);
+        let yards = parcels.map(|p| std::sync::Arc::new(plots::yards(&map, p).lay(&map, lo)));
+        let map = map.with_yards(yards.clone());
+        let (mut plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);
+        if let Some(yards) = &yards {
+            edgings = yards::edgings(&map, yards);
+            yards::over_paving(&plots.plots, &mut plots.drives, yards);
+            traced = Some(yards.clone());
+        }
         // The outbuildings the drives lead to are garages; then every gate's wall.
         for (shape, owners) in shapes.iter_mut().zip(&owners) {
             for (part, owner) in shape.parts.iter_mut().zip(owners) {
@@ -3143,6 +3196,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 })
                 .collect(),
             plots: &plots.plots,
+            yards: traced.as_ref().and_then(|y| y.ground.as_ref()),
             before: std::mem::take(&mut lines_before),
             after: lines_after(&fence_list, &drives, &plots.yard_cells),
         };
@@ -3530,7 +3584,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&48u32.to_le_bytes());
+    put(&49u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -3948,6 +4002,34 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let way = (part.way).map_or(0, |w| format::looks::byte_of_way(w.1.atan2(w.0)));
         put(&[part.kind, part.tone, way]);
     }
+    // The edgings, by the chunk (its place in the file).
+    let mut edging_bytes = Vec::new();
+    let place: HashMap<usize, u32> = (0..chunks_x * chunks_z)
+        .filter(|&c| chunks.on_index(c))
+        .zip(0..)
+        .collect();
+    let size_of_chunk = CHUNK_CELLS as f64 * CELL;
+    let edging_pieces = yards::by_chunk(&edgings, lo, size_of_chunk, |p| {
+        let at = |v: f64, lo: f64| ((v - lo) / size_of_chunk).floor() as usize;
+        place
+            .get(&(at(p.1, lo.1) * chunks_x + at(p.0, lo.0)))
+            .copied()
+    });
+    edging_bytes.extend((edging_pieces.len() as u32).to_le_bytes());
+    for (chunk, edging) in &edging_pieces {
+        edging_bytes.extend(chunk.to_le_bytes());
+        edging_bytes.push(edging.kind);
+        polyline(
+            &mut |b: &[u8]| edging_bytes.extend_from_slice(b),
+            &edging.points,
+        );
+    }
+    put(&edging_bytes);
+    eprintln!(
+        "{} edgings, {} KiB raw",
+        edging_pieces.len(),
+        edging_bytes.len() / 1024
+    );
     eprintln!(
         "the villages' ground: {} layers, {} KiB raw, {} KiB deflated alone",
         village_layers.len(),

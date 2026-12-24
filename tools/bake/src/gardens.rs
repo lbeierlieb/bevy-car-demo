@@ -247,9 +247,10 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
             let (e, r) = map.edge(frame, s, hd0 + 1.0, DEEPEST + 3.0)?;
             (r == plot.road || map.roads[r].raised).then_some((e + map.off(r) + thick / 2.0, r))
         };
+        // (A traced parcel's stands on the property line: `yards::borders`.)
         let mut run: Vec<Point> = Vec::new();
         let mut runs: Vec<Vec<Point>> = Vec::new();
-        let mut s = s_lo;
+        let mut s = if plot.yard.is_some() { f64::MAX } else { s_lo };
         while s <= s_hi + 1e-9 {
             let in_front = (hs0 - 0.3..=hs1 + 0.3).contains(&s);
             let keep = fence_at(s).filter(|&(fd, r)| {
@@ -314,7 +315,8 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
                 let clear = map.road_at(at, 0.8, usize::MAX).is_none()
                     && map.house_at(at, 0.8, |_| false).is_none()
                     && !drives.near(&all, at, 1.2)
-                    && !(map.ground)(at).is_some_and(hard);
+                    && !(map.ground)(at).is_some_and(hard)
+                    && (plot.yard.is_none() || plot.holds(at, 0.5));
                 if clear {
                     made.plants.push(Plant {
                         at,

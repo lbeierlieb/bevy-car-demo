@@ -1,0 +1,1159 @@
+//! The street space and the yards where the parcel map is traced (`parcels.rs`): what the
+//! plots, gardens, borders and the villages' ground go by there instead of their own rules.
+//! User's decisions: the property lines say where the street ends, the aerial photo what is
+//! grass or paving inside a yard.
+//!
+//! - **Yards** (`Yards`): a parcel, and with it the parcels without a home of their own
+//!   beside it (its garden, its barn's: `ADOPT`), so nothing fences a home off from its own
+//!   garden.
+//! - **Borders** (`borders`): fences, hedges and walls on the property lines, by the plots'
+//!   distance rules (off roads, houses, drives, corners). Along the street only where the
+//!   photo shows lawn behind it, in one piece from a corner to the drive or the gate; between
+//!   two yards none where both are paved (`open`). The survey's walls as they stand.
+//! - **The ground** (`ground`), half a metre a cell over all the listed places at once: in the
+//!   street's parcels everything beside the carriageway is paved, but verges (`VERGE`) stay
+//!   green; in a yard what the photo shows, smoothed inside its lines and without patches
+//!   smaller than `PATCH`.
+//! - **Edgings** (`edgings`): lines of paving stones along the property lines open to the
+//!   street and along the carriageways' edges in the street space, only seen.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::Point;
+use crate::fences::{Fence, FenceKind};
+use crate::format::{class, village};
+use crate::gardens::{add, scale};
+use crate::parcels::{Line, Parcels, straighten};
+use crate::plots::{self, GATE, Map, Plot, STEP, hard};
+use crate::roads::RoadKind;
+
+/// A parcel without a home, up to this big (m²), goes with the home's it shares its longest
+/// line with, this long at least (m).
+const ADOPT: f64 = 2500.0;
+const ADOPT_ALONG: f64 = 8.0;
+/// Borders in pieces of about this long (m) are judged by the ground this far either side.
+const PIECE: f64 = 3.0;
+const READ: f64 = 3.0;
+/// A border's piece shorter than this is left out, and a gap the photo makes in a front
+/// fence shorter than this closed (m).
+const SHORTEST: f64 = 4.0;
+const CLOSED: f64 = 2.5;
+/// A raised sidewalk shorter than this in the street space is left out (m).
+const SIDEWALK: f64 = 25.0;
+/// The survey's walls' height (m).
+const WALL: f64 = 1.2;
+
+/// The ground's cell (m).
+const HALF: f64 = 0.5;
+/// The photo this near a line may show what's beyond it (cells).
+const LINE: usize = 1;
+/// How much farther the street's paving is than it is (cells), for what isn't seen in a yard.
+const PAVING_IN: usize = 3;
+/// The majority round a cell of a yard is taken this far (cells), this many times.
+const ROUND: i64 = 3;
+const PASSES: usize = 3;
+/// What's seen of one kind in a yard in a patch smaller than this isn't told by (m²).
+const SPECK: f64 = 6.0;
+/// The street space takes the yard's paving where it's this narrow (cells, to the line and
+/// to the carriageway).
+const NARROW: u16 = 2;
+/// A patch smaller than this in a yard takes what's most round it (m²)...
+const PATCH: f64 = 12.0;
+/// ...soil (the photo takes a lawn dried up in high summer for it) smaller than this...
+const SOIL_PATCH: f64 = 60.0;
+/// ...and paving of one kind in another smaller than this.
+const PAVED_PATCH: f64 = 45.0;
+/// Green in the street space stays where it's this wide (cells: twice this and one) and big
+/// (m²).
+const VERGE: i64 = 2;
+const VERGE_LEAST: f64 = 25.0;
+/// The street space is asphalt, not pavers, where the photo shows mostly that this far round
+/// (cells) and it reaches this far from the carriageway (cells).
+const WIDE: i64 = 8;
+const WIDE_ROOM: u16 = 6;
+
+/// The parcels as the plots see them.
+pub struct Yards {
+    pub parcels: Parcels,
+    /// Per parcel the one it goes with (itself, or the home's beside it); `None` for the
+    /// street's and those not wholly known.
+    of: Vec<Option<u32>>,
+    /// The ground, once laid (`lay`).
+    pub ground: Option<Ground>,
+}
+
+impl Yards {
+    /// The yards, `homes` the parcels with a home on them, `village` whether the land at a
+    /// point is built-up.
+    pub fn new(parcels: Parcels, homes: &BTreeSet<u32>, village: &dyn Fn(Point) -> bool) -> Self {
+        let known = |k: u32| parcels.list[k as usize].whole && !parcels.street[k as usize];
+        let mut of: Vec<Option<u32>> = (0..parcels.list.len() as u32)
+            .map(|k| known(k).then_some(k))
+            .collect();
+        let mut along: BTreeMap<u32, BTreeMap<u32, f64>> = BTreeMap::new();
+        for l in &parcels.lines {
+            for (a, b) in [(l.sides[0], l.sides[1]), (l.sides[1], l.sides[0])] {
+                if known(a) && !homes.contains(&a) && homes.contains(&b) {
+                    let m = l.points[l.points.len() / 2];
+                    let built = village(l.points[0]) || village(m);
+                    if built && parcels.list[a as usize].area <= ADOPT {
+                        *along.entry(a).or_default().entry(b).or_default() += length(&l.points);
+                    }
+                }
+            }
+        }
+        for (a, homes) in along {
+            let best = homes.iter().max_by(|x, y| x.1.total_cmp(y.1));
+            if let Some((&home, &length)) = best
+                && length >= ADOPT_ALONG
+            {
+                of[a as usize] = Some(home);
+            }
+        }
+        Self {
+            parcels,
+            of,
+            ground: None,
+        }
+    }
+
+    /// Lays the ground (`ground`; `lo` the map's corner).
+    pub fn lay(mut self, map: &Map, lo: Point) -> Self {
+        self.ground = Some(ground(map, &self, lo));
+        self
+    }
+
+    /// The ground's class at a point as laid.
+    pub fn class(&self, p: Point) -> Option<u8> {
+        Some(self.ground.as_ref()?.at(p)?.0)
+    }
+
+    /// The yard at a point: none in the street, off the places listed, or in a parcel
+    /// reaching past them.
+    pub fn at(&self, p: Point) -> Option<u32> {
+        self.of[self.parcels.at(p)? as usize]
+    }
+
+    pub fn street(&self, p: Point) -> bool {
+        (self.parcels.at(p)).is_some_and(|k| self.parcels.street[k as usize])
+    }
+
+    /// The yard an outline stands in: most of its inside.
+    pub fn under(&self, outline: &[Point]) -> Option<u32> {
+        most(outline, |p| self.at(p))
+    }
+
+    /// The property lines of a yard (those inside it left out).
+    fn lines(&self) -> impl Iterator<Item = (&Line, [Option<u32>; 2])> {
+        (self.parcels.lines.iter())
+            .map(|l| (l, l.sides.map(|s| self.of[s as usize])))
+            .filter(|(_, sides)| sides[0].is_none() || sides[0] != sides[1])
+    }
+
+    /// Per yard its property lines' points.
+    pub fn rims(&self) -> HashMap<u32, Vec<Point>> {
+        let mut out: HashMap<u32, Vec<Point>> = HashMap::new();
+        for (l, sides) in self.lines() {
+            for s in sides.into_iter().flatten() {
+                out.entry(s).or_default().extend(&l.points);
+            }
+        }
+        out
+    }
+}
+
+/// What `of` says on most of an outline's inside (a lattice of half metres; some may say
+/// nothing), if it's half of it at least.
+pub fn most<T: Copy + Ord>(outline: &[Point], of: impl Fn(Point) -> Option<T>) -> Option<T> {
+    let (lo, hi) = crate::shapes::bounds(outline);
+    let mut votes: BTreeMap<T, usize> = BTreeMap::new();
+    let mut all = 0;
+    let mut z = lo.1 + 0.25;
+    while z < hi.1 {
+        let mut x = lo.0 + 0.25;
+        while x < hi.0 {
+            if crate::terrain::inside(outline, (x, z)) {
+                all += 1;
+                if let Some(t) = of((x, z)) {
+                    *votes.entry(t).or_default() += 1;
+                }
+            }
+            x += 0.5;
+        }
+        z += 0.5;
+    }
+    (votes.into_iter())
+        .max_by_key(|&(_, n)| n)
+        .filter(|&(_, n)| 2 * n >= all)
+        .map(|(t, _)| t)
+}
+
+/// Whether a sidewalk beside a road is only a short bit in the traced street space.
+pub fn sidewalk_bit(parcels: &Parcels, points: &[Point]) -> bool {
+    let middle = parcels.at(points[points.len() / 2]);
+    length(points) < SIDEWALK && middle.is_some_and(|k| parcels.street[k as usize])
+}
+
+fn length(points: &[Point]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum()
+}
+
+/// Points about `step` apart along a line, its corners kept.
+fn along(points: &[Point], step: f64) -> Vec<Point> {
+    let mut out = vec![points[0]];
+    for s in points.windows(2) {
+        let (a, b) = (s[0], s[1]);
+        let n = ((b.0 - a.0).hypot(b.1 - a.1) / step).ceil().max(1.0) as usize;
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            out.push(add(a, scale((b.0 - a.0, b.1 - a.1), t)));
+        }
+    }
+    out
+}
+
+/// The way across a line at its point `i` (unit).
+fn across(points: &[Point], i: usize) -> Point {
+    let (a, b) = (
+        points[i.saturating_sub(1)],
+        points[(i + 1).min(points.len() - 1)],
+    );
+    let l = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
+    (-(b.1 - a.1) / l, (b.0 - a.0) / l)
+}
+
+/// What the photo shows one side of a line's points: mostly hard ground, mostly green, or
+/// too little.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Side {
+    Hard,
+    Green,
+    Unseen,
+}
+
+fn side(yards: &Yards, points: &[Point], range: std::ops::Range<usize>, sign: f64) -> Side {
+    let (mut told, mut paved, mut all) = (0usize, 0usize, 0usize);
+    for i in range {
+        let n = scale(across(points, i), sign);
+        let mut d = 0.75;
+        while d <= READ {
+            all += 1;
+            if let Some(c) = yards.class(add(points[i], scale(n, d))) {
+                told += 1;
+                paved += usize::from(hard(c));
+            }
+            d += HALF;
+        }
+    }
+    if told * 3 < all || told < 3 {
+        Side::Unseen
+    } else if 2 * paved >= told {
+        Side::Hard
+    } else {
+        Side::Green
+    }
+}
+
+/// Runs of points kept, as long as `least` at least.
+fn runs(points: &[Point], keep: &[bool], least: f64) -> Vec<Vec<Point>> {
+    let mut out = Vec::new();
+    let mut run = Vec::new();
+    for (p, k) in points.iter().zip(keep) {
+        if *k {
+            run.push(*p);
+        } else if !run.is_empty() {
+            out.push(std::mem::take(&mut run));
+        }
+    }
+    out.push(run);
+    out.retain(|r| r.len() > 1 && length(r) >= least);
+    out
+}
+
+/// The fences and hedges on the property lines, each with whether it's a side or rear border
+/// (else it's a front's). `clear` tells whether a fence this thick may stand at a point;
+/// `gates` are where the paths to the doors begin.
+pub fn borders(
+    map: &Map,
+    yards: &Yards,
+    plots: &[Plot],
+    gates: &[Point],
+    clear: &dyn Fn(Point, f64) -> bool,
+) -> Vec<(Fence, bool)> {
+    let mut homes: BTreeMap<u32, Vec<&Plot>> = BTreeMap::new();
+    for p in plots {
+        if let Some(y) = p.yard_id() {
+            homes.entry(y).or_default().push(p);
+        }
+    }
+    let id_of = |y: u32| (homes[&y].iter()).map(|p| map.houses[p.house].id).min();
+    let farm = |y: u32| homes[&y].iter().any(|p| p.farm);
+    let mut out: Vec<(Fence, bool)> = Vec::new();
+    // (The lines from the longest: where two run alongside the long one stays.)
+    let mut lines: Vec<(&Line, [Option<u32>; 2])> = yards.lines().collect();
+    lines.sort_by(|a, b| length(&b.0.points).total_cmp(&length(&a.0.points)));
+    for pass in [true, false] {
+        for &(line, sides) in &lines {
+            let street = line.sides.map(|s| yards.parcels.street[s as usize]);
+            let front = street[0] || street[1];
+            if front != pass || (street[0] && street[1]) {
+                continue;
+            }
+            let lived: Vec<u32> = (sides.iter().flatten().copied())
+                .filter(|y| homes.contains_key(y))
+                .collect();
+            // (A farm's yard is open to the street and has no border of its own.)
+            let fenced: Vec<u32> = lived.iter().copied().filter(|&y| !farm(y)).collect();
+            let Some(&first) = fenced.first() else {
+                continue;
+            };
+            let id = id_of(first).unwrap();
+            let points = along(&line.points, STEP);
+            let n = points.len();
+            let middle = points[n / 2];
+            let (kind, height) = if front {
+                plots::front_style(id)
+            } else if lived.len() == 2 {
+                let other = id_of(if lived[0] == first {
+                    lived[1]
+                } else {
+                    lived[0]
+                })
+                .unwrap();
+                plots::border_style(id.min(other) ^ id.max(other).rotate_left(23))
+            } else if yards.at(middle).is_none()
+                || [-2.0, 2.0].iter().any(|&d| {
+                    let p = add(middle, scale(across(&points, n / 2), d));
+                    (class::FARMLAND..=class::WATER).contains(&(map.land)(p))
+                })
+            {
+                plots::field_style(id)
+            } else {
+                plots::border_style(id ^ 0x5bd1_e995 ^ u64::from(line.sides[0] ^ line.sides[1]))
+            };
+            let thick = plots::thickness(kind);
+            // Which side is the fenced yard's.
+            let own = fenced
+                .iter()
+                .filter_map(|&y| {
+                    let votes = (0..n).step_by(3).fold(0i32, |v, i| {
+                        let a = across(&points, i);
+                        let at = |s: f64| yards.at(add(points[i], scale(a, s))) == Some(y);
+                        v + i32::from(at(0.6)) - i32::from(at(-0.6))
+                    });
+                    (votes != 0).then(|| f64::from(votes.signum()))
+                })
+                .next()
+                .unwrap_or(1.0);
+            // By the photo, piece by piece.
+            let pieces = ((length(&points) / PIECE).round() as usize).max(1);
+            let mut open = vec![false; n];
+            for k in 0..pieces {
+                let range = n * k / pieces..(n * (k + 1) / pieces).max(n * k / pieces + 1);
+                let (a, b) = (
+                    side(yards, &points, range.clone(), own),
+                    side(yards, &points, range.clone(), -own),
+                );
+                let gone = if front {
+                    a == Side::Hard
+                } else {
+                    // (Paved both sides, or as far as it's seen: one yard, or two open to
+                    // each other.)
+                    matches!(
+                        (a, b),
+                        (Side::Hard, Side::Hard | Side::Unseen) | (Side::Unseen, Side::Hard)
+                    )
+                };
+                for o in &mut open[range] {
+                    *o = gone;
+                }
+            }
+            // (No hole for a trodden spot.)
+            let mut i = 0;
+            while i < n {
+                let mut j = i;
+                while j < n && open[j] {
+                    j += 1;
+                }
+                if j > i && i > 0 && j < n && length(&points[i..j]) < CLOSED {
+                    open[i..j].fill(false);
+                }
+                i = j.max(i + 1);
+            }
+            let near = |p: Point| {
+                (fenced.iter().flat_map(|y| &homes[y]))
+                    .find(|plot| plot.in_ring(p, -1.0))
+                    .copied()
+            };
+            let mut keep = vec![false; n];
+            let mut low = vec![false; n];
+            for i in 0..n {
+                let p = points[i];
+                let Some(plot) = near(p).filter(|_| !open[i]) else {
+                    continue;
+                };
+                let gate = || {
+                    gates
+                        .iter()
+                        .any(|g| (g.0 - p.0).hypot(g.1 - p.1) < GATE / 2.0)
+                };
+                let built = (map.land)(p) != class::FOREST;
+                keep[i] = built && clear(p, thick) && !(front && gate());
+                let (_, d) = plot.frame.local(p);
+                low[i] = !plot.far && d < plot.house_span.2;
+            }
+            for run in runs(&points, &keep, SHORTEST) {
+                // (Lower in front of the house.)
+                let at = |p: &Point| points.iter().position(|q| q == p).unwrap();
+                let mut start = 0;
+                for i in 1..=run.len() {
+                    let ends = i == run.len();
+                    if !ends && low[at(&run[i])] == low[at(&run[start])] {
+                        continue;
+                    }
+                    let piece = &run[start..(i + 1).min(run.len())];
+                    let height = if low[at(&run[start])] {
+                        height.min(plots::FRONT_HIGHEST)
+                    } else {
+                        height
+                    };
+                    if piece.len() > 1 {
+                        out.push((
+                            Fence {
+                                way: 0,
+                                kind,
+                                height,
+                                width: 0.0,
+                                points: piece.to_vec(),
+                            },
+                            !front,
+                        ));
+                    }
+                    start = i;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The survey's walls (not lines of parcels: walls as they stand) where one may stand.
+pub fn walls(yards: &Yards, clear: &dyn Fn(Point, f64) -> bool) -> Vec<Fence> {
+    let thick = plots::thickness(FenceKind::Wall);
+    (yards.parcels.walls.iter())
+        .flat_map(|w| {
+            let points = along(w, STEP);
+            let keep: Vec<bool> = points.iter().map(|&p| clear(p, thick)).collect();
+            runs(&points, &keep, SHORTEST)
+        })
+        .map(|points| Fence {
+            way: 0,
+            kind: FenceKind::Wall,
+            height: WALL,
+            width: 0.0,
+            points,
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// The ground.
+
+/// The street space's and the yards' ground.
+pub struct Ground {
+    lo: Point,
+    size: (usize, usize),
+    /// Per cell its class (`village`), `NONE` where the parcels aren't known.
+    kinds: Vec<u8>,
+    /// Cells of the street space.
+    street: Vec<bool>,
+}
+
+impl Ground {
+    fn cell(&self, p: Point) -> Option<usize> {
+        let (x, z) = ((p.0 - self.lo.0) / HALF, (p.1 - self.lo.1) / HALF);
+        (x >= 0.0 && z >= 0.0 && (x as usize) < self.size.0 && (z as usize) < self.size.1)
+            .then(|| z as usize * self.size.0 + x as usize)
+    }
+
+    /// The class at a point (`village`) and whether it's street space.
+    pub fn at(&self, p: Point) -> Option<(u8, bool)> {
+        let k = self.cell(p)?;
+        (self.kinds[k] != village::NONE).then(|| (self.kinds[k], self.street[k]))
+    }
+}
+
+const UNSEEN: u8 = 0xff;
+const STREET: u32 = u32::MAX - 1;
+const NOWHERE: u32 = u32::MAX;
+
+/// Cells of a grid `nx` wide in connected patches of one zone for which `same` holds.
+fn patches(zone: &[u32], nx: usize, of: &dyn Fn(usize) -> Option<u8>) -> Vec<(u8, Vec<usize>)> {
+    let mut done = vec![false; zone.len()];
+    let mut out = Vec::new();
+    for start in 0..zone.len() {
+        let Some(kind) = of(start).filter(|_| !done[start]) else {
+            continue;
+        };
+        done[start] = true;
+        let mut cells = vec![start];
+        let mut i = 0;
+        while i < cells.len() {
+            let k = cells[i];
+            i += 1;
+            for d in around(k, nx, zone.len()) {
+                if !done[d] && zone[d] == zone[k] && of(d) == Some(kind) {
+                    done[d] = true;
+                    cells.push(d);
+                }
+            }
+        }
+        out.push((kind, cells));
+    }
+    out
+}
+
+fn around(k: usize, nx: usize, all: usize) -> impl Iterator<Item = usize> {
+    let x = k % nx;
+    [
+        (x > 0).then(|| k - 1),
+        (x + 1 < nx).then(|| k + 1),
+        (k >= nx).then(|| k - nx),
+        (k + nx < all).then_some(k + nx),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// The unseen cells take the nearest seen one's class in their zone.
+fn fill(kinds: &mut [u8], zone: &[u32], nx: usize) {
+    let mut queue: std::collections::VecDeque<usize> = (0..kinds.len())
+        .filter(|&k| zone[k] != NOWHERE && kinds[k] != UNSEEN)
+        .collect();
+    while let Some(k) = queue.pop_front() {
+        for d in around(k, nx, zone.len()) {
+            if kinds[d] == UNSEEN && zone[d] == zone[k] {
+                kinds[d] = kinds[k];
+                queue.push_back(d);
+            }
+        }
+    }
+}
+
+/// The offsets of a disc `reach` cells round.
+fn disc(reach: i64) -> Vec<(i64, i64)> {
+    (-reach..=reach)
+        .flat_map(|v| (-reach..=reach).map(move |u| (u, v)))
+        .filter(|(u, v)| u * u + v * v <= reach * reach + reach)
+        .collect()
+}
+
+/// The ground of the listed places, its cells the villages' (`lo` the map's corner).
+fn ground(map: &Map, yards: &Yards, lo: Point) -> Ground {
+    let (a, b) = yards.parcels.bounds();
+    // On the villages' cells.
+    let corner = |v: f64, o: f64| o + ((v - o) / 2.0).floor() * 2.0;
+    let from = (corner(a.0, lo.0), corner(a.1, lo.1));
+    let (nx, nz) = (
+        ((b.0 - from.0) / HALF).ceil() as usize,
+        ((b.1 - from.1) / HALF).ceil() as usize,
+    );
+    let all = nx * nz;
+    let middle = |k: usize| {
+        (
+            from.0 + ((k % nx) as f64 + 0.5) * HALF,
+            from.1 + ((k / nx) as f64 + 0.5) * HALF,
+        )
+    };
+    let shifted = |k: usize, u: i64, v: i64| -> Option<usize> {
+        let (x, z) = ((k % nx) as i64 + u, (k / nx) as i64 + v);
+        (x >= 0 && z >= 0 && x < nx as i64 && z < nz as i64).then(|| z as usize * nx + x as usize)
+    };
+    let zone: Vec<u32> = (0..all)
+        .map(|k| {
+            let p = middle(k);
+            if yards.street(p) {
+                STREET
+            } else {
+                yards.at(p).unwrap_or(NOWHERE)
+            }
+        })
+        .collect();
+    let mut kinds: Vec<u8> = (0..all)
+        .map(|k| match zone[k] {
+            NOWHERE => UNSEEN,
+            _ => (map.ground)(middle(k)).unwrap_or(UNSEEN),
+        })
+        .collect();
+    // Beside a line the photo's cell is half the neighbour's.
+    let before = kinds.clone();
+    for k in (0..all).filter(|&k| zone[k] != NOWHERE) {
+        let reach = LINE as i64;
+        let beside = (-reach..=reach)
+            .flat_map(|v| (-reach..=reach).map(move |u| (u, v)))
+            .filter_map(|(u, v)| shifted(k, u, v))
+            .any(|d| zone[d] != zone[k]);
+        kinds[k] = if beside { UNSEEN } else { before[k] };
+    }
+
+    // The street space. How far each of its cells is from a carriageway, and whether the
+    // nearest is paved.
+    let mut off = vec![u16::MAX; all];
+    let mut paved = vec![true; all];
+    let mut queue = std::collections::VecDeque::new();
+    for k in (0..all).filter(|&k| zone[k] == STREET) {
+        if let Some(r) = map.road_at(middle(k), 0.0, usize::MAX) {
+            let road = &map.roads[r];
+            if road.drivable() && !road.path && !road.raised {
+                off[k] = 0;
+                paved[k] = matches!(road.kind, RoadKind::Asphalt | RoadKind::Cobbles);
+                queue.push_back(k);
+            }
+            kinds[k] = UNSEEN;
+        }
+    }
+    while let Some(k) = queue.pop_front() {
+        for d in around(k, nx, all) {
+            if zone[d] == STREET && off[d] == u16::MAX {
+                off[d] = off[k].saturating_add(1);
+                paved[d] = paved[k];
+                queue.push_back(d);
+            }
+        }
+    }
+    let green = |c: u8| matches!(c, village::LAWN | village::SOIL);
+    // Its verges: green as wide as `VERGE`, and big.
+    let shape = disc(VERGE);
+    let beside_road = |k: usize| zone[k] == STREET && off[k] > 0;
+    let mut filled = kinds.clone();
+    fill(&mut filled, &zone, nx);
+    let core: Vec<bool> = (0..all)
+        .map(|k| {
+            beside_road(k)
+                && (shape.iter()).all(|&(u, v)| {
+                    shifted(k, u, v)
+                        .is_some_and(|d| beside_road(d) && filled[d] != UNSEEN && green(filled[d]))
+                })
+        })
+        .collect();
+    let mut verge = vec![false; all];
+    for k in (0..all).filter(|&k| core[k]) {
+        for &(u, v) in &shape {
+            if let Some(d) = shifted(k, u, v).filter(|&d| beside_road(d)) {
+                verge[d] = true;
+            }
+        }
+    }
+    for (_, cells) in patches(&zone, nx, &|k| verge[k].then_some(1)) {
+        if cells.len() as f64 * HALF * HALF < VERGE_LEAST {
+            for k in cells {
+                verge[k] = false;
+            }
+        }
+    }
+    // The rest paved: pavers, or asphalt where it's wide and looks it.
+    let around_wide = disc(WIDE);
+    let mut space = vec![village::NONE; all];
+    for k in (0..all).filter(|&k| zone[k] == STREET) {
+        space[k] = if verge[k] {
+            village::LAWN
+        } else if !paved[k] {
+            village::GRAVEL
+        } else {
+            let (mut asphalt, mut told, mut far) = (0, 0, 0);
+            for &(u, v) in &around_wide {
+                if let Some(d) = shifted(k, u, v).filter(|&d| beside_road(d) && !verge[d]) {
+                    far = far.max(if off[d] == u16::MAX { 0 } else { off[d] });
+                    if kinds[d] != UNSEEN {
+                        told += 1;
+                        asphalt += usize::from(kinds[d] == village::ASPHALT);
+                    }
+                }
+            }
+            if far >= WIDE_ROOM && 2 * asphalt > told {
+                village::ASPHALT
+            } else {
+                village::PAVERS
+            }
+        };
+    }
+    drop((core, verge, filled));
+
+    // The yards: the photo's classes filled in, smoothed and tidied inside their lines. What
+    // isn't seen takes the nearest, the street's paving before the line too (a forecourt in
+    // the shade), but that only from `PAVING_IN` on.
+    let yard = |k: usize| zone[k] < STREET;
+    for k in (0..all).filter(|&k| zone[k] == STREET) {
+        kinds[k] = space[k];
+    }
+    // (A speck of grass at the edge of a shadow doesn't tell what's in the shadow.)
+    let specks: Vec<usize> = patches(&zone, nx, &|k| {
+        (yard(k) && kinds[k] != UNSEEN).then_some(kinds[k])
+    })
+    .into_iter()
+    .filter(|(_, cells)| cells.len() as f64 * HALF * HALF < SPECK)
+    .flat_map(|(_, cells)| cells)
+    .collect();
+    for k in specks {
+        kinds[k] = UNSEEN;
+    }
+    let mut late: Vec<usize> = Vec::new();
+    let mut now: Vec<usize> = Vec::new();
+    for k in 0..all {
+        if yard(k) && kinds[k] != UNSEEN {
+            now.push(k);
+        } else if zone[k] == STREET && hard(kinds[k]) && around(k, nx, all).any(yard) {
+            late.push(k);
+        }
+    }
+    let mut round = 0;
+    while !now.is_empty() || round <= PAVING_IN {
+        if round == PAVING_IN {
+            now.append(&mut late);
+        }
+        round += 1;
+        let mut next = Vec::new();
+        for k in now {
+            for d in around(k, nx, all) {
+                let into = zone[d] == zone[k] || (zone[k] == STREET && yard(d));
+                if kinds[d] == UNSEEN && into {
+                    kinds[d] = kinds[k];
+                    next.push(d);
+                }
+            }
+        }
+        now = next;
+    }
+    for k in 0..all {
+        if yard(k) && kinds[k] == UNSEEN {
+            kinds[k] = village::LAWN;
+        }
+    }
+    let round = disc(ROUND);
+    for _ in 0..PASSES {
+        let before = kinds.clone();
+        for k in (0..all).filter(|&k| yard(k)) {
+            // (Alike all round: nothing to vote on.)
+            if around(k, nx, all).all(|d| before[d] == before[k])
+                && round.iter().all(|&(u, v)| {
+                    shifted(k, u, v).is_none_or(|d| zone[d] != zone[k] || before[d] == before[k])
+                })
+            {
+                continue;
+            }
+            let mut votes = [0usize; village::COUNT as usize];
+            for &(u, v) in &round {
+                if let Some(d) = shifted(k, u, v).filter(|&d| zone[d] == zone[k]) {
+                    votes[usize::from(before[d])] += 1;
+                }
+            }
+            let best = (1..village::COUNT as usize)
+                .max_by_key(|&c| (votes[c], c == usize::from(before[k])))
+                .unwrap();
+            kinds[k] = best as u8;
+        }
+    }
+    let of_kind = |least: f64, among: fn(u8) -> bool, into: fn(u8) -> bool, kinds: &mut Vec<u8>| {
+        let mut found = patches(&zone, nx, &|k| {
+            (yard(k) && among(kinds[k])).then_some(kinds[k])
+        });
+        found.sort_by_key(|(_, cells)| (cells.len(), cells[0]));
+        for (kind, cells) in found {
+            if cells.len() as f64 * HALF * HALF >= least {
+                break;
+            }
+            let mut beside = [0usize; village::COUNT as usize];
+            for &k in &cells {
+                for d in around(k, nx, all) {
+                    if zone[d] == zone[k] && kinds[d] != kind && into(kinds[d]) {
+                        beside[usize::from(kinds[d])] += 1;
+                    }
+                }
+            }
+            let best = (1..village::COUNT as usize)
+                .max_by_key(|&c| (beside[c], c))
+                .unwrap();
+            if beside[best] > 0 {
+                for k in cells {
+                    kinds[k] = best as u8;
+                }
+            }
+        }
+    };
+    let any = |_: u8| true;
+    of_kind(PATCH, any, any, &mut kinds);
+    of_kind(SOIL_PATCH, |c| c == village::SOIL, any, &mut kinds);
+    of_kind(PAVED_PATCH, hard, hard, &mut kinds);
+    of_kind(PATCH, any, any, &mut kinds);
+    // A sliver of street space before a paved yard is paved as the yard.
+    let mut reached: Vec<usize> = (0..all).filter(|&k| yard(k) && hard(kinds[k])).collect();
+    let mut taken = vec![false; all];
+    for _ in 0..NARROW {
+        let mut next = Vec::new();
+        for k in reached {
+            for d in around(k, nx, all) {
+                if beside_road(d) && off[d] <= NARROW && !taken[d] && hard(kinds[d]) {
+                    taken[d] = true;
+                    kinds[d] = kinds[k];
+                    next.push(d);
+                }
+            }
+        }
+        reached = next;
+    }
+    for k in 0..all {
+        if zone[k] == NOWHERE {
+            kinds[k] = village::NONE;
+        }
+    }
+    Ground {
+        lo: from,
+        size: (nx, nz),
+        kinds,
+        street: zone.iter().map(|&z| z == STREET).collect(),
+    }
+}
+
+/// Drives over yards that are paved anyway have no paving of their own: a slab across the
+/// paving would be none.
+pub fn over_paving(plots: &[Plot], drives: &mut [plots::Drive], yards: &Yards) {
+    let Some(ground) = &yards.ground else {
+        return;
+    };
+    let ours: BTreeSet<usize> = (plots.iter())
+        .filter(|p| p.yard.is_some())
+        .map(|p| p.house)
+        .collect();
+    for drive in drives.iter_mut().filter(|d| ours.contains(&d.house)) {
+        let (a, b) = (drive.mouth, drive.end);
+        let steps = ((b.0 - a.0).hypot(b.1 - a.1) / HALF).ceil().max(1.0) as usize;
+        let (mut told, mut paved) = (0, 0);
+        for i in 0..=steps {
+            let p = add(a, scale((b.0 - a.0, b.1 - a.1), i as f64 / steps as f64));
+            if let Some((kind, false)) = ground.at(p) {
+                told += 1;
+                paved += usize::from(hard(kind));
+            }
+        }
+        if 10 * paved >= 7 * told {
+            drive.kind = plots::DriveKind::Yard;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Edgings.
+
+/// An edging (`format::edging`), its middle line.
+#[derive(Clone, Debug)]
+pub struct Edging {
+    pub kind: u8,
+    pub points: Vec<Point>,
+}
+
+/// The edgings of the street space: kerbstones along the property lines where the yard is
+/// open to the street or its ground another, setts along the carriageways' edges.
+pub fn edgings(map: &Map, yards: &Yards) -> Vec<Edging> {
+    use crate::format::edging::{KERBSTONE, SETTS, WIDTH};
+    let mut out = Vec::new();
+    let village = |p: Point| {
+        matches!(
+            (map.land)(p),
+            class::RESIDENTIAL | class::LAWN | class::YARD
+        ) || map.house_at(p, 8.0, |_| false).is_some()
+    };
+    let street_paved = |p: Point| {
+        (yards.ground.as_ref())
+            .and_then(|g| g.at(p))
+            .is_some_and(|(c, street)| street && hard(c))
+    };
+    for line in &yards.parcels.lines {
+        let street = line.sides.map(|s| yards.parcels.street[s as usize]);
+        if street[0] == street[1] {
+            continue;
+        }
+        let points = along(&line.points, STEP);
+        let keep: Vec<bool> = (0..points.len())
+            .map(|i| {
+                let p = points[i];
+                let a = across(&points, i);
+                let paved = [-1.0, 1.0]
+                    .iter()
+                    .any(|&s| street_paved(add(p, scale(a, 0.7 * s))));
+                paved
+                    && village(p)
+                    && map.house_at(p, 0.1, |_| false).is_none()
+                    && map
+                        .road_at(p, WIDTH[KERBSTONE as usize], usize::MAX)
+                        .is_none()
+            })
+            .collect();
+        out.extend(runs(&points, &keep, 1.5).into_iter().map(|points| Edging {
+            kind: KERBSTONE,
+            points,
+        }));
+    }
+    for (r, road) in map.roads.iter().enumerate() {
+        if road.kind != RoadKind::Asphalt || road.path || road.raised || road.bridge {
+            continue;
+        }
+        let half = WIDTH[SETTS as usize] / 2.0;
+        // (Its points about `STEP` apart with its width there.)
+        for sign in [-1.0, 1.0] {
+            let mut points = Vec::new();
+            for i in 0..road.points.len() {
+                let w = road.widths[i] / 2.0;
+                let n = across(&road.points, i);
+                points.push(add(road.points[i], scale(n, sign * (w + half))));
+            }
+            let points = along(&points, STEP);
+            let keep: Vec<bool> = (0..points.len())
+                .map(|i| {
+                    let p = points[i];
+                    let out = scale(across(&points, i), sign * (half + 0.1));
+                    street_paved(add(p, out))
+                        && village(p)
+                        && map.road_at(p, 0.0, r).is_none()
+                        && !map.on_corner(p, 0.0)
+                        && map.house_at(p, 0.1, |_| false).is_none()
+                })
+                .collect();
+            out.extend(runs(&points, &keep, 1.5).into_iter().map(|points| Edging {
+                kind: SETTS,
+                points,
+            }));
+        }
+    }
+    for e in &mut out {
+        e.points = straighten(&e.points, 0.03);
+    }
+    out
+}
+
+/// The edgings cut at the chunks' borders (`size` m apart from `lo` on), each piece with the
+/// chunk (`of`) it's on.
+pub fn by_chunk(
+    edgings: &[Edging],
+    lo: Point,
+    size: f64,
+    of: impl Fn(Point) -> Option<u32>,
+) -> Vec<(u32, Edging)> {
+    let mut out: Vec<(u32, Edging)> = Vec::new();
+    for edging in edgings {
+        let mut last = None;
+        for s in edging.points.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            // Where the stretch crosses borders.
+            let mut cuts = vec![0.0, 1.0];
+            for (p, q, lo) in [(a.0, b.0, lo.0), (a.1, b.1, lo.1)] {
+                let (p, q) = ((p - lo) / size, (q - lo) / size);
+                let mut line = p.min(q).ceil();
+                while line < p.max(q) {
+                    cuts.push((line - p) / (q - p));
+                    line += 1.0;
+                }
+            }
+            cuts.sort_by(f64::total_cmp);
+            let at = |t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            for t in cuts.windows(2).filter(|t| t[1] - t[0] > 1e-6) {
+                let chunk = of(at((t[0] + t[1]) / 2.0));
+                if let Some(c) = chunk {
+                    if last == chunk {
+                        out.last_mut().unwrap().1.points.push(at(t[1]));
+                    } else {
+                        out.push((
+                            c,
+                            Edging {
+                                kind: edging.kind,
+                                points: vec![at(t[0]), at(t[1])],
+                            },
+                        ));
+                    }
+                }
+                last = chunk;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::format::edging;
+    use crate::gardens::House;
+    use crate::roads::Road;
+
+    /// The street's parcel (1) from z 100 to 108, its carriageway 5 m wide in its middle; two
+    /// parcels south of it (2 from x 100, 3 from x 130 to 160), a garden without a home (4)
+    /// behind the first, each home 10 m back.
+    fn place() -> Parcels {
+        let line = |a: Point, b: Point, sides| Line {
+            points: vec![a, b],
+            sides,
+        };
+        let of = |p: Point| {
+            if !(100.0..160.0).contains(&p.0) {
+                0
+            } else if (100.0..108.0).contains(&p.1) {
+                1
+            } else if (108.0..145.0).contains(&p.1) {
+                if p.0 < 130.0 { 2 } else { 3 }
+            } else if (145.0..160.0).contains(&p.1) && p.0 < 130.0 {
+                4
+            } else {
+                0
+            }
+        };
+        let lines = vec![
+            line((100.0, 100.0), (160.0, 100.0), [0, 1]),
+            line((100.0, 108.0), (130.0, 108.0), [1, 2]),
+            line((130.0, 108.0), (160.0, 108.0), [1, 3]),
+            line((130.0, 108.0), (130.0, 145.0), [2, 3]),
+            line((100.0, 145.0), (130.0, 145.0), [2, 4]),
+            line((130.0, 145.0), (160.0, 145.0), [0, 3]),
+            line((100.0, 108.0), (100.0, 145.0), [0, 2]),
+            line((160.0, 108.0), (160.0, 145.0), [0, 3]),
+            line((100.0, 160.0), (130.0, 160.0), [0, 4]),
+            line((130.0, 145.0), (130.0, 160.0), [0, 4]),
+        ];
+        Parcels::drawn(5, of, lines, &[1])
+    }
+
+    const HOUSES: [[Point; 4]; 2] = [
+        [
+            (108.0, 118.0),
+            (118.0, 118.0),
+            (118.0, 128.0),
+            (108.0, 128.0),
+        ],
+        [
+            (140.0, 118.0),
+            (150.0, 118.0),
+            (150.0, 128.0),
+            (140.0, 128.0),
+        ],
+    ];
+
+    /// The photo: a strip of grass beside the road, lawns, the second yard paved up to
+    /// x 138 and one stray paved cell in the first's lawn.
+    fn photo(p: Point) -> Option<u8> {
+        let stray = (112.0..113.0).contains(&p.0) && (111.0..112.0).contains(&p.1);
+        let paved = stray || ((130.0..138.0).contains(&p.0) && p.1 > 108.0);
+        Some(if paved {
+            village::PAVERS
+        } else {
+            village::LAWN
+        })
+    }
+
+    fn with(test: impl Fn(&Map, &Arc<Yards>)) {
+        let way: Vec<(i64, Point)> = (0..=150)
+            .map(|k| (k + 1, (50.0 + k as f64, 104.0)))
+            .collect();
+        let roads = [Road::new(RoadKind::Asphalt, 5.0, false, &way)];
+        let houses: Vec<House> = (HOUSES.iter().zip(1..))
+            .map(|(outline, id)| House {
+                id,
+                outline,
+                kind: 0,
+                may: true,
+                front: Some((0.0, -1.0)),
+            })
+            .collect();
+        let land = |_: Point| class::RESIDENTIAL;
+        let map = Map::new(&houses, &roads, &[false], &[], &[], &land).with_ground(&photo);
+        let yards = Arc::new(plots::yards(&map, place()).lay(&map, (0.0, 0.0)));
+        test(&map.with_yards(Some(yards.clone())), &yards);
+    }
+
+    /// A plot is its house's parcel, the garden behind goes with it; fences only on the
+    /// property lines, none inside a yard, none along the paved front.
+    #[test]
+    fn fences_stand_on_the_property_lines() {
+        with(|map, yards| {
+            assert_eq!(
+                yards.at((115.0, 150.0)),
+                Some(2),
+                "the garden goes with its home"
+            );
+            assert!(yards.street((115.0, 107.0)) && yards.at((50.0, 50.0)).is_none());
+            let made = plots::plots(map);
+            assert_eq!(made.plots.len(), 2);
+            let first = made.plots.iter().find(|p| p.house == 0).unwrap();
+            assert_eq!(first.yard_id(), Some(2));
+            assert!(first.holds((102.0, 140.0), 0.5) && first.holds((115.0, 155.0), 0.5));
+            assert!(!first.holds((115.0, 107.0), 0.0) && !first.holds((131.0, 120.0), 0.0));
+            assert!(made.fences.is_empty());
+            assert!(!made.lines.is_empty());
+            for (fence, _) in &made.lines {
+                for p in &fence.points {
+                    let near = |l: &Line| {
+                        let (a, b) = (l.points[0], l.points[1]);
+                        crate::gardens::to_segment(*p, a, b) < 0.01
+                    };
+                    assert!(yards.parcels.lines.iter().any(near), "{p:?}");
+                    assert!(
+                        (p.1 - 145.0).abs() > 0.01 || !(100.1..129.9).contains(&p.0),
+                        "inside a yard"
+                    );
+                    let front = (p.1 - 108.0).abs() < 0.01;
+                    assert!(
+                        !front || !(131.0..137.0).contains(&p.0),
+                        "before paving: {p:?}"
+                    );
+                }
+            }
+            let along = |z: f64| {
+                made.lines
+                    .iter()
+                    .any(|(f, _)| f.points.iter().any(|p| (p.1 - z).abs() < 0.01))
+            };
+            assert!(along(160.0), "no fence behind the garden");
+        });
+    }
+
+    /// The street space is paved up to the property line whatever strip of grass the photo
+    /// shows; in the yards the photo decides, without its stray cells; edgings along the
+    /// line and the carriageway, cut at the chunks' borders.
+    #[test]
+    fn the_street_space_is_paved_up_to_the_line() {
+        with(|map, yards| {
+            let ground = yards.ground.as_ref().unwrap();
+            for x in [101.25, 115.25, 133.25, 158.25] {
+                for z in [100.25, 107.25] {
+                    assert_eq!(
+                        ground.at((x, z)),
+                        Some((village::PAVERS, true)),
+                        "({x}, {z})"
+                    );
+                }
+            }
+            assert_eq!(ground.at((104.25, 108.75)), Some((village::LAWN, false)));
+            assert_eq!(ground.at((112.25, 111.25)), Some((village::LAWN, false)));
+            assert_eq!(ground.at((134.25, 112.25)), Some((village::PAVERS, false)));
+            assert_eq!(ground.at((50.0, 50.0)), None);
+            let edgings = edgings(map, yards);
+            let long = |kind: u8| -> f64 {
+                (edgings.iter().filter(|e| e.kind == kind))
+                    .map(|e| length(&e.points))
+                    .sum()
+            };
+            assert!((long(edging::KERBSTONE) - 120.0).abs() < 5.0);
+            assert!((long(edging::SETTS) - 120.0).abs() < 5.0);
+            let cut = by_chunk(&edgings, (0.0, 0.0), 96.0, |p| Some((p.0 / 96.0) as u32));
+            let all: f64 = cut.iter().map(|(_, e)| length(&e.points)).sum();
+            assert!((all - long(edging::KERBSTONE) - long(edging::SETTS)).abs() < 1e-6);
+            for (c, e) in &cut {
+                assert!(
+                    (e.points.iter()).all(|p| (p.0 / 96.0 - f64::from(*c) - 0.5).abs() < 0.501)
+                );
+            }
+        });
+    }
+}

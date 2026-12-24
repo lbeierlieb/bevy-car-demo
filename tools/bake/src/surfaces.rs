@@ -155,6 +155,8 @@ pub struct Map<'a> {
     /// Drives and paths to doors: outline and class (`village`).
     pub drives: Vec<(Vec<Point>, u8)>,
     pub plots: &'a [Plot],
+    /// The ground where the parcels are traced: it goes before what's seen here.
+    pub yards: Option<&'a crate::yards::Ground>,
     /// For the pictures (`BAKE_SURFACES`): lines drawn over the photo, by rule alone and
     /// as baked.
     pub before: Vec<Line>,
@@ -1421,6 +1423,21 @@ fn work(map: &Map, seen: &Seen, drives: &[usize], plots: &[usize], chunk: usize)
             ruled[k] = true;
         }
     }
+    // Where the parcels are traced.
+    let mut settled = vec![false; W * W];
+    if let Some(yards) = map.yards {
+        for k in 0..W * W {
+            if !is_class(kinds[k]) {
+                continue;
+            }
+            if let Some((class, _)) = yards.at(middle(x0, k % W, k / W)) {
+                ruled[k] = kinds[k] != class;
+                kinds[k] = class;
+                // (No drive over what's paved already.)
+                settled[k] = crate::plots::hard(class);
+            }
+        }
+    }
     // Drives and paths.
     for &d in drives {
         let (outline, class) = &map.drives[d];
@@ -1431,7 +1448,10 @@ fn work(map: &Map, seen: &Seen, drives: &[usize], plots: &[usize], chunk: usize)
         for j in j0..=j1 {
             for i in i0..=i1 {
                 let k = j * W + i;
-                if is_class(kinds[k]) && crate::terrain::inside(outline, middle(x0, i, j)) {
+                if is_class(kinds[k])
+                    && !settled[k]
+                    && crate::terrain::inside(outline, middle(x0, i, j))
+                {
                     kinds[k] = *class;
                     ruled[k] = true;
                 }

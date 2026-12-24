@@ -212,6 +212,28 @@ its own colours (`RoofTone`): never the photo's colour itself. The flights diffe
 and white balance, so a colour only means something against the tile's darkest shadows and
 the roads near. An unsure roof takes its building's or its neighbours' (`settle`).
 
+**Street space and yards by the parcel map** (`tools/bake/src/parcels.rs`,
+`tools/bake/src/yards.rs`, their headers have the rules; a trial in Gerach alone, the
+other villages go by the plots' rules below until the user has judged it):
+- `map/gerach.parcels` lists the 500 m tiles; each is one picture of the state's
+  Parzellarkarte (a map service, no vector data), fetched once into
+  the folder parcels of the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new
+  tile with `bake parcels <east>_<north> <out.png>`: it prints how far the lines are off the
+  picture's and draws them over the photo.
+- User's decision: the property lines say where the street ends, the photo what is grass
+  or paving inside a yard.
+- The street's parcels are the white ones a road for cars runs in (white building plots
+  aren't). Everything beside the carriageway there is paved (file: the villages' layer),
+  but real verges; edgings (`format::edging`, the game's `src/terrain/edging.rs`: file
+  version 49, by chunk) line the property line and the carriageway's edge. They are paint:
+  flush, no kerb to climb, so traffic and AI drivers drive as before.
+- Drives over a yard that's paved anyway have no slab of their own (`DriveKind::Yard`);
+  short bits of raised sidewalk go (`yards::SIDEWALK`), long ones stay as mapped.
+- A plot there is the house's parcel (`Plot::yard`; its ring only says how far round), with
+  its homeless neighbours (`ADOPT`); barns belong to the home on their parcel; fences stand
+  on the property lines (`yards::borders`), none in a yard, none before a paved one.
+- A parcel reaching past the listed tiles isn't known: list a village with a margin.
+
 **Plots** (`tools/bake/src/plots.rs`, its header has the rules; after the mapped
 barriers are settled): every house with a road for cars near gets a plot, as German
 village parcels lie (user's decisions): a strip at right angles to its street, side

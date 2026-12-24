@@ -1,0 +1,11 @@
+# Where the parcel map is traced (tools/bake/src/parcels.rs): a 500 m tile a line, the
+# UTM east and north (m) of its south-west corner. Gerach's built-up area.
+628500 5543000
+628500 5543500
+628500 5544000
+629000 5543000
+629000 5543500
+629000 5544000
+629500 5543000
+629500 5543500
+629500 5544000

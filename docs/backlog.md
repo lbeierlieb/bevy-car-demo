@@ -83,6 +83,13 @@ settled with the user.
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
   many), fading from 60 s to gone at 120 s, darkest at 55 % (`FADE`, `DARKEST`,
   `BLOCKS` in `tire_marks.rs`; "Tire marks" in the `visuals` skill).
+- Street space and yards by the parcel map (`map/gerach.parcels`, `tools/bake/src/yards.rs`):
+  Gerach alone, waiting for the user's judgement; the other villages need their tiles
+  listed (one request each), a look at each trace, and rules for places with unmapped
+  service roads.
+- There: the borders between lawn and paving wave a little on long slants (half-metre
+  cells); the photo takes dry
+  lawns for soil in big gardens.
 - The villages' ground at half a metre (`tools/bake/src/surfaces.rs`): asphalt against
   pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
   cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's

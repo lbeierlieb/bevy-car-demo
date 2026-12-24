@@ -49,6 +49,11 @@
 //! sidewalk's), a curbed corner, a building, a mapped barrier (they win), a drive or
 //! water are left out; what's left shorter than `SHORTEST` too.
 //!
+//! Where the parcel map is traced (`Map::yards`, `yards.rs`) a plot is the house's own
+//! parcel instead (`Plot::yard`): its ring only says how far round the house it's looked at,
+//! only plots on one parcel are cut apart, with no border between; outbuildings and barns
+//! are those on it, however far; the borders are the property lines (`yards::borders`).
+//!
 //! Drives: a paved strip (pavers or concrete) from the road's edge to the plot's garage
 //! (a mapped one, or a small untagged building next to the house, its side facing the
 //! road: it becomes a garage), else to beside the house where there's `BESIDE_ROOM`,
@@ -59,12 +64,14 @@
 //! Everything is hashed from the houses' ids, so every bake makes the same plots.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
 
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::{class, village};
 use crate::gardens::{House, Index, add, dot, fit, roll, scale, to_segment};
 use crate::roads::{Road, RoadKind};
+use crate::yards::Yards;
 
 /// A plot's sides reach this far beside the house and its outbuildings at most (m)...
 const SIDE: f64 = 10.0;
@@ -123,7 +130,7 @@ const ALONGSIDE: f64 = 0.94;
 /// (beyond `OFF_ROAD`) meets it (m).
 const ATTACHED: f64 = 2.0;
 /// Side borders in front of the house are this high at most (m).
-const FRONT_HIGHEST: f64 = 1.2;
+pub const FRONT_HIGHEST: f64 = 1.2;
 /// A drive's width (m), the room it keeps off the house's wall and off the plot's side
 /// (a parked car on it keeps the parked cars' gap off a hedge there: `traffic/parked.rs`),
 /// and so the room beside the house it needs (m).
@@ -196,6 +203,10 @@ const MAPPED_FARMYARD_BUILDINGS: usize = 2;
 const YARD_OFF_ROAD: f64 = 1.5;
 const YARD_UNSEEN: usize = 3;
 const YARD_CELLS: usize = 8000;
+/// On a traced parcel a plot reaches this far beside its buildings and behind them at most
+/// (m).
+const PARCEL_SIDE: f64 = 40.0;
+const PARCEL_REAR: f64 = 60.0;
 
 /// A plot's frame: on its road's centreline at the foot of the house's middle, along
 /// the road, and from the road towards the house. `s` is along, `d` inward.
@@ -269,16 +280,58 @@ pub struct Plot {
     pub big: bool,
     /// The gate in its front fence before the door (along its road, `s`), if any.
     pub gate: Option<f64>,
+    /// Its parcel where the parcel map is traced.
+    pub yard: Option<(Arc<Yards>, u32)>,
 }
 
 impl Plot {
+    pub fn yard_id(&self) -> Option<u32> {
+        self.yard.as_ref().map(|y| y.1)
+    }
+
+    /// Whether `p` is inside by `margin` at least (negative: outside by at most that): in
+    /// its ring, and on its parcel where that's known.
+    pub fn holds(&self, p: Point, margin: f64) -> bool {
+        let Some((yards, yard)) = &self.yard else {
+            return self.in_ring(p, margin);
+        };
+        let on = |p: Point| yards.at(p) == Some(*yard);
+        let round = |d: f64| {
+            let s = d * std::f64::consts::FRAC_1_SQRT_2;
+            [
+                (d, 0.0),
+                (-d, 0.0),
+                (0.0, d),
+                (0.0, -d),
+                (s, s),
+                (s, -s),
+                (-s, s),
+                (-s, -s),
+            ]
+            .map(|o| add(p, o))
+        };
+        self.in_ring(p, margin)
+            && if margin <= 0.0 {
+                on(p) || (margin < 0.0 && round(-margin).into_iter().any(on))
+            } else {
+                on(p) && round(margin).into_iter().all(on)
+            }
+    }
+
+    /// Whether a drive of its may lie at `p`: inside, or on the street before it.
+    pub fn reached(&self, p: Point) -> bool {
+        self.holds(p, 0.0)
+            || (self.yard.as_ref())
+                .is_some_and(|(yards, _)| yards.street(p) && self.in_ring(p, 0.0))
+    }
+
     #[cfg(test)]
     pub fn points(&self) -> Vec<Point> {
         self.ring.iter().map(|&(p, _)| p).collect()
     }
 
-    /// Whether `p` is inside by `margin` at least (negative: outside by at most that).
-    pub fn holds(&self, p: Point, margin: f64) -> bool {
+    /// Whether `p` is inside its ring by `margin` at least.
+    pub fn in_ring(&self, p: Point, margin: f64) -> bool {
         let n = self.ring.len();
         // Convex: inside every edge's half-plane (either way round).
         let area: f64 = (0..n)
@@ -307,6 +360,8 @@ pub enum DriveKind {
     Concrete = 1,
     /// The footpath from the gate to the door (slabs).
     Path = 2,
+    /// Over a paved yard: no paving of its own (`yards::over_paving`).
+    Yard = 3,
 }
 
 /// A paved drive (or the path to a door): from its mouth at the road (or the gate) to
@@ -356,6 +411,9 @@ pub struct Plots {
     pub plots: Vec<Plot>,
     /// The side and rear borders.
     pub fences: Vec<Fence>,
+    /// The fences on the traced parcels' property lines, each with whether it's a side or
+    /// rear border (else a front's, or a wall of the survey's).
+    pub lines: Vec<(Fence, bool)>,
     /// What the photo did to them.
     pub followed: Followed,
     pub drives: Vec<Drive>,
@@ -391,6 +449,8 @@ pub struct Map<'a> {
     pub ground: &'a dyn Fn(Point) -> Option<u8>,
     /// Whether a point is in a mapped farmyard (`landuse=farmyard`).
     pub farmyard: &'a dyn Fn(Point) -> bool,
+    /// The parcels, where they're traced.
+    pub yards: Option<Arc<Yards>>,
     road_index: Index,
     water_index: Index,
     corner_index: Index,
@@ -433,6 +493,7 @@ impl<'a> Map<'a> {
             land,
             ground: &|_| None,
             farmyard: &|_| false,
+            yards: None,
         }
     }
 
@@ -444,6 +505,11 @@ impl<'a> Map<'a> {
     /// The map, with the mapped farmyards.
     pub fn with_farmyards(self, farmyard: &'a dyn Fn(Point) -> bool) -> Self {
         Self { farmyard, ..self }
+    }
+
+    /// The map, with the traced parcels.
+    pub fn with_yards(self, yards: Option<Arc<Yards>>) -> Self {
+        Self { yards, ..self }
     }
 
     /// The road (index) covering `p` or within `room` of it, but `except`.
@@ -611,7 +677,7 @@ pub fn thickness(kind: FenceKind) -> f64 {
 
 /// A side or rear border's kind and height, from a hash: a tall hedge, a low hedge, a
 /// mesh fence or a wooden panel fence.
-fn border_style(hash: u64) -> (FenceKind, f64) {
+pub fn border_style(hash: u64) -> (FenceKind, f64) {
     let r = roll(hash, 5);
     if r < 0.3 {
         (FenceKind::Hedge, 1.7 + 0.3 * roll(hash, 6))
@@ -625,7 +691,7 @@ fn border_style(hash: u64) -> (FenceKind, f64) {
 }
 
 /// A rear border towards fields: a hedge or a wire fence.
-fn field_style(hash: u64) -> (FenceKind, f64) {
+pub fn field_style(hash: u64) -> (FenceKind, f64) {
     if roll(hash, 7) < 0.5 {
         (FenceKind::Hedge, 1.4 + 0.5 * roll(hash, 8))
     } else {
@@ -764,22 +830,45 @@ pub fn farmyards(map: &Map) -> Farmyards {
     out
 }
 
+/// Whether a building is a home that may have a plot.
+fn is_home(house: &House) -> bool {
+    house.kind == 0 && house.may && area(house.outline) >= OUTBUILDING_AREA
+}
+
+/// The yards of the traced `parcels` round `map`'s homes.
+pub fn yards(map: &Map, parcels: crate::parcels::Parcels) -> Yards {
+    let homes = (map.houses.iter())
+        .filter(|h| is_home(h))
+        .filter_map(|h| {
+            crate::yards::most(h.outline, |p| {
+                (parcels.at(p)).filter(|&k| !parcels.street[k as usize])
+            })
+        })
+        .collect();
+    Yards::new(parcels, &homes, &|p| {
+        matches!((map.land)(p), 0 | class::RESIDENTIAL)
+    })
+}
+
 /// The plots of `map`'s houses.
 pub fn plots(map: &Map) -> Plots {
     let houses = map.houses;
     let roads = map.roads;
     let areas: Vec<f64> = houses.iter().map(|h| area(h.outline)).collect();
     let centres: Vec<Point> = houses.iter().map(|h| middle(h.outline)).collect();
-    let farm_near = |c: Point| -> bool {
+    let yard_of: Vec<Option<u32>> = (houses.iter())
+        .map(|h| map.yards.as_ref()?.under(h.outline))
+        .collect();
+    let farm_near = |c: Point, yard: Option<u32>| -> bool {
         map.houses_near(c).into_iter().any(|h| {
-            crate::houses::farm(houses[h].kind) && {
+            crate::houses::farm(houses[h].kind) && yard_of[h] == yard && {
                 let (hc, ..) = fit(houses[h].outline);
                 (hc.0 - c.0).hypot(hc.1 - c.1) < FARM_REACH
             }
         })
     };
     // Houses that may have a plot, and the roads they face.
-    let may = |h: usize| houses[h].kind == 0 && houses[h].may && areas[h] >= OUTBUILDING_AREA;
+    let may = |h: usize| is_home(&houses[h]);
     let street =
         |r: &Road, k: usize| r.drivable() && !r.path && !r.bridge && !r.aisle && !map.driveways[k];
     let street_index = Index::new(
@@ -861,6 +950,29 @@ pub fn plots(map: &Map) -> Plots {
         if !small || seed_of.contains_key(&o) {
             continue;
         }
+        let gap_to = |h: usize| {
+            (houses[o].outline.iter())
+                .flat_map(|&p| {
+                    let o = houses[h].outline;
+                    (0..o.len()).map(move |i| to_segment(p, o[i], o[(i + 1) % o.len()]))
+                })
+                .fold(f64::MAX, f64::min)
+        };
+        // On a traced parcel: to the nearest home on it, if there's one.
+        if let Some(yard) = yard_of[o] {
+            let best = (seeds.iter().enumerate())
+                .filter(|(_, s)| yard_of[s.house] == Some(yard))
+                .map(|(k, s)| (gap_to(s.house), k))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, k)) = best {
+                if barn {
+                    barns[k] += areas[o];
+                }
+                outbuildings[k].push(o);
+                owner.insert(o, k);
+            }
+            continue;
+        }
         let mut best: Option<(f64, usize)> = None;
         // (Houses are found by their outlines within 8 m of the points looked at.)
         let reach = if barn { BARN_REACH } else { OUTBUILDING_REACH };
@@ -873,12 +985,10 @@ pub fn plots(map: &Map) -> Plots {
                 );
                 for h in map.houses_near(p) {
                     let Some(&k) = seed_of.get(&h) else { continue };
-                    let gap = (houses[o].outline.iter())
-                        .flat_map(|&p| {
-                            let o = houses[h].outline;
-                            (0..o.len()).map(move |i| to_segment(p, o[i], o[(i + 1) % o.len()]))
-                        })
-                        .fold(f64::MAX, f64::min);
+                    if yard_of[h].is_some() {
+                        continue;
+                    }
+                    let gap = gap_to(h);
                     if gap <= reach && best.is_none_or(|(g, b)| (gap, k) < (g, b)) {
                         best = Some((gap, k));
                     }
@@ -902,6 +1012,7 @@ pub fn plots(map: &Map) -> Plots {
     // The farmyards the photo shows: their buildings' plots are farms.
     let yards = farmyards(map);
     let mut yard_farms = 0;
+    let rims = map.yards.as_ref().map(|y| y.rims()).unwrap_or_default();
     // The rectangles, shrunk.
     let mut plots: Vec<Plot> = Vec::with_capacity(seeds.len());
     for (k, seed) in seeds.iter().enumerate() {
@@ -922,7 +1033,7 @@ pub fn plots(map: &Map) -> Plots {
         );
         let depth = edge.map_or(f64::MAX, |(e, _)| house_span.2 - e);
         let far = depth > DEEPEST;
-        let near_farm = farm_near(centres[h]) || barns[k] >= FARM_BARNS;
+        let near_farm = farm_near(centres[h], yard_of[h]) || barns[k] >= FARM_BARNS;
         let farm = near_farm || yards.buildings.contains(&h);
         yard_farms += usize::from(farm && !near_farm);
         let big = areas[h] > BIG_HOUSE;
@@ -968,6 +1079,15 @@ pub fn plots(map: &Map) -> Plots {
                 s += 1.0;
             }
             d += 1.0;
+        }
+        let yard = yard_of[h].zip(map.yards.clone()).map(|(k, y)| (y, k));
+        if let Some(rim) = yard.as_ref().and_then(|(_, k)| rims.get(k)) {
+            // Round its parcel: nothing takes from it.
+            samples.clear();
+            let Span(s0, s1, _, d1) = frame.span(rim.iter());
+            sl = s0.max(us0 - PARCEL_SIDE) - 0.5;
+            sr = s1.min(us1 + PARCEL_SIDE) + 0.5;
+            dr = d1.min(ud1 + PARCEL_REAR) + 0.5;
         }
         samples.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut corner = false;
@@ -1023,6 +1143,7 @@ pub fn plots(map: &Map) -> Plots {
             far,
             big,
             gate: None,
+            yard,
         });
     }
 
@@ -1070,6 +1191,12 @@ pub fn plots(map: &Map) -> Plots {
         }
     }
     for (i, j) in pairs {
+        // (Two parcels lie beside each other.)
+        if let (Some(a), Some(b)) = (plots[i].yard_id(), plots[j].yard_id())
+            && a != b
+        {
+            continue;
+        }
         let Some((axis, mid)) = cut(&plots[i].frame, &plots[j].frame, &units[i], &units[j]) else {
             continue;
         };
@@ -1132,7 +1259,8 @@ pub fn plots(map: &Map) -> Plots {
             && (map.land)(p) != class::WATER
     };
     for plot in &plots {
-        if plot.farm {
+        // (On a traced parcel the property lines are: below.)
+        if plot.farm || plot.yard.is_some() {
             continue;
         }
         let id = houses[plot.house].id;
@@ -1220,10 +1348,19 @@ pub fn plots(map: &Map) -> Plots {
             }
         })
         .collect();
+    let lines = (map.yards.as_ref())
+        .map(|y| {
+            let mut lines = crate::yards::borders(map, y, &plots, &gates, &clear);
+            let walls = crate::yards::walls(y, &clear);
+            lines.splice(0..0, walls.into_iter().map(|w| (w, false)));
+            lines
+        })
+        .unwrap_or_default();
     drives.truncate(drives.len() - paths.len());
     Plots {
         plots,
         fences,
+        lines,
         followed,
         drives,
         paths,
@@ -1764,7 +1901,15 @@ fn door_path(map: &Map, plot: &Plot, drives: &[Drive], index: &DriveIndex) -> Op
     if !(r == plot.road || map.roads[r].raised) || hd0 - e < SHALLOWEST {
         return None;
     }
-    let fd = e + map.off(r) + thick / 2.0;
+    let mut fd = e + map.off(r) + thick / 2.0;
+    if plot.yard.is_some() {
+        // From the property line.
+        fd = gd - 0.25;
+        while fd > e && plot.holds(frame.at(gs, fd), 0.0) {
+            fd -= 0.25;
+        }
+        fd += thick / 2.0;
+    }
     if gd - fd < 1.0 {
         return None;
     }
@@ -1782,6 +1927,16 @@ fn door_path(map: &Map, plot: &Plot, drives: &[Drive], index: &DriveIndex) -> Op
             && !map.mapped(p, PATH)
             && map.house_at(p, 0.0, |b| b == h).is_none()
     });
+    // (Over a paved yard there's no path.)
+    let paved = plot.yard.is_some()
+        && (0..=steps)
+            .filter_map(|i| {
+                let p = frame.at(gs, fd + (gd - fd) * i as f64 / steps as f64);
+                plot.yard.as_ref()?.0.class(p)
+            })
+            .fold(0i32, |v, c| v + if hard(c) { 1 } else { -1 })
+            > 0;
+    let clear = clear && !paved;
     if !clear {
         path.end = path.mouth;
     }
@@ -1911,7 +2066,7 @@ fn drive(
                 map.house_at(p, 0.0, |b| Some(b) == target).is_none()
                     && map.road_at(p, 0.0, usize::MAX).is_none()
                     && !map.mapped(p, 0.5)
-                    && plot.holds(frame.at(s + k * (width / 2.0 + DRIVE_OFF_SIDE), d), 0.0)
+                    && plot.reached(frame.at(s + k * (width / 2.0 + DRIVE_OFF_SIDE), d))
             });
             if !row {
                 break;
