@@ -171,13 +171,15 @@ settled with the user.
   (`hull_overhang` in `catalogue/vireo/chassis.ron`): moved with the body, a car hitting a joined guard
   rail at 20 degrees gets 1.53 m less far than along its pieces
   (`a_car_slides_along_a_joined_guard_rail_as_along_its_pieces` allows 1.5). Find out why first.
+- The Aldine's collision box, too, stands where its old body did, 4 cm behind the drawn one
+  (`hull_overhang` in `catalogue/aldine/chassis.ron`): whether it can move with the body wasn't tried.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
-- Car models: only the Corwin's, the Vireo's and the Shrike's skins are welded; the others' insides crack
+- Car models: only the Corwin's, the Vireo's, the Aldine's and the Shrike's skins are welded; the others' insides crack
   along bent quads (thin lines of light seen from the cabin) and their pieces meet with
   T-junctions: remake them as one sheet ("A body of one sheet" in `tools/models/CLAUDE.md`).
-- Car models: the user's review of the Tessel, Merrow, Aldine and Bothy; night lamps and mechanicals
+- Car models: the user's review of the Tessel, Merrow and Bothy; night lamps and mechanicals
   checked on every model.
 - The Corwin's new body, still weak: the head lamps' ribs only show from near; a radiator support's
   corners come within millimetres of the nose's skin behind the bumper (`cooling` in
@@ -480,7 +482,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin, the Vireo and the Shrike have them (others keep the cockpit's grey block, no view) until
+- Mirrors: only the Corwin, the Vireo, the Aldine and the Shrike have them (others keep the cockpit's grey block, no view) until
   each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
@@ -499,8 +501,8 @@ Map, water, scenery:
   and dirt").
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
-- Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike, the Vireo and the
-  Corwin; the other models draw a widebody fender as the stock one and no flares ("Car
+- Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike, the Vireo, the
+  Aldine and the Corwin; the other models draw a widebody fender as the stock one and no flares ("Car
   models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
   `tools/models/CLAUDE.md`).
 
@@ -588,7 +590,7 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. Only the Corwin, the Vireo and the Shrike have mirror glass to
+  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine and the Shrike have mirror glass to
   aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
@@ -834,7 +836,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin, the Vireo and the Shrike mark them; the other models still have their lamps cut by the game
+  Corwin, the Vireo, the Aldine and the Shrike mark them; the other models still have their lamps cut by the game
   (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a

@@ -796,7 +796,7 @@ mod tests {
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            if !["Pipit", "Shrike", "Corwin", "Vireo"].contains(&chassis.name.as_str()) {
+            if !["Pipit", "Shrike", "Corwin", "Vireo", "Aldine"].contains(&chassis.name.as_str()) {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),
                     positions(&mesh(chassis, &plain)),

@@ -40,7 +40,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   face, tail and lamps are deliberately not the best-known one's), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (so far the Vireo, the European 1992–95 car, and the Corwin, the 1965 fastback) resemble their real models
+  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, and the Aldine) resemble their real models
     closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
     copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -73,7 +73,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   after `export`, so the file stays the same. The rigs' way to be seen; for cars
   `look.sh sheet --fine` is the better picture.
 - **Smooth shading** (user's decision): a model made for it (the Corwin, the
-  Vireo and the Shrike: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+  Vireo, the Aldine and the Shrike: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
   (still "carmodel 1"; without the line the file is byte for byte as before and the
   model flat). The game works the normals out as it reads the model
@@ -114,13 +114,13 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 ## How a model is built
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
-hatch and `corwin.py` a fastback of one smooth sheet ("A body of one sheet" below: the blueprint for new models), `shrike.py` a
+hatch, `corwin.py` a fastback and `aldine.py` a saloon of one smooth sheet ("A body of one sheet" below: the blueprint for new models), `shrike.py` a
 rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far round, one
 outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
 of the loft, the quarter window tapering to a point as a band; its lamps marked by job,
 painted onto the loft's faces (`Wrap.paint`) with coarse cells, as the loft's own cuts
 already follow the surface; its mirrors with `Mirror` glass, the left one far enough
-forward and out to be seen from the seat through the side glass under the A pillar), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` a
+forward and out to be seen from the seat through the side glass under the A pillar), `bothy.py` cladding and a split tailgate, `harlow.py` a
 fastback, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
@@ -129,7 +129,7 @@ per part). What they don't say, or what is easy to get wrong:
   close points). Pieces are cut along bands and stations (`classify`), so put a station
   on every cut line.
 - **A body of one sheet** (`surface.py`, its header first; the Vireo, its shape in
-  `vireo_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
+  `vireo_form.py`, the Aldine in `aldine_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
   by formulas (`form`: an upright section carried along the car's plan, a top, a cabin, joined
   with rounded corners; `curves.py` has the curves they are made of). Glass, shut lines,
   arches and lamps are 2D outlines in a view, traced onto it (`Sheet.trace`) and cut into the
@@ -167,7 +167,7 @@ per part). What they don't say, or what is easy to get wrong:
   copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (the Corwin, the Vireo and the Shrike so far, part of the blueprint; a sheet's is
+- **A welded skin** (the Corwin, the Vireo, the Aldine and the Shrike so far, part of the blueprint; a sheet's is
   "A body of one sheet", a loft's `car.loft`'s `weld`, only the Shrike's): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
@@ -193,8 +193,7 @@ per part). What they don't say, or what is easy to get wrong:
   (the arch's own keep the lip round): keep a window's stations there explicitly.
 - **Mirrored**: a whole piece's halves that meet flat at the middle merge into one
   n-gon across it, triangulated unevenly, and `bodies_are_closed_and_within_their_size`
-  (the mean x of all corners at 0) fails. Give a crown a little peak in the middle (the
-  Aldine's `deck_top`) so the halves meet at more than the merge limit
+  (the mean x of all corners at 0) fails. Give a crown a little peak in the middle so the halves meet at more than the merge limit
   (`dissolve_limit`).
 - **Glass is single-sided** (no inside) and real body faces, not a decal over paint:
   the driver looks out through it, and an inside face would block the view. The game
@@ -294,20 +293,20 @@ catalogue's files stay.
   only on a four-door. Mounted parts disappear with what they're on (mirror with its
   door, lip with the front bumper, spoiler with the hatch, diffuser with the rear
   bumper).
-- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's, the Corwin's and the Vireo's; every
+- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's, the Corwin's, the Vireo's and the Aldine's; every
   car's catalogue sells widebody fenders and rear flares, the wide trims come with them):
   `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
   one, and `RearFlare.L`/`.R`, drawn over the shell when flares are welded on. Without
   them a widebody fender is drawn as the stock one. Make them after the decals: the
   decals' BVH takes every half there is, and would cast onto them. `build.sh <car>
   --render DIR --wide` renders them (the Pipit's on its wide trim's wheels).
-  - The blueprint (the Corwin's, the Vireo's and the Shrike's, `corwin.py`'s `wide_body`): the widebody fender is a stand-in
+  - The blueprint (the Corwin's, the Vireo's, the Aldine's and the Shrike's, `corwin.py`'s `wide_body`): the widebody fender is a stand-in
     (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
     their own on the body (their foot a few mm inside it), the rear ones the same as the
     front's (`car.flare`). The Corwin's are bolt-on (a flange with
-    rivets); the Shrike's and the Vireo's are the factory's (`rivets` None): no flange, the section
+    rivets); the Shrike's, the Vireo's and the Aldine's are the factory's (`rivets` None): no flange, the section
     rising gently from far out on the body, fading into the sill below the axle
     (`ends`).
   - The Pipit's (not welded): the arches lofted again standing out, the
@@ -338,14 +337,14 @@ catalogue's files stay.
   mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
   (`car.left_only`): the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
-  - Models with none of these tones (all but the Corwin, the Vireo and the Shrike, until remade) mark only `Lamp`
+  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine and the Shrike, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;
     `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
     model is remade, that cutting goes. In a model with the job tones, `Lamp` and
     `TailLamp` are only colours (no lens): a plate lamp, a reflector.
-- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's and the Shrike's so far): the reflecting glass of
+- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's, the Aldine's and the Shrike's so far): the reflecting glass of
   each mirror is a face in the `Mirror` tone (the last of `car.TONES`), and the game
   draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the
   door mirrors, on the `Shell` the interior one (`Model::mirrors`, by the piece; a

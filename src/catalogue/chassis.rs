@@ -761,12 +761,12 @@ mod harlow {
         let made = &catalogue.chassis[c];
         // Its sides have a waist: a road car's body with a plan outline of its own, as the
         // Shrike's hips (the formula car's narrow tub and sidepods have one too, and the
-        // Vireo's nose, round in plan).
+        // Vireo's and the Aldine's noses, round in plan).
         let planned: Vec<&str> = (catalogue.chassis.iter())
             .filter(|c| !c.body.plan.is_empty())
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(planned, ["Vireo", "Harlow", "Skerry", "Shrike"]);
+        assert_eq!(planned, ["Vireo", "Aldine", "Harlow", "Skerry", "Shrike"]);
         assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
         let plans = [
             (
