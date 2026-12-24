@@ -443,6 +443,65 @@ fn a_car_is_only_filled_up_at_a_gas_station_by_the_server() {
     );
 }
 
+/// E85 comes only from a station that has it, mixes with what's in the tank, and is paid for, by the
+/// drop too; petrol is free, and without money nothing goes in.
+#[test]
+fn e85_is_sold_where_there_is_some_and_paid_for() {
+    use crate::gas::GRADES;
+    let e85 = GRADES.iter().position(|sold| sold.id.is_some()).unwrap();
+    let price = GRADES[e85].price;
+    let at_a_station = |sells: &[&str], grade: usize, fills: usize, litres: f32, money: i64| {
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        let station = crate::shops::Shop {
+            kind: crate::shops::ShopKind::Gas,
+            name: "Station".into(),
+            at: Vec2::ZERO,
+            heading: 0.0,
+            sells: sells.iter().map(|id| id.to_string()).collect(),
+        };
+        server.insert_resource(with.with_shops(vec![station]));
+        let mut anna = driver(&listener, "Anna");
+        run(&mut [&mut server, &mut anna], 120);
+        let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
+        let mut peer = peers.single_mut(server.world_mut()).unwrap();
+        peer.money = money;
+        let theirs = peer.shadow.car_mut().expect("Anna's car on the server");
+        theirs.fuel = crate::physics::fuel::Fuel::new(10.0);
+        for _ in 0..fills {
+            let grade = grade as u8;
+            let fill = crate::net::protocol::ToServer::Fill { grade, litres };
+            anna.world_mut().resource_mut::<Connection>().say(&fill);
+        }
+        run(&mut [&mut server, &mut anna], 60);
+        let fuel = car(&mut anna).fuel;
+        let peer = peers.single(server.world()).unwrap();
+        (fuel.litres(), fuel.grade().ethanol, money - peer.money)
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.05;
+    let (litres, ethanol, paid) = at_a_station(&["fuel.e85"], e85, 20, 0.5, 100_000);
+    assert!(
+        near(litres, 20.0) && near(ethanol, 0.425),
+        "{litres} L, {ethanol}"
+    );
+    assert_eq!(paid, 10 * price);
+    let (litres, _, paid) = at_a_station(&["fuel.e85"], e85, 100, 0.01, 100_000);
+    assert!(
+        near(litres, 11.0) && (paid - price).abs() <= 1,
+        "{litres} L for {paid}"
+    );
+    let (litres, _, paid) = at_a_station(&["fuel.e85"], e85, 10, 1.0, 3 * price);
+    assert!(
+        near(litres, 13.0) && paid == 3 * price,
+        "{litres} L for {paid}"
+    );
+    let (litres, _, paid) = at_a_station(&[], e85, 10, 1.0, 100_000);
+    assert!(near(litres, 10.0) && paid == 0);
+    let (litres, ethanol, paid) = at_a_station(&["fuel.e85"], 0, 10, 1.0, 100_000);
+    assert!(near(litres, 20.0) && ethanol == 0.0 && paid == 0);
+}
+
 #[test]
 fn players_cars_meet_on_the_server() {
     let (pushed, ahead, _) = ben_drives_into_anna(false);

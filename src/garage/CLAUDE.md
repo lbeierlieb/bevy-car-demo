@@ -129,8 +129,12 @@ out).
 
 ### The shops
 
-- **Gas station** (`gas.rs`): the tank keeps its octane, mixing by volume; the engine's
-  knock limit reads it. The server fills the car, the game never: `pump_fuel` asks for
+- **Gas station** (`gas.rs`): the tank keeps its octane and its share of ethanol, mixing by
+  volume; the engine reads them ("The fuel" in `src/physics/engine/CLAUDE.md`). `GRADES`: every
+  station has the petrols, for nothing; E85 only one with a `sells fuel.e85` line in the shops
+  file, for money (`Sold::price`; the server takes it as the fuel goes in, `Peer::fill`, and no
+  more goes in than the wallet pays for). The window says what the car makes of the tank filled up
+  with the grade picked (`suits::say` in `src/physics/engine/suits.rs`: the engine tried on it). The server fills the car, the game never: `pump_fuel` asks for
   what the pump let through (`ToServer::Fill`, every `ASK` litres and when it stops),
   and the fuel comes back in the car's state. The tank shown is the car's plus what's
   owed it (`Station::shown`), so it doesn't jump when a fill lands. Asked and not there

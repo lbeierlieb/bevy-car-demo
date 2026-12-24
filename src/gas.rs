@@ -16,16 +16,66 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use crate::camera::ChaseCamera;
 use crate::car::{Car, CarSetup};
 use crate::menu::kit::{self, Panel};
+use crate::physics::engine::suits;
+use crate::physics::fuel::{Fuel, Grade};
 use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Stage, Swing};
-use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
+use crate::shops::{self, AtShop, SceneBack, Shop, ShopKind, Shops};
 use crate::terrain::Terrain;
 
-/// The grades: name, research octane number, and the colour of the nozzle's grip.
-pub const GRADES: [(&str, f32, [f32; 3]); 3] = [
-    ("Super 95", 95.0, [0.10, 0.55, 0.20]),
-    ("Super Plus 98", 98.0, [0.12, 0.30, 0.80]),
-    ("Racing 102", 102.0, [0.85, 0.18, 0.10]),
+/// A fuel at the pump.
+#[derive(Clone, Copy)]
+pub struct Sold {
+    pub name: &'static str,
+    pub fuel: Grade,
+    /// What a litre costs (cents; 0: the pump asks nothing).
+    pub price: i64,
+    /// What stands for it in a station's `sells`; none: every station has it.
+    pub id: Option<&'static str>,
+    /// The nozzle's grip.
+    color: [f32; 3],
+}
+
+/// The grades.
+pub const GRADES: [Sold; 4] = [
+    Sold::petrol("Super 95", 95.0, [0.10, 0.55, 0.20]),
+    Sold::petrol("Super Plus 98", 98.0, [0.12, 0.30, 0.80]),
+    Sold::petrol("Racing 102", 102.0, [0.85, 0.18, 0.10]),
+    Sold {
+        name: "E85",
+        fuel: Grade {
+            octane: 104.0,
+            ethanol: 0.85,
+        },
+        price: 110,
+        id: Some("fuel.e85"),
+        color: [0.95, 0.68, 0.05],
+    },
 ];
+
+impl Sold {
+    const fn petrol(name: &'static str, octane: f32, color: [f32; 3]) -> Self {
+        Self {
+            name,
+            fuel: Grade::petrol(octane),
+            price: 0,
+            id: None,
+            color,
+        }
+    }
+
+    /// Whether the station `shop` has it.
+    pub fn at(&self, shop: &Shop) -> bool {
+        self.id.is_none_or(|id| shop.sells(id))
+    }
+
+    /// The most of it (L) that `money` (cents) pays for, `owed` cents of a cent's fractions owed.
+    pub fn affords(&self, money: i64, owed: f32) -> f32 {
+        match self.price {
+            0 => f32::MAX,
+            price => ((money as f32 - owed) / price as f32).max(0.0),
+        }
+    }
+}
 
 /// How fast a pump fills (L/s): a little quicker than a real one (about 0.7).
 const FLOW: f32 = 1.0;
@@ -86,8 +136,12 @@ pub(crate) struct Station {
     scene: Scene,
     /// The display's middle, and its right and up (as seen from in front), in the world.
     display: [Vec3; 3],
-    /// The grade (in `GRADES`), as last set (kept between visits).
+    /// The grade (in `GRADES`), as last set (kept between visits), and which this station has.
     grade: usize,
+    has: Vec<usize>,
+    /// What the car makes of its tank filled up with the grade, and for which grade and how much in
+    /// the tank it was worked out (`verdict`).
+    verdict: Option<Verdict>,
     /// Pumping (until stopped or full), and how much the pump let through this fill (L).
     pumping: bool,
     pumped: f32,
@@ -102,6 +156,36 @@ pub(crate) struct Station {
     overdue: f32,
     /// What the pump shows in the tank (L): the server's car's with what's owed it.
     shown: f32,
+}
+
+/// What a car makes of a fuel: its share of ethanol, whether to be warned, and in words.
+struct Verdict {
+    grade: usize,
+    litres: f32,
+    mix: Grade,
+    bad: bool,
+    says: String,
+}
+
+/// What `car` makes of its tank filled up with `grade`, `litres` being in it now. The engine is run on
+/// it (`suits`), so not every frame.
+fn verdict(car: &Car, grade: usize, litres: f32) -> Verdict {
+    let tank = &car.setup.tank;
+    let mut fuel = Fuel::with(litres, car.fuel.grade());
+    fuel.fill(tank, tank.litres, GRADES[grade].fuel);
+    let mix = fuel.grade();
+    let setup = &car.setup.engine;
+    let (bad, says) = match setup.can_run() && tank.litres > 0.0 {
+        true => suits::say(&setup.build, mix),
+        false => (false, "The car doesn't run as it is.".into()),
+    };
+    Verdict {
+        grade,
+        litres,
+        mix,
+        bad,
+        says,
+    }
 }
 
 impl Station {
@@ -202,6 +286,12 @@ fn shop(
     let Some((car, marker)) = entering else {
         return Ok(());
     };
+    let has: Vec<usize> = (0..GRADES.len())
+        .filter(|&i| {
+            let here = at.shop.and_then(|at| shops.list.get(at));
+            here.is_some_and(|placed| GRADES[i].at(&placed.shop))
+        })
+        .collect();
     let filler = filler(&car.setup);
     let island = island(&car.setup, filler);
     let origin = scene::over(&terrain, marker, ABOVE);
@@ -213,7 +303,11 @@ fn shop(
     *station = Station {
         scene: Scene::at(origin, orbit),
         display: [display, Vec3::NEG_Z, Vec3::Y],
-        grade: station.grade,
+        grade: match has.contains(&station.grade) {
+            true => station.grade,
+            false => 0,
+        },
+        has,
         ..default()
     }
     .at_tank(car.fuel.litres());
@@ -237,9 +331,11 @@ struct Paints {
     glass: Handle<StandardMaterial>,
     kerb: Handle<StandardMaterial>,
     hose: Handle<StandardMaterial>,
+    /// The grades this station has.
+    has: Vec<usize>,
     /// Per grade: the grip, and its button unlit and lit.
-    grips: [Handle<StandardMaterial>; 3],
-    buttons: [[Handle<StandardMaterial>; 2]; 3],
+    grips: [Handle<StandardMaterial>; GRADES.len()],
+    buttons: [[Handle<StandardMaterial>; 2]; GRADES.len()],
 }
 
 /// The forecourt: concrete under the canopy, asphalt round it and a meadow with trees out
@@ -282,9 +378,10 @@ fn build_forecourt(
         steel: material(Color::srgb(0.72, 0.73, 0.75), 0.3, 0.9),
         glass: material(Color::srgb(0.03, 0.04, 0.05), 0.15, 0.0),
         kerb: material(Color::srgb(0.95, 0.75, 0.10), 0.6, 0.0),
+        has: station.has.clone(),
         hose: material(Color::srgb(0.05, 0.05, 0.05), 0.6, 0.0),
-        grips: GRADES.map(|(_, _, color)| material(rgb(color), 0.5, 0.0)),
-        buttons: GRADES.map(|(_, _, color)| {
+        grips: GRADES.map(|sold| material(rgb(sold.color), 0.5, 0.0)),
+        buttons: GRADES.map(|Sold { color, .. }| {
             lit.push(color);
             [
                 material(rgb(color.map(|c| c * 0.3)), 0.5, 0.0),
@@ -568,8 +665,8 @@ fn pump(b: &mut Builder, paints: &Paints, at: Vec3, ours: bool) {
             Vec3::new(0.008, DISPLAY.y + 0.04, DISPLAY.x + 0.04),
             &paints.glass,
         );
-        for grade in 0..GRADES.len() {
-            let along = (grade as f32 - 1.0) * 0.2 * -side;
+        for (place, &grade) in paints.has.iter().enumerate() {
+            let along = (place as f32 - (paints.has.len() - 1) as f32 / 2.0) * 0.2 * -side;
             let button = b.block(
                 Vec3::new(face + side * 0.008, at.y + 1.12, at.z + along),
                 Vec3::new(0.016, 0.06, 0.14),
@@ -636,7 +733,17 @@ fn pump_fuel(station: &mut Station, in_tank: f32, tank: f32, dt: f32) {
     station.shown = in_tank + station.owed;
 }
 
-pub(crate) fn fill(time: Res<Time>, mut station: ResMut<Station>, cars: Query<&Car>) {
+pub(crate) fn fill(
+    time: Res<Time>,
+    mut station: ResMut<Station>,
+    shops: Option<Res<Shops>>,
+    cars: Query<&Car>,
+) {
+    // (It stops where the wallet does: what's owed isn't paid yet.)
+    let money = shops.map_or(0, |shops| shops.money);
+    if GRADES[station.grade].affords(money, 0.0) < station.owed + 0.02 {
+        station.pumping = false;
+    }
     if let Ok(car) = cars.single() {
         let (in_tank, tank) = (car.fuel.litres(), car.setup.tank.litres);
         pump_fuel(&mut station, in_tank, tank, time.delta_secs());
@@ -664,8 +771,8 @@ pub(crate) fn tell_server(
 /// and lit.
 #[derive(Resource)]
 struct GradePaints {
-    grips: [Handle<StandardMaterial>; 3],
-    buttons: [[Handle<StandardMaterial>; 2]; 3],
+    grips: [Handle<StandardMaterial>; GRADES.len()],
+    buttons: [[Handle<StandardMaterial>; 2]; GRADES.len()],
 }
 
 /// The pump shows the grade: its button lit, its nozzle out of the holster and in the car.
@@ -764,7 +871,7 @@ fn display(
         );
     };
     let dim = LCD_INK.gamma_multiply(0.6);
-    let (name, octane, _) = GRADES[station.grade];
+    let Sold { name, fuel, .. } = GRADES[station.grade];
     text(
         0.05,
         0.06,
@@ -778,7 +885,7 @@ fn display(
         0.06,
         0.13,
         Align2::RIGHT_TOP,
-        &format!("RON {octane:.0}"),
+        &format!("RON {:.0}", fuel.octane),
         dim,
     );
     text(
@@ -857,30 +964,58 @@ fn window(
         return Ok(());
     };
     let (litres, tank) = (station.shown, car.setup.tank.litres);
-    let octane = car.fuel.octane();
     let room = (tank - litres).max(0.0);
     let out = back.take();
+    // (Pumping doesn't change what the tank will hold once it's full.)
+    let stale = station.verdict.as_ref().is_none_or(|v| {
+        v.grade != station.grade || !station.pumping && (v.litres - litres).abs() > 0.5
+    });
+    if stale {
+        station.verdict = Some(verdict(car, station.grade, litres));
+    }
+    let sold = GRADES[station.grade];
+    let broke = sold.affords(shops.money, 0.0) < 0.1;
     let ctx = contexts.ctx_mut()?;
     let panel = Panel::new("pump", "Pump").width(400.0).back(Some("Leave"));
     let shown = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
         let pumping = station.pumping;
         ui.add_enabled_ui(!pumping, |ui| {
-            let names = GRADES.map(|(name, ..)| name);
-            kit::choice(ui, "Grade", &mut station.grade, &names);
+            let names: Vec<_> = station.has.iter().map(|&i| GRADES[i].name).collect();
+            let at = station.has.iter().position(|&i| i == station.grade);
+            let mut at = at.unwrap_or(0);
+            if kit::choice(ui, "Grade", &mut at, &names).changed() {
+                station.grade = station.has[at];
+            }
         });
+        let price = match sold.price {
+            0 => "free".into(),
+            cents => format!("{} a litre", crate::trade::euros(cents)),
+        };
+        kit::info(ui, "Price", &price);
         let label = if pumping {
-            format!("Stop ({:.1} L in)", station.pumped)
+            match (sold.price as f32 * station.pumped).round() as i64 {
+                0 => format!("Stop ({:.1} L in)", station.pumped),
+                cents => format!(
+                    "Stop ({:.1} L in, {})",
+                    station.pumped,
+                    crate::trade::euros(cents)
+                ),
+            }
         } else if room < 0.05 {
             let full = match tank > 0.0 {
                 true => "The tank is full",
                 false => "The car has no fuel tank",
             };
             full.to_string()
+        } else if broke {
+            "There's no money for it".into()
         } else {
-            format!("Pump {}", GRADES[station.grade].0)
+            format!("Pump {}", sold.name)
         };
         let pump = ui
-            .add_enabled_ui(pumping || room >= 0.05, |ui| kit::button(ui, &label))
+            .add_enabled_ui(pumping || room >= 0.05 && !broke, |ui| {
+                kit::button(ui, &label)
+            })
             .inner;
         if pumping {
             // Nothing but stopping while it pumps: the focus stays on the button.
@@ -906,15 +1041,33 @@ fn window(
         kit::info(
             ui,
             "In the tank",
-            &format!("{litres:.1} of {tank:.0} L, {octane:.1} octane"),
+            &format!("{litres:.1} of {tank:.0} L, {}", car.fuel.grade().label()),
         );
         let factory = car.setup.engine.parts.octane();
         kit::info(ui, "Its engine is made for", &format!("RON {factory:.0}"));
+        if let Some(verdict) = &station.verdict {
+            kit::section(
+                ui,
+                &format!("Filled up with {}", GRADES[verdict.grade].name),
+            );
+            kit::info(ui, "The tank then holds", &verdict.mix.label());
+            match verdict.bad {
+                true => kit::warning(ui, &verdict.says),
+                false => kit::note(ui, &verdict.says),
+            }
+        }
         kit::note(
             ui,
             "Grades mix by volume. Higher octane resists knock: a factory tune is for its \
              engine's grade; more spark advance or boost may want more, and lower knocks.",
         );
+        if station.has.iter().any(|&i| GRADES[i].fuel.ethanol > 0.0) {
+            kit::note(
+                ui,
+                "E85 is mostly ethanol: it resists knock and cools the charge, but an engine needs \
+                 over a third more of it.",
+            );
+        }
     });
     // Back does nothing while it pumps.
     if shown && out && !station.pumping {

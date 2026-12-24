@@ -450,19 +450,22 @@ impl Shadow {
     }
 
     /// Fills the car up with `litres` of `grade` (as far as the tank takes them), if it may
-    /// be refuelled (stopped at a gas station), as a move.
-    pub fn fill(&mut self, litres: f32, grade: Grade) {
+    /// be refuelled (stopped at a gas station), as a move. How much went in.
+    pub fn fill(&mut self, litres: f32, grade: Grade) -> f32 {
         let Some(car) = self.car.as_mut().filter(|_| self.refuel) else {
-            return;
+            return 0.0;
         };
         if !litres.is_finite() || !grade.is_finite() {
-            return;
+            return 0.0;
         }
+        let before = car.fuel.litres();
         let tank = car.setup.tank;
         car.fuel.fill(&tank, litres, grade.held());
+        let filled = car.fuel.litres() - before;
         car.load_fuel();
         self.moved = self.moved.wrapping_add(1);
         self.tell(self.done);
+        filled
     }
 
     /// The car's latest state for the player, if there's a new one.

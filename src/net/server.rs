@@ -490,6 +490,8 @@ pub struct Peer {
     /// database's word on it from before a change is stale).
     pub money: i64,
     money_changes: u32,
+    /// What they owe for fuel short of a cent (cents).
+    fuel_owed: f32,
     /// Their saved tunes, by name.
     tunes: std::collections::BTreeMap<String, String>,
     /// How many things they asked of the marketplace the database hasn't answered yet
@@ -569,6 +571,7 @@ impl Peer {
             owned_saved: 0,
             money: 0,
             money_changes: 0,
+            fuel_owed: 0.0,
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
@@ -613,6 +616,27 @@ impl Peer {
             let belongings = super::stash::belongings(self, catalogue);
             accounts.pay(account, delta, Some(belongings));
             self.owned_saved = self.owned.revision;
+        }
+    }
+
+    /// Pumps `litres` of `sold` into their car, as far as they can pay for it and the tank takes it, and
+    /// takes the money. (Fractions of a cent wait for the next litres: nobody pumps for free by the drop.)
+    fn fill(
+        &mut self,
+        litres: f32,
+        sold: &crate::gas::Sold,
+        accounts: Option<&Accounts>,
+        catalogue: &Catalogue,
+    ) {
+        let litres = litres.min(sold.affords(self.money, self.fuel_owed));
+        let filled = self.shadow.fill(litres, sold.fuel);
+        if sold.price > 0 && filled > 0.0 {
+            self.fuel_owed += filled * sold.price as f32;
+            let cents = self.fuel_owed.floor();
+            self.fuel_owed -= cents;
+            if cents > 0.0 {
+                self.pay(-(cents as i64), accounts, catalogue);
+            }
         }
     }
 
@@ -822,6 +846,7 @@ fn accept(
             owned_saved: 0,
             money: 0,
             money_changes: 0,
+            fuel_owed: 0.0,
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
@@ -1150,9 +1175,10 @@ fn receive(
                     }
                 }
                 ToServer::Fill { grade, litres } => {
-                    if let Some(&(_, octane, _)) = crate::gas::GRADES.get(usize::from(grade)) {
-                        let grade = crate::physics::fuel::Grade::petrol(octane);
-                        peer.shadow.fill(litres, grade);
+                    let station = peer.at_shop().and_then(|at| server.shops.get(at));
+                    let sold = crate::gas::GRADES.get(usize::from(grade));
+                    if let Some(sold) = sold.filter(|sold| station.is_some_and(|s| sold.at(s))) {
+                        peer.fill(litres, sold, server.accounts.as_ref(), &catalogue.0);
                     }
                 }
                 ToServer::Put { state } => {

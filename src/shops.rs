@@ -1141,7 +1141,18 @@ mod tests {
             .chain(catalogue.trims.iter().map(|trim| trim.id.as_str()))
             .chain(catalogue.assemblies.iter().map(|a| a.id.as_str()))
             .collect();
+        let fuels: Vec<&str> = (crate::gas::GRADES.iter())
+            .filter_map(|sold| sold.id)
+            .collect();
+        let mut stations = [0, 0];
         for shop in listed() {
+            // A gas station's are the fuels not every one has.
+            if shop.kind == ShopKind::Gas {
+                stations[usize::from(!shop.sells.is_empty())] += 1;
+                let fuels = |sold: &String| fuels.contains(&sold.as_str());
+                assert!(shop.sells.iter().all(fuels), "{}", shop.name);
+                continue;
+            }
             assert_eq!(
                 shop.sells.is_empty(),
                 !matches!(
@@ -1163,6 +1174,7 @@ mod tests {
                 );
             }
         }
+        assert!(stations[0] > 0 && stations[1] > 0, "{stations:?}");
     }
 
     /// Every marker of the repo's list is on a paved road for cars, inside the edge's
