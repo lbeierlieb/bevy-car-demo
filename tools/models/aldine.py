@@ -399,6 +399,7 @@ class Body(carving.Body):
         cut("side glass", trace(SIDE, inset(day, FRAME_WIDE), side))
         for line in (*PILLAR, *BAR, SAIL):
             open_(skin.trim(trace(SIDE, slanted(line), side), "side glass"))
+        open_(skin.trim(trace(SIDE, slanted(PARTING), side), "daylight"))
         line = curve(SCREEN, STEP * 2, turn=26)
         screen = open_(trace(TOP, line, (0.9, 2.3)))
         skin.region("screen", screen)
@@ -582,7 +583,7 @@ BENDS = (
 )
 # Rows of corners along the bonnet's folds: at these x, so far beside the fold; and one more half way
 # to the bonnet's outer edge.
-FOLD_AT = (0.17, 0.24, 0.34, 0.48, 0.64, 0.81, 0.98, 1.11, 1.22)
+FOLD_AT = (0.17, 0.27, 0.40, 0.52, 0.66, 0.80, 0.94, 1.06)
 FOLDS = (-0.014, 0.001, 0.030)
 
 
