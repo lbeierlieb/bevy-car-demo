@@ -24,7 +24,7 @@ const STEEPEST: f32 = 0.2;
 /// Iron, its rim, the concrete a cover is filled with, a grate's slots (linear).
 const IRON: [f32; 4] = [0.055, 0.052, 0.050, 1.0];
 const RIM: [f32; 4] = [0.030, 0.029, 0.028, 1.0];
-const CONCRETE: [f32; 4] = [0.17, 0.165, 0.155, 1.0];
+const CONCRETE: [f32; 4] = [0.105, 0.102, 0.096, 1.0];
 const SLOT: [f32; 4] = [0.008, 0.008, 0.008, 1.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
