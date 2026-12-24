@@ -226,18 +226,25 @@ at best, so neighbours on a street are made to agree. `BAKE_AGES=<file>` writes 
 home's facts and class: look at them on a map after changing a score.
 
 **Street space and yards by the parcel map** (`tools/bake/src/parcels.rs`,
-`tools/bake/src/yards.rs`, their headers have the rules; a trial in Gerach alone, the
-other villages go by the plots' rules below until the user has judged it):
-- `map/gerach.parcels` lists the 500 m tiles; each is one picture of the state's
+`tools/bake/src/yards.rs`, their headers have the rules; in every village and hamlet with
+streets of its own but the south of Baunach, see its list; that and lone farms go by the
+plots' rules below):
+- `map/gerach.parcels` lists the 500 m tiles by place; each is one picture of the state's
   Parzellarkarte (a map service, no vector data), fetched once into the folder parcels of
   the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new tile with
   `bake parcels <east>_<north> <out.png>`: it prints how far the lines are off the
-  picture's and draws them over the photo.
+  picture's and draws them over the photo; `bake parcels <map.parcels>` says it of every
+  listed tile (fetching what's missing, one at a time).
+- Tiles side by side are laid as one piece, so what's far apart costs no memory in between.
+  Parcels go on over a tile's edge where most of their cells there meet (`parcels::same`):
+  one cell doesn't join two.
 - User's decision: the property lines say where the street ends, the photo what is grass
   or paving inside a yard.
 - The street's parcels are the white ones a road for cars runs in (white building plots
   aren't). Everything beside the carriageway there is paved (file: the villages' layer),
-  but real verges. Edgings (`format::edging`, the game's `src/terrain/edging.rs`: file
+  but real verges, and any green the photo shows well away from it (`VERGE_FAR`: greens,
+  playgrounds and dykes are white parcels too). Railway land is white as well, but no
+  street (`Parcels::streets`). Edgings (`format::edging`, the game's `src/terrain/edging.rs`: file
   version 49, by chunk): a row of setts along the carriageway's edge where it's paved
   beside it, a narrow kerb on the property line between paving and green, none where
   paving meets paving. They are paint: flush, no kerb to climb, so traffic and AI drivers
