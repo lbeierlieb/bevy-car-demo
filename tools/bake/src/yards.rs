@@ -12,8 +12,8 @@
 //!   two yards none where both are paved (`open`). The survey's walls as they stand.
 //! - **The ground** (`ground`), half a metre a cell over all the listed places at once: in the
 //!   street's parcels everything beside the carriageway is paved, but verges (`VERGE`) stay
-//!   green; in a yard what the photo shows, smoothed inside its lines and without patches
-//!   smaller than `PATCH`.
+//!   green, and away from it (`VERGE_FAR`) any green the photo shows; in a yard what the
+//!   photo shows, smoothed inside its lines and without patches smaller than `PATCH`.
 //! - **Its borders** (`outlined`, `outlines.rs`) are lines, not cells' steps.
 //! - **Edgings** (`edgings`): a row of setts along the carriageways' edges where it's paved
 //!   beside them, a narrow kerb along the property lines between paving and green (none
@@ -73,6 +73,9 @@ const PAVED_PATCH: f64 = 45.0;
 /// (m²).
 const VERGE: i64 = 2;
 const VERGE_LEAST: f64 = 25.0;
+/// This far from the carriageway (cells), on squares, greens and the paths' own strips, it
+/// stays however narrow.
+const VERGE_FAR: u16 = 16;
 /// The street space is asphalt, not pavers, where the photo shows mostly that this far round
 /// (cells) and it reaches this far from the carriageway (cells).
 const WIDE: i64 = 8;
@@ -700,6 +703,10 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
             }
         }
     }
+    for k in 0..all {
+        verge[k] |=
+            beside_road(k) && off[k] >= VERGE_FAR && filled[k] != UNSEEN && green(filled[k]);
+    }
     for (_, cells) in patches(&zone, nx, &|k| verge[k].then_some(1)) {
         if cells.len() as f64 * HALF * HALF < VERGE_LEAST {
             for k in cells {
@@ -1311,5 +1318,35 @@ mod tests {
                 );
             }
         });
+    }
+
+    /// Beside the carriageway a narrow strip of green is paved, further off it stays (the
+    /// strip a path runs in, a square's grass).
+    #[test]
+    fn green_far_from_the_carriageway_stays() {
+        let of =
+            |p: Point| u16::from((100.0..160.0).contains(&p.0) && (100.0..125.0).contains(&p.1));
+        let way: Vec<(i64, Point)> = (0..=150)
+            .map(|k| (k + 1, (50.0 + k as f64, 104.0)))
+            .collect();
+        let roads = [Road::new(RoadKind::Asphalt, 5.0, false, &way)];
+        let photo = |p: Point| {
+            let strip = |z: f64| (z..z + 1.0).contains(&p.1);
+            Some(if strip(108.0) || strip(120.0) {
+                village::LAWN
+            } else {
+                village::PAVERS
+            })
+        };
+        let land = |_: Point| class::RESIDENTIAL;
+        let map = Map::new(&[], &roads, &[false], &[], &[], &land).with_ground(&photo);
+        let parcels = Parcels::drawn(2, of, Vec::new(), &[1]);
+        let yards = plots::yards(&map, parcels).lay(&map, (0.0, 0.0));
+        let ground = yards.ground.as_ref().unwrap();
+        for x in [110.25, 130.25, 150.25] {
+            assert_eq!(ground.at((x, 108.25)), Some((village::PAVERS, true)));
+            assert_eq!(ground.at((x, 120.25)), Some((village::LAWN, true)));
+            assert_eq!(ground.at((x, 123.25)), Some((village::PAVERS, true)));
+        }
     }
 }
