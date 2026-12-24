@@ -17,6 +17,7 @@
 //! region's UTM zone (x east, z south), the grid its DGM1 tiles use.
 
 mod ages;
+mod boxes;
 mod canopy;
 mod cemetery;
 mod chunks;
@@ -1951,7 +1952,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
     // The survey's buildings (`lod2.rs`, boiled down once per tile and cached) give the
     // map's buildings their real shapes (`shapes.rs`); Bavaria's only.
-    let (mut shapes, unmatched, survey_houses, purposes) = if matches!(region, Region::Bavaria) {
+    let (mut shapes, unmatched, survey_houses, purposes, survey) = if matches!(
+        region,
+        Region::Bavaria
+    ) {
         let survey = lod2::buildings(&lod2::tiles(&survey::reach(&chunks, &frame, 0.0)))?;
         let pieces: Vec<(u64, &[Point])> = (buildings.iter())
             .map(|b| (building_id(b.source), b.points.as_slice()))
@@ -1997,7 +2001,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         // What the survey has under every outline (its biggest building there), for those
         // that get no shape.
         let purposes = under_outlines(&survey, &buildings, (east, north));
-        (shapes, unmatched, survey_houses, purposes)
+        (shapes, unmatched, survey_houses, purposes, survey)
     } else {
         eprintln!("no 3D buildings for {region:?}: every house is its fitted box");
         (
@@ -2005,6 +2009,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             Vec::new(),
             Vec::new(),
             vec![None; buildings.len()],
+            Vec::new(),
         )
     };
     // The survey's trees, bushes and hedges (`canopy.rs`, boiled down once per tile and
@@ -2205,6 +2210,35 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for &s in dropped_shapes.iter().rev() {
         shapes.remove(s);
     }
+    // The roofs of those that keep the fitted box, as the survey has them.
+    let survey_roofs = {
+        let mut shaped = vec![false; buildings.len()];
+        for &b in shapes.iter().flat_map(|s| &s.covers) {
+            shaped[b] = true;
+        }
+        let boxes: Vec<(usize, &[Point])> = (0..buildings.len())
+            .filter(|&b| !shaped[b])
+            .map(|b| (b, outlines[b]))
+            .collect();
+        let (roofs, counts) = boxes::roofs(
+            &survey,
+            &boxes,
+            &(shapes.iter().flat_map(|s| &s.parts).map(|p| p.id)).collect(),
+            &|e, n| (e - frame.east, frame.north - n),
+            &|p| height_at(p.0, p.1),
+        );
+        eprintln!(
+            "{} buildings drawn as their outline's box: {} have the survey's roof (flat, gabled, hipped at one end, hipped, half-hipped, falling one way: {:?}); {} without a survey building, {} matching none well, {} with no roof to read keep a guess",
+            counts.boxes,
+            roofs.len(),
+            counts.forms,
+            counts.nothing_there,
+            counts.poor_match,
+            counts.no_roof
+        );
+        roofs
+    };
+    drop(survey);
     conflicts.sort_by(|a, b| b.overlap.total_cmp(&a.overlap));
     let mut markers: Vec<Marker> = conflicts
         .iter()
@@ -3650,7 +3684,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // `SUB`)² cells, two a byte (the even x in the low nibble), rows along x,
     // then per building its roof's tone u8 (`format::looks`, `roofs.rs`), and per shape per
     // part its kind u8 (as the buildings'), its roof's tone u8, and the way its gate or
-    // garage doors face u8 (`format::looks::byte_of_way`; 0: none; `purpose.rs`).
+    // garage doors face u8 (`format::looks::byte_of_way`; 0: none; `purpose.rs`),
+    // then the edgings, the borders' lines, the homes' ages and the place-name signs' texts
+    // (below),
+    // roof count u32, then per building drawn as its outline's box whose roof the survey
+    // tells (`boxes.rs`): its place among the buildings u32, its form u8 (as `roof:shape`),
+    // the way its ridge runs or a skillion falls u8 (`format::looks::byte_of_way`), its
+    // eaves over the mean ground at the outline's points and its ridge over them u16 in
+    // centimetres, how far up the gables reach at the ridge's far end and its near one
+    // u8 × 2 (of 255).
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -3681,7 +3723,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&52u32.to_le_bytes());
+    put(&53u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -4146,6 +4188,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             put(text.as_bytes());
         }
         put(&[b.km]);
+    }
+    // The boxes' roofs by the survey.
+    put(&(survey_roofs.len() as u32).to_le_bytes());
+    for (building, roof) in &survey_roofs {
+        put(&(*building as u32).to_le_bytes());
+        put(&roof.bytes());
     }
     eprintln!(
         "borders of the traced ground: {} KiB raw",

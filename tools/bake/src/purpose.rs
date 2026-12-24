@@ -478,6 +478,7 @@ mod tests {
 
         let square = |x: f64| vec![(x, 0.0), (x + 10.0, 0.0), (x + 10.0, 10.0), (x, 10.0)];
         let part = |x: f64, purpose| Part {
+            id: 0,
             footprint: vec![square(x)],
             ground: 0.0,
             faces: Vec::new(),

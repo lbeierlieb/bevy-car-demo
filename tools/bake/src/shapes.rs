@@ -56,6 +56,8 @@ pub struct Face {
 
 /// One survey building of a shape.
 pub struct Part {
+    /// The survey building's id (`Lod2::id`).
+    pub id: u64,
     /// The footprint's rings (even-odd), local metres.
     pub footprint: Vec<Vec<Point>>,
     /// The survey's ground over the reference (m).
@@ -127,6 +129,7 @@ pub struct Counts {
 
 /// A survey building in local metres.
 struct Local {
+    id: u64,
     purpose: Purpose,
     address: bool,
     young: bool,
@@ -181,6 +184,7 @@ pub fn shapes(
                 hi = (hi.0.max(p.0), hi.1.max(p.1));
             }
             Some(Local {
+                id: b.id,
                 purpose: b.purpose,
                 address: b.address,
                 young: b.young,
@@ -421,6 +425,7 @@ fn part(b: &Local, ground: &dyn Fn(Point) -> f64) -> Part {
         .filter_map(|(roof, s)| face(roof, s, reference))
         .collect();
     Part {
+        id: b.id,
         footprint: b.footprint.clone(),
         ground: b.ground - reference,
         faces,
