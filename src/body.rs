@@ -63,7 +63,7 @@ pub struct Body {
     pub front_overhang: f32,
     /// How far ahead of the front axle the box it collides with begins (`car::body_box`), if not at
     /// the nose: a body redrawn a little further back keeps the box it had.
-    #[serde(default)]
+    #[cfg_attr(any(test, server), serde(default))]
     pub hull_overhang: Option<f32>,
     /// Height of the floor above the ground.
     pub floor: f32,

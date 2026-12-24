@@ -2,7 +2,7 @@
 // tools/models/space.py: change that or the model and run it again, not this file. A part whose
 // own file has a geometry says it there instead (another bonnet, with a scoop).
 Space(
-    model: "6d7da9d1b2872353",
+    model: "215218a1ddf51eaa",
     parts: {
         "vireo": (
             points: [

@@ -933,6 +933,7 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None):
             run.append(where[path[i + len(run)]])
         i += len(run)
         wall = openings[k][2]
+        lining = "Trim" if k == len(openings) - 1 else None  # (the rear ones are seen from the boot)
         inner = [(q[0], wall, q[2]) for q in run]
         rim = run
         if lips and lips[k]:
@@ -940,13 +941,13 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None):
             for p0, p1, q0, q1 in zip(run, run[1:], rim, rim[1:]):
                 lips[k].face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", "Inside", skin=True)
         for p0, p1, q0, q1 in zip(rim, rim[1:], inner, inner[1:]):
-            shell.face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", None, skin=True)
+            shell.face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", lining, skin=True)
         n = len(inner)
         for a, b, c in geometry.tessellate_polygon([[Vector((q[0], q[2], 0)) for q in inner]]):
             tri = [P(*inner[j]) for j in (a, b, c)]
             if car.normal(tri).x < 0:
                 tri.reverse()
-            shell.face(tri, "Dark", None, skin=True)
+            shell.face(tri, "Dark", lining, skin=True)
         lip_ = ([tuple(rim[0])], [tuple(rim[-1])]) if rim is not run else ([], [])
         floor += [tuple(run[0]), *lip_[0], inner[0], inner[n - 1], *lip_[1], tuple(run[-1])]
         corners += [len(floor) - 3 - len(lip_[1]), len(floor) - 2 - len(lip_[1])]

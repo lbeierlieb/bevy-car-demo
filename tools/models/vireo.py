@@ -502,7 +502,7 @@ class Body(carving.Body):
         """(piece, tone, inside) of the triangle whose middle is `c` (flat), `p`."""
         within = lambda name: self.skin.within(name, c)  # noqa: E731
         x, a, z = p
-        cabin = "Trim" if 1.2 < x < 3.7 else "Inside"
+        cabin = "Trim" if x > 1.2 else "Inside"
         if within("arch0") or within("arch1"):
             return None
         if within("daylight"):
@@ -793,13 +793,13 @@ def handles(w):
 # The driver's eye (the chassis' `eye`): x, a, z; the driver sits on the left.
 EYE = Vector((2.211, -0.36, 1.08))
 CONVEX = (20, 50)
-DOOR_GLASS = (0.088, 0.056)
-MIRROR_AT = (1.640, 0.868, 0.930)
+DOOR_GLASS = (0.082, 0.054)
+MIRROR_AT = (1.462, 0.864, 0.930)
 
 
 def mirrors(w):
     pod = ((0.140, 0.30, 0.26), (0.126, 0.62, 0.55), (0.088, 0.92, 0.87), (0.036, 1.08, 1.07), (0.004, 1.10, 1.12), (-0.003, 1.07, 1.08))
-    foot = ((1.500, 0.716, 0.872, 0.060, 0.034), (1.520, 0.756, 0.880, 0.054, 0.028), (1.548, 0.800, 0.902, 0.046, 0.026))
+    foot = ((1.425, 0.722, 0.868, 0.055, 0.032), (1.408, 0.760, 0.880, 0.048, 0.027), (1.395, 0.800, 0.902, 0.044, 0.026))
     for side in (-1, 1):
         car.door_mirror(w.pieces, P, side, EYE, MIRROR_AT, DOOR_GLASS, CONVEX[side > 0], (3.2, 0.850), pod, foot, 2.6, "Dark", 12)
     up = lambda x: float(w.sheet(w.sheet.trace(TOP, [(x, 0.0)], (1.0, 3.2)))[0][2])  # noqa: E731
