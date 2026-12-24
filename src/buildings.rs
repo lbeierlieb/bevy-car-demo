@@ -550,12 +550,21 @@ impl Shell {
                 BuildingKind::Barn if r < 0.2 => RoofShape::HalfHipped,
                 BuildingKind::Barn => RoofShape::Gabled,
                 BuildingKind::House if area < SHED_AREA => RoofShape::Flat,
-                BuildingKind::House if age.is_some() => match (age, r) {
-                    (Some(Age::Recent), ..0.4) | (Some(Age::Postwar), ..0.2) => RoofShape::Hipped,
-                    (Some(Age::Block), ..0.4) => RoofShape::Flat,
-                    (Some(Age::Old | Age::Timbered), ..0.15) => RoofShape::HalfHipped,
-                    _ => RoofShape::Gabled,
-                },
+                // (Homes' roofs in the shares the survey has them at that age.)
+                BuildingKind::House if let Some(age) = age => {
+                    let (hipped, half_hipped) = match age {
+                        Age::Old | Age::Timbered => (0.03, 0.09),
+                        Age::Postwar => (0.07, 0.02),
+                        Age::Eighties => (0.03, 0.08),
+                        Age::Recent => (0.25, 0.0),
+                        Age::Block => (0.05, 0.05),
+                    };
+                    match r {
+                        r if r < hipped => RoofShape::Hipped,
+                        r if r < hipped + half_hipped => RoofShape::HalfHipped,
+                        _ => RoofShape::Gabled,
+                    }
+                }
                 BuildingKind::House if area > 180.0 && r < 0.08 => RoofShape::Mansard,
                 BuildingKind::House if squarish && r < 0.65 => RoofShape::Hipped,
                 BuildingKind::House if roll(building, 3) < 0.15 => RoofShape::HalfHipped,
