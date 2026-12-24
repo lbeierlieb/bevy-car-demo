@@ -1,7 +1,9 @@
 # Notes: Car models (Blender)
 
 Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
-working in `tools/models/`; keep it up to date. Open items: `docs/backlog.md`.
+working in `tools/models/`; keep it up to date. How to go about a car (references, stages,
+reviews, what to look for, bringing it into the game) is the `car-modelling` skill; here are
+the technical rules. Open items: `docs/backlog.md`.
 
 ## What they are
 
@@ -38,6 +40,9 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   face, tail and lamps are deliberately not the best-known one's), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
+  - The remade cars (the Vireo so far, the European 1992–95 car) resemble their real models
+    closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
+    copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
   wheel sizes (the physics stays as it is). Where its proportions need other outlines
   (a higher bonnet), the chassis' outlines change in the same commit, with the tests
@@ -51,16 +56,22 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   python3 -I tools/models/space.py <car>`, or the server refuses the catalogue ("Geometry and
   fit", `src/geometry/CLAUDE.md`). For that the wells are `Dark` boxes, the firewall a flat
   wall across the shell.
-- **Renders** (`car.render`): Cycles on the CPU only (Workbench and EEVEE need OpenGL,
-  which the sandbox hasn't got); orthographic views, more in `car.EXTRA_VIEWS`, `scale`
-  and `target` to zoom in (from a scratch script calling the car's `build()`). Back
-  faces render transparent, as the game culls them. Flat shaded as the game draws them;
-  `--smooth` (`render`'s `smooth`, `car.shade_smooth`) shades smooth with sharp edges
-  where faces meet at more than `car.SMOOTH_ANGLE` or two tones meet, to judge a
-  shape's lines (a model made for it keeps crisp edges over that angle, soft ones well
-  under). It works on copies of the meshes after `export`, so the file stays the same.
-  A smooth model's script renders smooth always (as the game draws it). Send the
-  renders to the user for review.
+- **Looking at a model** (`tools/models/look.sh`; `look.py`, `measure.py`; the skill says
+  when to use what): quick sheets, stripes, overlays, photographs beside the same view,
+  comparisons and measurements from the built `.model`, for every catalogue car whose script
+  has its plain numbers (LENGTH, WHEELBASE...) at the top; not the rigs, the train and the
+  rocket. Its rasteriser shades as the game does (`look.shade`, a copy of `model::shade`:
+  change both together, with `car.shade_smooth`); `measure.py` repeats what the tests in
+  `src/body.rs` check and reads its limits and the outlines from the source, so a change
+  there may need one here.
+- **Renders** (`build.sh --render`, `car.render`): Cycles on the CPU only (Workbench and
+  EEVEE need OpenGL, which the sandbox hasn't got); orthographic views, more in
+  `car.EXTRA_VIEWS`. Back faces render transparent, as the game culls them. Flat shaded as
+  the game draws them; `--smooth` (`car.shade_smooth`) shades smooth with sharp edges where
+  faces meet at more than `car.SMOOTH_ANGLE` or two tones meet (a model made for it keeps
+  crisp edges over that angle, soft ones well under). It works on copies of the meshes
+  after `export`, so the file stays the same. The rigs' way to be seen; for cars
+  `look.sh sheet --fine` is the better picture.
 - **Smooth shading** (user's decision): a model made for it (the Corwin, the
   Vireo and the Shrike: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
@@ -103,9 +114,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 ## How a model is built
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
-hatch (remade on the Corwin's blueprint as far as its skin: welded, smooth, the window
-frames and the raked B pillar bands and patches of the loft, its ends' plan a `car.End`; its
-lamps marked by job, its mirrors with `Mirror` glass), `shrike.py` a
+hatch of one smooth sheet ("A body of one sheet" below: the blueprint for new models), `shrike.py` a
 rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far round, one
 outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
 of the loft, the quarter window tapering to a point as a band; its lamps marked by job,
@@ -120,6 +129,39 @@ per part). What they don't say, or what is easy to get wrong:
   heights from side-view profiles (`car.Curve`, which never overshoots; a kink is two
   close points). Pieces are cut along bands and stations (`classify`), so put a station
   on every cut line.
+- **A body of one sheet** (`surface.py`, its header first; the Vireo, its shape in
+  `vireo_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
+  by formulas (`form`: an upright section carried along the car's plan, a top, a cabin, joined
+  with rounded corners; `curves.py` has the curves they are made of). Glass, shut lines,
+  arches and lamps are 2D outlines in a view, traced onto it (`Sheet.trace`) and cut into the
+  mesh as its edges (`Skin.cut`), so they needn't follow the net; regions are pressed in or out
+  (`Skin.press`). `carving.py` has what the cars share of it: the `Skin`, lines crossing lines
+  (`crossed`, `followed`), solids across the car (`across_car`). It goes through `weld` and
+  `check_skin` as a loft does.
+  - The mesh spends its triangles where the sheet bends (`GRID`; `build.sh <car> --grid 0.35`
+    builds a fine one, to judge the sheet's shape apart from the mesh). Large plain sides show
+    every uneven triangle, so corners lie in regular rows where nothing is cut: along the sides
+    (`FLANK`), round the bumpers' corners, across a bend (`BENDS`), beside a fold (`FOLDS`).
+  - `Skin.fit` finishes it by the game's shading rule and moves corners a little along the
+    normal; slivers along a line are what usually spoils the highlights. `Skin.polish` is for a
+    sheet without folds (it averages normals over them, which the game doesn't).
+  - Where a line crosses rows of the net that lie unevenly (the bonnet's rear corner), type its
+    points close together: between two of them it runs straight on the net, not in the view.
+    Where two outlines of different views meet round a curve (the A pillar), check the distance
+    between them on the sheet (`look.sh measure` does).
+  - Near-upright faces mirror the horizon, and every unevenness shows as a ragged edge between
+    light and dark: let the panel lean, evenly (a door in under its crease). An edge that turns
+    by about the smooth angle comes out sharp here and soft there: two lines close beside it (a
+    bevel), or a steeper fold.
+  - What nobody sees from inside (the floors of lamps and grilles, the glass's black edges) has
+    no inside faces, which pays for the lamps.
+  - `surface.underneath` closes it below: the wells (`Dark` boxes for `space.py`), the flat floor
+    the game hangs pipes and engines by (`pan`, the chassis' `floor`), and the front fenders' own
+    lips (`lips`), without which the bare shell reaches as far out as the wing.
+- **Strips bent across the whole car** (a splitter, a deck blade) go through
+  `carving.across_car`, not `car.solid`: that one tells which way the faces point from one end
+  and the whole part's middle, and turns a bent strip inside out. The quick sheet hardly shows it
+  (the part looks dark), `--fine` does (black).
 - **Insides**: `Mesh.object` triangulates, then adds each inside as its own turned
   triangle a little way in. Triangulate first: a bent quad and its turned copy split
   along different diagonals and cross. Never share a face's vertices with its turned
@@ -267,8 +309,8 @@ catalogue's files stay.
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
     their own on the body (their foot a few mm inside it), the rear ones the same as the
-    front's (`car.flare`). The Corwin's and the Vireo's are bolt-on (a flange with
-    rivets); the Shrike's are the factory's (`rivets` None): no flange, the section
+    front's (`car.flare`). The Corwin's are bolt-on (a flange with
+    rivets); the Shrike's and the Vireo's are the factory's (`rivets` None): no flange, the section
     rising gently from far out on the body, fading into the sill below the axle
     (`ends`).
   - The Pipit's (not welded): the arches lofted again standing out, the

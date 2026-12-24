@@ -126,7 +126,7 @@ Chassis(
 
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
-            eye: (2.25, 1.08, 0.36), // m behind the nose, above the ground, left of the middle
+            eye: (2.211, 1.08, 0.36), // m behind the nose, above the ground, left of the middle
             insulation: 0.4,
         ),
 
@@ -135,7 +135,7 @@ Chassis(
         hold: (
             // From the passenger's footwell to the hatch: the trunk under its cover, 0.7 m
             // deep; the rear bench's place and the passenger seat's while they're out.
-            from: 1.75,
+            from: 1.711,
             left: -0.6,
             base: 0.2,
             areas: [
@@ -209,40 +209,40 @@ Chassis(
         body: (
             length: 4.07,
             width: 1.695,
-            front_overhang: 0.85,
+            front_overhang: 0.811,
             floor: 0.14,
-            // As its model (`tools/models/vireo.py`): an upright bumper under slim lamps,
-            // the bonnet rising in a long curve to the cowl, then the belt along the
-            // greenhouse, low at the doors and rising over the rear arch; the tail panel
-            // falls nearly upright from the rear glass's foot to the bumper.
+            // As its model (`tools/models/vireo.py`): a round nose under slim lamps, the bonnet
+            // rising to the windscreen's foot, then the belt along the greenhouse, low at the
+            // doors and rising over the rear arch; the tail panel falls nearly upright from the
+            // rear glass's foot to the bumper.
             deck: [
-                (0.0, 0.43), (0.001, 0.497), (0.004, 0.503), (0.035, 0.513), (0.075, 0.548),
-                (0.115, 0.58), (0.15, 0.612), (0.2, 0.648), (0.3, 0.692), (0.45, 0.74),
-                (0.6, 0.777), (0.8, 0.818), (1.0, 0.852), (1.12, 0.868), (1.3, 0.85),
-                (1.5, 0.832), (2.0, 0.845), (2.4, 0.86), (2.6, 0.868), (3.0, 0.903),
-                (3.3, 0.935), (3.45, 0.95), (3.71, 0.945), (3.86, 0.93), (3.991, 0.905),
-                (3.995, 0.85), (3.998, 0.7), (4.0, 0.586), (4.066, 0.566), (4.069, 0.558),
-                (4.07, 0.48),
+                (0.0, 0.484), (0.004, 0.484), (0.008, 0.498), (0.015, 0.51), (0.04, 0.521),
+                (0.08, 0.564), (0.12, 0.61), (0.2, 0.679), (0.3, 0.728), (0.4, 0.767),
+                (0.53, 0.798), (0.66, 0.823), (0.9, 0.863), (1.06, 0.881), (1.18, 0.89),
+                (1.22, 0.857), (1.55, 0.858), (2.0, 0.868), (2.43, 0.884), (3.0, 0.918),
+                (3.35, 0.948), (3.43, 0.966), (3.945, 0.94), (3.96, 0.897), (3.99, 0.667),
+                (4.01, 0.6), (4.03, 0.582), (4.062, 0.561), (4.07, 0.545),
             ],
-            // A long, fast windscreen (its foot in the middle, ahead of the corners), a
-            // roof highest over the doors and falling a little to the rear, then the steep
-            // rear glass in the hatch, down to the tail panel.
+            // A long, fast windscreen, a roof highest over the doors and falling a little to
+            // the rear, then the steep rear glass in the hatch, down to the tail panel.
             cabin: [
-                (1.12, 0.868), (1.2, 0.91), (1.3, 0.967), (1.4, 1.024), (1.5, 1.08),
-                (1.6, 1.133), (1.7, 1.185), (1.8, 1.232), (1.88, 1.268), (1.95, 1.292),
-                (2.0, 1.305), (2.1, 1.322), (2.2, 1.333), (2.3, 1.34), (2.5, 1.345),
-                (2.7, 1.3445), (3.0, 1.338), (3.3, 1.317), (3.5, 1.297), (3.6, 1.283),
-                (3.66, 1.268), (3.71, 1.243), (3.76, 1.195), (3.8, 1.152), (3.85, 1.102),
-                (3.9, 1.05), (3.94, 1.005), (3.975, 0.95), (3.991, 0.905),
+                (1.18, 0.89), (1.34, 0.976), (1.46, 1.04), (1.58, 1.104), (1.7, 1.166),
+                (1.82, 1.224), (1.9, 1.257), (1.96, 1.28), (2.02, 1.296), (2.14, 1.318),
+                (2.28, 1.333), (2.45, 1.342), (2.6, 1.345), (2.82, 1.342), (3.1, 1.323),
+                (3.34, 1.303), (3.5, 1.287), (3.62, 1.272), (3.64, 1.262), (3.7, 1.213),
+                (3.76, 1.143), (3.8, 1.098), (3.87, 1.015), (3.94, 0.928), (3.96, 0.897),
             ],
             nose: 0.8,
             tail: 0.9,
-            // The model's half-width under the deck: a nose round in plan, straight sides,
-            // the tail drawn in.
+            // The model's half-width under the deck: a nose round in plan, straight sides, the
+            // tail round again.
             plan: [
-                (0.0, 0.55), (0.1, 0.66), (0.2, 0.736), (0.3, 0.789), (0.407, 0.823),
-                (0.5, 0.839), (0.62, 0.846), (0.814, 0.848), (3.5, 0.848), (3.663, 0.844),
-                (3.8, 0.823), (3.9, 0.785), (3.97, 0.728), (4.07, 0.62),
+                (0.0, 0.26), (0.025, 0.304), (0.04, 0.412), (0.06, 0.494), (0.08, 0.551),
+                (0.1, 0.592), (0.14, 0.658), (0.2, 0.723), (0.3, 0.785), (0.4, 0.814),
+                (0.5, 0.833), (0.66, 0.843), (1.0, 0.843), (1.5, 0.841), (2.2, 0.843),
+                (2.9, 0.848), (3.4, 0.849), (3.64, 0.844), (3.74, 0.832), (3.86, 0.8),
+                (3.96, 0.725), (3.99, 0.676), (4.01, 0.635), (4.03, 0.574), (4.045, 0.496),
+                (4.062, 0.37), (4.07, 0.322),
             ],
             tumblehome: 0.87,
             openings: [],

@@ -124,7 +124,7 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Weather, the forecast | `src/weather/CLAUDE.md` | |
 | ECU logs | `src/logs/CLAUDE.md` | |
 | Audio | `src/audio/CLAUDE.md` | |
-| Car models (Blender) | `tools/models/CLAUDE.md` | `cockpit.rs` |
+| Car models (Blender) | `tools/models/CLAUDE.md`, the `car-modelling` skill | `cockpit.rs` |
 | Apps | this file | `lib.rs`, `main.rs`, `bin/` |
 | Beginner help | this file | `help.rs` |
 | Screenshots | the `screenshots` skill | `shot.rs` |
@@ -139,6 +139,7 @@ topic's note (and put new code of a topic in its folder where it has one).
   `src/markings.rs` and `src/traffic/network.rs`; the lane tags are in "Road markings"
   (`src/editor/CLAUDE.md`).
 - Skills (`.claude/skills/`, loaded on use): `visuals`, `screenshots` (`shot.sh`),
+  `car-modelling` (making a car's body: `tools/models/look.sh`),
   `fake-wheel` (the virtual wheel), `windows-build`.
 - Open items go in `docs/backlog.md`: known bugs and limitations, what's not done yet,
   what was never tried, the user's wishes and ideas, one line each with a pointer. Add an

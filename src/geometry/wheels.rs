@@ -609,7 +609,7 @@ mod tests {
     /// Rear wheels that stand out of the Vireo's wings go under flares bolted onto them.
     #[test]
     fn a_wheel_that_stands_out_goes_under_a_bolt_on_flare() {
-        let (catalogue, plain) = plain_rims_out(10);
+        let (catalogue, plain) = plain_rims_out(-13);
         let mut vireo = car(&catalogue, "vireo.2-0");
         for path in &crate::fitting::tire_paths(&catalogue, &vireo)[2..] {
             let mut rim = path.clone();

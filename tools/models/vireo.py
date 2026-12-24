@@ -1,45 +1,23 @@
-"""The Vireo: a three-door hatch of the early nineties, shaped like the 1992-95 Civic EG
-hatch (proportions and silhouette, from its four-view drawing: a low nose with slim lamps
-round its corners, a windscreen set far forward and curved in plan, a long glasshouse with
-a quarter window round-cornered at its rear, a steep glass hatch over a short upright tail,
-soft shoulders all round), with a nose, tail and lamps of its own.
+"""The Vireo: a low three-door hatch, closely resembling the small Japanese hatch of 1992-95 in its
+European version (proportions from its published dimensions, its maker's dimension drawing and
+photographs): a smooth, rounded nose without a grille, slim lamps wrapping round its corners with the
+indicators at their outer ends, a low bonnet with a raised middle, the windscreen far forward, a big
+glasshouse on thin pillars over a low beltline, long side windows, the rear one's rear corner round,
+a short upright tail with low, wide lamps, its glass and its gate opening apart, bumpers flush with the
+body, a rub strip along the doors. No badges, lettering or copied wheels.
 
-    tools/models/build.sh vireo [--render DIR [--add-ons] [--views ...]]  (renders smooth always)
+    tools/models/build.sh vireo
 
-How it is made (the Corwin's blueprint, `corwin.py`): one loft of rings (the right half's
-section) at stations from the nose to the tail. Every ring has the same points, each with
-its own rule:
+The plain 1.6 is the body; what the hot trims have more (the lip under the nose, the visor over the
+rear glass, the sills' blades) and the parts to buy are pieces of their own.
 
-    0-3    the floor: the middle, a point between, its edge, the wheel well's top
-    4-8    the lower side: the sill (an arch's lip), the roll under, up to the bumpers'
-           top line (the body's widest)
-    9-12   the upper side: the ledge behind a bumper's top, up to the shoulder
-    13-17  the side glass: its foot (the belt), its frame's inner edges with the glass's
-           middle between, its top (the roof's rail); over the bonnet the fender's
-           rounded top
-    18-24  the top: the pillar's middle (the hatch's edge), the screens' edge (the
-           bonnet's), their frame's inner edge, on to the middle
+How it is made: one smooth sheet (`surface.py`, read its header first) laid onto the shape said by
+formulas in `vireo_form.py` (change the shape there); the rows here only say where the sheet's lines
+run. What one sees is drawn as lines in a view and cut into it (`Body`), with the tools of
+`carving.py`.
 
-The ends (`End`): the rings there are bowed in plan (each point sits behind its station
-by the bow at its place across), so a bumper's face keeps its section across the car, and
-beyond the bow's reach the rings are cut to the plan's outline, round the corner. Each end
-has two outlines, the bumper's and the body's over it (the lamps' panel), with the ledge
-of the bumper's top between them; the tail's upper outline is much the rounder. The rings
-shrink to a line across the car at the bumpers' faces, top and bottom meeting. The
-windscreen's foot is curved in plan the same way (`sweep`), the bonnet's rear edge with it.
-
-The loft is one welded skin (`car.loft`'s `weld`, see "Welded skins" in `car.py`): glass,
-pillars, frames and every piece meet on shared corners. Pillars and window frames are
-bands of the loft (`frames`); what crosses the bands is a patch (`patches`): the rounded
-corners of the windscreen, the rear glass and the quarter window, the raked B pillar.
-Decals are only details lifted off it (lamps, shut lines, handles).
-
-Edges meant to be crisp meet at more than `SMOOTH` (`car.SMOOTH_ANGLE`) or between two
-tones, soft ones at well under: the game shades it smooth at that angle (the file's
-"smooth" line), and its renders are smooth too.
-
-Coordinates while building: x from the nose (the front bumper's face), a across to the
-right, z up; `P` turns them into Blender's.
+Coordinates while building: x from the nose, a across to the right, z up; `P` turns them into
+Blender's.
 """
 
 import math
@@ -48,834 +26,867 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
-from mathutils import Vector  # noqa: E402
+import carving  # noqa: E402
+import numpy as np  # noqa: E402
 
-# Shaded smooth in the game and the renders (the file's "smooth" line): sharp where faces
-# meet at more than this (degrees) or two tones meet.
+import surface  # noqa: E402
+import vireo_form as form  # noqa: E402
+from mathutils import Vector  # noqa: E402
+from carving import Skin, followed, span, strip  # noqa: E402
+from surface import FRONT, REAR, SIDE, TOP, curve, filleted, half_inset, inset, pressed  # noqa: E402
+
 SMOOTH = car.SMOOTH_ANGLE
 
 # The chassis (`catalogue/vireo/chassis.ron`): the factory's wheels.
 LENGTH = 4.07
-HALF = 1.695 / 2
-FRONT_OVERHANG = 0.85
+FRONT_OVERHANG = 0.811
 WHEELBASE = 2.57
 TRACK = (1.475, 1.465)
-RADIUS = (0.289, 0.289)  # 185/60 R14
+RADIUS = (0.2888, 0.2888)  # 185/60 R14
 TIRE_WIDTH = (0.185, 0.185)
 AXLES = (FRONT_OVERHANG, FRONT_OVERHANG + WHEELBASE)
-ARCH_CLEARANCE = 0.05
+HUB = 0.2888
+ARCH_R = (0.340, 0.340)
+SWELL = (0.351, 0.407, 0.417)  # the arches' lips: whole at this radius, gone at these (towards the nose or tail, towards the doors)
+LIP = 0.005  # and how far they stand out
 WELL_CLEARANCE = (0.17, 0.04)  # inside the wheels: the front ones steer
-FLOOR = 0.14
 
 FRAME = car.Frame(FRONT_OVERHANG, WHEELBASE)
-P, side_y, outline, section = FRAME.P, FRAME.side_y, FRAME.outline, FRAME.section
-clamp, lerp, strip, smooth = car.clamp, car.lerp, car.strip, car.smooth
-End, rounded, cut = car.End, car.rounded, car.cut
+P, section = FRAME.P, FRAME.section
+
+# --- The sheet's net -------------------------------------------------------------------
+#
+# Nineteen columns from the middle (0) outwards. Along the cabin: 4 the roof's edge, 5 the side
+# glass's top, 7 its foot, 8 the shoulder, 14 and 15 over and under the crease low in the side, 18 the
+# sill. On the bonnet 2 and 3 are beside its raised middle's edge, 7 the wings' crest. The rows run
+# round the nose, over the car and round the tail, their outer ends fanned into the wheels' openings.
+
+COLUMNS = 19
+AROUND = [0.0, 0.10, 0.20, 0.30, 0.395, 0.48, 0.56, 0.63, 0.695, 0.755, 0.815, 0.87, 0.925, 0.98, 1.035, 1.09, 1.145, 1.20, 1.26]  # metres along the plan
+WIDE = [0.0, 0.19, 0.37, 0.52, 0.62, 0.68, 0.755, 0.84, 0.91, 0.965, 1.015, 1.065, 1.105, 1.145, 1.175, 1.205, 1.23, 1.245, 1.26]  # (as the hatch's rows lie)
+SPOKE = 0.24  # the fans end this far from the wheels' middles
+# Heights of the columns 7 to 12 along the car.
+HEIGHTS = {
+    7: form.Curve([(1.10, 0.868), (1.30, 0.856), (1.60, 0.846), (2.00, 0.855), (2.60, 0.876), (3.00, 0.906), (3.30, 0.930), (3.50, 0.935), (3.70, 0.915)], flat=True),
+    8: form.Curve([(1.10, 0.838), (1.30, 0.822), (1.60, 0.812), (2.00, 0.820), (2.60, 0.836), (3.00, 0.858), (3.30, 0.872), (3.50, 0.876), (3.70, 0.870)], flat=True),
+    9: form.Curve([(1.10, 0.795), (1.60, 0.768), (2.60, 0.784), (3.00, 0.800), (3.30, 0.812), (3.70, 0.812)], flat=True),
+    10: form.Curve([(1.10, 0.740), (1.60, 0.718), (2.60, 0.728), (3.00, 0.742), (3.30, 0.752), (3.70, 0.752)], flat=True),
+    11: form.Curve([(1.10, 0.680), (1.60, 0.662), (2.60, 0.668), (3.30, 0.690), (3.70, 0.690)], flat=True),
+    12: form.Curve([(1.10, 0.618), (1.60, 0.602), (2.60, 0.605), (3.30, 0.628), (3.70, 0.628)], flat=True),
+}
 
 
-ARCH_R = tuple(r + ARCH_CLEARANCE for r in RADIUS)
-ARCH_STARTS = (AXLES[0] - ARCH_R[0], AXLES[1] - ARCH_R[1])
-ARCH_ENDS = (AXLES[0] + ARCH_R[0], AXLES[1] + ARCH_R[1])
-ARCH_N = 10  # an arch's stations: its half circle in this many steps
+def spoke(axle, degrees, reach=SPOKE):
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return AXLES[axle] + reach * c, HUB + reach * s
 
 
-def arch_station(axle, i):
-    """The i-th station of an arch (0 its front edge, `ARCH_N` its rear)."""
-    return round(AXLES[axle] - (ARCH_R[axle] - 1e-4) * math.cos(math.pi * i / ARCH_N), 5)
+def round_end(shape, middle, corner, degrees, behind=False, wide=0.0):
+    """A row round the nose (or the tail), found on the shape from outside: from height `middle`
+    over `corner` into the wheel's opening; `wide`: how much its columns lie as the hatch's."""
+    axle = 1 if behind else 0
+    x1, z1 = spoke(axle, degrees)
+    t1 = float(form.at(x1))
+    t = (np.array(AROUND) * (1 - wide) + np.array(WIDE) * wide) / AROUND[-1]
+    first, last = (form.END, t1) if behind else (0.0, t1)
+    t = first + (last - first) * t
+    k = np.arange(COLUMNS)
+    z = middle + (corner - middle) * form.smooth((k - 3) / 5.0)
+    z = z + (z1 - z) * form.smooth((k - 8) / 10.0)
+    p, n = form.on_plan(t)
+    # (The first crossing from outside: steps, then halves.)
+    where = lambda s: np.stack([p[:, 0] - n[:, 0] * s, p[:, 1] - n[:, 1] * s, z], axis=1)  # noqa: E731
+    steps = np.linspace(-0.03, 0.40, 87)
+    out = np.array([shape(where(np.full(COLUMNS, s))) for s in steps])
+    near, far = np.empty(COLUMNS), np.empty(COLUMNS)
+    for i in range(COLUMNS):
+        hit = np.flatnonzero(out[:, i] <= 0)
+        j = hit[0] if len(hit) else len(steps) - 1
+        near[i], far[i] = steps[max(j - 1, 0)], steps[j]
+    for _ in range(20):
+        half = (near + far) / 2
+        inside = shape(where(half)) <= 0
+        near, far = np.where(inside, near, half), np.where(inside, half, far)
+    return where((near + far) / 2)
 
 
-# The ends' reaches stop short of the arches (the lower side's) and of where the bumper
-# is flush with the side again (the upper side's), so the arches stay where the axles are.
-NOSE = End(
-    low=([(0.0, 0.0), (0.28, 0.003), (0.40, 0.027), (0.50, 0.063), (0.62, 0.115), (0.70, 0.165), (0.75, 0.215), (0.795, 0.315), (0.825, 0.415), (0.840, 0.51), (HALF, 0.62)], 0.70, 0.35),
-    top=([(0.0, 0.035), (0.28, 0.038), (0.40, 0.064), (0.50, 0.103), (0.62, 0.165), (0.70, 0.22), (0.75, 0.275), (0.795, 0.375), (0.825, 0.47), (HALF, 0.62)], 0.70, 0.35),
-    ledge=0.035, blend=0.015, reach=(0.42, 0.585), half=HALF,
-)
-TAIL = End(
-    low=([(0.0, 0.0), (0.30, 0.004), (0.50, 0.022), (0.64, 0.05), (0.73, 0.10), (0.775, 0.15), (0.815, 0.25), (0.84, 0.35), (HALF, 0.47)], 0.64, 0.4),
-    top=([(0.0, 0.07), (0.30, 0.076), (0.50, 0.10), (0.60, 0.135), (0.68, 0.185), (0.72, 0.225), (0.74, 0.25), (0.79, 0.34), (0.825, 0.44), (HALF, 0.56)], 0.72, 0.6),
-    ledge=0.07, blend=0.045, reach=(0.28, 0.49), half=HALF,
-)
-
-RIM = 0.02  # the dark frames round the side glass
-FRAME = 0.012  # and round the windscreen and the rear glass: a thin line
-
-# Stations of the side view's corners.
-BONNET = (0.115, 1.288)  # its lip, its rear edge (at the sides; the middle is swept ahead)
-SCREEN = (1.30, 1.93)  # the windscreen: its foot at the sides, its top
-DOOR = (SCREEN[0] + FRAME, 2.60)  # (its front edge the station of the windscreen frame's foot)
-SAIL = 1.44  # the door glass starts here: ahead of it the dark sail the mirror stands on
-QUARTER = 3.475  # the quarter window's rear edge
-HATCH_TOP = 3.675  # the hatch's top edge, on the roof
-REAR = (3.71, LENGTH - 0.079)  # the rear glass: top, foot
-PANEL = LENGTH - TAIL.ledge  # the tail panel's foot, behind the bumper's top
-FENDER = round(ARCH_STARTS[0] - 1e-3, 5)  # the fenders start at the arches: ahead the shell's nose, the lamps on it
-CHIN = 0.22  # the front bumper's underside ends here
-
-# The centreline's top: the bumper's face, its top, the lamps' panel, the bonnet, the
-# windscreen, the roof, the rear glass, the tail panel, the bumper.
-UP = car.Curve([
-    (0.0, 0.43), (0.001, 0.497), (0.004, 0.503), (NOSE.ledge, 0.5135),
-    (0.075, 0.548), (0.115, 0.580), (0.15, 0.612), (0.2, 0.648), (0.25, 0.672),
-    (0.3, 0.692), (0.4, 0.726), (0.5, 0.753), (0.6, 0.777), (0.7, 0.798), (0.8, 0.818),
-    (0.9, 0.836), (1.0, 0.852), (1.065, 0.861), (1.12, 0.868), (1.2, 0.910), (1.3, 0.967),
-    (1.4, 1.024), (1.5, 1.080), (1.6, 1.133), (1.7, 1.185), (1.8, 1.232), (1.88, 1.268),
-    (1.95, 1.292), (2.0, 1.305), (2.1, 1.322), (2.2, 1.333), (2.3, 1.340), (2.4, 1.344),
-    (2.5, 1.345), (2.7, 1.3445), (3.0, 1.338), (3.3, 1.317), (3.5, 1.297), (3.6, 1.283),
-    (3.66, 1.268), (REAR[0], 1.243), (3.80, 1.152), (3.90, 1.050), (3.94, 1.005),
-    (3.975, 0.950), (REAR[1], 0.905), (LENGTH - 0.075, 0.85), (LENGTH - 0.072, 0.70),
-    (PANEL, 0.586), (LENGTH - 0.004, 0.566), (LENGTH - 0.001, 0.558), (LENGTH, 0.48),
-])
-# The underside: the air dam, the floor, the rear valance. (The bumpers' faces follow the
-# side's points, see `ring`, so they keep their section round the corners.)
-LOW = car.Curve([
-    (0.0, 0.43), (0.001, 0.40), (0.008, 0.30), (NOSE.ledge, 0.243), (0.06, 0.215), (0.1, 0.195),
-    (0.2, 0.178), (0.45, 0.165), (0.7, 0.15), (0.9, FLOOR), (3.2, FLOOR), (3.5, 0.19),
-    (3.75, 0.27), (3.9, 0.30), (LENGTH - 0.05, 0.31), (LENGTH - 0.03, 0.345),
-    (LENGTH - 0.008, 0.36), (LENGTH - 0.001, 0.40), (LENGTH, 0.48),
-])
-# The bumpers' top line, the side's widest between them.
-BZ = car.Curve([(0.0, 0.503), (0.5, 0.503), (1.2, 0.51), (3.0, 0.52), (3.7, 0.560), (LENGTH, 0.565)])
-# The bonnet's side edge (across), by station.
-BONNET_EDGE = car.Curve([(0.115, 0.60), (0.3, 0.655), (0.5, 0.685), (1.0, 0.715), (1.3, 0.725)])
-# The roof's rail: how far the side glass's top lies under the middle.
-RAIL_DROP = car.Curve([(SCREEN[1], 0.048), (2.6, 0.05), (3.0, 0.06), (3.4, 0.078), (REAR[0], 0.085)])
-ROOF_HALF = 0.525  # the side glass's top, across
-SWEEP = (0.18, 0.05)  # how far ahead of its ends the windscreen's middle is: foot, top
-
-# Ring points.
-G, EDGE, WELL, SILL, L1, L2, L3, BUMP, LEDGE, U1, U2, SH = range(1, 13)
-FOOT, FOOT_RIM, GMID, TOP_RIM, GTOP, PM, RAIL, SCREEN_RIM, T1, T2, T3, MID = range(13, 25)
-TOP = MID - FOOT + 1  # how many points the top has
+def down(out, x8, degrees, axle, sill, shape):
+    """The columns from the eighth on: down the side at x `x8`, then into the wheel's opening at
+    `degrees`, or down to the sill at (x, z)."""
+    for k in range(8, 13):
+        out[k] = x8, 0, float(HEIGHTS[k](x8))
+    x12, z12 = out[12][0], out[12][2]
+    if sill:
+        for k, z in ((13, 0.535), (14, 0.460), (15, 0.390), (16, 0.325), (17, 0.262)):
+            out[k] = x8 + (sill[0] - x8) * (z12 - z) / (z12 - sill[1]), 0, z
+        out[18] = sill[0], 0, sill[1]
+        out[8:, 1] = shape.beside(out[8:, 0], out[8:, 2])
+        return
+    # (Beside the sills the fans end lower, so that the openings' feet are on the sheet.)
+    beside = math.sin(math.radians(degrees)) < 0.1
+    x1, z1 = spoke(axle, degrees, 0.30 if beside else SPOKE)
+    for k in range(13, 19):
+        t = (k - 12) / 6
+        out[k] = x12 + (x1 - x12) * t, 0, z12 + (z1 - z12) * t
+    out[8:, 1] = shape.beside(out[8:, 0], out[8:, 2])
 
 
-def sweep(s, a):
-    """How far behind its station a top point sits, for the windscreen's curve in plan
-    (ahead: negative): the bonnet's rear and the roof's front follow it, fading out."""
-    if s <= SCREEN[0]:
-        if a >= 0.72:
-            return 0.0
-        return -SWEEP[0] * smooth((s - 0.55) / (SCREEN[0] - 0.55)) * (1 - (a / 0.72) ** 2.6)
-    if a >= 0.5:
-        return 0.0
-    return -SWEEP[1] * (1 - smooth((s - SCREEN[1]) / 0.4)) * (1 - (a / 0.5) ** 2)
-
-
-def top_x(s, a):
-    return s + NOSE.top_shear(s, a) - TAIL.top_shear(LENGTH - s, a) + sweep(s, a)
-
-
-def tip(s):
-    """0 on the bumpers and their tops, 1 from the bonnet's lip on."""
-    return smooth((s - NOSE.ledge) / (BONNET[0] - NOSE.ledge))
-
-
-def tumble(s):
-    """How much of its lean in the upper side has (none on the bumpers' corners)."""
-    return smooth((s - NOSE.ledge) / 0.25) * smooth((LENGTH - s - TAIL.ledge) / 0.25)
-
-
-def cabin(s):
-    """0 over the bonnet, 1 from the windscreen's foot."""
-    return smooth((s - 0.95) / (SCREEN[0] - 0.95))
-
-
-COWL = SCREEN[0] - SWEEP[0]  # the windscreen's foot in the middle
-
-
-def bonnet_up(p):
-    """The bonnet's height along the middle, carried on past the cowl at its slope there:
-    what the bonnet's sides and the windscreen's foot beside the middle go by (the
-    centreline climbs the windscreen from the cowl), so the foot's line across the car is
-    flat, a little higher in the middle."""
-    return UP(p) if p <= COWL else UP(COWL) + 0.1 * (p - COWL)
-
-
-def spread(a_foot, a_edge, fractions):
-    return [lerp(a_foot, a_edge, u) for u in fractions]
-
-
-def hood(s):
-    """The top's points over the nose and the bonnet: (x, a, z). From the fender's rounded
-    top (the side glass's points) to the bonnet's edge (the screens'), and in to the
-    middle; heights from the centreline's where the point is (the lamps' panel and the
-    bumper by station)."""
-    wt = NOSE.top_half(s)
-    k, t = cabin(s), tip(s)
-    edge = min(BONNET_EDGE(s), 0.83 * wt)
-    foot = wt - lerp(0.02, 0.045, k) * tumble(s)
-    drop = lerp(0.05, 0.03, k) * t  # the shoulder's round, down from the bonnet's edge
-    crown = 0.022 * (edge / 0.7) ** 2 * t
-    us = [0.0] + [lerp(u, v, k) for u, v in zip((0.12, 0.27, 0.45, 0.65, 0.83), (0.11, 0.22, 0.33, 0.45, 0.72))] + [1.0]
-    points = []
-    for u in us:
-        a = lerp(foot, edge, u)
-        points.append((a, crown + drop * (1 - u) ** 2.2))
-    points.append(points[-1])
-    points += [(f * edge, 0.022 * (f * edge / 0.7) ** 2 * t) for f in (0.62, 0.38, 0.17, 0.0)]
-    out = []
-    for a, under in points:
-        p = s + sweep(s, a) + t * NOSE.top_shear(s, a)
-        out.append((top_x(s, a), a, bonnet_up(p) - under))
+def over_nose(x_middle, crest, degrees, shape):
+    """A row over the bonnet: `crest`, column 7's place (x, a) on the wing."""
+    out = np.zeros((COLUMNS, 3))
+    xc, ac = crest
+    ridge = float(form.RIDGE(x_middle + 0.05)) / ac
+    for k, share in enumerate((0.0, 0.5 * ridge, ridge - 0.04, *(ridge + (1 - ridge) * t for t in (0.16, 0.38, 0.60, 0.81)), 1.0)):
+        a = ac * share
+        x = x_middle + (xc - x_middle) * share**2.5
+        out[k] = x, a, float(form.top(x, a))
+    x8, high = out[7][0] + 0.02, out[7][2]
+    x1, z1 = spoke(0, degrees)
+    for k in range(8, 19):  # (falling over the lamp and the wing's side)
+        t = (k - 7) / 11
+        out[k] = x8 + (x1 - x8) * t, 0, high + (z1 - high) * t**0.9
+    out[8:, 1] = shape.beside(np.maximum(out[8:, 0], 0.42), out[8:, 2])
     return out
 
 
-def roof(s):
-    """The top's points over the roof, from the side glass's top in."""
-    d = RAIL_DROP(s)
-    rail = 0.488
-    points = [(ROOF_HALF, d)] * 5 + [(ROOF_HALF - 0.014, 0.65 * d), (rail, 0.33 * d), (rail, 0.33 * d)]
-    points += [(0.74 * rail, 0.13 * d), (0.5 * rail, 0.05 * d), (0.25 * rail, 0.012 * d), (0.0, 0.0)]
-    return [(top_x(s, a), a, UP(s + sweep(s, a)) - under) for a, under in points]
-
-
-def tail(s):
-    """The top's points from the rear glass's foot back: the tail panel (the lamps' corners,
-    the hatch between them from the side glass's top point in), the bumper's top and face."""
-    d = LENGTH - s
-    wt = TAIL.top_half(d)
-    z = UP(s)
-    foot = wt - 0.045 * tumble(s)
-    # The hatch's edge: one straight line from the glass's foot down the panel.
-    hatch = min(lerp(0.685, 0.60, min(max((UP(REAR[1]) - z) / (UP(REAR[1]) - UP(PANEL)), 0.0), 1.0)), 0.97 * foot)
-    rail = hatch - 0.02
-    across = spread(foot, hatch, (0.0, 0.25, 0.5, 0.75, 1.0)) + [hatch - 0.015, rail, rail, 0.62 * rail, 0.38 * rail, 0.17 * rail, 0.0]
-    return [(top_x(s, a), a, z) for a in across]
-
-
-def between(s, s0, s1, a, b, centre):
-    """The top's points between two layouts (a at station s0, b at s1): straight from each
-    point to its like, the heights as their drops under the middle, which follows the
-    centreline (`centre`: the middle's x at s)."""
-    t = (s - s0) / (s1 - s0)
-    up = UP(centre)
-    out = []
-    for p, q in zip(a, b):
-        under = lerp(a[-1][2] - p[2], b[-1][2] - q[2], t)
-        out.append((s + lerp(p[0] - s0, q[0] - s1, t), lerp(p[1], q[1], t), up - under))
+def over_cabin(x_middle, xc, degrees, axle, sill, shape):
+    """A row over the cabin: from the middle to where roof and side meet at `xc`, down the side."""
+    out = np.zeros((COLUMNS, 3))
+    lo, hi = 0.80, 1.40
+    for _ in range(40):  # (where roof and side meet)
+        z = (lo + hi) / 2
+        lo, hi = (z, hi) if form.roof(xc, form.glass(xc, z)) > z else (lo, z)
+    ze = max(lo, float(HEIGHTS[7](xc)) + 0.012)
+    ae = float(form.glass(xc, ze))
+    for k, share in enumerate((0.0, 0.30, 0.58, 0.82)):
+        a = (ae - 0.02) * share
+        x = x_middle + (xc - x_middle) * share**2
+        out[k] = x, a, max(float(form.roof(x, a)), float(form.top(x, a)))
+    a = ae - 0.022
+    out[4] = xc, a, max(float(form.roof(xc, a)), float(form.top(xc, a)))
+    foot = float(HEIGHTS[7](xc))
+    for k, t in ((5, 0.12), (6, 0.50), (7, 1.0)):
+        z = ze + (min(foot, ze - 0.012) - ze) * t
+        out[k] = xc, float(form.glass(xc, z)), z
+    down(out, xc, degrees, axle, sill, shape)
+    out[8:, 2] = np.minimum(out[8:, 2], out[7, 2] - 0.012 * np.arange(1, 12))
     return out
 
 
-BELT = car.Curve([
-    (SCREEN[0], hood(SCREEN[0])[0][2]), (1.38, 0.828), (1.5, 0.832), (2.0, 0.845), (2.4, 0.86),
-    (2.6, 0.868), (3.0, 0.903), (3.3, 0.935), (3.45, 0.95), (REAR[0], 0.942), (3.86, 0.915),
-    (REAR[1], UP(REAR[1]) - 0.035),
-])
-_LAYOUTS = {}
+def over_gate(high, corner, xc, degrees, shape):
+    """A row across the hatch's glass at the height `high`, round its pillar at the height `corner`,
+    then down the haunch at `xc`."""
+    out = np.zeros((COLUMNS, 3))
+    a = 0.6
+    for _ in range(40):  # (where the glass and the side meet)
+        a = float(form.glass(float(form.back(a, corner)), corner))
+    for k, share in enumerate((0.0, 0.30, 0.58, 0.82)):
+        z = high + (corner - high) * share**2
+        out[k] = float(form.back((a - 0.02) * share, z)), (a - 0.02) * share, z
+    out[4] = float(form.back(a - 0.02, corner)), a - 0.02, corner
+    x4, foot = out[4][0], min(float(HEIGHTS[7](xc)), corner - 0.02)
+    for k, t in ((5, 0.12), (6, 0.50), (7, 1.0)):
+        x, z = x4 + (xc - x4) * t, corner + (foot - corner) * t
+        out[k] = x, float(form.glass(x, z)), z
+    down(out, xc, degrees, 1, None, shape)
+    out[8:, 2] = np.minimum(out[8:, 2], out[7, 2] - 0.012 * np.arange(1, 12))
+    return out
 
 
-def layout(name):
-    if name not in _LAYOUTS:
-        _LAYOUTS[name] = {"foot": lambda: hood(SCREEN[0]), "head": lambda: roof(SCREEN[1]), "rear": lambda: roof(REAR[0]), "tail": lambda: tail(REAR[1])}[name]()
-    return _LAYOUTS[name]
+def rows(shape):
+    """The net: the nose, the bonnet, the cabin, the hatch, the tail."""
+    out, parts = [], {}
+    low = [0.203, 0.212, 0.223, 0.238, 0.256, 0.280, 0.310, 0.345, 0.382, 0.420, 0.456, 0.486, 0.508, 0.522, 0.532, 0.542, 0.554, 0.570, 0.590]
+    for i, z in enumerate(low):
+        out.append(round_end(shape, z, z, 203 - 69 * (i / (len(low) - 1))))
+    parts["bonnet"] = len(out)
+    nose = [(0.122, 0.470, 0.700, 128), (0.150, 0.505, 0.708, 122), (0.190, 0.550, 0.715, 116), (0.245, 0.600, 0.722, 109), (0.315, 0.655, 0.728, 102), (0.400, 0.715, 0.733, 95), (0.495, 0.775, 0.737, 87), (0.595, 0.840, 0.740, 78), (0.695, 0.905, 0.742, 69), (0.790, 0.970, 0.742, 59), (0.880, 1.035, 0.742, 47), (0.960, 1.095, 0.741, 34)]
+    for x, xc, ac, deg in nose:
+        out.append(over_nose(x, (xc, ac), deg, shape))
+    parts["cabin"] = len(out)
+    front = [(1.030, 1.160, 20), (1.090, 1.225, 4), (1.160, 1.290, -20)]
+    for x, xc, deg in front:
+        out.append(over_cabin(x, xc, deg, 0, None, shape))
+    sides = [(1.250, 1.370, 1.215), (1.360, 1.460, 1.320), (1.480, 1.560, 1.450), (1.610, 1.670, 1.590), (1.740, 1.785, 1.735), (1.850, 1.890, 1.870), (1.950, 1.985, 1.985), (2.060, 2.080, 2.090), (2.200, 2.200, 2.210), (2.370, 2.350, 2.360), (2.550, 2.510, 2.520), (2.730, 2.670, 2.680), (2.890, 2.810, 2.820), (3.020, 2.925, 2.935)]
+    for x, xc, x18 in sides:
+        out.append(over_cabin(x, xc, None, 0, (x18, 0.200), shape))
+    for x, xc, deg in [(3.140, 3.030, 200), (3.250, 3.130, 178), (3.355, 3.225, 156), (3.450, 3.310, 135), (3.530, 3.380, 118)]:
+        out.append(over_cabin(x, xc, deg, 1, None, shape))
+    parts["gate"] = len(out)
+    gate = [(1.236, 1.222, 3.440, 106), (1.200, 1.185, 3.490, 95), (1.150, 1.135, 3.535, 85), (1.095, 1.080, 3.575, 76), (1.040, 1.028, 3.612, 68), (0.990, 0.982, 3.645, 61)]
+    for z, zc, xc, deg in gate:
+        out.append(over_gate(z, zc, xc, deg, shape))
+    parts["tail"] = len(out)
+    tail = [(0.950, 0.945, 56), (0.920, 0.912, 53), (0.892, 0.882, 51), (0.862, 0.850, 48), (0.825, 0.812, 45), (0.780, 0.770, 42), (0.732, 0.726, 40), (0.688, 0.684, 37), (0.650, 0.650, 34), (0.624, 0.624, 31), (0.608, 0.608, 29), (0.597, 0.597, 26), (0.586, 0.586, 23), (0.574, 0.574, 20), (0.559, 0.559, 18), (0.538, 0.538, 15), (0.505, 0.505, 12), (0.462, 0.462, 9), (0.418, 0.418, 7), (0.380, 0.380, 4), (0.350, 0.350, 1), (0.325, 0.325, -2), (0.302, 0.302, -4), (0.282, 0.282, -7)]
+    for z, zc, deg in tail:
+        out.append(round_end(shape, z, zc, deg, True, float(form.smooth((z - 0.62) / 0.33))))
+    net = np.array(out)
+    net[:, 0, 1] = 0.0
+    net[:, 1:, 1] = np.maximum(net[:, 1:, 1], 0.0)
+    return net, parts
 
 
-def top_points(s):
-    """The top's points at station s: (x, a, z), `FOOT` to `MID`."""
-    if s <= SCREEN[0]:
-        return hood(s)
-    if s >= REAR[1]:
-        return tail(s)
-    if s < SCREEN[1]:
-        t = (s - SCREEN[0]) / (SCREEN[1] - SCREEN[0])
-        points = between(s, *SCREEN, layout("foot"), layout("head"), s - lerp(*SWEEP, t))
-    elif s <= REAR[0]:
-        points = roof(s)
-    else:
-        points = between(s, *REAR, layout("rear"), layout("tail"), s)
-    # The glass's foot stands on the belt, a little inside the side.
-    wu = min(NOSE.half(1, s), TAIL.half(1, LENGTH - s))
-    a = wu - 0.045 * tumble(s)
-    points[0] = (top_x(s, a), a, BELT(s))
-    return points
-
-
-def arch_at(s):
+def swell(points, normals):
+    """The arches' lips stand out of the sides."""
+    out = points.copy()
     for axle in (0, 1):
-        if abs(s - AXLES[axle]) < ARCH_R[axle]:
-            return axle, s - AXLES[axle], ARCH_R[axle]
-    return None
-
-
-def frames(s, points):
-    """The frames' inner edges at station s, on the straight between the glass's edges: a
-    frame's width in from each edge, or on the edge itself where the glass has no frame
-    (the band left out); the side glass's middle between its two."""
-
-    def inset(p, q, width, most):
-        """The point `width` from p towards q (at most `most` of the way)."""
-        t = min(width / max(math.dist(p, q), 1e-9), most)
-        return tuple(lerp(u, v, t) for u, v in zip(p, q))
-
-    out = list(points)
-    if SCREEN[0] - 1e-9 <= s <= REAR[1] + 1e-9:
-        foot, top = points[FOOT], points[GTOP]
-        if SAIL - 1e-9 <= s <= QUARTER + 1e-9:
-            out[FOOT_RIM], out[TOP_RIM] = inset(foot, top, RIM, 0.45), inset(top, foot, RIM, 0.45)
-        else:
-            out[FOOT_RIM], out[TOP_RIM] = foot, top
-        out[GMID] = tuple(lerp(u, v, 0.5) for u, v in zip(out[FOOT_RIM], out[TOP_RIM]))
-        if s > QUARTER - 0.1:
-            # The C pillar: round across, standing out of the straight between the belt
-            # and the hatch's edge (a ruled strip from the leaning glass to the tail
-            # panel's shoulder is a saddle, and reads as a dent). The round starts under
-            # the quarter window's rear end, so no fold shows behind it.
-            da, dz = foot[1] - top[1], top[2] - foot[2]
-            n = math.hypot(da, dz) or 1.0
-            bulge = min(0.03 * smooth((s - QUARTER + 0.1) / 0.2), 0.15 * n)
-            places = {FOOT_RIM: 0.25, GMID: 0.5, TOP_RIM: 0.75}
-            if s <= QUARTER + 1e-9:
-                places = {k: math.dist(foot, out[k]) / max(math.dist(foot, top), 1e-9) for k in places}
-            for k, f in places.items():
-                x, a, z = (lerp(u, v, f) for u, v in zip(foot, top))
-                b = bulge * math.sin(math.pi * f)
-                out[k] = (x, a + b * dz / n, z + b * da / n)
-            # The rail over the side glass is a step up to the roof: on the pillar it
-            # would run on down beside the hatch's edge as a hollow line, so the edge
-            # comes up onto the straight between its neighbours there.
-            w = smooth((s - QUARTER + 0.1) / 0.2)
-            flat = tuple(lerp(u, v, 0.5) for u, v in zip(out[TOP_RIM], points[PM]))
-            out[GTOP] = tuple(lerp(u, v, w) for u, v in zip(points[GTOP], flat))
-    glass = SCREEN[0] - 1e-9 <= s <= SCREEN[1] + 1e-9 or REAR[0] - 1e-9 <= s <= REAR[1] + 1e-9
-    out[SCREEN_RIM] = inset(points[RAIL], points[T1], FRAME, 0.8) if glass else points[RAIL]
+        r = np.hypot(points[:, 0] - AXLES[axle], points[:, 2] - HUB)
+        whole, end, gone = SWELL
+        inwards = (points[:, 0] - AXLES[axle]) * (1 - 2 * axle)
+        gone = end + (gone - end) * form.smooth(0.5 + inwards / 0.7)
+        t = np.clip((gone - r) / (gone - whole), 0, 1)
+        high = form.smooth((points[:, 2] - 0.25) / 0.20) * form.smooth((points[:, 1] - 0.66) / 0.08)
+        out[:, 1] += LIP * form.smooth(t) * high
     return out
 
 
-def ring(s):
-    """The right half's section at station s: (x, a, z) from the floor's middle round the
-    side to the top's middle."""
-    d = LENGTH - s
-    lo = LOW(s)
-    wb = min(NOSE.half(0, s), TAIL.half(0, d))
-    wu = min(NOSE.top_half(s), TAIL.top_half(d))
-    top = [(x, a, max(z, lo)) for x, a, z in top_points(s)]
-    z_top = top[0][2]
-    arch = arch_at(s)
-    floor_edge = wb - 0.05
-    if arch:
-        axle, dx, r = arch
-        over = RADIUS[axle] + math.sqrt(max(r * r - dx * dx, 0.0))
-        wall = TRACK[axle] / 2 - TIRE_WIDTH[axle] / 2 - WELL_CLEARANCE[axle]
-        low = [(min(0.45, wall), lo), (wall, lo), (wall, over), (wb - 0.02, over), (wb, over + 0.008), (wb, 0.30)]
-    else:
-        low = [(min(0.45, 0.6 * floor_edge), lo)] + [(floor_edge, lo)] * 3 + [(wb - 0.03, lo + 0.035), (wb - 0.008, 0.30)]
-    bz = BZ(s)
-    side = low[3:] + [(wb, 0.40), (wb, bz)]
-    fixed, prev = [], lo
-    for a, z in side:
-        prev = min(max(z, prev), z_top)
-        fixed.append((a, prev))
-    z_in = min(max(bz + 0.3 * (wb - wu), prev), z_top)
-    k, lean = cabin(s), tumble(s)
-    upper = [(wu, z_in)]
-    for t, hood_in, cabin_in in ((0.35, 0.0, 0.002), (0.68, 0.0, 0.013), (0.88, 0.005, 0.03)):
-        upper.append((wu - lerp(hood_in, cabin_in, k) * lean, lerp(z_in, z_top, t)))
-    out = [(s, 0.0, lo)]
-    for a, z in low[:3] + fixed:
-        out.append((s + NOSE.shear(0, s, a) - TAIL.shear(0, d, a), a, z))
-    for a, z in upper:
-        out.append((s + NOSE.top_shear(s, a) - TAIL.top_shear(d, a), a, z))
-    if UP(s) - lo < 1e-9:
-        # A tip: the ring is a line (bowed), the lower points on it where the top's are, so
-        # the two sides of the line share its corners.
-        out = [top[max(TOP - 1 - j, 0)] for j in range(FOOT)]
-    return frames(s, out + top)
+def ease(net, shape, parts, turns=8):
+    """Evens the net out: every point towards the middle of its neighbours, on the shape, but where
+    rows lie along an edge (the bumpers' shelves, the windscreen's foot, the hatch's edge): the
+    evened net would fold over itself there."""
+    net, some = net.copy(), np.zeros((*net.shape[:2], 1))
+    b, c, g, t = (parts[k] for k in ("bonnet", "cabin", "gate", "tail"))
+    for (r0, r1), (c0, c1) in (((b - 4, c + 5), (5, 17)), ((b, b + 5), (1, 4)), ((c + 15, g - 1), (9, 17)), ((g - 3, t + 8), (5, 17)), ((t - 2, t + 6), (1, 5))):
+        some[r0 : r1 + 1, c0 : c1 + 1] = 1
+    for _ in range(turns):
+        middle = (net[:-2, 1:-1] + net[2:, 1:-1] + net[1:-1, :-2] + net[1:-1, 2:]) / 4
+        net[1:-1, 1:-1] += 0.6 * some[1:-1, 1:-1] * (middle - net[1:-1, 1:-1])
+        net = np.where(some > 0, shape.onto(net.reshape(-1, 3)).reshape(net.shape), net)
+    return net
 
 
-def stations():
-    xs = [0.0, 0.001, 0.004, 0.008, NOSE.ledge, 0.075, BONNET[0], 0.16, 0.22, 0.30, 0.38]
-    xs += [BONNET[1], SCREEN[0], DOOR[0], 1.38, SAIL, 1.70, SCREEN[1] - 0.07, SCREEN[1]]
-    xs += [2.03, 2.15, 2.32, 2.54, DOOR[1], 2.68, 2.85]
-    xs += [REAR[0], 3.78, 3.86, 3.93, 3.965, REAR[1], LENGTH - 0.075, LENGTH - 0.072, PANEL]
-    xs += [LENGTH - 0.05, LENGTH - 0.03, LENGTH - 0.008, LENGTH - 0.004, LENGTH - 0.001, LENGTH]
-    # Round the arches (the quarter window's and the hatch's stations stay among the rear
-    # one's).
-    for axle in (0, 1):
-        xs = [x for x in xs if not ARCH_STARTS[axle] - 0.03 < x < ARCH_ENDS[axle] + 1e-4]
-        xs += [arch_station(axle, i) for i in range(ARCH_N + 1)]
-        xs += [AXLES[axle] - ARCH_R[axle] - 1e-3, AXLES[axle] + ARCH_R[axle] + 1e-3]
-    xs += [QUARTER, HATCH_TOP, REAR[0]]
-    return sorted(set(round(x, 5) for x in xs))
+def laid(shape):
+    net, parts = rows(shape)
+    net = shape.onto(net.reshape(-1, 3)).reshape(net.shape)
+    net = ease(net, shape, parts)
+    sheet = surface.Sheet(net, mods=[shape.folded, swell], fit=3, form=lambda points, places: shape.onto(points))
+    sheet.parts = parts
+    return sheet
 
 
-def classify(k, xm):
-    """(piece, outside tone, inside tone) of band k between stations around xm."""
-    if xm < NOSE.ledge:
-        return "FrontBumper", "Paint", "Inside"
-    if xm > PANEL:
-        return "RearBumper", "Paint", "Inside"
-    front, rear = xm < ARCH_STARTS[0], xm > ARCH_ENDS[1]
-    if k < EDGE:
-        if xm < CHIN:
-            return "FrontBumper", "Paint", "Inside"  # the air dam's underside
-        if xm > 3.86:
-            return "RearBumper", "Paint", "Inside"
-        return "Shell", "Dark", "Carpet"
-    if k < SILL:
-        return "Shell", "Dark", None  # the wells
-    if k < LEDGE and (front or rear):
-        return ("FrontBumper" if front else "RearBumper"), "Paint", "Inside"
-    cabin_ = SCREEN[0] - 0.04 < xm
-    inside = "Trim" if cabin_ else "Inside"
-    door = DOOR[0] <= xm < DOOR[1]
-    if k < FOOT:
-        if xm < FENDER:
-            return "Shell", "Paint", "Inside"  # the nose's corners, where the lamps are
-        if xm < DOOR[0]:
-            return "Fender.R", "Paint", inside
-        if door and k >= L2:
-            return "Door.R", "Paint", "Trim"
-        return "Shell", "Paint", inside
-    if k < GTOP:
-        if xm < BONNET[0]:
-            return "Shell", "Paint", "Inside"
-        if xm < SCREEN[0]:
-            return ("Fender.R" if xm >= FENDER else "Shell"), "Paint", "Inside"
-        if xm < DOOR[0]:
-            return "Shell", "Paint", "Trim"  # the A pillar's foot
-        if xm < SAIL:
-            return "Door.R", "Dark", "Trim"  # the sail
-        if xm < QUARTER:
-            piece = "Door.R" if door else "Shell"
-            return (piece, "Glass", None) if k in (FOOT_RIM, GMID) else (piece, "Dark", "Trim")
-        return "Shell", "Paint", "Trim"  # the C pillar
-    # The top.
-    if xm < BONNET[0]:
-        return "Shell", "Paint", "Inside"  # the lamps' panel
-    if xm < BONNET[1]:
-        if k >= RAIL:
-            return "Bonnet", "Paint", "Inside"
-        return ("Fender.R" if xm >= FENDER else "Shell"), "Paint", "Inside"
-    if xm < SCREEN[0]:
-        return ("Shell", "Dark", "Inside") if k >= RAIL else ("Fender.R", "Paint", "Inside")  # the cowl
-    if xm < SCREEN[1]:
-        if k < RAIL:
-            return "Shell", "Paint", "Trim"  # the A pillar
-        # (Its frame across the foot is the band up to the door's station.)
-        return ("Shell", "Dark", "Trim") if k == RAIL or xm < DOOR[0] else ("Shell", "Glass", None)
-    if xm < HATCH_TOP:
-        return "Shell", "Paint", "Headliner"
-    # The hatch: from the roof's rail in (its edge along a line the eye takes for one).
-    if xm < REAR[0]:
-        return "Hatch", "Paint", "Trim"
-    if xm < REAR[1]:
-        if k < RAIL:
+# --- The lines cut into it ---------------------------------------------------------------
+
+STEP = 0.08
+GRID = (0.200, 14.2)  # how fine the mesh is: metres and degrees from corner to corner
+NOSE, TAIL = (-0.2, 0.85), (3.2, 4.2)
+AHEAD, BEHIND = (-1, 0, 0), (1, 0, 0)
+# From the side: the side glass with its black frame, the post behind the door, the front edge of its
+# glass behind the mirror's foot.
+DAYLIGHT = [(1.362, 0.838, 0), (1.400, 0.878), (1.500, 0.948), (1.600, 1.008), (1.700, 1.065), (1.800, 1.120), (1.900, 1.174), (2.000, 1.215), (2.120, 1.244), (2.260, 1.261), (2.420, 1.270), (2.600, 1.273), (2.800, 1.270), (3.000, 1.261), (3.200, 1.246), (3.340, 1.232), (3.420, 1.218), (3.462, 1.190), (3.477, 1.140), (3.479, 1.060), (3.470, 0.995), (3.448, 0.958), (3.395, 0.938), (3.200, 0.923), (3.000, 0.908), (2.800, 0.895), (2.600, 0.878), (2.400, 0.867), (2.100, 0.858), (1.800, 0.849), (1.550, 0.842)]
+POST = ((2.565, 0.878), (2.635, 1.273))
+POST_HALF = 0.030
+SAIL = ((1.497, 0.835), (1.560, 1.005))
+# From above: the windscreen, the bonnet's rear edge, the gutters along the roof.
+SCREEN = [(1.120, 0, 0), (1.130, 0.20), (1.150, 0.35), (1.187, 0.50), (1.232, 0.605), (1.290, 0.690), (1.340, 0.692), (1.420, 0.676), (1.520, 0.650), (1.620, 0.623), (1.720, 0.594), (1.820, 0.558), (1.900, 0.525), (1.942, 0.492), (1.943, 0.440), (1.930, 0.36), (1.908, 0.18), (1.904, 0, 0)]
+COWL = [(1.066, 0, 0), (1.072, 0.15), (1.089, 0.28), (1.111, 0.40), (1.143, 0.52), (1.175, 0.605), (1.207, 0.658), (1.245, 0.690)]
+GUTTER = [(1.955, 0.480), (2.02, 0.474), (2.08, 0.469), (2.15, 0.466), (2.25, 0.464), (2.40, 0.462), (2.80, 0.458), (3.20, 0.448), (3.59, 0.432)]
+# The hatch's glass: from above its front edge, from behind its side and its foot;
+# the gate under it.
+HATCH_TOP = [(3.614, 0.0), (3.612, 0.20), (3.604, 0.36), (3.598, 0.44)]
+HATCH_SIDE = [(0.490, 1.232), (0.518, 1.207), (0.546, 1.162), (0.580, 1.105), (0.615, 1.043), (0.644, 0.985), (0.656, 0.952), (0.658, 0.934), (0.648, 0.917), (0.622, 0.909)]
+HATCH_LOW = [(0.588, 0.907), (0.45, 0.906), (0.30, 0.906), (0.15, 0.905), (0.0, 0.905)]
+GATE = [(0.588, 0.907), (0.587, 0.850), (0.583, 0.790), (0.567, 0.700), (0.553, 0.655), (0.525, 0.629), (0.450, 0.625), (0.200, 0.625), (0.0, 0.625)]
+# The lamps seen from the corner (along the right, height), closed.
+CORNER = ((0.7071, 0.7071, 0), (0, 0, 1), (-0.7071, 0.7071, 0))
+INWARDS = (0.7071, -0.7071, 0)
+LAMP = [(0.318, 0.560), (0.328, 0.592), (0.358, 0.619), (0.430, 0.641), (0.530, 0.654), (0.620, 0.659), (0.700, 0.659), (0.770, 0.652), (0.825, 0.636), (0.850, 0.612), (0.862, 0.575), (0.861, 0.556), (0.846, 0.546), (0.760, 0.543), (0.665, 0.541), (0.530, 0.537), (0.410, 0.533), (0.345, 0.533), (0.323, 0.542)]
+LAMP_SPLIT = ((0.627, 0.545), (0.657, 0.656))
+# (From behind, or with an "x" from the side.)
+TAIL_LAMP = [(0.369, 0.740), (0.371, 0.785), (0.381, 0.812), (0.403, 0.829), (0.440, 0.833), (0.530, 0.834), (0.620, 0.833), ("x", 3.860, 0.833), ("x", 3.800, 0.818), ("x", 3.762, 0.788), ("x", 3.740, 0.748), ("x", 3.738, 0.712), ("x", 3.757, 0.692), ("x", 3.810, 0.687), ("x", 3.870, 0.686), (0.640, 0.686), (0.530, 0.686), (0.420, 0.686), (0.388, 0.690), (0.373, 0.706)]
+# From ahead: the bonnet's front edge from the lamp's inner end, the intakes; from above the bonnet's
+# side, from the lamp's top.
+LID_FRONT = [(0.340, 0.592), (0.270, 0.587), (0.180, 0.586), (0.090, 0.585), (0.0, 0.585)]
+LID_SIDE = [(0.312, 0.605), (0.380, 0.634), (0.470, 0.657), (0.600, 0.677), (0.780, 0.690), (0.960, 0.696), (1.050, 0.698), (1.100, 0.698), (1.135, 0.698), (1.170, 0.697), (1.205, 0.695)]
+INTAKE = [(0.0, 0.420, 0), (0.402, 0.418, 0.022), (0.352, 0.297, 0.030), (0.0, 0.292, 0)]
+POCKET = [(0.440, 0.414, 0.018), (0.665, 0.411, 0.036), (0.640, 0.328, 0.030), (0.452, 0.322, 0.022)]
+CHIN, FOOT, SILL = 0.236, 0.314, 0.262  # under these the nose, the tail and the sides are black
+# From the side: the bumpers' seams, the door.
+FRONT_SEAM = [(0.460, 0.569), (0.530, 0.569), (0.600, 0.569)]
+BACK_SEAM = 0.611
+DOOR = [(1.362, 0.838, 0), (1.325, 0.812), (1.299, 0.768), (1.285, 0.700), (1.278, 0.610), (1.277, 0.500), (1.285, 0.415), (1.297, 0.345), (1.316, SILL + 0.018)]
+DOOR_LOW = [(1.316, SILL + 0.018), (1.60, SILL + 0.018), (1.90, SILL + 0.018), (2.20, SILL + 0.018), (2.543, SILL + 0.018)]
+DOOR_REAR = [(2.543, SILL + 0.018), (2.568, 0.330), (2.588, 0.410), (2.601, 0.520), (2.608, 0.640), (2.608, 0.750), (2.602, 0.840), (2.597, 0.878, 0)]
+# From behind: the hollow round the number plate.
+RECESS = [(0.0, 0.852, 0), (0.278, 0.850, 0.045), (0.272, 0.665, 0.045), (0.0, 0.662, 0)]
+# The floor between the wheels: the chassis' `floor`, and how far out it's flat (x, a).
+PAN = (0.140, [(0.52, 0.44), (1.17, 0.44), (1.22, 0.70), (2.97, 0.70), (3.02, 0.57), (3.135, 0.57)])
+INTAKE_DEEP, POCKET_DEEP, LAMP_DEEP, TAIL_DEEP, RECESS_DEEP = 0.070, 0.040, 0.028, 0.022, 0.020
+
+ARCHES = ("arch0", "arch1")
+
+
+def around(sheet, points):
+    """The sheet's places of points said by how far along the body's outline in plan they are and
+    how high: each seen straight from outside."""
+    out = []
+    for t, z in points:
+        (q,), (n,) = form.on_plan(np.array([t]))
+        view = ((n[1], -n[0], 0), (0, 0, 1), (n[0], n[1], 0))
+        out += sheet.trace(view, [(float(q[0] * n[1] - q[1] * n[0]), z)], (q[0] - 0.30, q[0] + 0.30))
+    return out
+
+
+at = lambda x: float(form.at(x))  # noqa: E731
+FRONT_WAY = [0.0, 0.12, 0.24, 0.35, 0.45, 0.54, 0.62, 0.70, 0.79, 0.88, 0.98, at(0.50), at(0.57)]  # places round the front bumper, along the plan
+BACK_WAY = [at(3.62), at(3.69), at(3.75), at(3.805), at(3.855), *(form.END - d for d in (0.74, 0.66, 0.58, 0.48, 0.37, 0.25, 0.12, 0.0))]
+
+
+FLANK = (0.0, 0.12, 0.26, 0.43, 0.62, 0.81)  # rows of corners along the sides, from belt to crease
+FLANK_AT = (1.20, 1.38, 1.56, 1.74, 1.92, 2.10, 2.28, 2.46, 2.64, 2.82, 3.00, 3.16, 3.32, 3.48, 3.62)
+
+
+def lens_line():
+    """The head lamp's outline, smooth."""
+    return curve(LAMP, 0.055, True, 20)
+
+
+class Body(carving.Body):
+    """The skin with every line cut into it, and what each of its regions is."""
+
+    def __init__(self, sheet, grid=1.0):
+        self.skin = skin = Skin(sheet, *(grid * g for g in GRID))
+        trace, cut = sheet.trace, skin.cut
+        true = lambda places, off=0.0028: followed(sheet, places, off)  # noqa: E731
+        end = (float(sheet.shape[0] - 1), float(sheet.shape[1] - 1))
+        nearest = lambda line, q: min(line, key=lambda p: math.dist(skin.flat(p), skin.flat(q)))  # noqa: E731
+
+        def off_arches(line):
+            for name in ARCHES:
+                line = skin.trim(line, name, False, 0.014)
+            return line
+
+        def open_(places):
+            cut("", places, closed=False)
+            return places
+
+        rings = []
+        for axle in (0, 1):
+            x, z = AXLES[axle], HUB
+            places = surface.arch(sheet, (x, z), ARCH_R[axle], off_by=0.0030)
+            open_(places)
+            skin.region(f"arch{axle}", [*places, (axle * end[0], end[1])])
+            ways = [((p[0] - x) / ARCH_R[axle], (p[2] - z) / ARCH_R[axle]) for p in sheet(places)]
+            for out, every in ((0.016, 1), (0.056, 1)):
+                ring = [(x + (ARCH_R[axle] + out) * c, z + (ARCH_R[axle] + out) * s) for c, s in ways[1:-1:every] if z + ARCH_R[axle] * s > 0.36]
+                rings.append(trace(SIDE, ring, (x - 0.7, x + 0.7)))
+
+        # Windows, each with a black edge; the scuttle between bonnet and windscreen.
+        side = (0.9, 3.75)
+        day = curve(DAYLIGHT, STEP * 2, True, 24)
+        self.daylight = cut("daylight", trace(SIDE, day, side))
+        cut("side glass", trace(SIDE, inset(day, 0.016), side))
+        for (low, high), shifts in ((POST, (-POST_HALF, POST_HALF)), (SAIL, (0.0,))):
+            for dx in shifts:
+                line = [(car.lerp(low[0], high[0], t) + dx, car.lerp(low[1], high[1], t)) for t in np.linspace(-0.15, 1.15, 6)]
+                open_(skin.trim(trace(SIDE, line, side), "side glass"))
+        line = curve(SCREEN, STEP * 2, turn=26)
+        screen = open_(trace(TOP, line, (0.9, 2.1)))
+        skin.region("screen", screen)
+        skin.region("screen in", open_(trace(TOP, half_inset(line, 0.024), (0.9, 2.1))))
+        foot = screen[: 1 + max(range(len(screen) // 2), key=lambda i: sheet([screen[i]])[0][1])]
+        self.scuttle = open_([*trace(TOP, curve(COWL, STEP * 2, turn=24), (0.75, 1.30)), foot[-1]])
+        skin.region("cowl", [*self.scuttle, *foot[-2::-1]])
+
+        # The tail: the hatch's glass with its black edge, the gate, the lamps, the plate's hollow.
+        low = trace(REAR, HATCH_LOW, TAIL)
+        self.hatch = [*trace(TOP, HATCH_TOP, (3.3, 3.8)), *trace(REAR, HATCH_SIDE, TAIL), *low]
+        open_(self.hatch)
+        skin.region("hatch", self.hatch)
+        inner = [skin.unflat(q) for q in half_inset([skin.flat(q) for q in self.hatch], 0.026)]
+        self.glass = open_([(u, 0.0 if i in (0, len(inner) - 1) else v) for i, (u, v) in enumerate(inner)])
+        skin.region("rear glass", self.glass)
+        rim = self.mixed(sheet, TAIL_LAMP)
+        self.tail = cut("tail lamp", rim)
+        cut("tail lamp in", [skin.unflat(q) for q in inset([skin.flat(q) for q in rim], 0.004)])
+        skin.press("tail lamp in", lambda points, places, normals: points - normals * TAIL_DEEP)
+        gate = [low[0], *trace(REAR, GATE[1:], TAIL)]
+        self.gate = true(gate, 0.002)
+        skin.region("gate", [*self.gate, *low[:0:-1]])
+        for part in self.off(self.gate, ("tail lamp",)):
+            open_(part)
+        line = filleted(RECESS, STEP * 2, turn=30)
+        for name, by in (("recess", 0.0), ("recess in", 0.017)):
+            skin.region(name, open_(trace(REAR, half_inset(line, by), TAIL)))
+        skin.press("recess in", pressed(-RECESS_DEEP, BEHIND))
+
+        # The nose's lamps, open housings, and intakes.
+        lamp = lens_line()
+        self.lamp = cut("lamp", trace(CORNER, lamp, NOSE))
+        cut("lamp in", trace(CORNER, inset(lamp, 0.004), NOSE))
+        skin.press("lamp in", pressed(LAMP_DEEP, INWARDS))
+        line = filleted(INTAKE, STEP * 1.8, turn=30)
+        for name, by in (("intake", 0.0), ("intake in", 0.009)):
+            skin.region(name, open_(trace(FRONT, half_inset(line, by), NOSE)))
+        skin.press("intake in", pressed(INTAKE_DEEP, (1, 0, 0)))
+        line = filleted(POCKET, STEP * 1.6, True, 30)
+        cut("pocket", trace(FRONT, line, NOSE))
+        cut("pocket in", trace(FRONT, inset(line, 0.010), NOSE))
+        skin.press("pocket in", pressed(POCKET_DEEP, (0.9, -0.4, 0)))
+
+        # The bonnet between the lamps and the scuttle.
+        lamp_at = lambda q: self.lamp.index(nearest(self.lamp, trace(CORNER, [q], NOSE)[0]))  # noqa: E731
+        inner, joint, outer = lamp_at(LAMP[1]), lamp_at((0.665, 0.660)), lamp_at((0.862, 0.570))
+        self.front = open_(true([self.lamp[inner], *trace(FRONT, LID_FRONT[1:], NOSE)]))
+        corner = -2  # (the scuttle's place where the bonnet's side ends)
+        self.flank = open_(true([self.lamp[joint], *trace(TOP, LID_SIDE[1:], (0.2, 1.3)), self.scuttle[corner]]))
+        skin.region("bonnet", [*self.front[::-1], *self.lamp[inner + 1 : joint], *self.flank, *self.scuttle[corner - 1 :: -1]])
+
+        # The door, the wing, the front bumper, the black under them.
+        sill = off_arches(trace(SIDE, [(x, SILL) for x in (1.05, 1.16, 1.24, 1.316, 1.60, 1.90, 2.20, 2.543, 2.68, 2.85, 2.96, 3.10)], side))
+        self.sill = open_(sill)
+        skin.region("sill", [*sill, (sill[-1][0], end[1]), (sill[0][0], end[1])])
+        waist = lambda line: trace(SIDE, crossed(line), side)  # noqa: E731
+        front, low, back = waist(curve(DOOR, STEP * 1.5, turn=26)), trace(SIDE, DOOR_LOW, side), waist(curve(DOOR_REAR, STEP * 1.5, turn=26))
+        front[0] = nearest(self.daylight, front[0])
+        back[-1] = nearest(self.daylight, back[-1])
+        self.door = (open_(true(front)), open_([front[-1], *low[1:-1], back[0]]), open_(true(back)))
+        a, b = self.daylight.index(front[0]), self.daylight.index(back[-1])
+        ring = self.daylight[a:] + self.daylight[:a]
+        k = ring.index(back[-1])
+        under = [ring[0], *ring[:k:-1]] if len(ring) - k < k else ring[:k]
+        skin.region("door", [*self.door[0], *low[1:-1], *self.door[2], *under[:0:-1]])
+        s = self.sill.index(nearest(self.sill, front[-1]))
+        open_([front[-1], self.sill[s]])
+        shoulder = [self.scuttle[corner], *trace(SIDE, [(1.265, 0.855), (1.310, 0.846)], (0.95, 1.45)), front[0]]
+        open_(shoulder)
+        self.front_seam = open_(true(off_arches([self.lamp[outer], *trace(SIDE, FRONT_SEAM, (0.3, 0.8))])))
+        skin.region("fender", [*self.lamp[joint : outer + 1], *self.front_seam[1:], *self.sill[: s + 1], *self.door[0][::-1], *shoulder[-2:0:-1], *self.flank[::-1]])
+        way = self.lamp[outer:] + self.lamp[: inner + 1]
+        skin.region("front bumper", [*self.front_seam[::-1], *way[1:], *self.front[1:], (0.0, 0.0), (0.0, end[1]), (self.front_seam[-1][0], end[1])])
+        self.chin = open_(off_arches(around(sheet, [(t, CHIN) for t in FRONT_WAY])))
+        skin.region("chin", [*self.chin, (self.chin[-1][0], end[1]), (0.0, end[1]), (0.0, 0.0)])
+
+        # The rear bumper and its black foot. (Its seam turns with the corner: twice the places there.)
+        seam_way = [BACK_WAY[0], *(t for p, q in zip(BACK_WAY, BACK_WAY[1:9]) for t in ((p + q) / 2, q)), *BACK_WAY[9:]]
+        self.back_seam = open_(true(off_arches(around(sheet, [(t, BACK_SEAM) for t in seam_way]))))
+        skin.region("rear bumper", [*self.back_seam, (end[0], 0.0), end, (self.back_seam[0][0], end[1])])
+        self.foot = open_(off_arches(around(sheet, [(t, FOOT) for t in BACK_WAY])))
+        skin.region("foot", [*self.foot, (end[0], 0.0), end, (self.foot[0][0], end[1])])
+
+        names = ("lamp", "tail lamp", "hatch", "intake", "pocket", "recess", "daylight", "cowl", "screen", *ARCHES)
+        for line in rings:
+            for part in self.off(line, names[:-2]):
+                open_(part)
+        edges = [around(sheet, [(t, z) for t in FRONT_WAY[:-1]]) for z in (0.496, 0.514)]
+        edges += [around(sheet, [(t, z) for t in FRONT_WAY[:11]]) for z in (0.268, 0.455, 0.528, 0.556)]
+        edges += [around(sheet, [(t, z) for t in BACK_WAY[1:]]) for z in (0.385, 0.440, 0.500, 0.545, 0.565, 0.588)]
+        edges += [around(sheet, [(t, z) for t in (*(at(x) for x in (3.70, 3.75, 3.79, 3.825, 3.86, 3.89)), *BACK_WAY[5:])]) for z in (0.626, 0.652)]
+        # (Along the sides, even rows of corners: the light runs level there.)
+        for share in FLANK:
+            line = [(x, car.lerp(float(HEIGHTS[7](x)) - 0.028, float(form.WAIST(x)) + 0.030, share)) for x in FLANK_AT]
+            edges.append(trace(SIDE, line, (0.9, 3.8)))
+        for line in edges:
+            for part in self.off(line, names):
+                open_(part)
+        for along, between, shares in BENDS:
+            for line in self.bend(sheet, along, between, shares):
+                for part in self.off(line, names):
+                    open_(part)
+        for along, between, far, values in FOLDS:
+            for line in self.level(sheet, along, between, far, values):
+                for part in self.off(line, names):
+                    open_(true(part))
+        for name in ("intake in", "pocket in", "lamp in", "tail lamp in"):
+            skin.plain(name)
+
+    @staticmethod
+    def mixed(sheet, line):
+        """Places of a line round the tail's corner: each point from behind (across, height) or,
+        with an "x" before it, from the side (along, height)."""
+        return [(sheet.trace(SIDE, [q[1:]], (3.5, 4.2)) if q[0] == "x" else sheet.trace(REAR, [q], TAIL))[0] for q in line]
+
+    def kind(self, c, p):
+        """(piece, tone, inside) of the triangle whose middle is `c` (flat), `p`."""
+        within = lambda name: self.skin.within(name, c)  # noqa: E731
+        x, a, z = p
+        cabin = "Trim" if 1.2 < x < 3.7 else "Inside"
+        if within("arch0") or within("arch1"):
+            return None
+        if within("daylight"):
+            off = x - car.lerp(POST[0][0], POST[1][0], (z - POST[0][1]) / (POST[1][1] - POST[0][1]))
+            ahead = x < car.lerp(SAIL[0][0], SAIL[1][0], (z - SAIL[0][1]) / (SAIL[1][1] - SAIL[0][1]))
+            piece = "Door.R" if off < 0 else "Shell"
+            return (piece, "Glass", None) if within("side glass") and abs(off) > POST_HALF and not ahead else (piece, "Dark", "Trim")
+        if within("screen"):
+            return "Shell", "Glass" if within("screen in") else "Dark", None
+        if within("hatch"):
+            return "Hatch", "Glass" if within("rear glass") else "Dark", None
+        # (Nobody sees the inside of the lamps' and openings' floors.)
+        if within("tail lamp"):
+            return "Hatch" if within("gate") else "Shell", "Dark", None
+        if within("lamp"):
+            return "Shell", "Dark", None
+        if within("gate"):
             return "Hatch", "Paint", "Trim"
-        return ("Hatch", "Dark", "Trim") if k == RAIL else ("Hatch", "Glass", None)
-    return "Hatch", "Paint", "Trim"
+        if within("front bumper"):
+            deep = within("intake") or within("pocket")
+            dark = within("intake in") or within("pocket in")
+            # (The chin isn't `Dark`: `space.py` would take it for an opening.)
+            return "FrontBumper", "Dark" if dark else "Trim" if within("chin") else "Paint", None if deep else "Inside"
+        if within("rear bumper"):
+            return "RearBumper", "Dark" if within("foot") else "Paint", "Inside"
+        if within("sill"):
+            return "Shell", "Trim", "Trim"
+        if within("bonnet"):
+            return "Bonnet", "Paint", "Inside"
+        if within("cowl"):
+            return "Shell", "Dark", None  # (over the engine room's wall)
+        if within("door"):
+            return "Door.R", "Paint", "Trim"
+        if within("fender"):
+            return "Fender.R", "Paint", "Inside"
+        if z > 1.2 and a < 0.60:
+            return "Shell", "Paint", "Headliner"
+        return "Shell", "Paint", cabin
 
 
-XS = stations()
-RINGS = [ring(s) for s in XS]
-WRAP = car.Wrap(P, lambda: (XS, RINGS))
+# Tight bends: along which columns or rows; between which rows "u" or columns "v"; at which shares
+# of the turn a line of corners lies.
+ACROSS = (0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0)
+BENDS = (
+    (tuple(range(37, 51)), ("v", (3.0, 5.4)), (0.18, 0.5, 0.82)),
+    (tuple(range(51, 60)), ("v", (4.4, 10.0)), (0.12, 0.31, 0.50, 0.69, 0.88)),  # (the haunch beside the hatch)
+)
+# The folds: along which rows or columns, between which of the others, the distance from the
+# fold's line (x, a, z) and at which of its values lines run.
+FOLDS = (
+    ((20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30), ("v", (0.9, 4.0)), lambda x, a, z: np.abs(a) - form.RIDGE(x), (-0.024, 0.024, 0.085)),
+    (tuple(range(34, 49)), ("v", (12.0, 16.5)), lambda x, a, z: form.WAIST(x) - z, (0.0, 0.026, 0.070)),
+)
 
 
-def before(x):
-    """The last station at or before x."""
-    return max(s for s in XS if s <= x + 1e-9)
-
-
-def after(x):
-    return min(s for s in XS if s >= x - 1e-9)
-
-
-# The B pillar, raked: the door glass's rear edge, the door's (the dark upright between is
-# the door frame's), the quarter glass's front edge; at the belt, and how far back at the top.
-PILLAR = (2.545, DOOR[1], DOOR[1] + 0.012)
-PILLAR_RAKE = 0.055
-
-
-def patches():
-    """What crosses the loft's bands (see "Patches" in `car.py`): the rounded corners of
-    the windscreen's top (with its frame across it), of the rear glass and of the
-    quarter window's rear end; the raked B pillar between the door's glass and the
-    quarter's."""
-    dark, glass, paint = "Dark", "Glass", "Paint"
-    out = []
-
-    def corner(piece, x, u, sx, su, rx, rd, far, u_far, wx, fill, rim=RIM):
-        layers = [((wx, rim), (piece, dark, "Trim")), (None, (piece, glass, None))]
-        out.append(car.rounded_corner(WRAP.surface, x, u, sx, su, rx, rd, far, u_far, layers, (fill, paint, "Trim"), n=6))
-
-    corner("Shell", SCREEN[1], RAIL, -1, 1, 0.035, 0.04, before(SCREEN[1] - 0.035), MID, FRAME, "Shell", FRAME)
-    corner("Hatch", REAR[0], RAIL, 1, 1, 0.0323, 0.05, after(REAR[0] + 0.03), MID, FRAME, "Hatch", FRAME)
-    corner("Hatch", REAR[1], RAIL, -1, 1, 0.018, 0.03, before(REAR[1] - 0.018), MID, 0.008, "Hatch", FRAME)
-    far = before(QUARTER - 0.07)
-    corner("Shell", QUARTER, GTOP, -1, -1, 0.07, 0.07, far, GMID, RIM, "Shell")
-    corner("Shell", QUARTER, FOOT, -1, 1, 0.06, 0.06, far, GMID, RIM, "Shell")
-    # The B pillar: its edges at each ring point of the glass, by how high that is.
-    x0, x1 = before(PILLAR[0]), after(PILLAR[2] + PILLAR_RAKE)
-    mid = (PILLAR[0] + PILLAR[2] + PILLAR_RAKE) / 2
-    levels = [WRAP.surface(mid, u).z for u in range(FOOT, GTOP + 1)]
-    edges = []
-    for z in levels:
-        back = PILLAR_RAKE * (z - levels[0]) / (levels[-1] - levels[0])
-        edges.append([x0] + [x + back for x in PILLAR] + [x1])
-    kinds = [("Door.R", glass, None), ("Door.R", dark, "Trim"), ("Shell", dark, "Trim"), ("Shell", glass, None)]
-    tiles = []
-    for j in range(GTOP - FOOT):
-        u = FOOT + j
-        for i, (piece, tone, inside) in enumerate(kinds):
-            if tone == glass and u in (FOOT, TOP_RIM):
-                tone, inside = dark, "Trim"  # the frame along the belt and the rail
-            a, b = edges[j], edges[j + 1]
-            tiles.append(([(a[i], u), (a[i + 1], u), (b[i + 1], u + 1), (b[i], u + 1)], piece, tone, inside))
-    out.append(car.Patch(x0, x1, FOOT, GTOP, tiles))
+def crossed(line):
+    """A line seen from the side with corners where it crosses the crease low in the side."""
+    out = [line[0]]
+    for p, q in zip(line, line[1:]):
+        f, g = (float(r[1] - form.WAIST(r[0])) for r in (p, q))
+        if f * g < 0 and 0.08 < f / (f - g) < 0.92:
+            out.append(tuple(car.lerp(p[k], q[k], f / (f - g)) for k in (0, 1)))
+        out.append(q)
     return out
 
 
-def body(pieces):
-    car.loft(pieces, [[P(*p) for p in r] for r in RINGS], XS, classify, weld=True, patches=patches())
-    # The firewall, and a dashboard under the windscreen.
-    fw = 1.10
-    wall = [P(fw, 0, FLOOR), P(fw, 0.7, FLOOR), P(fw, 0.7, 0.78), P(fw, 0, 0.8)]
-    pieces.face("Shell", wall, (0, 1, 0), "Inside", "Trim")
-    pieces.mesh("Shell").box(P(1.50, 0.35, 0.76), (0.70, 0.3, 0.14), "Trim")
+def rough(uv):
+    """How far apart the corners lie: wider on roof and glass, closer on the wings' crowns, beside the
+    hatch and on the bumpers' corners."""
+    u, v = uv
+    if v < 3.2 and 34 < u < 58:
+        return 1.6
+    if 4 < v < 6.6 and 37 < u < 52:  # (the side glass)
+        return 1.35
+    if (19 < u < 35 and 5 < v < 13) or (50 < u < 72 and 4 < v < 14) or (3 < u < 12 and 5 < v < 12):
+        return 0.68 if u < 50 else 0.68
+    return 1.0
 
 
-def at(s, k):
-    """Ring point k at station s: (x, a, z)."""
-    return ring(s)[k]
+def body(pieces, sheet, grid):
+    made = Body(sheet, grid)
+    skin = made.skin
+    skin.rough = rough
+    skin.relax()
+    flat, where, tris = skin.triangles()
+    where[np.abs(where[:, 1]) < 1e-6, 1] = 0.0
+    kinds = [made.kind(tuple(sum(flat[i][k] for i in t) / 3 for k in (0, 1)), where[list(t)].mean(axis=0)) for t in tris]
+    # (The openings' and the sheet's edges stay where they are.)
+    hold = [i for i, (x, _, z) in enumerate(where) if min(abs(math.hypot(x - AXLES[k], z - HUB) - ARCH_R[k]) for k in (0, 1)) < 2e-3]
+    hold += [i for i, (u, v) in enumerate(skin.uv) if u < 1e-6 or v > COLUMNS - 1 - 1e-6 or u > sheet.shape[0] - 1 - 1e-6]
+    if grid >= 1:  # (a fine mesh, to judge the sheet by, stays as it is)
+        where, tris, _ = skin.fit(flat, where, tris, [kind and kind[:2] for kind in kinds], SMOOTH, hold)
+    kept = []
+    for t, kind in zip(tris, kinds):
+        if kind and where[list(t), 1].max() > 0:  # (not what lies all on the middle)
+            kept.append(t)
+            # (Three corners in a line: left out, `weld` mends its neighbours.)
+            p, q, r = np.round(where[list(t)], 3)
+            if np.linalg.norm(np.cross(q - p, r - p)) >= 2 * car.GRAIN:
+                pieces.mesh(kind[0]).face([P(*where[i]) for i in t], kind[1], kind[2], skin=True)
+    openings = [((AXLES[k], HUB), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
+    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [pieces.mesh("Fender.R"), None])
+    # The engine room's rear wall.
+    pieces.face("Shell", [P(1.20, 0, 0.25), P(1.20, 0.75, 0.25), P(1.20, 0.75, 0.80), P(1.20, 0, 0.865)], (0, 1, 0), "Inside", "Trim")
+    return made
 
 
-def u_at(s, z, k0=LEDGE, k1=FOOT):
-    """The place along the ring of the side's point at height z, station s."""
-    points = ring(s)
-    for k in range(k0, k1):
-        z0, z1 = points[k][2], points[k + 1][2]
-        if z0 <= z <= z1 and z1 > z0:
-            return k + (z - z0) / (z1 - z0)
-    return float(k0 if z < points[k0][2] else k1)
+# --- Details -----------------------------------------------------------------------------------
 
 
-def u_across(s, a):
-    """The place along the ring of the top's point `a` across, station s."""
-    points = ring(s)
-    for k in range(FOOT, MID):
-        a0, a1 = points[k][1], points[k + 1][1]
-        if a1 <= a <= a0 and a0 > a1:
-            return k + (a0 - a) / (a0 - a1)
-    return float(FOOT if a > points[FOOT][1] else MID)
+def seams(w):
+    b, trace = w.made, w.sheet.trace
+    w.seam("Bonnet", b.front, 0.009)
+    w.seam("Bonnet", b.flank)
+    for line in b.door:
+        w.seam("Door.R", line)
+    w.seam("Fender.R", b.front_seam, 0.005)
+    w.seam("Hatch", b.off(b.gate, ("tail lamp",))[0], 0.006)
+    w.seam("Hatch", b.off(b.gate, ("tail lamp",))[-1], 0.006)
+    w.seam("RearBumper", b.back_seam, 0.006, 0.0024)
+    w.seam("Shell", trace(SIDE, [(3.792, 0.688), (3.792, 0.662), (3.794, 0.636), (3.797, 0.613)], (3.5, 4.1)), 0.005)
+    # The black strips over the roof's gutters, from the windscreen to the hatch.
+    w.seam("Shell", trace(TOP, GUTTER, (1.9, 3.7)), 0.013, 0.0030)
+    # The fuel flap on the left, the towing eye's cap on the right of the rear bumper. (Few corners:
+    # the model's middle has to stay the car's.)
+    cap(w, "Shell", SIDE, car.rounded(3.482, 3.648, 0.742, 0.868, (0.040,) * 4, 2), 0.0050, (3.2, 3.9), -1)
+    cap(w, "RearBumper", REAR, car.rounded(0.480, 0.545, 0.405, 0.470, (0.012,) * 4, 2), 0.0040, TAIL, 1)
 
 
-FRONT, REAR_VIEW, SIDE = car.FRONT, car.REAR, car.SIDE
-
-
-def decals(pieces):
-    bvh = pieces.bvh()
-    on = WRAP.paint
-
-    def paint(name, polygon, view, tone, lift=0.004, cell=0.04):
-        car.decal(pieces.mesh(name), bvh, polygon, *view, tone, cell=cell, lift=lift)
-
-    shell, hatch = pieces.mesh("Shell"), pieces.mesh("Hatch")
-
-    # The lamps, each lens in the tone of its job (see "Lamps" in CLAUDE.md), on a dark
-    # housing lifted less.
-    # The head lamps: slim, on the panel under the bonnet's lip, and on round the corners
-    # as the amber indicators.
-    s0, s1 = NOSE.ledge + 0.006, BONNET[0] - 0.006
-    for tone, grow, lift in (("Dark", 0.0, 0.003), ("HeadLamp", -0.008, 0.006)):
-        t0, t1 = s0 - grow * 0.6, s1 + grow * 0.6
-        inner = 0.31 - grow
-        outer = FOOT if tone == "Dark" else FOOT + 0.12
-        on(shell, [(t0, u_across(t0, inner)), (t0, outer), (t1, outer), (t1, u_across(t1, inner + 0.03))], tone, lift, (0.03, 1.0))
-        # Round the corner: on the side, from under the fender's round down to the bumper.
-        c1 = 0.24 + grow
-        up = lambda s: lerp(FOOT - 0.25, SH - 0.2, smooth((s - s1) / (c1 - s1)))  # noqa: E731
-        low = LEDGE + (0.12 if grow else 0.04)
-        xs = [lerp(t0, c1, i / 6) for i in range(7)]
-        top = lambda x: (FOOT if x <= t1 else up(x)) - (0.12 if grow else 0.0)  # noqa: E731
-        on(shell, [(x, low) for x in xs] + [(x, top(x)) for x in reversed(xs)], "Indicator" if grow else tone, lift, (0.03, 1.0))
-    # The slot between the lamps: a dark mouth with a body-coloured bar, and a small badge.
-    on(shell, [(s0 + 0.012, u_across(s0, 0.27)), (s1 - 0.014, u_across(s1, 0.27)), (s1 - 0.014, MID), (s0 + 0.012, MID)], "Dark", 0.003, (0.03, 1.0))
-    paint("Shell", [(0.0, 0.535), (-0.022, 0.541), (-0.03, 0.550), (-0.022, 0.559), (0.0, 0.565)], FRONT, "Metal", 0.008)
-    paint("Shell", strip([(-0.045, 0.550), (-0.25, 0.551)], 0.006), FRONT, "Trim", 0.006, 0.12)
-    # The front bumper: the plate's recess; a wide intake low in it, sunk behind a shadowed
-    # lip, with a grid of slats; a fog lamp each side in a housing of its own.
-    paint("FrontBumper", [(0.0, 0.40), (-0.255, 0.40), (-0.26, 0.405), (-0.26, 0.485), (-0.255, 0.49), (0.0, 0.49)], FRONT, "Inside", 0.003)
-    paint("FrontBumper", rounded(-0.335, 0.0, 0.297, 0.393, (0.03, 0.0, 0.0, 0.03)), FRONT, "Inside", 0.003, 0.09)
-    paint("FrontBumper", rounded(-0.325, 0.0, 0.303, 0.383, (0.024, 0.0, 0.0, 0.024)), FRONT, "Dark", 0.005, 0.09)
-    for z in (0.330, 0.357):
-        paint("FrontBumper", strip([(0.0, z), (-0.318, z)], 0.007), FRONT, "Trim", 0.007, 0.11)
-    for a in (0.0, 0.105, 0.21):
-        paint("FrontBumper", [(-a - 0.004, 0.306), (-a + (0.004 if a else 0.0), 0.306), (-a + (0.004 if a else 0.0), 0.381), (-a - 0.004, 0.381)], FRONT, "Trim", 0.008, 0.2)
-    paint("FrontBumper", rounded(-0.565, -0.39, 0.303, 0.387, (0.03, 0.012, 0.012, 0.03)), FRONT, "Dark", 0.004, 0.06)
-    paint("FrontBumper", rounded(-0.545, -0.445, 0.318, 0.372, (0.022, 0.008, 0.008, 0.022)), FRONT, "Metal", 0.006, 0.06)
-    paint("FrontBumper", rounded(-0.538, -0.452, 0.324, 0.366, (0.018, 0.005, 0.005, 0.018)), FRONT, "FogLamp", 0.008, 0.06)
-    # A side repeater on each front fender, behind the arch.
-    fender = pieces.mesh("Fender.R")
-    for tone, grow, lift in (("Dark", 0.004, 0.003), ("Indicator", 0.0, 0.006)):
-        r0, r1 = 1.235 - grow, 1.275 + grow
-        on(fender, [(r0, u_at(r0, 0.588 - grow)), (r1, u_at(r1, 0.588 - grow)), (r1, u_at(r1, 0.608 + grow)), (r0, u_at(r0, 0.608 + grow))], tone, lift, (0.3, 1.0))
-
-    # The tail clusters: a rounded unit across each corner, on the hatch's end and on round
-    # onto the side, split by the hatch's edge. On the side the tail and brake lamp over an
-    # amber indicator; on the hatch the same red, and the reverse lamp inside it.
-    def panel_at(z):
-        """The station on the tail panel at height z (the panel's stations are heights)."""
-        lo, hi = REAR[1], PANEL
-        for _ in range(50):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if UP(mid) > z else (lo, mid)
-        return lo
-
-    def seam(z):
-        """The hatch's edge on the tail panel at height z: where across, and where in the
-        corner's view."""
-        x, a, _ = at(panel_at(z), GTOP)
-        return a, corner_s(x, a)
-
-    def corner_s(x, a):
-        return (a + FRONT_OVERHANG + WHEELBASE / 2 - x) / math.sqrt(2)
-
-    # Seen from the rear corner, half way between the rear's view and the side's, so the
-    # lens lies round the corner in one piece with clean edges.
-    corner = ((0, 0, 0), (1 / math.sqrt(2), 1 / math.sqrt(2), 0), (0, 0, 1))
-    z0, z1 = 0.672, 0.838
-    (a0, s0), (a1, s1) = seam(z0), seam(z1)
-    far = corner_s(3.79, at(3.79, SH)[1])
-    split, inner, band, gap = 0.505, 0.385, z0 + 0.058, 0.004
-    for tone, grow, lift in (("Dark", 0.0, 0.003), (None, -0.007, 0.006)):
-        g = gap - grow
-        # On the hatch: in to the plate, its inner end rounded.
-        unit = rounded(inner - grow, a1 + 0.05, z0 - grow, z1 + grow, (0.035 + grow, 0.0, 0.0, 0.035 + grow))
-        unit = cut(unit, (a0 - g, z0), (a1 - g, z1), True)
-        if tone:
-            paint("Hatch", unit, REAR_VIEW, tone, lift, 0.05)
-        else:
-            paint("Hatch", car._clip(unit, 0, split - g / 2, False), REAR_VIEW, "ReverseLamp", lift, 0.05)
-            paint("Hatch", car._clip(unit, 0, split + g / 2, True), REAR_VIEW, "TailBrake", lift, 0.05)
-        # On the shell: round the corner onto the side, its outer end rounded.
-        unit = rounded(s0 - 0.05, far + grow, z0 - grow, z1 + grow, (0.0, 0.03 + grow, 0.065 + grow, 0.0))
-        unit = cut(unit, (s0 + g, z0), (s1 + g, z1), False)
-        if tone:
-            paint("Shell", unit, corner, tone, lift, 0.025)
-        else:
-            paint("Shell", car._clip(unit, 1, band - g / 2, False), corner, "Indicator", lift, 0.025)
-            paint("Shell", car._clip(unit, 1, band + g / 2, True), corner, "TailBrake", lift, 0.025)
-    # The third brake lamp: a strip inside the rear glass's top edge.
-    for tone, grow, lift in (("Dark", 0.004, 0.003), ("BrakeLamp", 0.0, 0.006)):
-        b0, b1 = REAR[0] + 0.022 - grow, REAR[0] + 0.044 + grow
-        on(hatch, [(b0, u_across(b0, 0.15 + grow)), (b1, u_across(b1, 0.15 + grow)), (b1, MID), (b0, MID)], tone, lift, (0.3, 1.0))
-    # The rear fog lamp: one, low in the bumper on the driver's side (the left), and a
-    # reflector like it on the other (`TailLamp`: only a colour here).
-    fog = lambda grow: rounded(0.40 - grow, 0.52 + grow, 0.405 - grow, 0.45 + grow, (0.012,) * 4)  # noqa: E731
-    paint("RearBumper", fog(0.006), REAR_VIEW, "Dark", 0.003, 0.03)
-    car.left_only(pieces, bvh, "RearBumper", fog(0.0), REAR_VIEW, "RearFog", "TailLamp", 0.008, 0.03)
-    # The plate's recess in the hatch.
-    paint("Hatch", [(0.0, 0.64), (0.255, 0.64), (0.26, 0.645), (0.26, 0.765), (0.255, 0.77), (0.0, 0.77)], REAR_VIEW, "Inside", 0.003)
-
-    # Shut lines: the doors', the bonnet's, the hatch's.
-    door = pieces.mesh("Door.R")
-    for x in DOOR:
-        on(door, [(x - 0.003, L2), (x + 0.003, L2), (x + 0.003, FOOT), (x - 0.003, FOOT)], "Dark", 0.002, (0.3, 1.0))
-    on(door, [(DOOR[0], L2), (DOOR[1], L2), (DOOR[1], L2 + 0.06), (DOOR[0], L2 + 0.06)], "Dark", 0.002, (0.3, 1.0))
-    bonnet = pieces.mesh("Bonnet")
-    on(bonnet, [(BONNET[0], RAIL), (BONNET[1], RAIL), (BONNET[1], RAIL + 0.06), (BONNET[0], RAIL + 0.06)], "Dark", 0.002, (0.3, 1.0))
-    on(bonnet, [(BONNET[0], RAIL), (BONNET[0] + 0.006, RAIL), (BONNET[0] + 0.006, MID), (BONNET[0], MID)], "Dark", 0.002, (0.3, 1.0))
-    on(hatch, [(HATCH_TOP, GTOP), (HATCH_TOP + 0.006, GTOP), (HATCH_TOP + 0.006, MID), (HATCH_TOP, MID)], "Dark", 0.002, (0.3, 1.0))
-    on(hatch, [(HATCH_TOP, GTOP), (PANEL, GTOP), (PANEL, GTOP + 0.15), (HATCH_TOP, GTOP + 0.15)], "Dark", 0.002, (0.02, 1.0))
-    # The rub strip along the doors and the quarters.
-    for mesh, x0, x1 in ((pieces.mesh("Fender.R"), ARCH_ENDS[0] + 0.04, DOOR[0]), (door, DOOR[0], DOOR[1]), (shell, DOOR[1], ARCH_STARTS[1] - 0.04)):
-        on(mesh, [(x0, BUMP - 0.45), (x1, BUMP - 0.45), (x1, BUMP), (x0, BUMP)], "Dark", 0.004, (0.3, 1.0))
-    # The door handle: a dark pull under the belt.
-    hx = DOOR[1] - 0.2
-    on(door, [(hx, SH - 0.55), (hx + 0.13, SH - 0.55), (hx + 0.13, SH - 0.15), (hx, SH - 0.15)], "Dark", 0.004, (0.3, 1.0))
-
-
-# The driver's eye (the chassis' `eye`, `catalogue/vireo/chassis.ron`): x, a, z; the driver sits
-# on the left. The mirrors are aimed for it (see "Mirrors" in CLAUDE.md).
-EYE = Vector((2.25, -0.36, 1.08))
-# The door mirrors: the glass's half width and height, and how much wider each (left,
-# right) shows than flat glass would (convex mirrors; the file's "convex" line).
-DOOR_GLASS = (0.078, 0.046)
-CONVEX = (20, 50)
-
-
-solid = car.solid
-
-
-def aimed(m, view):
-    """The normal of glass at `m` that shows the eye what lies along `view` from it."""
-    return car.aimed(EYE, m, view)
-
-
-across = car.across
-
-
-def glass_face(mesh, points, n, tone):
-    """A face through `points` (build coordinates) turned to face `n`."""
-    car.glass_face(P, mesh, points, n, tone)
-
-
-oblong = car.cut_oblong
-
-
-def door_mirror(pieces, side):
-    """A door mirror (`side` -1 the left, 1 the right): a body-coloured pod on a foot from
-    the sail at the door glass's front corner, swept back, its glass aimed for the driver:
-    behind and a little out, the car's flank just in view at its inner edge."""
-    mesh = pieces.whole("Mirror.L" if side < 0 else "Mirror.R")
-    hw, hh = DOOR_GLASS
-    _, base, foot = at(SAIL - 0.04, FOOT)
-    m = Vector((SAIL + 0.04, side * (base + 0.135), foot + 0.062))
-    # The view's half-width (rad) as the eye sees it, widened, and the flank behind (in).
-    half = (1 + CONVEX[side > 0] / 100) * hw / (m - EYE).length
-    flank = math.atan2(abs(m.y) - HALF, 3.9 - m.x)
-    out, down = 0.85 * half - flank, -0.02
-    view = Vector((math.cos(out) * math.cos(down), side * math.sin(out) * math.cos(down), math.sin(down)))
-    n = aimed(m, view)
-    v, w = across(n)
-    inboard = Vector((0.0, -side, 0.0))
-    # The pod: round the glass, narrowing forwards and in towards the door.
-    pod = [
-        oblong(m - n * 0.098 + inboard * 0.036, v, w, 0.42 * hw, 0.5 * hh, 0.012),
-        oblong(m - n * 0.072 + inboard * 0.02, v, w, 0.8 * hw, 0.85 * hh, 0.016),
-        oblong(m - n * 0.036 + inboard * 0.006, v, w, hw + 0.006, hh + 0.006, 0.016),
-        oblong(m - n * 0.004, v, w, hw + 0.008, hh + 0.008, 0.014),
-    ]
-    solid(mesh, [[P(*p) for p in ring] for ring in pod], "Paint")
-    # The foot: out of the sail (its root sunk into it) to the pod's inner end, ahead of
-    # the glass, so from the seat nothing stands before it.
-    arm = [(0.028, -0.02), (-0.034, -0.02), (-0.04, -0.008), (-0.034, 0.014), (0.022, 0.014), (0.03, 0.0)]
-    solid(mesh, [section(SAIL - 0.045, side * (base - 0.02), foot + 0.036, arm), section(m.x - 0.07, side * (base + 0.07), m.z - 0.004, arm)], "Paint")
-    glass_face(mesh, oblong(m - n * 0.002, v, w, hw + 0.004, hh + 0.004, 0.012), n, "Dark")
-    glass_face(mesh, oblong(m, v, w, hw, hh, 0.01), n, "Mirror")
-
-
-def interior_mirror(pieces):
-    """The rear-view mirror hung from the windscreen, its glass aimed for the driver at
-    the rear glass's middle."""
-    rear = Vector(((REAR[0] + REAR[1]) / 2, 0.0, (UP(REAR[0]) + UP(REAR[1])) / 2))
-    car.interior_mirror(pieces.whole("Shell"), P, UP, EYE, 1.67, rear, (0.111, 0.027), (0.012, 0.01, 0.01))
-
-
-def mirror(pieces):
-    """The mirrors (`Mirror` their glass): a door mirror each side and the interior one."""
-    door_mirror(pieces, -1)
-    door_mirror(pieces, 1)
-    interior_mirror(pieces)
-
-
-def side_at(s, z):
-    """How far out the side is at station s, height z (on the ring's side points)."""
-    points = [(a, zz) for _, a, zz in ring(s)[SILL : FOOT + 1]]
-    if z <= points[0][1]:
-        return points[0][0]
-    for (a0, z0), (a1, z1) in zip(points, points[1:]):
-        if z0 <= z <= z1 and z1 > z0:
-            return lerp(a0, a1, (z - z0) / (z1 - z0))
-    return points[-1][0]
-
-
-# The widebody flares: bolt-on, as tuned hatches of the nineties wore them, a lip round
-# each arch standing out for wider tires, its flange screwed to the body. The section (out
-# from the arch's edge, out from the body), round from the flange's top edge on the body
-# to the lip and back under it; the flange's foot sits a little inside the body, so no gap
-# shows.
-FLARE = [(0.058, -0.004), (0.054, 0.008), (0.032, 0.028), (0.012, 0.042), (0.0, 0.045), (-0.008, 0.040), (-0.008, -0.004)]
-FLARE_UNDER = 4  # the bands from this point on face the wheel: dark
-FLARE_FOOT = 0.23  # the flares run down to here at the arch's ends
-FLARE_SCREWS = 9
-
-
-def flare(mesh, axle):
-    """A bolt-on flare round `axle`'s arch (a solid on its own, see `FLARE`), with dark
-    screw heads along its flange."""
-    car.flare(mesh, P, side_at, (AXLES[axle], RADIUS[axle]), ARCH_R[axle] + 0.004, FLARE, FLARE_UNDER, FLARE_FOOT, (FLARE_SCREWS, 0.047, 0.016, 0.008, "Dark"))
-
-
-def wide(pieces):
-    """The widebody pieces: the widebody fender is the stock fender's welded skin as it is
-    (`Pieces.stand_in`, so swapping fenders never opens a seam) with a bolt-on flare on
-    its arch; the rear flares are the same flares on their own, over the shell's rear
-    arches. Made after the decals, so none is cast onto them."""
-    flare(pieces.stand_in("WideFender.R", "Fender.R"), 0)
-    flare(pieces.mesh("RearFlare.R"), 1)
-
-
-def low_outline(s):
-    """The bumpers' and the sills' outline in plan at station s: (x, a)."""
-    a = min(NOSE.half(0, s), TAIL.half(0, LENGTH - s))
-    return s + NOSE.shear(0, s, a) - TAIL.shear(0, LENGTH - s, a), a
-
-
-def add_ons(pieces):
-    # Front lip: a splitter under the bumper standing out round the nose to the arches,
-    # its edge turned down a little, dark underneath.
-    front = [(NOSE.plan(0, a) - 0.03, a + (0.01 if a else 0.0)) for a in (0.0, 0.3, 0.42, 0.52, 0.62, 0.70)]
-    for s in (0.06, 0.16, 0.26, 0.36, ARCH_STARTS[0] - 0.01):
-        x, a = low_outline(s)
-        front.append((x - 0.012 * clamp((0.4 - s) / 0.3), a + 0.014))
-    plan = front + [(ARCH_STARTS[0] - 0.01, HALF - 0.09), (0.28, 0.62), (0.16, 0.0)]
-    z = LOW(0.1) - 0.004
-    mesh = pieces.mesh("FrontLip")
-    mesh.slab([P(x, a, 0)[:2] for x, a in plan], z - 0.012, z, "Paint", "Dark")
-    edge = front[:8]
-    for p, q in zip(edge, edge[1:]):
-        lip = [P(p[0], p[1], z - 0.012), P(q[0], q[1], z - 0.012), P(q[0], q[1], z - 0.032), P(p[0], p[1], z - 0.032)]
-        pieces.face("FrontLip", lip, (0, 1, 0), "Paint", "Dark")
-    # Side skirts: a wedge along each sill between the arches, standing out and down.
-    profile = [(-0.03, 0.135), (0.012, 0.13), (0.035, 0.16), (0.022, 0.255), (-0.01, 0.29)]
-    xs = [ARCH_ENDS[0] + 0.01 + (ARCH_STARTS[1] - ARCH_ENDS[0] - 0.02) * i / 6 for i in range(7)]
-    rings = [[P(x, HALF + da, z) for da, z in profile] for x in xs]
-    pieces.mesh("SideSkirt.R").solid(rings, "Paint")
-    # Roof spoiler: a wedge along the roof's rear edge, following its crown, overhanging
-    # the rear glass, its ends turned down.
-    mesh = pieces.whole("RearSpoiler")
-    front_, back = REAR[0] - 0.22, REAR[0] + 0.07
-    half = 0.49
+def cap(w, piece, view, line, width, near, side):
+    """A lid's outline on one side of the car only (`side` -1 the left)."""
     rings = []
-    for f in [-1, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1]:
-        a = f * half
-        drop = lambda s: RAIL_DROP(s) * 0.45 * abs(f) ** 2.5 + (0.02 if abs(f) == 1 else 0.0)  # noqa: E731
-        zf, zb = UP(front_) - drop(front_), UP(REAR[0]) - drop(REAR[0])
-        wedge = [(back - front_, -0.012), (0.0, -0.004), (0.02, 0.012), (back - front_, 0.034)]
-        rings.append([P(front_ + dx, a, zf + (zb - zf) * dx / (back - front_) + dz) for dx, dz in wedge])
-    mesh.solid(rings, "Paint")
-    # The wing: an aerofoil on two stands from the hatch under the glass, with end plates.
-    mesh = pieces.whole("RearWing")
-    x0, zt = REAR[1] - 0.05, UP(REAR[1])
-    span = 0.62
-    chord, lift = 0.24, 0.19
-    foil = [(chord, 0.022), (chord * 0.5, -0.004), (0.0, 0.0), (0.03, 0.02), (chord * 0.5, 0.028)]
-    rings = [section(x0 - 0.02, a, zt + lift, foil) for a in (-span, -span / 2, 0, span / 2, span)]
-    mesh.solid(rings, "Paint")
+    for outline in (line, inset(line, width)):
+        places = w.sheet.trace(view, outline, near)
+        rings.append([P(x, side * a, z) for x, a, z in w.sheet(places) + w.sheet.normal(places) * 0.0030])
+    out = Vector(P(*((0, side, 0) if view is SIDE else (1, 0, 0)))) - Vector(P(0, 0, 0))
+    for i in range(len(line)):
+        j = (i + 1) % len(line)
+        face = [Vector(rings[0][i]), Vector(rings[1][i]), Vector(rings[1][j]), Vector(rings[0][j])]
+        w.pieces.whole(piece).face(face if car.normal(face).dot(out) > 0 else face[::-1], "Dark")
+
+
+def rub_strips(w):
+    """The black strips along the doors and round both bumpers."""
+    height = lambda x: car.lerp(0.501, 0.515, (x - 1.185) / 1.83)  # noqa: E731
+    for piece, xs, ends in (("Fender.R", (1.187, 1.200, 1.273), (True, False)), ("Door.R", (1.282, 1.60, 1.95, 2.30, 2.597), (False, False)), ("Shell", (2.611, 2.80, 2.997, 3.010), (False, True))):
+        strip(w, piece, w.sheet.trace(SIDE, [(x, height(x)) for x in xs], (0.9, 3.4)), 0.0165, 0.010, ends)
+    strip(w, "FrontBumper", around(w.sheet, [(t, 0.499) for t in (*FRONT_WAY[:-1], at(0.462), at(0.475))]), 0.0140, 0.008, (None, True))
+    strip(w, "RearBumper", around(w.sheet, [(t, 0.548) for t in (at(3.712), at(3.727), *BACK_WAY[3:])]), 0.0165, 0.008, (True, None))
+
+
+def head_lamps(w):
+    """One clear lens a side: the lamp before its bright bowl, the amber indicator round the corner."""
+    mesh = w.pieces.mesh("Shell")
+    edge = inset(lens_line(), 0.0055)
+    split = lambda d: (LAMP_SPLIT[0][0] + d, LAMP_SPLIT[1][0] + d)  # noqa: E731
+    first, last = min(r for r, _ in edge), max(r for r, _ in edge)
+    # (In the middle; above and below it a rim of the bright bowl shows.)
+    bands = (
+        ("Metal", ((first + 0.0015,) * 2, (first + 0.010,) * 2, (first + 0.030,) * 2, (0.392, 0.398))),
+        ("HeadLamp", ((0.392, 0.398), (0.440, 0.450), (0.486, 0.499))),
+        ("Metal", ((0.486, 0.499), (0.498, 0.511))),
+        ("HeadLamp", ((0.498, 0.511), (0.560, 0.582), split(-0.026))),
+        ("Metal", (split(-0.026), split(-0.004))),
+        ("Indicator", (split(0.004), (0.690, 0.710), (0.745, 0.756), (0.790, 0.794), (0.822, 0.822))),
+        ("Metal", ((0.822, 0.822), (0.838, 0.838), (last - 0.0015,) * 2)),
+    )
+    for tone, columns in bands:
+        rows = []
+        for low, high in columns:
+            z0, z1 = span(edge, low)[0], span(edge, high)[1]
+            line = [(car.lerp(low, high, t), car.lerp(z0, z1, t)) for t in (0.0, 0.13, 0.87, 1.0)]
+            p = w.at(CORNER, line, NOSE, INWARDS, 0.0035)
+            p[1:3] -= np.array(INWARDS) * 0.0025
+            rows.append(p)
+        for p, q in zip(rows, rows[1:]):
+            for i in range(3):
+                w.face(mesh, [p[i], q[i], q[i + 1], p[i + 1]], tone if i == 1 else "Metal", (-0.7, 0.7, 0.2))
+
+
+def tail_lamps(w):
+    """Each lamp in two halves, on the gate and beside it: the clear reversing lamp over the
+    red fog lamp inside, the amber indicator over the red tail and brake lamp outside."""
+
+    def turned(places):
+        """Places as (how far round from the middle behind, height)."""
+        x, a, z = w.sheet(places).T
+        return list(zip((form.END - form.outside(x, a)[1]).tolist(), z.tolist()))
+
+    edge = inset(turned(w.made.tail), 0.0055)
+    gate = sorted(turned(w.made.gate), key=lambda q: q[1])
+    seam = lambda up: float(np.interp(up, [q[1] for q in gate], [q[0] for q in gate]))  # noqa: E731
+    first, last = min(q[0] for q in edge) + 0.0015, max(q[0] for q in edge) - 0.0015
+    low, high = min(q[1] for q in edge), max(q[1] for q in edge)
+    # (How far across its half; the block's top and foot there, as shares of the height from above;
+    # the tones from this column on: above, in, and under the block.)
+    red, fog = "TailBrake", "RearFog"
+    halves = (
+        ("Hatch", lambda up: (first, seam(up) - 0.0035), ((0.0, 0.40, 0.46, red, red), (0.05, 0.24, 0.52, red, fog), (0.10, 0.12, 0.54, "ReverseLamp", fog), (0.18, 0.085, 0.55, "ReverseLamp", fog), (0.50, 0.08, 0.55, "ReverseLamp", fog), (0.91, 0.08, 0.55, "ReverseLamp", fog), (0.95, 0.12, 0.52, red, red), (1.0, 0.12, 0.52, None, None))),
+        ("Shell", lambda up: (seam(up) + 0.0035, last), ((0.0, 0.10, 0.52, red, red), (0.045, 0.085, 0.55, "Indicator", red), (0.250, 0.08, 0.55, "Indicator", red), (0.45, 0.085, 0.55, "Indicator", red), (0.66, 0.10, 0.55, "Indicator", red), (0.80, 0.14, 0.55, "Indicator", red), (0.89, 0.24, 0.54, red, red), (0.94, 0.33, 0.54, red, red), (1.0, 0.42, 0.55, None, None))),
+    )
+    for piece, between, columns in halves:
+        mesh = w.pieces.mesh(piece)
+        rows = []
+        for share, s0, s1, _, _ in columns:
+            line = []
+            for s in (0.0, s0, s1, 0.78, 1.0):
+                up = car.lerp(high, low, s)
+                for _ in range(3):  # (as high as the lamp is there)
+                    v = min(max(car.lerp(*between(up), share), first), last)
+                    z0, z1 = span(edge, v)
+                    up = car.lerp(z1, z0, s)
+                line.append((form.END - v, up))
+            places = around(w.sheet, line)
+            p, n = w.sheet(places), w.sheet.normal(places)
+            rows.append((p - n * np.array([0.004, 0.0015, 0.0010, 0.0015, 0.004])[:, None], n))
+        for (p, n), (q, _), (_, _, _, mid, foot) in zip(rows, rows[1:], columns):
+            for i, tone in enumerate((red, mid, foot, red)):
+                w.face(mesh, [p[i], q[i], q[i + 1], p[i + 1]], tone, n[i])
+
+
+def front_details(w):
+    mesh = w.pieces.mesh("FrontBumper")
+    on = lambda line, back: w.at(FRONT, line, NOSE, BEHIND, back)  # noqa: E731
+    # The intake's bars, across and upright; one bar in each pocket.
+    for z, half in ((0.386, 0.383), (0.352, 0.371), (0.320, 0.356)):
+        rows = [on([(half * s, z + dz) for s in (0.0, 0.35, 0.7, 1.0)], 0.030) for dz in (-0.005, 0.005)]
+        for i in range(3):
+            w.face(mesh, [rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]], "Trim", AHEAD)
+    for a in (0.085, 0.250):
+        w.face(mesh, on([(a - 0.004, 0.300), (a + 0.004, 0.300), (a + 0.004, 0.412), (a - 0.004, 0.412)], 0.036), "Trim", AHEAD)
+    for z in (0.352, 0.384):
+        rows = [on([(a, z + dz) for a in (0.464, 0.545, 0.626)], 0.016) for dz in (-0.006, 0.006)]
+        for i in range(2):
+            w.face(mesh, [rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]], "Trim", (-1, 0.4, 0))
+    # The number plate, blank, hung before the intake's upper half; the wipers.
+    surface.plate(w.sheet, P, mesh, FRONT, 0.388, 0.498, 0.260, 0.014, NOSE)
+    shell = w.pieces.whole("Shell")
+    on_glass = lambda x, a: float(w.sheet(w.sheet.trace(TOP, [(x, abs(a))], (0.9, 1.9)))[0][2]) + 0.010  # noqa: E731
+    for line in (((-0.560, 1.245), (-0.36, 1.186), (-0.14, 1.163), (0.06, 1.158)), ((0.10, 1.150), (0.30, 1.168), (0.45, 1.196), (0.60, 1.262))):
+        half = car.Mesh()
+        for (a0, x0), (a1, x1) in zip(line, line[1:]):
+            points = [(x0, a0), (x0 + 0.016, a0), (x1 + 0.016, a1), (x1, a1)]
+            w.face(half, [(x, a, on_glass(x, a)) for x, a in points], "Dark", (0, 0, 1))
+        for face in half.faces:
+            shell.face([half.verts[i] for i in face], "Dark")
+    # The amber repeaters on the wings.
+    fender = w.pieces.mesh("Fender.R")
+    for by, tone, lift in ((0.0, "Dark", 0.0020), (0.004, "Indicator", 0.0050)):
+        w.lay(fender, SIDE, car.rounded(1.188 + by, 1.250 - by, 0.574 + by, 0.608 - by, (0.012 - by / 2,) * 4, 2), tone, lift, (0.9, 1.6))
+
+
+def rear_details(w):
+    # The plate in its hollow, blank; high behind the glass the third brake lamp; the wiper.
+    surface.plate(w.sheet, P, w.pieces.mesh("Hatch"), REAR, 0.703, 0.813, 0.260, -0.010, TAIL)
+    w.lay("Hatch", REAR, [(0.0, 1.196), (0.095, 1.195), (0.095, 1.214), (0.0, 1.215)], "BrakeLamp", 0.0025, TAIL)
+    hatch = w.pieces.whole("Hatch")
+    on_glass = lambda a, z, d: w.sheet(w.sheet.trace(REAR, [(abs(a), z)], TAIL))[0] * [1, math.copysign(1, a) if a else 1, 1] + [d, 0, d * 0.7]  # noqa: E731
+    line = ((0.150, 0.944, 0.030), (0.085, 0.958, 0.020), (0.0, 0.966, 0.013), (-0.120, 0.970, 0.010), (-0.260, 0.970, 0.010))
+    for (a0, z0, h0), (a1, z1, h1) in zip(line, line[1:]):
+        face = [P(*on_glass(a, z + dz * h, 0.007)) for a, z, h, dz in ((a0, z0, h0, 0), (a0, z0, h0, 1), (a1, z1, h1, 1), (a1, z1, h1, 0))]
+        hatch.face(face if car.normal(face).y * P(1, 0, 0)[1] - P(0, 0, 0)[1] * car.normal(face).y > 0 else face[::-1], "Dark")
+
+
+def handles(w):
+    """The handle: a black oval, hollow, its lever in it."""
+    door, near = w.pieces.mesh("Door.R"), (2.1, 2.6)
+    w.lay(door, SIDE, car.rounded(2.322, 2.478, 0.758, 0.814, (0.026,) * 4, 3), "Dark", 0.0020, near)
+    rings = []
+    for x, out, half in ((2.345, 0.004, 0.017), (2.362, 0.013, 0.021), (2.400, 0.016, 0.022), (2.428, 0.013, 0.021)):
+        a = float(w.sheet(w.sheet.trace(SIDE, [(x, 0.786)], near))[0][1])
+        rings.append([P(x, a + o, 0.786 + dz) for o, dz in ((-0.004, half), (out - 0.003, half), (out, half * 0.6), (out, -half * 0.6), (out - 0.003, -half), (-0.004, -half))])
+    car.solid(door, rings, "Trim")
+
+
+# The driver's eye (the chassis' `eye`): x, a, z; the driver sits on the left.
+EYE = Vector((2.211, -0.36, 1.08))
+CONVEX = (20, 50)
+DOOR_GLASS = (0.088, 0.056)
+MIRROR_AT = (1.640, 0.868, 0.930)
+
+
+def mirrors(w):
+    pod = ((0.140, 0.30, 0.26), (0.126, 0.62, 0.55), (0.088, 0.92, 0.87), (0.036, 1.08, 1.07), (0.004, 1.10, 1.12), (-0.003, 1.07, 1.08))
+    foot = ((1.500, 0.716, 0.872, 0.060, 0.034), (1.520, 0.756, 0.880, 0.054, 0.028), (1.548, 0.800, 0.902, 0.046, 0.026))
     for side in (-1, 1):
-        a = side * 0.55 * span
-        stand = [(0.06, -0.02), (0.035, -0.02), (0.06, lift + 0.01), (0.11, lift + 0.01)]
-        mesh.solid([section(x0, a - 0.006, zt - 0.01, stand), section(x0, a + 0.006, zt - 0.01, stand)], "Dark")
-        plate = [(chord + 0.03, -0.03), (-0.02, -0.01), (-0.01, 0.06), (chord + 0.04, 0.09)]
-        mesh.solid([section(x0 - 0.02, side * span - 0.004, zt + lift, plate), section(x0 - 0.02, side * span + 0.004, zt + lift, plate)], "Paint")
-    # Diffuser: a panel under the rear bumper rising to the tail, with dark strakes.
-    mesh = pieces.whole("Diffuser")
-    x0, x1 = ARCH_ENDS[1] + 0.03, LENGTH - 0.03
-    half = 0.5
-    z0, z1 = LOW(x0) - 0.012, LOW(x1 - 0.03) - 0.006
-    panel = [(x1 - x0, z1 - z0 - 0.008), (0.0, -0.008), (0.0, 0.0), (x1 - x0, z1 - z0)]
-    mesh.solid([section(x0, a, z0, panel) for a in (-half, half)], "Paint")
-    for a in (-0.42, -0.21, 0.0, 0.21, 0.42):
-        strake = [(x1 - x0 - 0.01, z1 - z0 - 0.07), (0.04, -0.006), (x1 - x0 - 0.01, z1 - z0 - 0.006)]
-        mesh.solid([section(x0, a - 0.004, z0, strake), section(x0, a + 0.004, z0, strake)], "Dark")
+        car.door_mirror(w.pieces, P, side, EYE, MIRROR_AT, DOOR_GLASS, CONVEX[side > 0], (3.2, 0.850), pod, foot, 2.6, "Dark", 12)
+    up = lambda x: float(w.sheet(w.sheet.trace(TOP, [(x, 0.0)], (1.0, 3.2)))[0][2])  # noqa: E731
+    car.interior_mirror(w.pieces.whole("Shell"), P, up, EYE, EYE.x - 0.56, Vector((3.85, 0.0, 1.06)), (0.110, 0.030), (0.012, 0.01, 0.01))
 
 
-def build():
+# --- The parts a stock car hasn't ------------------------------------------------------------
+
+
+def visor(w):
+    """The small spoiler over the hatch's glass: the roof carried on behind it, its ends running
+    down the pillars."""
+    sheet = w.sheet
+    over = lambda x, a: sheet(sheet.trace(TOP, [(x, a)], (3.3, 3.8)))[0]  # noqa: E731
+    side = lambda x, z: sheet(sheet.trace(SIDE, [(x, z)], (3.3, 3.9)))[0]  # noqa: E731
+    roots = [over(3.585, 0.0), over(3.584, 0.15), over(3.580, 0.29), over(3.574, 0.40), over(3.568, 0.465), side(3.583, 1.226), side(3.603, 1.178), side(3.628, 1.128)]
+    tips = [(3.752, 0.0, 1.252), (3.750, 0.15, 1.251), (3.742, 0.29, 1.248), (3.726, 0.40, 1.240), (3.708, 0.470, 1.226), (3.692, 0.520, 1.200), (3.676, 0.560, 1.160), (3.652, 0.606, 1.122)]
+    rings = []
+    for k, (root, tip) in enumerate(zip(roots, tips)):
+        root, tip = np.array(root), np.array(tip)
+        out = np.array([0, 0, 1.0]) if k < 4 else np.array([0, 0.45, 0.89]) if k == 4 else np.array([0.05, 0.80, 0.60])
+        size = np.linalg.norm(tip - root)
+        thick = min(0.024, 0.24 * size)
+        under = tip - out * thick - np.array([0.010, 0, 0]) * min(1, size / 0.1)
+        z = under[2] - 0.008
+        a = max(under[1] - 0.012, 0.0) if k else 0.0
+        inner = sheet(sheet.trace(REAR, [(a, z)], (3.2, 4.1)))[0] - np.array([0.020, 0, 0])  # (its foot inside the glass)
+        inner[0] = min(inner[0], under[0] - 0.008)
+        middle = root + (tip - root) * 0.5 + out * (0.007 * min(1, size / 0.2) + 0.002)
+        rings.append([P(*q) for q in (root - out * 0.006, root + out * 0.003, middle, tip, under, inner)])
+    carving.across_car(w.pieces.whole("RearSpoiler"), rings, "Paint")
+
+
+# The widebody flares (as `shrike.py`'s): their section, out from the arch's edge and from the body.
+FLARE = [(0.110, -0.003), (0.078, 0.007), (0.046, 0.022), (0.018, 0.037), (0.0, 0.043), (-0.008, -0.004)]
+
+
+def wide_body(w):
+    """Flares for wider wheels, running out smoothly onto the body."""
+
+    def side_at(x, z):
+        side = float(w.sheet(w.sheet.trace(SIDE, [(x, z)], (x - 0.4, x + 0.4)))[0][1])
+        # (Behind the wheel it ends inside the tail's black foot.)
+        return side - (min(max(FOOT + 0.03 - z, 0.0), 0.05) if x > AXLES[1] else 0.0)
+
+    for axle, mesh in ((0, w.pieces.stand_in("WideFender.R", "Fender.R")), (1, w.pieces.mesh("RearFlare.R"))):
+        car.flare(mesh, P, side_at, (AXLES[axle], HUB), ARCH_R[axle] + 0.003, FLARE, 4, (0.26, 0.285)[axle], None, lambda t: car.smooth(min(t, 1 - t) / 0.30))
+
+
+def add_ons(w):
+    sheet = w.sheet
+    # The front lip: the bumper carried on downwards in a thin blade, from arch to arch.
+    rings = []
+    for t in (*FRONT_WAY[:-2], at(0.455), at(0.475)):
+        (x, a), (n0, n1) = (q[0] for q in form.on_plan(np.array([t])))
+        side = float(form.inset(np.array([t]), np.array([0.245]))[0])
+        s = 1.0 if t < at(0.45) else 0.6
+        rings.append([P(x + n0 * (d - side), max(a + n1 * (d - side), 0) if t else 0.0, z) for d, z in ((-0.012, 0.264), (0.006, 0.257), (0.022 * s, 0.204), (-0.05, 0.200))])
+    carving.across_car(w.pieces.whole("FrontLip"), rings, "Paint")
+    # The wing: an aerofoil on two stands from the gate under the glass, with end plates.
+    mesh = w.pieces.whole("RearWing")
+    x0, zt, span_, chord, lift = 3.945, 0.890, 0.62, 0.24, 0.200
+    foil = [(chord, 0.020), (chord * 0.5, -0.006), (0.0, 0.0), (0.025, 0.022), (chord * 0.5, 0.027)]
+    car.solid(mesh, [section(x0 - 0.09, a, zt + lift, foil) for a in (-span_, -span_ / 2, 0, span_ / 2, span_)], "Paint")
+    for side in (-1, 1):
+        stand = [(0.028, -0.015), (-0.005, -0.015), (-0.020, lift + 0.010), (0.050, lift + 0.010)]
+        car.solid(mesh, [section(x0, side * 0.34 + d, zt, stand) for d in (-0.006, 0.006)], "Dark")
+        end = [(chord + 0.03, -0.035), (-0.01, -0.03), (-0.01, 0.05), (chord + 0.03, 0.06)]
+        car.solid(mesh, [section(x0 - 0.09, side * span_ + d, zt + lift, end) for d in (-0.004, 0.004)], "Paint")
+    # The diffuser: a panel rising to the tail under the bumper, with dark strakes.
+    mesh = w.pieces.whole("Diffuser")
+    x0, x1, z0, z1 = AXLES[1] + ARCH_R[1] + 0.02, 3.985, 0.205, 0.262
+    car.solid(mesh, [section(x0, a, z0, [(x1 - x0, z1 - z0 - 0.012), (0, -0.010), (0, 0), (x1 - x0, z1 - z0)]) for a in (-0.35, 0.35)], "Paint")
+    for a in (-0.31, -0.105, 0.105, 0.31):
+        strake = [(x1 - x0 - 0.01, z1 - z0 - 0.070), (0.03, -0.012), (x1 - x0 - 0.01, z1 - z0 - 0.006)]
+        car.solid(mesh, [section(x0, a + d, z0, strake) for d in (-0.004, 0.004)], "Dark")
+    # Blades under the sills, from arch to arch.
+    rings = []
+    for x in (1.175, 1.40, 1.75, 2.10, 2.45, 2.80, 3.010):
+        a = float(sheet(sheet.trace(SIDE, [(x, 0.262)], (0.9, 3.3)))[0][1])
+        rings.append([P(x, a + da, z) for da, z in ((-0.060, 0.176), (0.004, 0.172), (0.018, 0.182), (0.014, 0.225), (0.001, 0.268), (-0.020, 0.268))])
+    car.solid(w.pieces.mesh("SideSkirt.R"), rings, "Paint")
+
+
+PARTS = (seams, rub_strips, head_lamps, tail_lamps, front_details, rear_details, handles, mirrors, visor, wide_body, add_ons)
+
+
+def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    body(pieces)
-    decals(pieces)
-    wide(pieces)
-    mirror(pieces)
-    add_ons(pieces)
+    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
+    w = carving.Work(pieces, body(pieces, laid(form.Form()), grid), P)
+    for part in PARTS:
+        part(w)
     pieces.objects()
     car.preview_wheels(WHEELBASE, TRACK, RADIUS, TIRE_WIDTH)
 
 
 if __name__ == "__main__":
     args = car.args()
-    build()
+    build(args["grid"])
     if args["out"]:
         car.export(args["out"], smooth=SMOOTH, convex=CONVEX)
     if args["render"]:
-        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=SMOOTH)
+        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], smooth=SMOOTH)
