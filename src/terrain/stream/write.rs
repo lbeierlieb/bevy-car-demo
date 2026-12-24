@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 8;
+pub(super) const VERSION: u32 = 9;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -311,7 +311,7 @@ impl Terrain {
     /// The layer's content after its head: the map's frame and rectangle, which chunks
     /// are on it and their steps, the lowest ground on its outline, `reach`, how many of
     /// each list it has, then its roads (with their features, junction lines and zebras),
-    /// corners (settled), lots, railway lines, power lines, patches and the overview.
+    /// corners (settled), lots, railway lines, power lines, what's on the signs, patches and the overview.
     fn write_layer(&self, out: &mut Out, reach: f32) -> Result<(), String> {
         out.f32(self.cell);
         out.len(self.chunk_cells);
@@ -409,6 +409,15 @@ impl Terrain {
             out.len(s.b);
             out.u8(s.wires);
             out.u8(u8::from(s.hv));
+        }
+        out.len(self.boards.len());
+        for b in self.boards.iter() {
+            out.point(b.at);
+            for text in [&b.name, &b.municipality, &b.district, &b.next] {
+                out.u8(text.len() as u8);
+                out.0.extend_from_slice(text.as_bytes());
+            }
+            out.u8(b.km);
         }
         out.len(self.patches.len());
         for p in self.patches.iter() {

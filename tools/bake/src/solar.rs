@@ -394,7 +394,7 @@ pub struct Placed {
 }
 
 fn is_solar(kind: u8) -> bool {
-    usize::from(kind) >= thing::SOLAR
+    (thing::SOLAR..thing::VILLAGE).contains(&usize::from(kind))
 }
 
 /// A table's look in a park: its kind and tilt (radians).

@@ -43,6 +43,7 @@ mod osm;
 mod outlines;
 mod parcels;
 mod photo;
+mod places;
 mod plots;
 mod power;
 mod profile;
@@ -52,6 +53,7 @@ mod roads;
 mod roofs;
 mod shapes;
 mod sidewalks;
+mod signs;
 mod smooth;
 mod solar;
 mod sparse;
@@ -2586,6 +2588,29 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter(|a| a.orchard)
         .map(|a| a.rings.clone())
         .collect();
+    // Stop and give-way lines and traffic signals, on the roads whose ways have the
+    // tagged nodes.
+    let tagged: Vec<(i64, u8)> = osm
+        .nodes
+        .iter()
+        .filter(|(_, n)| !n.meta.deleted())
+        .filter_map(|(&id, n)| {
+            let tag = |k: &str| n.meta.tags.get(k).map(String::as_str);
+            match tag("highway") {
+                Some("stop") => Some((id, roads::STOP)),
+                Some("give_way") => Some((id, roads::GIVE_WAY)),
+                Some("traffic_signals") => Some((id, roads::SIGNALS)),
+                _ if tag("crossing") == Some("traffic_signals") => Some((id, roads::SIGNALS)),
+                _ => None,
+            }
+        })
+        .collect();
+    let junction_lines = roads::junction_lines(&roads, &tagged);
+    eprintln!(
+        "{} stop and give-way lines and traffic signals from {} tagged nodes",
+        junction_lines.len(),
+        tagged.len()
+    );
     let edge = |p: Point| chunks.inside(p, RIM + 5.0);
     let (
         plots,
@@ -2598,6 +2623,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         patches,
         keep_off,
         survey_trees,
+        boards,
     ) = {
         let land = |(x, z): Point| {
             classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
@@ -2710,6 +2736,35 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         );
         wayside.extend(parks.wayside);
         generated.extend(parks.fences);
+        // The signs, then what stands about the villages.
+        let way_tags = |r: usize| osm.ways.get(&road_ways[r]).map(|w| &w.meta.tags);
+        // (As the game's `EDGE_BARRICADES` and the network's end a little inside them.)
+        let driven = |p: Point| chunks.inside(p, 125.0);
+        let signs = signs::signs(
+            &osm,
+            &frame,
+            &mut placer,
+            &junction_lines,
+            &way_tags,
+            &driven,
+        );
+        let lots: Vec<&Vec<Vec<Point>>> =
+            (areas.iter().filter(|a| a.lot)).map(|a| &a.rings).collect();
+        let on_lot = |p: Point| {
+            (lots.iter()).any(|r| r.iter().filter(|r| terrain::inside(r, p)).count() % 2 == 1)
+        };
+        let around = places::Around {
+            plots: &plots.plots,
+            lot: &on_lot,
+            signs: &signs,
+            before: &wayside.things,
+        };
+        let towns = signs::places(&osm, &frame);
+        let places = places::places(&osm, &frame, &mut placer, &towns, &around);
+        wayside.extend(signs.wayside);
+        wayside.extend(places.wayside);
+        let mut planted = cemeteries.plants;
+        planted.extend(places.plants);
         let mut patches = sport.patches;
         // (The open country keeps off the pitches, cemeteries and solar parks.)
         let keep_off: Vec<Vec<Point>> = (patches.iter().map(|p| p.rings[0].clone()))
@@ -2723,6 +2778,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .chain(wayside.things.iter().map(things::Thing::corners))
             .chain(keep_off.iter().cloned())
             .chain(solar.grounds().map(|(_, ring)| ring.clone()))
+            .chain(signs.views)
             .collect();
         let taken: Vec<&[Point]> = taken.iter().map(Vec::as_slice).collect();
         // (Those whose tops aren't green in the photo are walls and panel fences where
@@ -2841,7 +2897,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 lake: &|_| false,
                 inside: &edge,
                 races: &races,
-                plants: &cemeteries.plants,
+                plants: &planted,
                 orchards: &orchards,
             },
             &tall,
@@ -2894,19 +2950,19 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             });
         }
         eprintln!(
-            "{} cemeteries: {} trees, {} paths",
+            "{} cemeteries: {} trees (the squares' too), {} paths",
             keep_off.len()
                 - patches
                     .iter()
                     .filter(|p| p.sport != format::pitch::sport::PATH)
                     .count(),
-            cemeteries.plants.len(),
+            planted.len(),
             patches
                 .iter()
                 .filter(|p| p.sport == format::pitch::sport::PATH)
                 .count()
         );
-        gardens.plants.extend(cemeteries.plants);
+        gardens.plants.extend(planted);
         // The things in the gardens, among every fence there now is.
         let fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
         let plants: Vec<gardens::Plant> = (gardens.plants.iter().chain(&survey.plants))
@@ -2931,8 +2987,19 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         // (Not the solar tables: they keep off their park's fence.)
         standing.extend(
             (wayside.things.iter())
-                .filter(|t| usize::from(t.kind) < format::thing::SOLAR)
-                .map(|t| (t.at, format::thing::REACH[t.kind as usize])),
+                .filter(|t| {
+                    !(format::thing::SOLAR..format::thing::VILLAGE).contains(&usize::from(t.kind))
+                })
+                .map(|t| {
+                    // (A sign's pole wants no more of a gap than it is.)
+                    let [l, w, _] = format::thing::BOX[t.kind as usize];
+                    let reach = if usize::from(t.kind) >= format::thing::VILLAGE {
+                        l.max(w)
+                    } else {
+                        format::thing::REACH[t.kind as usize]
+                    };
+                    (t.at, reach)
+                }),
         );
         let generated = lanterns::cut_gaps(generated, &standing);
         let keep_off: Vec<Vec<Point>> = (keep_off.into_iter())
@@ -2949,6 +3016,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             patches,
             keep_off,
             survey.plants,
+            signs.boards,
         )
     };
     for (what, [mapped, kept, moved, dropped]) in &wayside.counts {
@@ -2971,6 +3039,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             d.why
         ),
     }));
+    eprintln!(
+        "signs and village things by kind and look (`format::thing`): {:?}; {} boards, {} without a next place",
+        places::counts(&wayside.things),
+        boards.len(),
+        boards.iter().filter(|b| b.next.is_empty()).count()
+    );
     let mut by_sport = [0usize; format::pitch::sport::COUNT as usize];
     for p in &patches {
         by_sport[p.sport as usize] += 1;
@@ -3104,29 +3178,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             Feature::place(&roads, kind, frame.to_local(n.lat, n.lon))
         })
         .collect();
-    // Stop and give-way lines and traffic signals, on the roads whose ways have the
-    // tagged nodes.
-    let tagged: Vec<(i64, u8)> = osm
-        .nodes
-        .iter()
-        .filter(|(_, n)| !n.meta.deleted())
-        .filter_map(|(&id, n)| {
-            let tag = |k: &str| n.meta.tags.get(k).map(String::as_str);
-            match tag("highway") {
-                Some("stop") => Some((id, roads::STOP)),
-                Some("give_way") => Some((id, roads::GIVE_WAY)),
-                Some("traffic_signals") => Some((id, roads::SIGNALS)),
-                _ if tag("crossing") == Some("traffic_signals") => Some((id, roads::SIGNALS)),
-                _ => None,
-            }
-        })
-        .collect();
-    let junction_lines = roads::junction_lines(&roads, &tagged);
-    eprintln!(
-        "{} stop and give-way lines and traffic signals from {} tagged nodes",
-        junction_lines.len(),
-        tagged.len()
-    );
     // Zebra crossings, the same way (a line across the road, `kind` unused).
     let zebra_nodes: Vec<(i64, u8)> = (osm.nodes.iter())
         .filter(|(_, n)| !n.meta.deleted() && roads::zebra(&n.meta.tags))
@@ -3627,7 +3678,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&51u32.to_le_bytes());
+    put(&52u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -4082,6 +4133,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     put(&border_bytes);
     // When each home was built, a byte a building.
     put(&home_ages);
+    // What stands on the place-name signs, by their places (as the things have them).
+    put(&(boards.len() as u32).to_le_bytes());
+    for b in &boards {
+        put(&(b.at.0 as f32).to_le_bytes());
+        put(&(b.at.1 as f32).to_le_bytes());
+        for text in [&b.name, &b.municipality, &b.district, &b.next] {
+            put(&[u8::try_from(text.len())?]);
+            put(text.as_bytes());
+        }
+        put(&[b.km]);
+    }
     eprintln!(
         "borders of the traced ground: {} KiB raw",
         border_bytes.len() / 1024

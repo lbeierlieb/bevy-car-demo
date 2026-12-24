@@ -113,7 +113,15 @@ impl Frame {
     }
 
     /// A small figure (a Corpus, a statue) at (0, w), its feet at `y0`, `tall`.
-    fn figure(&self, mesh: &mut FlatMesh, w: f32, y0: f32, tall: f32, color: [f32; 4], arms: bool) {
+    pub(super) fn figure(
+        &self,
+        mesh: &mut FlatMesh,
+        w: f32,
+        y0: f32,
+        tall: f32,
+        color: [f32; 4],
+        arms: bool,
+    ) {
         let s = tall / 1.7;
         self.cuboid(mesh, 0.0, w, 0.12 * s, 0.07 * s, y0, y0 + 0.85 * s, color);
         self.cuboid(

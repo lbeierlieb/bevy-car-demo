@@ -6,8 +6,8 @@
 use super::write::{GROUP_MAGIC, LAYER_MAGIC, VERSION};
 use super::*;
 use crate::terrain::file::{
-    Bytes, CUT_SHORT, MOST_AREA, MOST_CELLS, MOST_CHUNK, MOST_HEIGHT, lots, patches, power_lines,
-    predicted_heights, rail_lines, road_section,
+    Bytes, CUT_SHORT, MOST_AREA, MOST_CELLS, MOST_CHUNK, MOST_HEIGHT, boards, lots, patches,
+    power_lines, predicted_heights, rail_lines, road_section,
 };
 
 /// The most a layer inflates to (bytes; Gerach's about 20 MB).
@@ -133,6 +133,7 @@ impl Terrain {
         let lots = lots(&mut r, &layout)?;
         let rail_lines = rail_lines(&mut r, &layout)?;
         let power = power_lines(&mut r, &layout)?;
+        let boards = boards(&mut r, &layout)?;
         let patches = patches(&mut r, &layout)?;
         let overview = Overview::read(&mut r, &layout, totals[List::Things as usize], roads.len())?;
         r.finish()?;
@@ -183,6 +184,7 @@ impl Terrain {
             things: Default::default(),
             lanterns: Default::default(),
             power: power.into(),
+            boards: boards.into(),
             rail_lines: rail_lines.into(),
             plants: Default::default(),
             junction_lines: junction_lines.into(),

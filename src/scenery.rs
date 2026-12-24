@@ -50,7 +50,7 @@ use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
 use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
-use crate::things::ThingMeshes;
+use crate::things::{ThingMeshes, signs};
 use crate::trees::{Forest, TreeMesh};
 
 mod arrays;
@@ -110,9 +110,11 @@ impl Plugin for SceneryPlugin {
         bevy::asset::embedded_asset!(app, "shaders/ground.wesl");
         bevy::asset::embedded_asset!(app, "shaders/wet_road.wesl");
         bevy::asset::embedded_asset!(app, "shaders/house.wesl");
+        bevy::asset::embedded_asset!(app, "shaders/letters.wesl");
         app.add_plugins((
             MaterialPlugin::<RoadMaterial>::default(),
             MaterialPlugin::<HouseMaterial>::default(),
+            MaterialPlugin::<signs::LettersMaterial>::default(),
         ));
         ground::plugin(app);
         app.add_plugins((
@@ -337,6 +339,7 @@ struct Scenery {
     object_material: Handle<StandardMaterial>,
     /// The houses' walls and roofs (`shaders/house.wesl`), near and far.
     house_material: Handle<HouseMaterial>,
+    letters_material: Handle<signs::LettersMaterial>,
     window_material: Handle<StandardMaterial>,
     panel_material: Handle<StandardMaterial>,
     reflector_material: Handle<StandardMaterial>,
@@ -405,6 +408,7 @@ fn setup(
     mut ground_materials: ResMut<Assets<ground::GroundMaterial>>,
     mut road_materials: ResMut<Assets<RoadMaterial>>,
     mut house_materials: ResMut<Assets<HouseMaterial>>,
+    mut letters_materials: ResMut<Assets<signs::LettersMaterial>>,
     mut images: ResMut<Assets<Image>>,
     builders: Option<Res<Builders>>,
 ) {
@@ -460,6 +464,7 @@ fn setup(
             },
             extension: HouseLook::default(),
         }),
+        letters_material: letters_materials.add(signs::material()),
         window_material: window.clone(),
         // Glass over the cells: a sheen of the sky and the sun.
         panel_material: materials.add(StandardMaterial {
@@ -931,11 +936,14 @@ pub(crate) enum Layer {
     Trees,
     Canopy,
     Water,
+    /// What's written on the place-name signs (`things::signs`): their own material, which
+    /// fades them far off; no shadows, drawn within `signs::LETTERS_RANGE`.
+    Letters,
 }
 
 impl Layer {
     /// Every layer, in the order of their numbers (`as u8`).
-    pub(crate) const ALL: [Layer; 16] = [
+    pub(crate) const ALL: [Layer; 17] = [
         Layer::Ground,
         Layer::Roads,
         Layer::Paint,
@@ -952,6 +960,7 @@ impl Layer {
         Layer::Trees,
         Layer::Canopy,
         Layer::Water,
+        Layer::Letters,
     ];
 }
 
@@ -987,6 +996,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let (mut paint, mut small, mut fine, mut panels) = Default::default();
+    let mut letters = FlatMesh::default();
     let (mut simple, mut detailed, mut casters): (HouseMesh, HouseMesh, HouseMesh) =
         Default::default();
     // Where crops are drawn, their fields are grass but for the soil under the crops,
@@ -1037,6 +1047,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
             low: &mut small,
             fine: &mut fine,
             panels: &mut panels,
+            letters: &mut letters,
         },
         options.detailed,
     );
@@ -1080,13 +1091,14 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
         (Layer::HouseCasters, casters.into_flat()),
         (Layer::Posts, posts),
         (Layer::Reflectors, reflectors),
+        (Layer::Letters, letters),
     ] {
         if mesh.is_empty() {
             continue;
         }
         let placed = matches!(
             layer,
-            Layer::Fine | Layer::HouseCasters | Layer::Posts | Layer::Reflectors
+            Layer::Fine | Layer::HouseCasters | Layer::Posts | Layer::Reflectors | Layer::Letters
         );
         let mesh = if placed {
             mesh.build_around(origin)
@@ -1138,6 +1150,7 @@ fn spawn_chunk(
     let detailed = scenery.detail == Detail::Detailed;
     let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
     let fine_range = VisibilityRange::abrupt(0.0, FINE_RANGE);
+    let letters_range = VisibilityRange::abrupt(0.0, signs::LETTERS_RANGE);
     let origin = built.origin;
     // Its global transform too: spawned after this frame's propagation.
     let placed = (
@@ -1221,6 +1234,15 @@ fn spawn_chunk(
                 placed,
                 posts_range.clone(),
                 NotShadowCaster,
+            )),
+            // (Not in the mirrors.)
+            Layer::Letters => commands.spawn((
+                mesh,
+                MeshMaterial3d(scenery.letters_material.clone()),
+                placed,
+                letters_range.clone(),
+                NotShadowCaster,
+                RenderLayers::layer(crate::mirrors::MAIN_ONLY),
             )),
             // The trees, swaying in the wind (their own material; their shadows sway too).
             Layer::Trees => match materials.trees {
@@ -1812,6 +1834,7 @@ mod tests {
             .init_asset::<ground::GroundMaterial>()
             .init_asset::<RoadMaterial>()
             .init_asset::<HouseMaterial>()
+            .init_asset::<signs::LettersMaterial>()
             .add_message::<Reload>()
             .insert_resource(terrain)
             .insert_resource(crate::water::Water(Handle::default()))
@@ -2097,6 +2120,7 @@ mod tests {
                 FlatMesh::default(),
                 FlatMesh::default(),
             );
+            let mut letters = FlatMesh::default();
             let (mut paint, mut simple, mut detailed) = Default::default();
             let (mut small, mut fine, mut casters, mut panels) = Default::default();
             roads.ground_mesh(&terrain, index, true, &mut ground);
@@ -2136,6 +2160,7 @@ mod tests {
                     low: &mut small,
                     fine: &mut fine,
                     panels: &mut panels,
+                    letters: &mut letters,
                 },
                 true,
             );

@@ -99,8 +99,8 @@ impl Terrain {
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
         // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
         // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
-        // borders' lines, one of 50 no homes' ages.)
-        if !(40..=51).contains(&version) {
+        // borders' lines, one of 50 no homes' ages, one of 51 no place-name signs.)
+        if !(40..=52).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -464,6 +464,11 @@ impl Terrain {
                 building.age = age(&mut r)?;
             }
         }
+        let boards = if version >= 52 {
+            boards(&mut r, &layout)?
+        } else {
+            Vec::new()
+        };
         // (What follows is never read, but a file damaged there is damaged.)
         r.finish()?;
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
@@ -490,6 +495,7 @@ impl Terrain {
             things: things.into(),
             lanterns: lanterns.into(),
             power: power.into(),
+            boards: boards.into(),
             rail_lines: rail_lines.into(),
             plants: plants.into(),
             junction_lines: junction_lines.into(),
@@ -816,6 +822,33 @@ pub(super) fn power_lines(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(Lines { supports, spans })
+}
+
+/// What stands on the place-name signs: per sign its place, then its name, municipality,
+/// district and next place (each its length in bytes and its UTF-8), and how far that is.
+pub(super) fn boards(
+    r: &mut Bytes,
+    layout: &Layout,
+) -> Result<Vec<crate::things::signs::Board>, String> {
+    (0..r.count(8 + 4 + 1)?)
+        .map(|_| {
+            let at = r.point(layout)?;
+            let mut text = || -> Result<String, String> {
+                let length = usize::from(r.u8()?);
+                let bytes = r.take(length)?.to_vec();
+                String::from_utf8(bytes).map_err(|_| "a sign's text isn't UTF-8".to_string())
+            };
+            let (name, municipality, district, next) = (text()?, text()?, text()?, text()?);
+            Ok(crate::things::signs::Board {
+                at,
+                name,
+                municipality,
+                district,
+                next,
+                km: r.u8()?,
+            })
+        })
+        .collect()
 }
 
 /// The patches (sport pitches, running tracks, cemeteries' paths): what for, the
@@ -1532,7 +1565,15 @@ pub(super) mod tests {
         // No borders' lines; the house is an old one.
         u32s(&mut out, 0);
         out.push(format::looks::OLD);
-        out[4..8].copy_from_slice(&51u32.to_le_bytes());
+        // What stands on a place-name sign (the sign itself isn't there).
+        u32s(&mut out, 1);
+        floats(&mut out, &[8.0, -40.0]);
+        for text in ["Weiler", "Gemeinde Dorf", "Landkreis Tal", "Dorf"] {
+            out.push(text.len() as u8);
+            out.extend_from_slice(text.as_bytes());
+        }
+        out.push(3);
+        out[4..8].copy_from_slice(&52u32.to_le_bytes());
         out
     }
 

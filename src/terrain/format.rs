@@ -266,7 +266,41 @@ pub mod thing {
     pub const TABLE: u8 = 45;
     /// A table three modules high.
     pub const LARGE_TABLE: u8 = 46;
-    pub const KINDS: usize = 47;
+    /// The kinds from this on are the villages': signs (the bake's `signs.rs`) and what
+    /// stands about them (its `places.rs`).
+    pub const VILLAGE: usize = 47;
+    /// A place-name sign, its front to those coming in, the next place and the name crossed
+    /// out behind; what stands on it is the file's list of boards, by its place.
+    pub const PLACE_SIGN: u8 = 47;
+    /// A road sign on its pole, its front to those it's for: variants `road_sign`'s.
+    pub const ROAD_SIGN: u8 = 48;
+    pub mod road_sign {
+        pub const PRIORITY: u8 = 0;
+        pub const GIVE_WAY: u8 = 1;
+        pub const STOP: u8 = 2;
+        /// The 30 zone, its end behind it.
+        pub const ZONE_30: u8 = 3;
+        pub const DEAD_END: u8 = 4;
+        pub const PARKING: u8 = 5;
+        pub const COUNT: u8 = 6;
+    }
+    /// A notice board under a little roof: variants 0 a wooden one with papers, 1 a map.
+    pub const NOTICE_BOARD: u8 = 49;
+    /// A stone fountain: variants 0 a round basin with a ball on its column, 1 an
+    /// eight-sided one with a figure.
+    pub const FOUNTAIN: u8 = 50;
+    /// A long stone trough with running water, its pillar at its back.
+    pub const TROUGH: u8 = 51;
+    /// An old hand pump over a well.
+    pub const PUMP: u8 = 52;
+    /// Bottle banks and a clothes bank side by side.
+    pub const BOTTLE_BANKS: u8 = 53;
+    /// A hydrant's small sign on a short pole.
+    pub const HYDRANT_SIGN: u8 = 54;
+    /// A grey cable cabinet.
+    pub const CABINET: u8 = 55;
+    pub const POST_BOX: u8 = 56;
+    pub const KINDS: usize = 57;
     /// A turbine's variant counts its rotor's diameter in steps of this (m).
     pub const ROTOR_STEP: f64 = 2.0;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
@@ -322,17 +356,83 @@ pub mod thing {
         [0.4, 0.4, 0.9],
         [9.2, 1.63, 2.3],
         [9.2, 2.45, 3.0],
+        [0.85, 0.06, 2.6],
+        [0.05, 0.05, 2.7],
+        [0.75, 0.25, 2.15],
+        [1.5, 1.5, 2.2],
+        [1.4, 0.6, 1.45],
+        [0.5, 0.5, 1.5],
+        [2.45, 0.75, 1.7],
+        [0.05, 0.05, 1.1],
+        [0.5, 0.2, 1.15],
+        [0.22, 0.17, 1.4],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
         1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
         0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5, 4.0, 0.6, 1.3,
-        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6, 9.4, 9.6,
+        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6, 9.4, 9.6, 1.0, 0.55, 0.95, 1.6, 1.6, 0.8, 2.6,
+        0.2, 0.6, 0.35,
     ];
     /// Per kind, how many looks it has: a thing's variant is below this.
     pub const VARIANTS: [u8; KINDS] = [
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2, 1, 2, 1, 1, 1, 3, 2, 2,
-        1, 1, 128, 12, 12, 4, 1, 2, 1, 1, 2, 1, 128, 128, 128, 16, 16,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3,
+        2,
+        1,
+        4,
+        2,
+        1,
+        4,
+        1,
+        2,
+        1,
+        2,
+        1,
+        1,
+        1,
+        3,
+        2,
+        2,
+        1,
+        1,
+        128,
+        12,
+        12,
+        4,
+        1,
+        2,
+        1,
+        1,
+        2,
+        1,
+        128,
+        128,
+        128,
+        16,
+        16,
+        1,
+        road_sign::COUNT,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
     ];
     /// The tallest any thing may be (m): a file's heights are checked against it.
     pub const TALLEST: f64 = 300.0;
@@ -341,7 +441,7 @@ pub mod thing {
     /// solar table's columns).
     pub fn half(kind: u8, variant: u8) -> [f64; 3] {
         let mut b = BOX[kind as usize];
-        if usize::from(kind) >= SOLAR {
+        if (SOLAR..VILLAGE).contains(&usize::from(kind)) {
             b[0] = (f64::from(variant) + 1.0) * super::solar::COLUMN / 2.0;
         }
         b
