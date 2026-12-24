@@ -292,6 +292,8 @@ const PRESSURE_ROW: f32 = 14.0;
 /// the gap between a bar's segments.
 const GAUGES_GAP: f32 = 10.0;
 const COLUMN: f32 = 22.0;
+/// More room left of the fuel gauge for the ethanol in the tank.
+const ETHANOL: f32 = 9.0;
 const BAR_WIDTH: f32 = 8.0;
 const SYMBOL: f32 = 22.0;
 const SEGMENT_GAP: f32 = 2.0;
@@ -316,6 +318,12 @@ const EGT_COLUMN: f32 = 36.0;
 const EGT_SCALE: (f32, f32) = (473.15, 1373.15);
 const EGT_AMBER: f32 = 50.0;
 
+/// Whether the car knows the ethanol in its tank: with a sensor its ECU reads.
+fn reads_ethanol(car: &Car) -> bool {
+    let build = &car.setup.engine.build;
+    build.hardware.flex_sensor && build.ecu.model.flex
+}
+
 /// The instruments left of the rev counter, in one box: with a tire temperature gauge the
 /// four tires seen from above (`tire_panel`), with a lambda gauge the wideband λ
 /// (`lambda_gauge`), with a knock light the lamp (`knock_lamp`), with a boost gauge the
@@ -326,6 +334,7 @@ fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needl
     let tires = 2.0 * TIRE.x + TIRE_GAP.x + GAUGES_GAP;
     let width = 16.0
         + 2.0 * COLUMN
+        + if reads_ethanol(car) { ETHANOL } else { 0.0 }
         + if gadgets.tire_gauge { tires } else { 0.0 }
         + if gadgets.lambda_gauge {
             LAMBDA_COLUMN
@@ -365,6 +374,9 @@ fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needl
                 column
             };
             fuel_gauge(painter, column(COLUMN), needles.fuel, car);
+            if reads_ethanol(car) {
+                column(ETHANOL);
+            }
             coolant_gauge(painter, column(COLUMN), needles.coolant);
             if gadgets.knock_light {
                 knock_lamp(painter, column(KNOCK_COLUMN), needles.knock > 0.0);
@@ -712,9 +724,7 @@ fn fuel_gauge(painter: &egui::Painter, column: egui::Rect, share: f32, car: &Car
         }
     }
     fuel_pump(painter, symbol, light);
-    // The ethanol in it, where the car has a sensor its ECU reads.
-    let build = &car.setup.engine.build;
-    if build.hardware.flex_sensor && build.ecu.model.flex {
+    if reads_ethanol(car) {
         painter.text(
             pos2(bar.left() - 3.0, bar.center().y),
             Align2::RIGHT_CENTER,
