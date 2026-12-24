@@ -355,6 +355,9 @@ fn read_group(
             }
             _ => return Err(format!("a coarse chunk {index} with a village layer")),
         };
+        let edgings = (0..r.count(1 + 4 + 2 * 8)?)
+            .map(|_| r.edging(&terrain.layout))
+            .collect::<Result<_, _>>()?;
         let splits = match r.u8()? {
             0 => Vec::new(),
             _ if step == 1 => {
@@ -374,6 +377,7 @@ fn read_group(
             splits,
             tint,
             village,
+            edgings,
         }));
         let side = (n + 1) * (n + 1);
         let levels: Vec<f32> = match r.u8()? {

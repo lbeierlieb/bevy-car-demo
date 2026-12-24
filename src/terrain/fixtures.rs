@@ -30,6 +30,7 @@ impl Terrain {
                         splits: Vec::new(),
                         tint: Default::default(),
                         village: Default::default(),
+                        edgings: Vec::new(),
                     })
                 })
                 .collect::<Vec<_>>()

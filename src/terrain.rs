@@ -19,6 +19,7 @@ mod corners;
 mod cut;
 pub mod drives;
 pub mod edge;
+pub mod edging;
 mod file;
 mod fixtures;
 pub mod format;
@@ -605,6 +606,8 @@ struct Chunk {
     /// The villages' ground at half a metre (`format::village`: its cells packed two a
     /// byte; empty where it has none, and for a map older than version 47).
     village: Vec<u8>,
+    /// The edgings on it (none in a map older than version 49).
+    edgings: Vec<edging::Edging>,
 }
 
 impl Chunk {
@@ -1845,8 +1848,8 @@ impl Terrain {
                 Surface::Water
             } else if let Some(lot) = self.lot_at(p) {
                 lot.kind.surface()
-            } else if let Some(drive) = self.drive_at(p) {
-                drive.kind.surface()
+            } else if let Some(paving) = self.drive_paving(p) {
+                paving
             } else if let Some(patch) = self.patch_at(p) {
                 patch.drives_as()
             } else {

@@ -142,6 +142,12 @@ has it, two cells a texel: no unpacking), a chunk's slot and index in its ground
   soil mottled; asphalt a fine grain), each pattern fading as a pixel covers more ground
   than its grain (`fine`); the borders soft between the four nearest cells (`SOFT`,
   softer far off). The layer's `NONE` is the vertex colour (the cell's land use, tinted).
+  Where the parcel map is traced (a chunk with edgings, `Terrain::has_edgings`: the tag's
+  top bit) the borders run straight instead (`smooth_weights`, nine cells): a trial, as
+  the street space there.
+- Edgings (`src/terrain/edging.rs`: kerbstones along property lines, setts along the
+  carriageway) are paint in the road markings' mesh, laid on the ground's triangles as
+  drawn: beside a road those aren't the grid's, `Terrain::drape` would hide half of them.
 - The detail fades out with the distance (`FADE`) and as a pixel covers more than a cell
   (`FOOT_FULL` to `FOOT_GONE`: at driving height some 40 m ahead), into the 2 m cells'
   colours: the vertex colour's alpha carries a cell's most common class where that's

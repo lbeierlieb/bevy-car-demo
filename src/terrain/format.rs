@@ -57,6 +57,18 @@ pub mod village {
     pub const COUNT: u8 = 6;
 }
 
+/// The edgings of the street space (the bake's `yards.rs` lays them where the parcel map is
+/// traced, the game's `edging.rs` draws them): lines of stones flush with the ground.
+pub mod edging {
+    /// Light kerbstones along a property line.
+    pub const KERBSTONE: u8 = 0;
+    /// Setts along a carriageway's edge.
+    pub const SETTS: u8 = 1;
+    pub const COUNT: u8 = 2;
+    /// Per kind how wide it is (m).
+    pub const WIDTH: [f64; COUNT as usize] = [0.2, 0.34];
+}
+
 /// The motorway's cross-section (m): the bake sets the carriageways' widths by it, the
 /// game lays its lanes out by it (`lanes.rs`).
 pub mod motorway {

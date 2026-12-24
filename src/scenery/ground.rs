@@ -193,9 +193,11 @@ pub(super) fn wet(
 }
 
 /// The ground mesh's tag for a slot (none: 0): the slot + 1, the chunk's index above it
-/// (as `shaders/ground.wesl` reads it).
-fn tag(slot: Option<usize>, index: usize) -> u32 {
-    slot.map_or(0, |slot| (index as u32) << 8 | (slot as u32 + 1))
+/// (as `shaders/ground.wesl` reads it), the top bit where the parcel map is traced.
+fn tag(slot: Option<usize>, index: usize, traced: bool) -> u32 {
+    slot.map_or(0, |slot| {
+        u32::from(traced) << 31 | (index as u32) << 8 | (slot as u32 + 1)
+    })
 }
 
 /// Gives the chunks near the eye slots and takes them back from those gone far or away;
@@ -257,7 +259,11 @@ pub(super) fn assign(
             && let Some(slot) = layers.holders.iter().position(Option::is_none)
         {
             layers.holders[slot] = Some(entity);
-            mesh_tag.set_if_neq(MeshTag::new(tag(Some(slot), index)));
+            mesh_tag.set_if_neq(MeshTag::new(tag(
+                Some(slot),
+                index,
+                terrain.has_edgings(index),
+            )));
             uploads.list.push(Upload {
                 slot: slot as u32,
                 index,

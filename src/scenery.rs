@@ -994,6 +994,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     parts
         .roads
         .ground_mesh(terrain, index, options.crops, &mut ground);
+    crate::terrain::edging::paint(terrain, index, &ground, &mut paint);
     if options.crops {
         crate::crops::soil(terrain, index, &mut outlines, &mut ground);
     }
@@ -2139,6 +2140,7 @@ mod tests {
                 true,
             );
             crate::things::sport::paint(&terrain, index, &mut paint);
+            crate::terrain::edging::paint(&terrain, index, &ground, &mut paint);
             lap(4, &mut times);
             lanterns.mesh(&terrain, index, &mut fine, &mut windows);
             lap(5, &mut times);

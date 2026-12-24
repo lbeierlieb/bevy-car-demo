@@ -98,8 +98,8 @@ impl Terrain {
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
         // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
-        // of 47 no roofs' tones and no parts' kinds.)
-        if !(40..=48).contains(&version) {
+        // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings.)
+        if !(40..=49).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -184,6 +184,7 @@ impl Terrain {
                 splits: Vec::new(),
                 tint: Vec::new(),
                 village: Vec::new(),
+                edgings: Vec::new(),
             });
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
@@ -431,6 +432,17 @@ impl Terrain {
         }
         if version >= 48 {
             looks(&mut r, &mut buildings, &mut shapes)?;
+        }
+        if version >= 49 {
+            // (Each with the chunk it's on, by its place in the file.)
+            for _ in 0..r.count(4 + 1 + 4 + 2 * 8)? {
+                let k = r.u32()? as usize;
+                let edging = r.edging(&layout)?;
+                (chunks.get_mut(k))
+                    .ok_or_else(|| format!("an edging on chunk {k}"))?
+                    .edgings
+                    .push(edging);
+            }
         }
         // (What follows is never read, but a file damaged there is damaged.)
         r.finish()?;
@@ -1184,6 +1196,15 @@ impl<'a> Bytes<'a> {
     }
 
     /// A point in the plane, which must lie on the map's rectangle or near it.
+    /// An edging (`edging`): its kind and points.
+    pub(super) fn edging(&mut self, layout: &Layout) -> Result<super::edging::Edging, String> {
+        let kind = self.u8()?;
+        let points = (0..self.count(8)?)
+            .map(|_| self.point(layout))
+            .collect::<Result<_, _>>()?;
+        super::edging::Edging::checked(kind, points)
+    }
+
     pub(super) fn point(&mut self, layout: &Layout) -> Result<Vec2, String> {
         on_map(Vec2::new(self.f32()?, self.f32()?), layout)
     }
@@ -1476,7 +1497,13 @@ pub(super) mod tests {
         out.push(format::looks::BROWN);
         let way = format::looks::byte_of_way(std::f64::consts::FRAC_PI_2);
         out.extend_from_slice(&[2, format::looks::GREY, way]);
-        out[4..8].copy_from_slice(&48u32.to_le_bytes());
+        // An edging of setts on the first chunk.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.push(format::edging::SETTS);
+        u32s(&mut out, 2);
+        floats(&mut out, &[-20.0, -20.0, -10.0, -20.0]);
+        out[4..8].copy_from_slice(&49u32.to_le_bytes());
         out
     }
 
@@ -1504,10 +1531,48 @@ pub(super) mod tests {
         );
         let mut old = content;
         old[4..8].copy_from_slice(&47u32.to_le_bytes());
-        old.truncate(old.len() - 4);
+        old.truncate(old.len() - 4 - 29);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
         assert_eq!(old.buildings[0].tone, None);
         assert_eq!(old.shapes[0].parts[0].kind, BuildingKind::House);
+    }
+
+    /// The edgings read as written, by a player given the map in pieces too, and are laid
+    /// on the ground of their chunk; a file of version 48 has none.
+    #[test]
+    fn the_edgings_are_read() {
+        let content = tiny_map_with_everything();
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
+        let whole = Terrain::parse_whole(&file).unwrap();
+        let split = whole.split().unwrap();
+        let mut streamed = Terrain::from_layer(&split.layer).unwrap();
+        streamed.add_group(&split.groups[0].1).unwrap();
+        for terrain in [&whole, &streamed] {
+            let edgings = &terrain.chunk(0).unwrap().edgings;
+            assert_eq!(edgings.len(), 1);
+            assert_eq!(edgings[0].kind, format::edging::SETTS);
+            assert_eq!(
+                edgings[0].points,
+                [Vec2::new(-20.0, -20.0), Vec2::new(-10.0, -20.0)]
+            );
+            assert!(terrain.has_edgings(0) && !terrain.has_edgings(1));
+        }
+        let (mut ground, mut paint) = <(FlatMesh, FlatMesh)>::default();
+        whole.ground_mesh(0, false, &mut ground);
+        crate::terrain::edging::paint(&whole, 0, &ground, &mut paint);
+        let area: f32 = (paint.positions.as_chunks::<3>().0.iter())
+            .map(|t| {
+                let [a, b, c] = t.map(|p| Vec3::from_array(p).xz());
+                (b - a).perp_dot(c - a).abs() / 2.0
+            })
+            .sum();
+        let wide = format::edging::WIDTH[usize::from(format::edging::SETTS)] as f32;
+        assert!((area - 10.0 * wide).abs() < 1e-3, "{area}");
+        let mut old = content;
+        old[4..8].copy_from_slice(&48u32.to_le_bytes());
+        old.truncate(old.len() - 29);
+        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
+        assert!(!old.has_edgings(0));
     }
 
     /// A building's survey shape reads as written: the building takes it, its part's

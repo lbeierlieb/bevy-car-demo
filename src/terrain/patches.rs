@@ -110,14 +110,7 @@ impl Terrain {
             cell(lo.y, origin.y, self.cells_z),
             cell(hi.y, origin.y, self.cells_z),
         );
-        // Counter-clockwise (from above, x right and z down: positive cross).
-        let area: f32 = (0..poly.len())
-            .map(|i| poly[i].perp_dot(poly[(i + 1) % poly.len()]))
-            .sum();
-        let mut shape: Vec<Vec2> = poly.to_vec();
-        if area < 0.0 {
-            shape.reverse();
-        }
+        let shape = counter_clockwise(poly);
         for iz in z0..=z1 {
             for ix in x0..=x1 {
                 if !self.has_chunk(self.chunk_at(Vec2::new(
@@ -129,41 +122,54 @@ impl Terrain {
                 let (a, b) = (self.vertex(ix, iz), self.vertex(ix + 1, iz));
                 let (c, d) = (self.vertex(ix, iz + 1), self.vertex(ix + 1, iz + 1));
                 for tri in cell_triangles([a, b, c, d], self.splits_bc(ix, iz)) {
-                    let flat = tri.map(|v| v.xz());
-                    let mut piece = shape.clone();
-                    // Clipped by each of the triangle's edges, inside on the side of its
-                    // third corner.
-                    for k in 0..3 {
-                        let (e0, e1, other) = (flat[k], flat[(k + 1) % 3], flat[(k + 2) % 3]);
-                        let side = (e1 - e0).perp_dot(other - e0).signum();
-                        let inside = |p: Vec2| (e1 - e0).perp_dot(p - e0) * side >= 0.0;
-                        piece = clip(&piece, inside, |p, q| {
-                            let (dp, dq) = ((e1 - e0).perp_dot(p - e0), (e1 - e0).perp_dot(q - e0));
-                            p + (q - p) * (dp / (dp - dq))
-                        });
-                        if piece.len() < 3 {
-                            break;
-                        }
-                    }
-                    if piece.len() < 3 {
-                        continue;
-                    }
-                    let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
-                    if normal.y.abs() < 1e-6 {
-                        continue;
-                    }
-                    let height = |p: Vec2| {
-                        tri[0].y
-                            - (normal.x * (p.x - tri[0].x) + normal.z * (p.y - tri[0].z)) / normal.y
-                            + lift
-                    };
-                    let up = |p: Vec2| Vec3::new(p.x, height(p), p.y);
-                    for i in 1..piece.len() - 1 {
-                        mesh.triangle([up(piece[0]), up(piece[i]), up(piece[i + 1])], color);
-                    }
+                    lay(&shape, tri, lift, color, mesh);
                 }
             }
         }
+    }
+}
+
+/// `poly` (in the xz plane) counter-clockwise from above (x right and z down: positive
+/// cross).
+pub(super) fn counter_clockwise(poly: &[Vec2]) -> Vec<Vec2> {
+    let area: f32 = (0..poly.len())
+        .map(|i| poly[i].perp_dot(poly[(i + 1) % poly.len()]))
+        .sum();
+    let mut shape: Vec<Vec2> = poly.to_vec();
+    if area < 0.0 {
+        shape.reverse();
+    }
+    shape
+}
+
+/// Lays the part of the convex `shape` (`counter_clockwise`) over the triangle `tri` on it,
+/// `lift` over it.
+pub(super) fn lay(shape: &[Vec2], tri: [Vec3; 3], lift: f32, color: [f32; 4], mesh: &mut FlatMesh) {
+    let flat = tri.map(|v| v.xz());
+    let mut piece = shape.to_vec();
+    // Clipped by each of the triangle's edges, inside on the side of its third corner.
+    for k in 0..3 {
+        let (e0, e1, other) = (flat[k], flat[(k + 1) % 3], flat[(k + 2) % 3]);
+        let side = (e1 - e0).perp_dot(other - e0).signum();
+        let inside = |p: Vec2| (e1 - e0).perp_dot(p - e0) * side >= 0.0;
+        piece = clip(&piece, inside, |p, q| {
+            let (dp, dq) = ((e1 - e0).perp_dot(p - e0), (e1 - e0).perp_dot(q - e0));
+            p + (q - p) * (dp / (dp - dq))
+        });
+        if piece.len() < 3 {
+            return;
+        }
+    }
+    let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]);
+    if normal.y.abs() < 1e-6 {
+        return;
+    }
+    let height = |p: Vec2| {
+        tri[0].y - (normal.x * (p.x - tri[0].x) + normal.z * (p.y - tri[0].z)) / normal.y + lift
+    };
+    let up = |p: Vec2| Vec3::new(p.x, height(p), p.y);
+    for i in 1..piece.len() - 1 {
+        mesh.triangle([up(piece[0]), up(piece[i]), up(piece[i + 1])], color);
     }
 }
 

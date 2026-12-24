@@ -17,12 +17,15 @@ pub enum DriveKind {
     Concrete,
     /// The path from a gate to a door: slabs.
     Path,
+    /// No paving of its own: the yard it leads over is paved, the ground is the villages'.
+    /// Only listed (cars park on it, what stands in the gardens keeps off it).
+    Yard,
 }
 
 impl DriveKind {
     /// The kind a baked file's byte stands for, if any.
     pub(super) fn from_byte(byte: u8) -> Option<Self> {
-        [Self::Pavers, Self::Concrete, Self::Path]
+        [Self::Pavers, Self::Concrete, Self::Path, Self::Yard]
             .get(usize::from(byte))
             .copied()
     }
@@ -31,7 +34,7 @@ impl DriveKind {
     /// reads as one from above and from the street.
     pub fn color(self) -> [f32; 4] {
         match self {
-            Self::Pavers => [0.31, 0.215, 0.17, 1.0],
+            Self::Pavers | Self::Yard => [0.31, 0.215, 0.17, 1.0],
             Self::Concrete => [0.33, 0.326, 0.31, 1.0],
             Self::Path => [0.29, 0.278, 0.252, 1.0],
         }
@@ -49,7 +52,7 @@ impl DriveKind {
         match self {
             Self::Concrete => Surface::Asphalt,
             // Pavers and slabs grip as stones do.
-            Self::Pavers | Self::Path => Surface::Cobbles,
+            Self::Pavers | Self::Path | Self::Yard => Surface::Cobbles,
         }
     }
 }
@@ -130,8 +133,16 @@ impl Terrain {
             .find(|drive| drive.contains(p))
     }
 
-    /// The drives reaching into chunk `index` (by their place in `drives`).
+    /// The paving of the drive or path `p` is on, if it has its own.
+    pub(super) fn drive_paving(&self, p: Vec2) -> Option<Surface> {
+        (self.drive_at(p))
+            .filter(|d| d.kind != DriveKind::Yard)
+            .map(|d| d.kind.surface())
+    }
+
+    /// The drives with a paving of their own reaching into chunk `index` (by their place in
+    /// `drives`).
     pub(super) fn drives_in_chunk(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
-        self.drive_grid.in_chunk(index)
+        (self.drive_grid.in_chunk(index)).filter(|&k| self.drives[k].kind != DriveKind::Yard)
     }
 }

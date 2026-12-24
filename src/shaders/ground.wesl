@@ -142,9 +142,39 @@ fn class_at(c: vec2<i32>, slot: i32) -> u32 {
     return min((byte >> (u32(q.x & 1) * 4u)) & 15u, COUNT - 1u);
 }
 
+// The layer drawn at `f` (in cells) with its borders straightened: each class's weight is the
+// quadratic spline of the nine cells round (a border across the cells runs straight, not in
+// steps), the heaviest shown, soft where two weigh nearly the same.
+fn smooth_weights(f: vec2<f32>, slot: i32, foot: f32) -> array<f32, 6> {
+    let i = vec2<i32>(floor(f));
+    let u = f - floor(f) - 0.5;
+    let wx = vec3(0.5 * (0.5 - u.x) * (0.5 - u.x), 0.75 - u.x * u.x, 0.5 * (0.5 + u.x) * (0.5 + u.x));
+    let wy = vec3(0.5 * (0.5 - u.y) * (0.5 - u.y), 0.75 - u.y * u.y, 0.5 * (0.5 + u.y) * (0.5 + u.y));
+    var weights = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for (var b = 0; b < 3; b++) {
+        for (var a = 0; a < 3; a++) {
+            weights[class_at(i + vec2(a - 1, b - 1), slot)] += wx[a] * wy[b];
+        }
+    }
+    var most = 0.0;
+    for (var c = 0u; c < COUNT; c++) {
+        most = max(most, weights[c]);
+    }
+    let soft = clamp(0.2 + foot * ground.grid.w, 0.2, 1.0);
+    var sum = 0.0;
+    for (var c = 0u; c < COUNT; c++) {
+        weights[c] = max(weights[c] - (most - soft), 0.0) * step(1e-4, weights[c]);
+        sum += weights[c];
+    }
+    for (var c = 0u; c < COUNT; c++) {
+        weights[c] /= sum;
+    }
+    return weights;
+}
+
 // The layer drawn at `p`: the four nearest cells' classes, soft at their borders.
 fn near(p: vec2<f32>, tag: u32, foot: f32, land: vec3<f32>) -> vec3<f32> {
-    let index = tag >> 8u;
+    let index = (tag >> 8u) & 0x7fffffu;
     let row = u32(ground.more.x);
     let origin = vec2(i32(index % row), i32(index / row));
     let local = p - ground.grid.xy - vec2<f32>(origin) * ground.grid.z;
@@ -156,10 +186,15 @@ fn near(p: vec2<f32>, tag: u32, foot: f32, land: vec3<f32>) -> vec3<f32> {
     let w = smoothstep(vec2(0.5 - soft), vec2(0.5 + soft), t);
     let slot = i32(tag & 255u) - 1;
     var weights = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    weights[class_at(i, slot)] += (1.0 - w.x) * (1.0 - w.y);
-    weights[class_at(i + vec2(1, 0), slot)] += w.x * (1.0 - w.y);
-    weights[class_at(i + vec2(0, 1), slot)] += (1.0 - w.x) * w.y;
-    weights[class_at(i + vec2(1, 1), slot)] += w.x * w.y;
+    if (tag >> 31u) != 0u {
+        // (Where the parcel map is traced.)
+        weights = smooth_weights(f + 0.5, slot, foot);
+    } else {
+        weights[class_at(i, slot)] += (1.0 - w.x) * (1.0 - w.y);
+        weights[class_at(i + vec2(1, 0), slot)] += w.x * (1.0 - w.y);
+        weights[class_at(i + vec2(0, 1), slot)] += (1.0 - w.x) * w.y;
+        weights[class_at(i + vec2(1, 1), slot)] += w.x * w.y;
+    }
     var color = vec3(0.0);
     for (var c = 0u; c < COUNT; c++) {
         if weights[c] > 0.0 {
