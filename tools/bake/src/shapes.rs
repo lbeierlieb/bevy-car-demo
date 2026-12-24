@@ -64,6 +64,8 @@ pub struct Part {
     /// What the survey says it's for, and whether it has an address of its own.
     pub purpose: Purpose,
     pub address: bool,
+    /// New in the land register (`Lod2::young`).
+    pub young: bool,
     /// What it's drawn as (`houses`' kinds), its roof's tone (`roofs.rs`) and which way
     /// its door or gate faces: set once all of them are known (`purpose.rs`).
     pub kind: u8,
@@ -127,6 +129,7 @@ pub struct Counts {
 struct Local {
     purpose: Purpose,
     address: bool,
+    young: bool,
     footprint: Vec<Vec<Point>>,
     ground: f64,
     walls: Vec<Surface>,
@@ -180,6 +183,7 @@ pub fn shapes(
             Some(Local {
                 purpose: b.purpose,
                 address: b.address,
+                young: b.young,
                 footprint,
                 ground: b.ground(),
                 walls: b.walls.iter().map(to_local).collect(),
@@ -422,6 +426,7 @@ fn part(b: &Local, ground: &dyn Fn(Point) -> f64) -> Part {
         faces,
         purpose: b.purpose,
         address: b.address,
+        young: b.young,
         kind: 0,
         tone: 0,
         way: None,

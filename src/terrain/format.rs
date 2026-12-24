@@ -387,8 +387,9 @@ pub mod solar {
     }
 }
 
-/// What the bake tells of a building's looks (its `purpose.rs` and `roofs.rs`): a roof's
-/// tone as the aerial photo shows it, and which way a door or gate faces.
+/// What the bake tells of a building's looks (its `purpose.rs`, `roofs.rs` and `ages.rs`): a
+/// roof's tone as the aerial photo shows it, a home's age, and which way a door or gate
+/// faces.
 pub mod looks {
     /// Not told: the game picks one.
     pub const NO_TONE: u8 = 0;
@@ -401,6 +402,16 @@ pub mod looks {
     pub const DARK: u8 = 5;
     pub const METAL: u8 = 6;
     pub const TONES: usize = 7;
+
+    /// When a home was built (the bake's `ages.rs`): not told; an old one, one
+    /// half-timbered, from the 1950s to the 70s, the 80s and 90s, a recent one, flats.
+    pub const NO_AGE: u8 = 0;
+    pub const OLD: u8 = 1;
+    pub const TIMBERED: u8 = 2;
+    pub const POSTWAR: u8 = 3;
+    pub const EIGHTIES: u8 = 4;
+    pub const RECENT: u8 = 5;
+    pub const BLOCK: u8 = 6;
 
     /// The byte of a way (radians from x towards z), in steps of 1/255 turn; 0: none.
     pub fn byte_of_way(angle: f64) -> u8 {

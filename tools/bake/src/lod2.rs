@@ -5,8 +5,8 @@
 //! Per building (`bldg:Building`; Bavaria's tiles have no building parts): its id (a hash
 //! of its `gml:id`), its ground surface (the footprint: outer ring and courtyards), its
 //! wall and roof surfaces as planar polygons (outer ring and holes), every point in UTM
-//! metres and metres above sea level (DHHN2016, as the DGM1), what it's for (`Purpose`)
-//! and whether it has an address of its own. A cached tile is kept
+//! metres and metres above sea level (DHHN2016, as the DGM1), what it's for (`Purpose`),
+//! whether it has an address of its own and whether it's young (`OLD_REGISTER`). A cached tile is kept
 //! while `VERSION` is the same (bumped with any change to these rules or the file).
 
 use std::sync::Mutex;
@@ -19,7 +19,12 @@ use crate::survey::Product;
 
 /// Bumped with every change to the boil-down or its file: the cached tiles are boiled
 /// again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
+
+/// How the land register's ids of Bavaria's objects start that came from its old register
+/// when it moved to ALKIS (the early 2010s), numbered in one go: what has another was put
+/// in since, so it's a new building (or, rarely, an old one drawn anew).
+const OLD_REGISTER: &str = "DEBYvAAAAAA";
 
 /// A tile's side (m).
 const TILE: f64 = 2000.0;
@@ -100,6 +105,8 @@ pub struct Lod2 {
     pub purpose: Purpose,
     /// Whether it has an address of its own.
     pub address: bool,
+    /// Whether it came into the land register after `OLD_REGISTER`.
+    pub young: bool,
     pub grounds: Vec<Surface>,
     pub walls: Vec<Surface>,
     pub roofs: Vec<Surface>,
@@ -133,6 +140,7 @@ pub fn parse(xml: &[u8]) -> Result<Vec<Lod2>, Error> {
     let mut polygon: Option<Surface> = None;
     let mut text: Option<String> = None;
     let mut function: Option<String> = None;
+    let mut register: Option<String> = None;
     let mut buf = Vec::new();
     loop {
         buf.clear();
@@ -153,6 +161,7 @@ pub fn parse(xml: &[u8]) -> Result<Vec<Lod2>, Error> {
                 }
                 "BuildingPart" => return Err("LoD2: building parts aren't read".into()),
                 "function" if kind.is_none() => function = Some(String::new()),
+                "externalObject" if building.is_some() => register = Some(String::new()),
                 "address" => {
                     if let Some(b) = building.as_mut() {
                         b.address = true;
@@ -166,7 +175,7 @@ pub fn parse(xml: &[u8]) -> Result<Vec<Lod2>, Error> {
                 _ => {}
             },
             Event::Text(t) => {
-                if let Some(text) = text.as_mut().or(function.as_mut()) {
+                if let Some(text) = (text.as_mut().or(function.as_mut())).or(register.as_mut()) {
                     let s: &str = t.as_ref();
                     text.push_str(s);
                 }
@@ -175,6 +184,12 @@ pub fn parse(xml: &[u8]) -> Result<Vec<Lod2>, Error> {
                 "function" => {
                     if let (Some(f), Some(b)) = (function.take(), building.as_mut()) {
                         b.purpose = Purpose::of_code(&f);
+                    }
+                }
+                "externalObject" => {
+                    if let (Some(id), Some(b)) = (register.take(), building.as_mut()) {
+                        let id = id.trim();
+                        b.young = id.starts_with("DEBY") && !id.starts_with(OLD_REGISTER);
                     }
                 }
                 "posList" => {
@@ -231,7 +246,7 @@ fn encode(buildings: &[Lod2], tile: (i64, i64)) -> Vec<u8> {
     out.extend((buildings.len() as u32).to_le_bytes());
     for b in buildings {
         out.extend(b.id.to_le_bytes());
-        out.extend([b.purpose as u8, u8::from(b.address)]);
+        out.extend([b.purpose as u8, u8::from(b.address), u8::from(b.young)]);
         let surfaces: Vec<(Kind, &Surface)> = (b.grounds.iter().map(|s| (Kind::Ground, s)))
             .chain(b.walls.iter().map(|s| (Kind::Wall, s)))
             .chain(b.roofs.iter().map(|s| (Kind::Roof, s)))
@@ -274,6 +289,7 @@ fn decode(file: &[u8], tile: (i64, i64)) -> Option<Vec<Lod2>> {
             id: u64::from_le_bytes(take(8)?.try_into().ok()?),
             purpose: Purpose::from_byte(take(1)?[0]),
             address: take(1)?[0] != 0,
+            young: take(1)?[0] != 0,
             ..Default::default()
         };
         for _ in 0..u32_(take(4)?) {
@@ -371,6 +387,7 @@ mod tests {
     fn a_citygml_building_is_read_and_cached() {
         let xml = br#"<?xml version="1.0"?><CityModel xmlns:gml="g" xmlns:bldg="b">
 <cityObjectMember><bldg:Building gml:id="DEBY_LOD2_1">
+<externalReference><externalObject><name>DEBYvAAAAACFZaJx</name></externalObject></externalReference>
 <bldg:function>31001_2463</bldg:function><bldg:address><a/></bldg:address>
 <bldg:boundedBy><bldg:GroundSurface gml:id="g1"><bldg:lod2MultiSurface><gml:MultiSurface>
 <gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>
@@ -394,6 +411,7 @@ mod tests {
         assert_eq!(back[0].id, b.id);
         for b in [b, &back[0]] {
             assert_eq!((b.purpose, b.address), (Purpose::Garage, true));
+            assert!(b.young);
         }
         let (p, q) = (back[0].roofs[0].rings[0][2], b.roofs[0].rings[0][2]);
         assert!((0..3).all(|k| (p[k] - q[k]).abs() < 1e-3), "{p:?} {q:?}");

@@ -27,12 +27,15 @@ const SHEET: u32 = 8u;
 const FLAT: u32 = 9u;
 const ASHLAR: u32 = 10u;
 const SIDING: u32 = 11u;
+const SMOOTH: u32 = 12u;
 
 // As `surface::REACH` (m).
 const REACH: f32 = 128.0;
 
 // How high the base strip is over the ground at most (m), where the floor is high over it.
 const STRIP: f32 = 1.0;
+// And a new house's.
+const LOW_STRIP: f32 = 0.3;
 
 // How dark the wall is at its foot and under the eaves, and how far that reaches (m).
 const FOOT: vec2<f32> = vec2(0.32, 0.7);
@@ -124,7 +127,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wall_foot = vec2(fwidth(along), wa.x);
     var color = in.color.rgb;
     let skin = u32(round(in.color.a * 255.0));
-    if (skin >= PAINTED && skin <= BRICK) || skin == ASHLAR || skin == SIDING {
+    if (skin >= PAINTED && skin <= BRICK) || skin == ASHLAR || skin == SIDING
+        || skin == SMOOTH {
         let p = vec2(along, a.x);
         let foot = max(wall_foot.x, wall_foot.y);
         var k = 1.0;
@@ -141,6 +145,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if skin == SIDING {
             // Ribs of sheet metal.
             k = 1.0 - 0.3 * (lines(along / 0.25, 0.22, wall_foot.x / 0.25) - 0.22);
+        } else if skin == SMOOTH {
+            k = 1.0 + 0.02 * noise(p * 0.8) * shown(0.8 * foot);
         } else {
             k = 1.0 + 0.035 * noise(p * 0.8) * shown(0.8 * foot)
                 + 0.05 * noise(p * 28.0) * shown(28.0 * foot);
@@ -148,7 +154,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color *= k;
         // The base strip: darker than its wall and greyer, plain render or sandstone.
         let e = max(wall_foot.y, 0.004);
-        let over = max(a.x, a.y - STRIP);
+        let over = max(a.x, a.y - select(STRIP, LOW_STRIP, skin == SMOOTH));
         let base = 1.0 - smoothstep(-0.5 * e, 0.5 * e, over);
         if base > 0.0 && skin != BRICK && skin != ASHLAR {
             let grey = dot(in.color.rgb, vec3(0.3, 0.55, 0.15));
@@ -159,6 +165,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if skin == STONE || skin == BOARDS {
                 strip = vec3(0.42, 0.33, 0.235)
                     * stones(p, wall_foot, vec2(0.62, 0.3), 0.02, 0.4, 0.26);
+            }
+            if skin == SMOOTH {
+                strip = vec3(0.16, 0.162, 0.165);
             }
             // Its edge catches the light a little.
             strip *= 1.0 + 0.25 * smoothstep(-0.05, -0.02, over) * shown(8.0 * wall_foot.y);

@@ -49,6 +49,8 @@ pub(super) enum Skin {
     /// A wall of sandstone blocks all the way up; one of ribbed sheet metal.
     Ashlar = 10,
     Siding = 11,
+    /// A new house's smooth render over a low dark strip.
+    Smooth = 12,
 }
 
 /// The UVs' range (m either way; as the shader's): 16 bits, so steps of 4 mm.
@@ -107,6 +109,37 @@ impl HouseMesh {
         (self.places).extend(if turned { [a, c, b] } else { [a, b, c] });
     }
 
+    /// A wall's triangle made of one thing up to `y` and another over it (each its colour
+    /// and skin).
+    pub(super) fn surface_in_two(
+        &mut self,
+        tri: [Vec3; 3],
+        places: [Vec4; 3],
+        y: f32,
+        [below, above]: [([f32; 4], Skin); 2],
+        outward: Vec3,
+    ) {
+        for ((colour, skin), sign) in [(below, 1.0), (above, -1.0)] {
+            // The triangle cut at `y`: at most four corners.
+            let mut cut: Vec<(Vec3, Vec4)> = Vec::with_capacity(4);
+            for i in 0..3 {
+                let j = (i + 1) % 3;
+                let (a, b) = ((y - tri[i].y) * sign, (y - tri[j].y) * sign);
+                if a >= 0.0 {
+                    cut.push((tri[i], places[i]));
+                }
+                if (a > 0.0 && b < 0.0) || (a < 0.0 && b > 0.0) {
+                    let t = a / (a - b);
+                    cut.push((tri[i].lerp(tri[j], t), places[i].lerp(places[j], t)));
+                }
+            }
+            for i in 1..cut.len().max(2) - 1 {
+                let c = [cut[0], cut[i], cut[i + 1]];
+                self.surface(c.map(|c| c.0), c.map(|c| c.1), colour, skin, outward);
+            }
+        }
+    }
+
     /// The mesh with its places, its vertices relative to `origin`.
     pub fn build_surfaces(mut self, origin: Vec3) -> Mesh {
         self.places.resize(self.flat.positions.len(), Vec4::ZERO);
@@ -131,11 +164,8 @@ pub(super) fn place_wall(y: f32, floor: f32, ground: f32, under: [f32; 2]) -> Ve
     Vec4::new(y - floor, y - ground, under[0], under[1])
 }
 
-/// A roof edge at most this far out over a wall across the slope's foot (m, level), and no
-/// deeper below the wall's top than `DROP`; over a gable `VERGE`.
-const EAVE: f32 = 0.45;
-const DROP: f32 = 0.32;
-const VERGE: f32 = 0.22;
+/// A roof's edge at an eave goes no deeper below the wall's top than this (m).
+const DROP: f32 = 0.34;
 /// A neighbour's roof this far under an edge, or this far over it, is in no edge's way (m).
 const BELOW: f32 = 0.4;
 const ABOVE: f32 = 0.6;
@@ -160,8 +190,14 @@ impl Eaves {
     /// on the ground plan (`built`: how high the roof there is, if any; this house's own
     /// footprint stands in the way at any height, `f32::INFINITY`, so that only an edge
     /// over an outer wall is free). A roof well below doesn't hinder an edge, and one well
-    /// above hides it.
-    pub(super) fn of(points: &[Vec3], normal: Vec3, built: &dyn Fn(Vec2) -> Option<f32>) -> Self {
+    /// above hides it. `reach`: how far it hangs over a wall across the slope's foot (level,
+    /// m) and over a gable (`style::Style::reach`).
+    pub(super) fn of(
+        points: &[Vec3],
+        normal: Vec3,
+        reach: [f32; 2],
+        built: &dyn Fn(Vec2) -> Option<f32>,
+    ) -> Self {
         let n = points.len();
         let out = normal.xz().normalize_or(Vec2::X);
         let axis = Vec3::new(-out.y, 0.0, out.x);
@@ -190,9 +226,9 @@ impl Eaves {
                 let level = o.y < -0.8;
                 let reach = if level {
                     // (Level metres, along the slope.)
-                    (EAVE / normal.y).min(DROP / up.y)
+                    (reach[0] / normal.y).min(DROP / up.y)
                 } else {
-                    VERGE
+                    reach[1]
                 };
                 let away = (axis * o.x + up * o.y).xz().normalize_or_zero();
                 let free = sloped

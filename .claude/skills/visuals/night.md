@@ -114,10 +114,23 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   (`BuildingKind`, a shape's part by part: `ShapePart::kind`) and its roof's tone
   (`RoofTone`, measured in the aerial photo; `src/editor/CLAUDE.md`, "Roofs' tones"), and
   `Look` makes of them walls, gates and roof (`Look::cover`: tiles, sheet metal or flat by
-  tone, slope and kind); half-timbering on some houses in an old core (the bake's
-  `Building::core`: near a church). Colours tagged in the map win. Every choice is
+  tone, slope and kind). Colours tagged in the map win. Every choice is
   hashed from the OSM id (`roll`). A shape is drawn by its own building
   (`Shape::building`); the others it stands for draw nothing.
+- **A home's look goes by its age** (`Building::age`, the bake's `ages.rs`: old,
+  half-timbered, post-war, the 80s and 90s, recent, flats; `Age::of` guesses for a map
+  without): `src/buildings/style.rs` alone says what each looks like (`Style`: windows,
+  door, surrounds, shutters, balcony, dormers, how far the roof hangs over, one palette).
+  Few features an age, chosen to be told from a driving car; more variety looked random.
+- **What's on the walls** is `src/buildings/facade.rs`'s (`Facades`), the same code for
+  shapes and boxes: storeys in rows, windows over each other, nothing within `MARGIN` of
+  the wall polygon's edges, over another opening, in the ground or against a neighbour;
+  balconies on the free wall towards the sun and off the road; timbers that follow the
+  storeys, the windows and the gable (`Facades::framing`, clipped to the wall). What tells
+  an age from afar (balconies, a door bay's accent, dormers, the framing's main lines) is
+  in `Facades::shell`, so in the simple level too; far framed walls are as dark as the
+  timbers they don't draw (`Facades::infill`). Flat things are single quads one over the
+  other (`lift`), no boxes: keep it so, a window is drawn thousands of times.
 - Only homes get doors, flower boxes, shutters and chimneys. Barns: a gate where the bake
   found a wall for it (`ShapePart::way`), small windows or none; halls: roller doors;
   garages: doors; carports: posts and a roof, open, solid as those too
@@ -138,12 +151,9 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   stand-ins, so without more triangles; the boards and soffits under them only in the
   detailed one (from below the simple one's overhang isn't there: back faces). What hangs
   on an eave (gutters) starts from `Eaves::eaves`, not the wall's top.
-- On a shape the details go on any wall's polygon (`Shaped`): windows in rows per storey
-  where they fit with `MARGIN` (a row's stretch spread evenly, so gables get theirs
-  under the roof), the door on the footed wall facing the road, beams
-  clipped to the wall, gutters along the sloped faces' eaves, a chimney on the biggest
-  face; a wall's stretch against another building (terraces, a shape's parts) none.
-  No code dormers or church towers on shapes: the survey has them.
+- On a shape: gutters along the sloped faces' eaves, a chimney on the biggest face,
+  dormers only where the survey's roof is a plain one without solar panels (else it has
+  its own); no church towers.
 - Solar panels on the roofs the map file lists (`Building::solar`): `House::lay_panels`
   lays a block of modules on the face `sun_face` picks (a box house: a long side facing
   true south best, a skillion's slope, a mansard's upper roof; a shape: its sloped face

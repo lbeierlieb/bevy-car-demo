@@ -474,8 +474,11 @@ Map, water, scenery:
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
-- Houses: the old core (half-timbering) is only "near a church"; villages without a
-  mapped church have none (`houses::cores`).
+- Houses: the old core (barns' make, whose barns are whose) is only "near a church";
+  villages without a mapped church have none (`houses::cores`; homes go by their age).
+- Houses: which old ones are half-timbered is by chance (`ages::timbered`); the state's
+  list of monuments would tell, if its licence allows. No winter gardens (`style.rs`):
+  they'd need to be solid.
 - Roads: where OSM splits a two-way road into one-way ones before the island begins (at
   (2445, 4334) some 25 m early), the two one-way ribbons overlap up to the island; the
   lanes and traffic are right (`lanes.rs`' header).

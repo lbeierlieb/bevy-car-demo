@@ -99,8 +99,8 @@ impl Terrain {
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
         // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
         // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
-        // borders' lines.)
-        if !(40..=50).contains(&version) {
+        // borders' lines, one of 50 no homes' ages.)
+        if !(40..=51).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -238,6 +238,7 @@ impl Terrain {
                 front,
                 core,
                 tone: None,
+                age: None,
                 solar: 0.0,
                 shape: None,
             });
@@ -456,6 +457,11 @@ impl Terrain {
                     .filter(|c| !c.village.is_empty())
                     .ok_or_else(|| format!("borders on chunk {k} without a village layer"))?;
                 chunk.borders = super::village::Border::checked(bytes, 2 * chunk.village.len())?;
+            }
+        }
+        if version >= 51 {
+            for building in &mut buildings {
+                building.age = age(&mut r)?;
             }
         }
         // (What follows is never read, but a file damaged there is damaged.)
@@ -973,6 +979,12 @@ fn shapes(
 pub(super) fn tone(r: &mut Bytes) -> Result<Option<RoofTone>, String> {
     let byte = r.u8()?;
     RoofTone::from_byte(byte).ok_or_else(|| format!("no roof is of tone {byte}"))
+}
+
+/// A home's age as a file's byte has it.
+pub(super) fn age(r: &mut Bytes) -> Result<Option<Age>, String> {
+    let byte = r.u8()?;
+    Age::from_byte(byte).ok_or_else(|| format!("no home is of age {byte}"))
 }
 
 /// What a shape's part is: its kind, its roof's tone, the way its door or gate faces.
@@ -1517,15 +1529,16 @@ pub(super) mod tests {
         out.push(format::edging::SETTS);
         u32s(&mut out, 2);
         floats(&mut out, &[-20.0, -20.0, -10.0, -20.0]);
-        // No borders' lines.
+        // No borders' lines; the house is an old one.
         u32s(&mut out, 0);
-        out[4..8].copy_from_slice(&50u32.to_le_bytes());
+        out.push(format::looks::OLD);
+        out[4..8].copy_from_slice(&51u32.to_le_bytes());
         out
     }
 
-    /// The roofs' tones and the parts' kinds and gates read as written, by a player given
-    /// the map in pieces too, and a file of version 47 (none) still reads: the part is
-    /// what its building is.
+    /// The roofs' tones, the homes' ages and the parts' kinds and gates read as written, by
+    /// a player given the map in pieces too, and a file of version 50 (no ages) or 47 (none)
+    /// still reads: the part is what its building is.
     #[test]
     fn a_buildings_looks_are_read() {
         let content = tiny_map_with_everything();
@@ -1536,6 +1549,7 @@ pub(super) mod tests {
         streamed.add_group(&split.groups[0].1).unwrap();
         for terrain in [&whole, &streamed] {
             assert_eq!(terrain.buildings[0].tone, Some(RoofTone::Brown));
+            assert_eq!(terrain.buildings[0].age, Some(Age::Old));
             let part = &terrain.shapes[0].parts[0];
             assert_eq!(part.kind, BuildingKind::Barn);
             assert_eq!(part.tone, Some(RoofTone::Grey));
@@ -1546,6 +1560,10 @@ pub(super) mod tests {
             streamed.shapes[0].parts[0].way
         );
         let mut old = content;
+        old.pop();
+        old[4..8].copy_from_slice(&50u32.to_le_bytes());
+        let before = miniz_oxide::deflate::compress_to_vec_zlib(&old, 1);
+        assert_eq!(Terrain::parse(&before).unwrap().buildings[0].age, None);
         old[4..8].copy_from_slice(&47u32.to_le_bytes());
         old.truncate(old.len() - 4 - 29 - 4);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
@@ -1586,7 +1604,7 @@ pub(super) mod tests {
         assert!((area - 10.0 * wide).abs() < 1e-3, "{area}");
         let mut old = content;
         old[4..8].copy_from_slice(&48u32.to_le_bytes());
-        old.truncate(old.len() - 29 - 4);
+        old.truncate(old.len() - 29 - 4 - 1);
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
         assert!(old.chunk(0).unwrap().edgings.is_empty());
     }

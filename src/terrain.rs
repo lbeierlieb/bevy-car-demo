@@ -8,7 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use crate::buildings::{BuildingKind, RoofShape, RoofTone};
+use crate::buildings::{Age, BuildingKind, RoofShape, RoofTone};
 use crate::fences::{Fence, FenceKind};
 use crate::physics::collision::Obstacles;
 use crate::physics::surface::Surface;
@@ -906,10 +906,12 @@ pub struct Building {
     /// The way to the nearest road for cars from its middle (unit), if one is near: its
     /// door and front garden face it.
     pub front: Option<Vec2>,
-    /// In a village's old core (near its church): some there are half-timbered.
+    /// In a village's old core (near its church).
     pub core: bool,
     /// Its roof's tone in the aerial photo, if the map has it.
     pub tone: Option<RoofTone>,
+    /// When it was built, if it's a home and the map tells.
+    pub age: Option<Age>,
     /// The share of its roof's sun side solar panels cover (0: none; `buildings.rs`).
     pub solar: f32,
     /// Its real shape (in `Terrain::shapes`), if the survey has one: drawn and solid as

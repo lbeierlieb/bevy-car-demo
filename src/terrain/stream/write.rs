@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 7;
+pub(super) const VERSION: u32 = 8;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -749,7 +749,7 @@ impl Terrain {
 
 /// A building as the terrain holds it: its place, levels, outline, flat, OSM id, kind,
 /// roof, colours (whether tagged, then linear RGBA), front (whether it has one, then it),
-/// core, its roof's tone, solar share, shape (its place, `u32::MAX`: none).
+/// core, its roof's tone, its age, solar share, shape (its place, `u32::MAX`: none).
 fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     out.u32(k);
     out.f32(b.levels);
@@ -778,6 +778,7 @@ fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     }
     out.u8(u8::from(b.core));
     out.u8(byte_of(&b.tone, crate::buildings::RoofTone::from_byte)?);
+    out.u8(byte_of(&b.age, crate::buildings::Age::from_byte)?);
     out.f32(b.solar);
     out.u32(b.shape.unwrap_or(u32::MAX));
     Ok(())

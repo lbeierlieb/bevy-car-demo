@@ -477,6 +477,7 @@ mod tests {
             faces: Vec::new(),
             purpose,
             address: false,
+            young: false,
             kind: 0,
             tone: 0,
             way: None,

@@ -16,6 +16,7 @@
 //! `tools/bake/cache`; delete it to fetch fresh data. The map frame is aligned with the
 //! region's UTM zone (x east, z south), the grid its DGM1 tiles use.
 
+mod ages;
 mod canopy;
 mod cemetery;
 mod chunks;
@@ -2516,6 +2517,44 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         &frame,
         &seen,
     )?;
+    // When each home was built, as well as can be told.
+    let home_ages = {
+        let all: Vec<ages::Building> = (buildings.iter().zip(&house_kinds))
+            .map(|(b, &kind)| {
+                let tag = match b.source {
+                    Source::Way(id) => osm.ways.get(&id).map(|w| &w.meta.tags),
+                    Source::Relation(id) => osm.relations.get(&id).map(|w| &w.meta.tags),
+                };
+                ages::Building {
+                    id: building_id(b.source),
+                    outline: &b.points,
+                    kind,
+                    levels: b.levels,
+                    tag: tag
+                        .and_then(|t| t.get("building"))
+                        .map_or("", String::as_str),
+                }
+            })
+            .collect();
+        let streets: Vec<(&Road, &str)> = (roads.iter().zip(&road_ways))
+            .filter(|(r, _)| r.drivable() && !r.path)
+            .map(|(r, id)| {
+                let name = osm.ways.get(id).and_then(|w| w.meta.tags.get("name"));
+                (r, name.map_or("", String::as_str))
+            })
+            .collect();
+        let homes = ages::homes(&shapes, &owners, &all, &tones, &streets);
+        let classes = ages::classes(&homes);
+        eprintln!("{}", ages::counts(&classes));
+        if let Ok(path) = std::env::var("BAKE_AGES") {
+            std::fs::write(path, ages::dump(&homes, &classes, &all))?;
+        }
+        let mut told = vec![format::looks::NO_AGE; buildings.len()];
+        for (home, class) in homes.iter().zip(classes) {
+            told[home.building] = class;
+        }
+        told
+    };
     // (`BAKE_SURFACES`' pictures: the fences by rule alone.)
     let mut lines_before: Vec<surfaces::Line> = Vec::new();
     // Where the parcels are traced: the ground and the edgings (`yards.rs`).
@@ -3588,7 +3627,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&50u32.to_le_bytes());
+    put(&51u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -4041,6 +4080,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         border_bytes.extend_from_slice(borders);
     }
     put(&border_bytes);
+    // When each home was built, a byte a building.
+    put(&home_ages);
     eprintln!(
         "borders of the traced ground: {} KiB raw",
         border_bytes.len() / 1024

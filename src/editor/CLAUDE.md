@@ -212,6 +212,12 @@ its own colours (`RoofTone`): never the photo's colour itself. The flights diffe
 and white balance, so a colour only means something against the tile's darkest shadows and
 the roads near. An unsure roof takes its building's or its neighbours' (`settle`).
 
+**Homes' ages** (`tools/bake/src/ages.rs`, its header has what tells them; file version
+51, stream version 8: a byte a building, `format::looks`, last in the file): a class, not a
+year. Only the survey's register numbers are evidence of a new house; the rest is likely
+at best, so neighbours on a street are made to agree. `BAKE_AGES=<file>` writes every
+home's facts and class: look at them on a map after changing a score.
+
 **Street space and yards by the parcel map** (`tools/bake/src/parcels.rs`,
 `tools/bake/src/yards.rs`, their headers have the rules; a trial in Gerach alone, the
 other villages go by the plots' rules below until the user has judged it):
