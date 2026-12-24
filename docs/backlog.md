@@ -583,6 +583,8 @@ Engines and parts:
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
   seat can be adjusted like a road car's. Only the Corwin, the Vireo and the Shrike have mirror glass to
   aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
+  From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
+  is no part yet). The catalogue viewer has no picture of a seat.
 - For step 6: buckets with brackets for the other cars, and panels in carbon, fibreglass and aluminium
   (the tests' own now: `src/catalogue/testdata/parts/vireo`, `testdata/parts/seat`).
 - Never built of the plan (`docs/parts.md`): parts inserted into a pipe at the fabrication shop (a cat or
@@ -1018,8 +1020,6 @@ Never measured:
 
 - EGT probes per cylinder (one in each primary), to spot a dead or lean cylinder: the
   probe now reads the collector's gas, one for the engine ("Engine model").
-- Mirrors adjustable in the game (their aim is fixed per car design now; "Mirrors" in
-  `tools/models/CLAUDE.md`).
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for
   later): another `cluster::Look` variant, its scales or layout set at a shop
   ("Instrument clusters").
