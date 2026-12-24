@@ -128,7 +128,7 @@ fn direct_injection_figures() {
 #[test]
 fn factory_direct_injection_has_some_to_spare() {
     let trims = direct_trims();
-    assert_eq!(trims.len(), 7, "{trims:?}");
+    assert_eq!(trims.len(), 10, "{trims:?}");
     for trim in &trims {
         let setup = with(trim, &[]);
         let build = &setup.engine.build;

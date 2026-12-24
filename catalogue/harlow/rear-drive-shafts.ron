@@ -2,12 +2,12 @@ DriveShafts(
     maker: "driveline",
     name: "Rear drive shafts",
     packed: (0.8, 0.3, 0.15),
-    mass: 12.0,
+    mass: 12.8,
     data: (
-        torque: 3200.0, // N·m each takes for good
+        torque: 3500.0, // N·m each takes for good
         gearbox: "harlow.axle-drive.rear.splines",
         hub: "harlow.splines.rear",
-        diameter: 31.0, // mm
+        diameter: 32.0, // mm
         joints: (100.0, 115.0), // mm, across and long
         reach: ((535.0, 575.0), (535.0, 575.0)), // mm, the left one and the right one
     ),

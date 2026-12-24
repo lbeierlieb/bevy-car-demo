@@ -1,0 +1,8 @@
+DirectInjectors(
+    maker: "engine-electronics",
+    name: "H-series 850 cc/min direct injectors",
+    packed: (0.35, 0.15, 0.1),
+    mass: 1.2,
+    price: 96000, // cents
+    data: (family: "h-series", flow: 850.0, dead: 0.3),
+)

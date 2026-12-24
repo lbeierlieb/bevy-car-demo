@@ -73,7 +73,7 @@ with options:
       and drives as before to the bit);
    9. ECUs, pressure sensors, boost control and flashing (built: "ECUs" in
       `src/catalogue/CLAUDE.md`, "Engine model" in `src/physics/engine/CLAUDE.md`);
-   10. direct injection (built, its physics too, all but the H50's, see the backlog: "Direct injection" in
+   10. direct injection (built, its physics too: "Direct injection" in
       `src/physics/engine/CLAUDE.md` and `src/catalogue/CLAUDE.md`; every other car drives as before
       to the bit);
    11. E85 and flex fuel (built: "The fuel" and "Flex fuel" in `src/physics/engine/CLAUDE.md`, the gas

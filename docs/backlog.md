@@ -687,9 +687,6 @@ Engines and parts:
   no longer creeps past its wastegate nor bursts at 1.8 bar, only runs past its limit;
   the Harlow 2.3 T automatic slower in D); their tests hold what they do now. Match them
   again (turbine areas, wastegates) once the exhaust work is done, with the D23T's.
-- The H50 is still port-injected; direct injection was meant for it too. With it (some 7 % more
-  torque than now in the middle) the Harlow needs stronger rear shafts, prop shaft, clutch and
-  gearbox.
 - A knife-edge handling test that flips on any small change in the engines: the Vireo 2.0 off the
   edge held on keys snaps back 7-13° by the speed (bound 9°). Make the scene or the car decide
   clearly, as the Harlow's lift-off does (`lift_off_margins`).

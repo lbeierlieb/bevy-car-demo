@@ -32,7 +32,8 @@ Block(
             // The intake.
             intake_manifold: "h-series.intake-manifold.h50",
             throttle_body: "h-series.throttle-body.h50",
-            injectors: "h-series.injectors.350-cc-min",
+            direct_injectors: "h-series.direct-injectors.850-cc-min",
+            high_pressure_pump: "h-series.high-pressure-pump.h50",
             // The exhaust side.
             exhaust_manifold: "h-series.exhaust-manifold.cast",
             lambda_sensor: "lambda-sensor.narrowband",

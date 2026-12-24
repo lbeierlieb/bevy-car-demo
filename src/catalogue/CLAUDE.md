@@ -872,7 +872,7 @@ carries it, so the web client needn't bake.
   flashed; a programmable one's factory tune (`Ecu::calibrated`) takes what's fitted. Fitting new
   injectors keeps the tune (the ECU isn't told). See "Engine model".
 - **Direct injection** (`Head::direct` in a head's file; the slots `DIRECT_INJECTORS` and
-  `HIGH_PRESSURE_PUMP` are only on such a head): the T16T, D23T and the S engines. Its
+  `HIGH_PRESSURE_PUMP` are only on such a head): the T16T, D23T, H50 and the S engines. Its
   injectors are a kind of their own, made for a family like the port ones; its pump runs off the cam.
   Port injectors go in a manifold with bosses for them (`IntakeManifold::bosses`): the factory
   manifolds of these engines have none, so there's no slot for port ones either. Fitting a head or
@@ -928,7 +928,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   `items::trim_of` gives), and one of a chassis that it's its `base` (`items::base_trim`).
 - Everything factory goes through `Parts::hardware` of the preset, not the block alone
   (the D23T's block is naturally aspirated; its preset fits the turbo).
-- **The engines with direct injection** (T16T, D23T, S36, S40, S37T) make what it gives them,
+- **The engines with direct injection** (T16T, D23T, H50, S36, S40, S37T) make what it gives them,
   never tuned by its knock term; the targets moved with it (user's decision). The turbo ones are
   still knock-limited at their torque peaks (more boost gains little), and a spring holds its boost
   to the top, so their boost is set between the planned torque and the planned power. The D23T's

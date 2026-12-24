@@ -9,7 +9,7 @@ Clutch(
         splines: "26-spline 29 mm input shaft",
         diameter: 240.0, // mm
         does: Plates(
-            torque: 620.0, // N·m
+            torque: 680.0, // N·m
             facing: Organic,
             plates: 2,
             takes: 500.0, // kJ for each N·m, until it's worn out

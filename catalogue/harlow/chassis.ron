@@ -7,7 +7,7 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.78, 1.92, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 755.9, // kg
+    mass: 754.2, // kg
     data: (
         class: "Coupé",
         about: "A modern long-bonnet fastback with two seats in front and two small ones

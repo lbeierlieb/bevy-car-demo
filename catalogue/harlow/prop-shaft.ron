@@ -2,12 +2,12 @@ PropShaft(
     maker: "driveline",
     name: "Prop shaft",
     packed: (1.8, 0.15, 0.15),
-    mass: 14.0,
+    mass: 14.9,
     data: (
-        torque: 1800.0, // N·m it takes for good
+        torque: 2000.0, // N·m it takes for good
         gearbox: "H/D-series prop shaft flange",
         axle: "harlow.prop-shaft",
-        diameter: 65.0, // mm
+        diameter: 67.0, // mm
         reach: (1165.0, 1215.0), // mm
     ),
 )

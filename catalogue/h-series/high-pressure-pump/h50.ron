@@ -1,0 +1,14 @@
+// Four lobes on an intake cam, one pump for both banks' rails.
+HighPressurePump(
+    maker: "engine-electronics",
+    name: "H50 high-pressure pump",
+    packed: (0.14, 0.1, 0.1),
+    mass: 0.8,
+    price: 38000, // cents
+    data: (
+        family: "h-series",
+        lobes: 4, // strokes a turn of the cam
+        stroke: 240.0, // mm³ each
+        pressure: 200.0, // bar
+    ),
+)

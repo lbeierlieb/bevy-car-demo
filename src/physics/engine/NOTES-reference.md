@@ -32,7 +32,7 @@ and idling.
 (The K20S has the K20R's head.) Peaks (`factory_engines_on_their_manifolds`): B16
 155 N·m, 67 kW at 4500; B20 192, 79 at 4500; B16R 171, 127 at 8000; R80 639, 303 at
 5000; K20 211, 117 at 6500; K20R 216, 153 at 7500; K24 244, 121 at 5500; K20S 278, 219
-at 8000; D23T 433, 253 at 6250; H50 549, 340 at 7000; F47 351, 134 at 4500; N16 137, 87
+at 8000; D23T 433, 253 at 6250; H50 588, 358 at 7000; F47 351, 134 at 4500; N16 137, 87
 at 6500; W20 205, 117 at 6500; B16T 236, 106 at 5000. Built K20R 216 N·m, 190 kW at 9000
 (limit 10,100); built N16 191 N·m, 136 kW at 7500 (limit 7900).
 
