@@ -117,8 +117,8 @@ switching).
     and a tune without them keeps what the ECU had (`Ecu::read_text`).
   - `EcuModel` is the box's feature list, data of its file: what it reads, what it drives, how
     far its maps reach (`pressure`, `revs`), whether it logs. A sensor or part does something
-    only if the ECU has the feature for it. Flex fuel, launch control and
-    the flat-shift cut are listed without a function yet.
+    only if the ECU has the feature for it. Launch control and the flat-shift cut are
+    listed without a function yet.
   - A factory ECU (`EcuModel::flashed`) is flashed at a dyno, never tuned from a laptop
     (user's decision): the same tune, within its features. Until then it runs its own maps on
     whatever engine; one with `switching` or `phasers` has the factory cam control in them, a
@@ -186,6 +186,15 @@ switching).
     into the ports, only what isn't petrol cools the charge there (petrol's share is in the maps):
     `direct::port_cooling`. With no ethanol every figure is petrol's to the bit; keep it so. Figures
     and sources: `NOTES-reference.md`, "Fuels"; printer: `sim::fuels::fuel_figures`.
+  - **Flex fuel** (`ecu::FlexControl`, `EcuModel::flex`, `EngineHardware::flex_sensor`): the ECU
+    takes the fuel to be what the sensor reads, else what the tune says (`FlexControl::ethanol`,
+    petrol from the factory; on any ECU). One that reads the sensor adds a second set of figures for
+    E85 (a small map of spark, one figure of boost) as far as there is ethanol
+    (`FlexControl::counts`): one blend, no second set of maps (a tune stays small). The factory's
+    are worked out in `Ecu::calibrated` (`FLEX_BOOST` of the spring's boost, with a solenoid). An ECU
+    that drives both kinds of injectors gives the direct ones only as many litres as on petrol.
+    On petrol nothing of it acts, to the bit. `suits.rs` tries an engine on a fuel and says what comes of it, for
+    the gas station. Tests and printer: `sim/fuels.rs`.
   - Transient fuelling (`Ecu::manifold_ahead`, every injected ECU): the ECU runs its own
     model of the intake (`Ecu::intake`) and fuels and fires for the manifold as the step
     will leave it. The model's pressures run free, never set from the sensor, so a settled

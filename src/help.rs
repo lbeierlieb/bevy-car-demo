@@ -130,12 +130,14 @@ enum Hint {
     Synchro,
     SensorStuck,
     RailFalls,
+    LeanFuel,
+    PetrolTune,
     TurboHot,
     TurboFast,
 }
 
 impl Hint {
-    const ALL: [Hint; 27] = [
+    const ALL: [Hint; 29] = [
         Hint::MapEdge,
         Hint::NoEngine,
         Hint::Lacking,
@@ -161,6 +163,8 @@ impl Hint {
         Hint::Synchro,
         Hint::SensorStuck,
         Hint::RailFalls,
+        Hint::LeanFuel,
+        Hint::PetrolTune,
         Hint::TurboHot,
         Hint::TurboFast,
     ];
@@ -206,6 +210,8 @@ const TURBO_FAST_SHARE: f32 = 0.98;
 const SENSOR_PAST: f32 = 3e3;
 /// Direct injection giving less than this share of what the ECU wants counts as short.
 const RAIL_SHORT: f32 = 0.97;
+/// So much more or less ethanol in the fuel than the ECU injects for counts (share).
+const FUEL_OFF: f32 = 0.08;
 /// The rev limiter counts from this far below its limit (rpm): it cuts and lets the revs
 /// drop a little each time.
 const LIMITER_BAND: f32 = 250.0;
@@ -298,6 +304,9 @@ fn hints(
             .engine
             .fed_directly(&engine.build, drivetrain.rpm)
             .is_some_and(|feed| feed.wants > 0.0 && feed.share < RAIL_SHORT);
+    // Fuel with more ethanol in it than the ECU injects for, or with less.
+    let ethanol = car.fuel.grade().ethanol - drivetrain.engine.actuators.ethanol;
+    let loaded = running && c.throttle > 0.5;
     // A broken shaft on the way to an axle the car drives.
     let broken =
         |shaft: usize, axle: usize| gas && drivetrain.broken(shaft) && engine.drive.drives(axle);
@@ -344,6 +353,8 @@ fn hints(
         Hint::Synchro => synchro,
         Hint::SensorStuck => sensor_stuck,
         Hint::RailFalls => rail_falls,
+        Hint::LeanFuel => loaded && ethanol > FUEL_OFF,
+        Hint::PetrolTune => loaded && ethanol < -FUEL_OFF,
         Hint::TurboHot => turbo_hot,
         Hint::TurboFast => turbo_fast,
     };
@@ -445,6 +456,10 @@ fn detail(hint: Hint, car: &Car) -> String {
             let flat: Vec<usize> = (0..4).filter(|&n| car.corners[n].tread.popped()).collect();
             let plural = if flat.len() > 1 { "s" } else { "" };
             format!("Flat tire{plural} at {}", names(&flat))
+        }
+        Hint::LeanFuel => crate::physics::fuel::share_label(car.fuel.grade().ethanol),
+        Hint::PetrolTune => {
+            crate::physics::fuel::share_label(car.drivetrain.engine.actuators.ethanol)
         }
         _ => String::new(),
     }
@@ -666,6 +681,18 @@ fn text(
             "Ease off: it knocks and wears. The high-pressure pump on the engine is at its limit, or \
              the injectors have no time left at these revs: it needs a bigger pump, bigger \
              injectors, or less boost."
+                .into(),
+        ),
+        Hint::LeanFuel => (
+            format!("The engine runs lean on {detail}"),
+            "The car isn't set up for so much ethanol: the engine gets too little fuel, pulls weakly, \
+             and may knock and wear. Go easy on the gas, and fill up with petrol."
+                .into(),
+        ),
+        Hint::PetrolTune => (
+            format!("The engine is tuned for {detail}"),
+            "There's less ethanol in the tank: it runs rich, and may knock where its spark and boost \
+             count on E85. Fill up with E85, or load a tune for petrol."
                 .into(),
         ),
         Hint::TurboFast => (

@@ -257,6 +257,7 @@ fields!(Ecu {
     egt,
     boost,
     direct,
+    flex,
     intake,
 } check |ecu| {
     // The tables' axes are rpm and pressure, so more than two is nonsense.
@@ -271,6 +272,7 @@ fields!(Ecu {
         &ecu.cams.spark,
         &ecu.boost.target,
         &ecu.direct.share,
+        &ecu.flex.spark,
     ];
     tables.iter().all(|table| table.axes().len() <= 2)
         && ecu.displacement > 0.0
@@ -283,6 +285,7 @@ fields!(Ecu {
         && INJECTOR_FLOWS.contains(&ecu.direct.injectors.flow)
         && INJECTOR_DEAD_TIMES.contains(&ecu.direct.injectors.dead)
         && RAIL_PRESSURES.contains(&ecu.direct.rail)
+        && (0.0..=1.0).contains(&ecu.flex.ethanol)
         && ecu.knock.fine()
         && ecu.intake.plenum_volume > 0.0
 });

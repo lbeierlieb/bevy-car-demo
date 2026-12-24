@@ -221,10 +221,11 @@ enum MapKind {
     ExhaustCam,
     Boost,
     Direct,
+    Flex,
 }
 
 impl MapKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Fuel,
         Self::Lambda,
         Self::Spark,
@@ -232,6 +233,7 @@ impl MapKind {
         Self::ExhaustCam,
         Self::Boost,
         Self::Direct,
+        Self::Flex,
     ];
 
     fn name(self) -> &'static str {
@@ -243,17 +245,20 @@ impl MapKind {
             Self::ExhaustCam => "Exhaust cam °",
             Self::Boost => "Boost (bar)",
             Self::Direct => "Direct fuel %",
+            Self::Flex => "More spark on E85 °",
         }
     }
 
     /// The ECU has this map and the engine something to do with it: the cam maps are the phasers',
     /// the boost's is boost control's (on a turbo engine), the direct injectors' share that of an
-    /// ECU with port injectors too (on an engine with a place for direct ones).
+    /// ECU with port injectors too (on an engine with a place for direct ones), the spark for E85 that
+    /// of one that reads a flex fuel sensor.
     fn available(self, model: EcuModel, hardware: &EngineHardware) -> bool {
         match self {
             Self::IntakeCam | Self::ExhaustCam => model.phasers,
             Self::Boost => model.boost && hardware.turbo.is_some(),
             Self::Direct => model.injection == Injection::Both && hardware.direct.is_some(),
+            Self::Flex => model.flex,
             _ => true,
         }
     }
@@ -284,6 +289,7 @@ impl MapKind {
             Self::ExhaustCam => &mut ecu.cams.exhaust_phase,
             Self::Boost => &mut ecu.boost.target,
             Self::Direct => &mut ecu.direct.share,
+            Self::Flex => &mut ecu.flex.spark,
         }
     }
 
@@ -302,7 +308,7 @@ impl MapKind {
             Self::Fuel => 1.0,
             Self::Direct => 5.0,
             Self::Lambda => 0.01,
-            Self::Spark => 0.5,
+            Self::Spark | Self::Flex => 0.5,
             Self::IntakeCam | Self::ExhaustCam => 1.0,
             Self::Boost => 0.05,
         }
@@ -312,7 +318,7 @@ impl MapKind {
         match self {
             Self::Fuel | Self::Direct => 0,
             Self::Lambda | Self::Boost => 2,
-            Self::Spark => 1,
+            Self::Spark | Self::Flex => 1,
             Self::IntakeCam | Self::ExhaustCam => 0,
         }
     }
@@ -326,6 +332,7 @@ impl MapKind {
             Self::IntakeCam | Self::ExhaustCam => (0.0, 60.0),
             Self::Boost => (0.0, crate::physics::engine::ecu::MOST_BOOST),
             Self::Direct => (0.0, 1.0),
+            Self::Flex => (-20.0, 40.0),
         }
     }
 }
@@ -381,6 +388,7 @@ pub fn tuning(
     // warning, a status) doesn't shift the ids of the widgets after it.
     kit::scoped(ui, "injectors", |ui| ecu_injectors(ui, car));
     kit::scoped(ui, "sensor", |ui| pressure_sensor(ui, car));
+    kit::scoped(ui, "fuel", |ui| fuel(ui, car));
     kit::scoped(ui, "maps", |ui| map_editor(ui, panel, car));
     kit::scoped(ui, "boost", |ui| boost(ui, car));
     kit::scoped(ui, "settings", |ui| settings(ui, car));
@@ -473,6 +481,73 @@ fn boost(ui: &mut egui::Ui, car: &mut Car) {
         "The boost map says how much boost to make in each gear, by the revs. Only the solenoid \
          makes more than the spring does, up to about twice as much; what asks for less leaves \
          the spring to it.",
+    );
+}
+
+/// The fuel: what's in the tank, whether the ECU is told of it, else telling it what the tune is for;
+/// and what it does on E85. (The spark it adds is a map: `MapKind::Flex`.)
+fn fuel(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::ecu::{MOST_BOOST, fuel_name};
+    let ethanol = car.fuel.grade().ethanol;
+    let build = &mut car.setup.engine.build;
+    if build.hardware.carburettor.is_some() {
+        return;
+    }
+    kit::section(ui, "Fuel");
+    kit::info(ui, "In the tank", &fuel_name(ethanol));
+    let (fitted, reads) = (build.hardware.flex_sensor, build.ecu.model.flex);
+    let sensor = match (fitted, reads) {
+        (true, true) => format!("reads {:.0} % ethanol", ethanol * 100.0),
+        (true, false) => "fitted, the ECU doesn't read it".into(),
+        (false, _) => "none".into(),
+    };
+    kit::info(ui, "Flex fuel sensor", &sensor);
+    let flex = &mut build.ecu.flex;
+    if !(fitted && reads) {
+        let mut percent = flex.ethanol * 100.0;
+        let slider = kit::slider(ui, "The tune is for", &mut percent, 0.0..=100.0, 5.0, |v| {
+            fuel_name(v / 100.0)
+        });
+        if slider.changed() {
+            flex.ethanol = (percent / 100.0).clamp(0.0, 1.0);
+        }
+        if (flex.ethanol - ethanol).abs() > 0.03 {
+            let way = if flex.ethanol < ethanol {
+                "lean"
+            } else {
+                "rich"
+            };
+            kit::warning(
+                ui,
+                &format!(
+                    "The ECU injects for {}, there's {} in the tank: the engine runs {way}.",
+                    fuel_name(flex.ethanol),
+                    fuel_name(ethanol)
+                ),
+            );
+        }
+    }
+    if !reads {
+        return;
+    }
+    if build.ecu.model.boost && build.hardware.turbo.is_some() {
+        let mut more = flex.boost / 1e5;
+        let slider = kit::slider(
+            ui,
+            "More boost on E85",
+            &mut more,
+            0.0..=MOST_BOOST / 1e5,
+            0.05,
+            |v| format!("+{v:.2} bar"),
+        );
+        if slider.changed() {
+            flex.boost = (more * 1e5).clamp(0.0, MOST_BOOST);
+        }
+    }
+    kit::note(
+        ui,
+        "On E85 the ECU adds the map \"More spark on E85\" to the spark map, and this boost to the \
+         boost map's; on a mix, as much of both as there is ethanol in it.",
     );
 }
 

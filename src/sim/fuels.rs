@@ -3,7 +3,9 @@
 use super::cooling::with;
 use super::{CHASSIS_HZ, step_car};
 use crate::car::{Car, CarSetup};
-use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild};
+use crate::physics::engine::ecu::EcuModel;
+use crate::physics::engine::hardware::EngineHardware;
+use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild, suits};
 use crate::physics::fuel::{Fuel, Grade, share_label};
 use crate::terrain::Terrain;
 
@@ -157,4 +159,116 @@ fn the_right_mixture_of_either_makes_about_the_same() {
     assert!((e85.0 / petrol.0 - 1.0).abs() < 0.04);
     assert!((0.99..1.08).contains(&(e85.1 / petrol.1)));
     assert!((1.33..1.5).contains(&(e85.2 / petrol.2)));
+}
+
+/// The B16T on injectors for E85, with a boost control solenoid and a flex fuel sensor, and an ECU of
+/// `model` calibrated on it.
+fn flexible(model: EcuModel) -> EngineBuild {
+    let mut hardware = EngineHardware::turbo();
+    hardware.bottom_end.rod_strength *= 1.6;
+    hardware.head_gasket *= 1.2;
+    hardware.map_sensor = Some(300e3);
+    // (Boost enough to be held by knock on petrol.)
+    hardware.turbo.as_mut().unwrap().wastegate.spring = 0.9e5;
+    hardware.knock_sensor = true;
+    hardware.boost_solenoid = true;
+    hardware.flex_sensor = true;
+    hardware.injectors.as_mut().unwrap().flow = 600.0;
+    EngineBuild::new(hardware, model)
+}
+
+fn on(build: &EngineBuild, ethanol: f32) -> EngineBuild {
+    EngineBuild {
+        fuel: mixed(ethanol),
+        ..build.clone()
+    }
+}
+
+/// An ECU that reads a flex fuel sensor injects right for any mix, and asks for more boost and spark
+/// the more ethanol there is; on petrol it's as if there were no sensor, to the bit.
+#[test]
+fn a_flex_fuel_sensor_makes_the_most_of_any_mix() {
+    let build = flexible(EcuModel::PROGRAMMABLE);
+    let rpm = 4500.0;
+    let made = [0.0, 0.2, 0.4, 0.6, 0.85].map(|ethanol| {
+        let build = on(&build, ethanol);
+        let engine = run(&build, rpm, 1.0, 10.0);
+        let cycle = engine.cycle(&build, rpm);
+        let aims = build.ecu.maps_on(0).1.get(&[rpm, engine.actuators.reads]);
+        let torque = engine.torque(&build, rpm);
+        let boost = engine.boost_pressure - AMBIENT_PRESSURE;
+        println!(
+            "{}: {torque:.0} N·m, {:.2} bar, spark {:.1}°, λ {:.3} for {aims:.3}, knock {:.1}° and {:.1}° taken back",
+            share_label(ethanol),
+            boost / 1e5,
+            engine.actuators.spark,
+            cycle.lambda,
+            engine.knock,
+            engine.actuators.retard,
+        );
+        assert!((cycle.lambda / aims - 1.0).abs() < 0.03, "λ {}", cycle.lambda);
+        assert!(engine.knock + engine.actuators.retard < 0.5);
+        (torque, boost)
+    });
+    for pair in made.windows(2) {
+        assert!(pair[1].0 > pair[0].0 && pair[1].1 > pair[0].1);
+    }
+    assert!(made[4].0 > 1.15 * made[0].0);
+    let mut without = build.clone();
+    without.hardware.flex_sensor = false;
+    let [with, without] = [&build, &without].map(|build| run(build, rpm, 1.0, 5.0));
+    assert_eq!(format!("{with:?}"), format!("{without:?}"));
+}
+
+/// A tune for E85 with nothing to tell the ECU of petrol in the tank: it runs rich, and with the spark E85
+/// allows it knocks; one for petrol on E85 runs lean. Both are said beforehand (`suits`, `ecu::mismatches`).
+#[test]
+fn a_tune_for_the_other_fuel_runs_wrong() {
+    let mut build = flexible(EcuModel::PROGRAMMABLE);
+    build.hardware.flex_sensor = false;
+    let rpm = 3500.0;
+    let lean = run(&on(&build, 0.85), rpm, 1.0, 5.0);
+    let petrol = run(&build, rpm, 1.0, 5.0);
+    assert!(lean.exhaust_lambda > 1.3 * petrol.exhaust_lambda);
+    let (bad, says) = suits::say(&build, mixed(0.85));
+    assert!(bad && says.contains("lean"), "{says}");
+    assert!(!suits::say(&build, mixed(0.0)).0);
+    build.ecu.flex.ethanol = 0.85;
+    let told = crate::physics::engine::ecu::mismatches(&build.hardware, &build.ecu, "the ECU");
+    assert!(told.iter().any(|says| says.contains("E85")), "{told:?}");
+    let rich = run(&build, rpm, 1.0, 5.0);
+    assert!(rich.exhaust_lambda < 0.8 * petrol.exhaust_lambda);
+    assert!(suits::say(&build, mixed(0.0)).0);
+    assert!(!suits::say(&build, mixed(0.85)).0);
+    // (A tuner's: more than the factory's, and well within what E85 takes. The far too rich mixture
+    // hides less than that on petrol.)
+    let spark = &mut build.ecu.spark;
+    let axes = [0, 1].map(|n| spark.axis(n).to_vec());
+    for (i, &r) in axes[0].iter().enumerate() {
+        for (j, &map) in axes[1].iter().enumerate() {
+            spark.set_cell(&[i, j], spark.get(&[r, map]) + 14.0);
+        }
+    }
+    let [petrol, e85] = [0.0, 0.85].map(|ethanol| {
+        let build = on(&build, ethanol);
+        let engine = run(&build, rpm, 1.0, 5.0);
+        engine.knock + engine.actuators.retard
+    });
+    println!("14° more: {petrol:.1}° of knock on petrol, {e85:.1}° on E85");
+    assert!(petrol > 2.0 && e85 < 1.0);
+}
+
+/// An ECU that doesn't read the sensor makes nothing of it.
+#[test]
+fn a_flex_fuel_sensor_needs_an_ecu_that_reads_it() {
+    let model = EcuModel {
+        flex: false,
+        ..EcuModel::PROGRAMMABLE
+    };
+    let build = flexible(model);
+    let engine = run(&on(&build, 0.85), 3500.0, 1.0, 5.0);
+    assert_eq!(engine.actuators.ethanol, 0.0);
+    assert!(engine.exhaust_lambda > 1.1);
+    let told = crate::physics::engine::ecu::mismatches(&build.hardware, &build.ecu, "the ECU");
+    assert!(told.iter().any(|says| says.contains("flex")), "{told:?}");
 }

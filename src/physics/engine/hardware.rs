@@ -86,6 +86,8 @@ pub struct EngineHardware {
     /// A boost control solenoid in the hose to the wastegates' actuators, for an ECU that
     /// drives it (`Engine::step_turbo`). Live.
     pub boost_solenoid: bool,
+    /// A flex fuel sensor in the fuel line, for an ECU that reads it. Live.
+    pub flex_sensor: bool,
     /// Direct injection, on a head with bores for it (`HeadDef::direct`): its injectors and its
     /// high-pressure pump. Live.
     pub direct: Option<Direct>,
@@ -798,6 +800,7 @@ impl Default for EngineHardware {
             carburettor: None,
             map_sensor: Some(300e3),
             boost_solenoid: false,
+            flex_sensor: false,
             direct: None,
             // Big enough flat out (about 70 % at the most fuel).
             knock_sensor: false,

@@ -93,13 +93,15 @@ pub enum Channel {
     RailPressure = 39,
     HighPumpShare = 40,
     WindowShare = 41,
+    /// The share of ethanol in the fuel, as the flex fuel sensor reads it.
+    Ethanol = 42,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 42] = [
+    pub const ALL: [Channel; 43] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -142,6 +144,7 @@ impl Channel {
         Channel::RailPressure,
         Channel::HighPumpShare,
         Channel::WindowShare,
+        Channel::Ethanol,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -192,6 +195,7 @@ impl Channel {
             Channel::RailPressure => "High-pressure rail",
             Channel::HighPumpShare => "High-pressure pump of its limit",
             Channel::WindowShare => "Direct injectors of their time",
+            Channel::Ethanol => "Ethanol in the fuel",
         }
     }
 
@@ -208,6 +212,7 @@ impl Channel {
             | Channel::DirectShare
             | Channel::HighPumpShare
             | Channel::WindowShare
+            | Channel::Ethanol
             | Channel::BoostDuty => "%",
             Channel::FuelPressure | Channel::RailPressure => "bar",
             Channel::IntakePressure | Channel::PressureRead => "kPa",
@@ -239,7 +244,7 @@ impl Channel {
     pub fn group(self) -> usize {
         match self as u8 {
             0..=5 | 35 => 0,
-            6..=11 | 30 | 31 | 33 | 34 | 38..=41 => 1,
+            6..=11 | 30 | 31 | 33 | 34 | 38..=42 => 1,
             12..=16 | 28 | 29 => 2,
             _ => 3,
         }
@@ -276,6 +281,7 @@ impl Channel {
             | Channel::IdleValve
             | Channel::EgtProtection
             | Channel::DirectShare
+            | Channel::Ethanol
             | Channel::BoostDuty => (0.0, 100.0),
             Channel::Egt => (0.0, 1600.0),
             Channel::TurboShare => (0.0, 150.0),
@@ -371,6 +377,7 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
             Channel::InjectorPulse | Channel::InjectorDuty => {
                 hardware.injectors.is_some() || hardware.direct.is_none()
             }
+            Channel::Ethanol => model.flex && hardware.flex_sensor,
             Channel::DirectShare => hardware.direct.is_some() && hardware.injectors.is_some(),
             Channel::RailPressure | Channel::HighPumpShare | Channel::WindowShare => {
                 hardware.direct.is_some()
@@ -447,6 +454,7 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
         Channel::BoostTarget => actuators.boost_target / 1000.0,
         Channel::BoostDuty => actuators.boost_duty * 100.0,
         Channel::DirectShare => actuators.direct * 100.0,
+        Channel::Ethanol => actuators.ethanol * 100.0,
         Channel::RailPressure => directly().map_or(0.0, |feed| feed.rail),
         Channel::HighPumpShare => directly().map_or(0.0, |feed| feed.of_limit() * 100.0),
         Channel::WindowShare => directly().map_or(0.0, |feed| feed.of_window * 100.0),
@@ -862,7 +870,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::WindowShare as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::Ethanol as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }

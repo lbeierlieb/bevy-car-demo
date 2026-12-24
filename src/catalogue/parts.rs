@@ -36,10 +36,10 @@ pub const LAMBDA_SENSOR: usize = 15;
 pub const KNOCK_SENSOR: usize = 18;
 /// The Roots blower's slot (on its family's blower manifold; the catalogue has neither).
 pub const ROOTS_BLOWER: usize = 19;
-pub use super::{BOOST_CONTROL, DIRECT_INJECTORS, HIGH_PRESSURE_PUMP, MAP_SENSOR};
+pub use super::{BOOST_CONTROL, DIRECT_INJECTORS, FLEX_SENSOR, HIGH_PRESSURE_PUMP, MAP_SENSOR};
 /// Where the slots stand in `slots`, by their roles (checked as they're made): the code
 /// names them by the constants above, everything else by their roles.
-const PLACES: [(usize, &str); 25] = [
+const PLACES: [(usize, &str); 26] = [
     (PISTONS, "pistons"),
     (CRANKSHAFT, "crankshaft"),
     (CONNECTING_RODS, "connecting-rods"),
@@ -65,6 +65,7 @@ const PLACES: [(usize, &str); 25] = [
     (BOOST_CONTROL, "boost-control"),
     (DIRECT_INJECTORS, "direct-injectors"),
     (HIGH_PRESSURE_PUMP, "high-pressure-pump"),
+    (FLEX_SENSOR, "flex-sensor"),
 ];
 
 /// The slot known as `role`, without parts yet.
@@ -311,6 +312,15 @@ pub fn slots() -> Vec<Slot> {
              have to stay open for longer",
             Readout::HighPressurePump,
         ),
+        none(
+            "flex-sensor",
+            "Flex fuel sensor",
+            "In the fuel line, it reads how much ethanol is in the fuel. An ECU that reads it injects \
+             for whatever mix of petrol and E85 is in the tank, and adds the spark and the boost its \
+             tune has for E85 as far as there is ethanol. Without such an ECU it does nothing, and \
+             without the sensor an ECU takes the fuel for what its tune says: petrol",
+            Readout::Nothing,
+        ),
     ];
     let places = slots.iter().map(|slot| slot.role.as_str()).enumerate();
     assert!(places.eq(PLACES), "a slot isn't where its constant says");
@@ -344,6 +354,7 @@ pub fn rough_size(slot: usize) -> ([f32; 3], f32) {
         EGT_PROBE => ([0.15, 0.03, 0.03], 0.1),
         BOOST_CONTROL => ([0.08, 0.05, 0.05], 0.2),
         MAP_SENSOR => ([0.06, 0.04, 0.04], 0.05),
+        FLEX_SENSOR => ([0.09, 0.05, 0.05], 0.2),
         _ => ([0.3, 0.3, 0.3], 3.0),
     }
 }

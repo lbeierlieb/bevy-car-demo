@@ -116,9 +116,10 @@ pub struct EcuModel {
     pub logging: bool,
     /// The injectors it drives.
     pub injection: Injection,
-    /// It reads a flex fuel sensor; it has launch control, and cuts the ignition for a shift
-    /// with the throttle open. None of the three does anything yet.
+    /// It reads a flex fuel sensor (`FlexControl`).
     pub flex: bool,
+    /// It has launch control, and cuts the ignition for a shift with the throttle open. Neither
+    /// does anything yet.
     pub launch: bool,
     pub flat_shift: bool,
 }
@@ -183,6 +184,7 @@ impl EcuModel {
         egt: true,
         boost: true,
         logging: true,
+        flex: true,
         ..Self::STOCK
     };
 
@@ -253,6 +255,8 @@ pub struct Sensors {
     /// control solenoid on its wastegate.
     pub gear: i8,
     pub solenoid: bool,
+    /// The share of ethanol in the fuel, if there's a flex fuel sensor to read it.
+    pub ethanol: Option<f32>,
 }
 
 /// What the ECU commands.
@@ -322,6 +326,61 @@ impl DirectControl {
             share,
         }
     }
+}
+
+/// The fuel an ECU takes to be in the tank: what its flex fuel sensor reads (`EcuModel::flex`), else
+/// what its tune says. One that reads the sensor has a second set of figures for E85, which it adds to
+/// its own in proportion to the ethanol there is, whatever it knows it from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlexControl {
+    /// The share of ethanol (0..1) it injects for without a sensor to ask: none is petrol.
+    pub ethanol: f32,
+    /// On E85: the spark added to the spark map's (degrees), by rpm and manifold pressure, and the
+    /// boost added to the boost targets (Pa).
+    pub spark: Table,
+    pub boost: f32,
+}
+
+/// The ethanol in E85, where the second set of figures counts in full.
+pub const E85: f32 = 0.85;
+/// The octane number a factory's figures for E85 count on.
+const E85_OCTANE: f32 = 104.0;
+/// The boost a factory adds on E85, as a share of the wastegate's spring's.
+const FLEX_BOOST: f32 = 0.6;
+/// The most spark it adds (degrees).
+const FLEX_SPARK: f32 = 25.0;
+
+impl FlexControl {
+    /// The figures for petrol alone, `spark` holding no spark.
+    fn none(spark: Table) -> Self {
+        Self {
+            ethanol: 0.0,
+            spark,
+            boost: 0.0,
+        }
+    }
+
+    /// How far its figures for E85 count on a fuel with so much `ethanol` in it (0..1).
+    pub fn counts(ethanol: f32) -> f32 {
+        (ethanol / E85).clamp(0.0, 1.0)
+    }
+}
+
+/// The axes of the map of spark for E85 on an ECU of `model`: far fewer cells than the maps.
+fn flex_axes(model: &EcuModel) -> Vec<Vec<f32>> {
+    let within = |all: &[f32], most: f32| all.iter().copied().filter(|x| *x <= most).collect();
+    vec![
+        within(
+            &[
+                1000.0, 2000.0, 3000.0, 4000.0, 5000.0, 6000.0, 7000.0, 8000.0,
+            ],
+            model.revs as f32,
+        ),
+        within(
+            &[50e3, 100e3, 150e3, 200e3, 250e3],
+            model.pressure as f32 * 1e3,
+        ),
+    ]
 }
 
 /// Where an ECU with both kinds of injectors keeps the direct ones to: so much of the most they (or
@@ -473,7 +532,7 @@ const MOST_ROWS: usize = 40;
 /// What the cells of a tune's maps hold, in the order of `Ecu::tables`, and its settings in
 /// that of `Ecu::settings`: what's past them is no tune.
 type Held = (&'static str, std::ops::RangeInclusive<f32>);
-const TABLES: [Held; 10] = [
+const TABLES: [Held; 11] = [
     ("ve", 0.0..=3.0),
     ("lambda", 0.5..=2.0),
     ("spark", -40.0..=80.0),
@@ -484,8 +543,9 @@ const TABLES: [Held; 10] = [
     ("spark_high", -40.0..=80.0),
     ("boost_target", 0.0..=MOST_BOOST),
     ("direct_share", 0.0..=1.0),
+    ("flex_spark", -20.0..=40.0),
 ];
-const SETTINGS: [Held; 16] = [
+const SETTINGS: [Held; 18] = [
     ("displacement", 1e-4..=2e-2),
     ("idle_rpm", 300.0..=3000.0),
     ("rev_limit", 1000.0..=20_000.0),
@@ -502,6 +562,8 @@ const SETTINGS: [Held; 16] = [
     ("map_sensor", MAP_SENSORS),
     ("boost_spring", 0.0..=MOST_BOOST),
     ("rail_pressure", direct::RAIL_PRESSURES),
+    ("ethanol", 0.0..=1.0),
+    ("flex_boost", 0.0..=MOST_BOOST),
 ];
 
 impl EcuModel {
@@ -558,6 +620,8 @@ pub struct Ecu {
     pub boost: BoostControl,
     /// Direct injection, used if the model drives direct injectors.
     pub direct: DirectControl,
+    /// The fuel it injects for, and what it does on E85 if it reads a flex fuel sensor.
+    pub flex: FlexControl,
     /// The intake behind the throttle as the ECU was calibrated for it (throttle and idle
     /// valve sizes, plenum volume): its model of how the manifold fills (`manifold_ahead`).
     pub intake: Intake,
@@ -708,6 +772,7 @@ impl Ecu {
             intake: hardware.intake.calibrated(),
             boost: BoostControl::of(hardware),
             direct: DirectControl::of(hardware, table()),
+            flex: FlexControl::none(table()),
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -851,11 +916,63 @@ impl Ecu {
             (ve.clone(), spark.clone(), lambda.clone())
         };
         // (Of both profiles' air the most: their pump and injectors have to keep up with either.)
+        let flex = match model.flex {
+            true => {
+                // The spark there is room for on E85 over the map's, on either profile.
+                let blend = Blend::of(E85);
+                let gain = |rpm: f32, map: f32| {
+                    [(0, &ve, &spark), (1, &cams.ve, &cams.spark)]
+                        .into_iter()
+                        .take(if model.switching {
+                            hardware.cams.len()
+                        } else {
+                            1
+                        })
+                        .map(|(profile, ve, spark)| {
+                            let (p, lambda) = ([rpm, map], lambda.get(&[rpm, map]));
+                            let direct = share(ve.get(&p), rpm, map);
+                            let fuel = &blend.evaporating;
+                            let injected = 1.0 / (fuel.stoichiometric * lambda);
+                            let load = load(ve.get(&p), map);
+                            let knock = maps.knock_limit(profile, rpm, load)
+                                + maps::knock_limit_shift(charge(map), 363.0, E85_OCTANE)
+                                + direct::knock_shift(fuel, direct * injected)
+                                + direct::port_knock_shift(fuel, (1.0 - direct) * injected);
+                            let best = maps.mbt(profile, rpm, load) * blend.advance;
+                            best.min(knock) - 2.0 - spark.get(&p)
+                        })
+                        .fold(FLEX_SPARK, f32::min)
+                };
+                // (So coarse a map takes the least around each of its points.)
+                let around = |p: &[f32]| {
+                    let near = |[r, m]: [f32; 2]| gain((p[0] + r).max(500.0), p[1] + m);
+                    [
+                        [0.0, 0.0],
+                        [-500.0, -20e3],
+                        [500.0, -20e3],
+                        [-500.0, 20e3],
+                        [500.0, 20e3],
+                    ]
+                    .map(near)
+                    .into_iter()
+                    .fold(f32::MAX, f32::min)
+                };
+                let boosts = model.boost && hardware.boost_solenoid;
+                let spring = hardware.turbo.as_ref().map_or(0.0, |t| t.wastegate.spring);
+                FlexControl {
+                    ethanol: 0.0,
+                    spark: Table::bake(flex_axes(&model), around),
+                    boost: if boosts { FLEX_BOOST * spring } else { 0.0 },
+                }
+            }
+            false => FlexControl::none(Table::bake(vec![vec![0.0]; 2], |_| 0.0)),
+        };
         let directly = Table::bake(axes(), |p| share(ve.get(p).max(cams.ve.get(p)), p[0], p[1]));
         Self {
             model,
             cams,
             direct: DirectControl::of(hardware, directly),
+            flex,
             displacement: hardware.displacement(),
             cylinders: hardware.cylinders,
             lambda,
@@ -950,22 +1067,40 @@ impl Ecu {
         }
     }
 
+    /// The most boost its targets ask for (Pa) on whatever fuel, or without a flex fuel sensor (`sensed`)
+    /// on the one it's told of.
+    pub fn most_boost(&self, sensed: bool) -> f32 {
+        let counts = match (self.model.flex, sensed) {
+            (false, _) => 0.0,
+            (true, true) => 1.0,
+            (true, false) => FlexControl::counts(self.flex.ethanol),
+        };
+        self.boost.most() + self.flex.boost * counts
+    }
+
+    /// The share of ethanol it takes the fuel to have, with a flex fuel sensor reading `sensed`.
+    pub fn takes_for(&self, sensed: Option<f32>) -> f32 {
+        sensed
+            .filter(|_| self.model.flex)
+            .unwrap_or(self.flex.ethanol)
+    }
+
     /// The boost asked for (Pa) with the `throttle` open so far, and the solenoid's duty for it
     /// (`BoostControl`), with the manifold read at `reads` (Pa) and `cut` (Pa) taken off by EGT
-    /// protection. Neither where the spring makes that much by itself.
+    /// protection and `more` (Pa) added for the fuel there is. Neither where the spring makes that much by itself.
     fn control_boost(
         &self,
         state: &mut EcuState,
         (rpm, gear): (f32, i8),
         throttle: f32,
         reads: f32,
-        cut: f32,
+        (cut, more): (f32, f32),
         dt: f32,
     ) -> (f32, f32) {
         let control = &self.boost;
         let spring = control.spring;
         let seen = self.sensor - AMBIENT_PRESSURE - BOOST_MARGIN;
-        let asked = (control.target.get(&[rpm, f32::from(gear)])).min(seen) - cut;
+        let asked = (control.target.get(&[rpm, f32::from(gear)]) + more).min(seen) - cut;
         let [from, to] = BOOST_THROTTLE;
         let pressed = ((throttle - from) / (to - from)).clamp(0.0, 1.0);
         let goal = spring + (asked - spring) * pressed;
@@ -1075,7 +1210,18 @@ impl Ecu {
             egt,
             gear,
             solenoid,
+            ethanol,
         } = *sensors;
+        // The fuel it takes to be there (a carburettor's jets are for petrol), and how far its
+        // figures for E85 count.
+        let ethanol = match carburettor {
+            Some(_) => 0.0,
+            None => self.takes_for(ethanol),
+        };
+        let flex = match self.model.flex {
+            true => FlexControl::counts(ethanol),
+            false => 0.0,
+        };
         // (A carburettor feels the pressure itself.)
         let map = match carburettor {
             Some(_) => map,
@@ -1155,7 +1301,10 @@ impl Ecu {
         let target = lambda.get(&point) * richer;
         let boosts = self.model.boost && solenoid && map_sensor.is_some() && carburettor.is_none();
         let (boost_target, boost_duty) = match boosts && !cut {
-            true => self.control_boost(state, (rpm, gear), throttle, reads, boost_cut, dt),
+            true => {
+                let more = (boost_cut, self.flex.boost * flex);
+                self.control_boost(state, (rpm, gear), throttle, reads, more, dt)
+            }
             false => (0.0, 0.0),
         };
 
@@ -1199,19 +1348,27 @@ impl Ecu {
             state.trim *= (1.0 - dt / TRIM_RELEASE).max(0.0);
         }
         state.trim = state.trim.clamp(-limit, limit);
-        let fuel = match carburettor {
-            _ if cut => 0.0,
-            Some(carb) => drawn / (STOICHIOMETRIC * carb.mixture(rpm, map, throttle)),
-            None => air / (STOICHIOMETRIC * target) * (1.0 + state.trim),
-        };
+        let blend = Blend::of(ethanol);
         let direct = match (carburettor, self.model.injection) {
             (Some(_), _) | (_, Injection::Port) => 0.0,
             (_, Injection::Direct) => 1.0,
-            (_, Injection::Both) => self.direct.share.get(&point).clamp(0.0, 1.0),
+            // (As many litres as of petrol at most: their pump gives no more.)
+            (_, Injection::Both) => {
+                (self.direct.share.get(&point) / blend.volume()).clamp(0.0, 1.0)
+            }
+        };
+        let air = match ethanol > 0.0 {
+            true => air * direct::more_air(&blend.evaporating, target, direct, intake_temperature),
+            false => air,
+        };
+        let fuel = match carburettor {
+            _ if cut => 0.0,
+            Some(carb) => drawn / (STOICHIOMETRIC * carb.mixture(rpm, map, throttle)),
+            None => air / (blend.evaporating.stoichiometric * target) * (1.0 + state.trim),
         };
         let pulse = match carburettor {
             Some(_) => 0.0,
-            None => self.injectors.pulse(fuel * (1.0 - direct)),
+            None => direct::passing(&self.injectors, blend.passes).pulse(fuel * (1.0 - direct)),
         };
         // Knock control: pull the spark back when the sensor hears knock, a step at once
         // and again while it goes on; give it back slowly once it's quiet.
@@ -1235,6 +1392,7 @@ impl Ecu {
         let retard = state.retard;
         let spark = match carburettor {
             Some(carb) => carb.advance(rpm, map, throttle),
+            None if flex > 0.0 => spark.get(&point) + self.flex.spark.get(&point) * flex - retard,
             None => spark.get(&point) - retard,
         };
         let lambda_sensor = if wideband {
@@ -1260,7 +1418,7 @@ impl Ecu {
             boost_target,
             boost_duty,
             direct,
-            ethanol: 0.0,
+            ethanol,
         }
     }
 }
@@ -1376,6 +1534,21 @@ pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<Strin
     say(phased && !model.phasers, &|| {
         format!("The {name} doesn't drive cam phasers: the cams stay at rest.")
     });
+    say(hardware.flex_sensor && !model.flex, &|| {
+        format!(
+            "The {name} doesn't read a flex fuel sensor: it takes whatever is in the tank for \
+             {}.",
+            fuel_name(ecu.flex.ethanol)
+        )
+    });
+    let told = ecu.flex.ethanol > 0.0 && !(hardware.flex_sensor && model.flex);
+    say(told && !model.carburettor, &|| {
+        format!(
+            "The tune is for {}, and nothing tells the {name} what's in the tank: on any other \
+             fuel the mixture is wrong.",
+            fuel_name(ecu.flex.ethanol)
+        )
+    });
     let gate = hardware.turbo.as_ref().map(|turbo| turbo.wastegate);
     say(hardware.boost_solenoid && !model.boost, &|| {
         format!(
@@ -1386,7 +1559,7 @@ pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<Strin
     if model.carburettor {
         return said;
     }
-    let most = ecu.boost.most();
+    let most = ecu.most_boost(hardware.flex_sensor);
     if let Some(gate) = gate.filter(|gate| model.boost && most > gate.spring + 1e3) {
         let (asked, held) = (bar(most), bar(gate.spring));
         if !hardware.boost_solenoid {
@@ -1442,6 +1615,14 @@ pub fn mismatches(hardware: &EngineHardware, ecu: &Ecu, name: &str) -> Vec<Strin
         said.extend(short_of(ecu, range, boost, name));
     }
     said
+}
+
+/// "petrol", "E85".
+pub fn fuel_name(ethanol: f32) -> String {
+    match ethanol >= 0.005 {
+        true => crate::physics::fuel::share_label(ethanol),
+        false => "petrol".into(),
+    }
 }
 
 /// The same of the injectors into the ports and into the cylinders.
@@ -1511,7 +1692,12 @@ pub fn short_of(ecu: &Ecu, range: f32, pressure: f32, name: &str) -> Option<Stri
 impl Ecu {
     pub fn to_text(&self, engine: &str, ecu: &str) -> String {
         let model = &self.model;
-        let has = [model.cam_control(), model.boost, model.injection.direct()];
+        let has = [
+            model.cam_control(),
+            model.boost,
+            model.injection.direct(),
+            model.flex,
+        ];
         self.write_text(engine, ecu, has)
     }
 
@@ -1528,13 +1714,13 @@ impl Ecu {
             intake.tract_volume,
         ];
         let words: Vec<String> = figures.iter().map(f32::to_string).collect();
-        self.write_text(engine, "", [true; 3]) + &format!("intake {}\n", words.join(" "))
+        self.write_text(engine, "", [true; 4]) + &format!("intake {}\n", words.join(" "))
     }
 
-    /// With the settings and maps of the cam control, the boost control and the direct injection as
-    /// the ECU `has` them.
-    fn write_text(&self, engine: &str, ecu: &str, has: [bool; 3]) -> String {
-        let [cams, boost, direct] = has;
+    /// With the settings and maps of the cam control, the boost control, the direct injection and the
+    /// flex fuel control as the ECU `has` them.
+    fn write_text(&self, engine: &str, ecu: &str, has: [bool; 4]) -> String {
+        let [cams, boost, direct, flex] = has;
         let mut text = format!("# car-sim ECU tune\nengine {engine}\n");
         if !ecu.is_empty() {
             text += &format!("ecu {ecu}\n");
@@ -1552,6 +1738,7 @@ impl Ecu {
             let there = match key {
                 "boost_spring" => boost,
                 "rail_pressure" => direct,
+                "flex_boost" => flex,
                 _ => cams || !key.starts_with("cam_"),
             };
             if there {
@@ -1562,6 +1749,7 @@ impl Ecu {
             let there = match name {
                 "boost_target" => boost,
                 "direct_share" => direct,
+                "flex_spark" => flex,
                 _ => cams || !(name.ends_with("_phase") || name.ends_with("_high")),
             };
             if there {
@@ -1637,6 +1825,8 @@ impl Ecu {
         self.egt.limit = within(self.egt.limit, EgtProtection::LIMITS);
         self.sensor = within(self.sensor, MAP_SENSORS);
         self.direct.rail = within(self.direct.rail, direct::RAIL_PRESSURES);
+        self.flex.ethanol = within(self.flex.ethanol, 0.0..=1.0);
+        self.flex.boost = within(self.flex.boost, 0.0..=MOST_BOOST);
         // (And maps only as far as this ECU's reach.)
         let model = self.model;
         for (name, axes, values) in tables {
@@ -1650,7 +1840,7 @@ impl Ecu {
         origin
     }
 
-    by_key!(settings, setting, f32, 16, {
+    by_key!(settings, setting, f32, 18, {
         "displacement" => displacement,
         "idle_rpm" => idle_rpm,
         "rev_limit" => rev_limit,
@@ -1667,9 +1857,11 @@ impl Ecu {
         "map_sensor" => sensor,
         "boost_spring" => boost.spring,
         "rail_pressure" => direct.rail,
+        "ethanol" => flex.ethanol,
+        "flex_boost" => flex.boost,
     });
 
-    by_key!(tables, table, Table, 10, {
+    by_key!(tables, table, Table, 11, {
         "ve" => ve,
         "lambda" => lambda,
         "spark" => spark,
@@ -1680,6 +1872,7 @@ impl Ecu {
         "spark_high" => cams.spark,
         "boost_target" => boost.target,
         "direct_share" => direct.share,
+        "flex_spark" => flex.spark,
     });
 }
 
@@ -1795,6 +1988,7 @@ mod tests {
                 egt: None,
                 gear: 1,
                 solenoid: false,
+                ethanol: None,
             };
             ecu.step(&mut state, &sensors, None, 0.01)
         };

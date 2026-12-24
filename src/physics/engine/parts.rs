@@ -131,6 +131,8 @@ pub enum Effect {
     MapSensor(f32),
     /// A boost control solenoid.
     BoostSolenoid,
+    /// A flex fuel sensor.
+    FlexSensor,
     /// A set of injectors into the cylinders, their flow at `direct::RATED_AT`, and the pump the
     /// camshaft drives for them: nothing on a head without bores for them.
     DirectInjectors(Injectors),
@@ -410,6 +412,7 @@ impl Effect {
             Effect::EgtProbe => h.egt_probe = true,
             Effect::MapSensor(range) => h.map_sensor = Some(*range),
             Effect::BoostSolenoid => h.boost_solenoid = true,
+            Effect::FlexSensor => h.flex_sensor = true,
             Effect::DirectInjectors(injectors) => {
                 if let Some(direct) = &mut h.direct {
                     direct.injectors = Some(*injectors);

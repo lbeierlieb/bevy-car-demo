@@ -87,6 +87,9 @@ pub const BOOST_CONTROL: usize = 22;
 /// And for direct injection, on a head with bores for it: the injectors, and their pump.
 pub const DIRECT_INJECTORS: usize = 23;
 pub const HIGH_PRESSURE_PUMP: usize = 24;
+/// And for the flex fuel sensor (on the engine, in its fuel line).
+#[cfg(any(test, server))]
+pub const FLEX_SENSOR: usize = 25;
 #[cfg(test)]
 pub use items::HEAD_SLOTS;
 #[cfg(any(test, server))]

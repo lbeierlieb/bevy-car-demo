@@ -466,6 +466,7 @@ fn lists() -> Vec<(usize, Vec<Part>)> {
         (BOOST_CONTROL, vec![part("None", &[])]),
         (DIRECT_INJECTORS, vec![part("None", &[])]),
         (HIGH_PRESSURE_PUMP, vec![part("None", &[])]),
+        (FLEX_SENSOR, vec![part("None", &[])]),
     ]
 }
 

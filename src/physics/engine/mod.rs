@@ -25,6 +25,7 @@ pub mod maps;
 pub mod parts;
 pub mod ports;
 pub mod store;
+pub mod suits;
 pub mod supercharger;
 pub mod table;
 pub mod thermal;
@@ -389,6 +390,7 @@ impl Engine {
             egt: hardware.egt_probe.then_some(self.egt),
             gear: self.gear,
             solenoid: hardware.boost_solenoid && hardware.turbo.is_some(),
+            ethanol: hardware.flex_sensor.then_some(build.fuel.ethanol),
         };
         self.actuators = build.ecu.step(&mut self.ecu, &sensors, carburettor, dt);
         self.throttle = throttle;

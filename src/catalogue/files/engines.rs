@@ -1091,6 +1091,18 @@ engine_part!(
     |_| None
 );
 
+/// A flex fuel sensor for any engine's fuel line.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlexSensor {}
+engine_part!(
+    FlexSensor,
+    parts::FLEX_SENSOR,
+    |_| None,
+    |_| vec![Effect::FlexSensor],
+    |_| None
+);
+
 /// A radiator for any engine (`physics::cooling::Radiator`).
 pub use crate::physics::cooling::Radiator;
 engine_part!(

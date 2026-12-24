@@ -122,6 +122,8 @@ struct DynoRun {
     name: String,
     notes: String,
     car: String,
+    /// What was in the tank ("E85", "95 octane").
+    fuel: String,
     gear: i8,
     samples: Vec<Sample>,
     broke: Vec<String>,
@@ -694,6 +696,10 @@ pub(crate) fn run(time: Res<Time>, mut view: ResMut<DynoView>, mut log: ResMut<D
         name: format!("Run {number}"),
         notes: String::new(),
         car: format!("{} · {}", setup.name, setup.engine.build.hardware.name),
+        fuel: match car.fuel.grade() {
+            grade if grade.ethanol >= 0.005 => crate::physics::fuel::share_label(grade.ethanol),
+            grade => format!("{:.0} octane", grade.octane),
+        },
         gear: rollers.gear,
         samples: rollers.samples.clone(),
         broke: rollers.broke.clone(),
@@ -866,6 +872,10 @@ fn screen(
                 let duty = crate::physics::engine::hardware::duty(engine.actuators.pulse, rpm);
                 fuel += &format!("  DUTY {:>3.0} %", duty * 100.0);
             }
+        }
+        let ethanol = car.fuel.grade().ethanol;
+        if ethanol >= 0.005 {
+            fuel += &format!("  {}", crate::physics::fuel::share_label(ethanol));
         }
         painter.text(
             egui::pos2(left, rect.top() + 0.67 * h),
@@ -1151,7 +1161,10 @@ fn shown_run(ui: &mut egui::Ui, view: &mut DynoView) {
     lines.rotate_left(compared);
     kit::section(
         ui,
-        &format!("#{} {}, pulled in gear {}", run.number, run.car, run.gear),
+        &format!(
+            "#{} {} on {}, pulled in gear {}",
+            run.number, run.car, run.fuel, run.gear
+        ),
     );
     chart(ui, &lines, 250.0);
     kit::note(
@@ -1239,7 +1252,10 @@ fn run_list(ui: &mut egui::Ui, view: &mut DynoView) {
         let (_, crank) = run.peak(Sample::crank_hp);
         let mark = if view.shown == Some(i) { "● " } else { "" };
         let label = format!("{mark}#{} {}", run.number, run.name);
-        let detail = format!("{}: {wheel:.0} whp / {crank:.0} hp", run.car);
+        let detail = format!(
+            "{} on {}: {wheel:.0} whp / {crank:.0} hp",
+            run.car, run.fuel
+        );
         if kit::button_with(ui, &label, &detail).clicked() {
             view.shown = Some(i);
             if view.compared == Some(i) {

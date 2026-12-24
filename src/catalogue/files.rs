@@ -281,6 +281,7 @@ kinds! {
     EgtProbe => egt_probes,
     MapSensor => map_sensors,
     BoostSolenoid => boost_solenoids,
+    FlexSensor => flex_sensors,
     Exhaust => exhausts,
     Intake => intakes,
     Radiator => radiators,

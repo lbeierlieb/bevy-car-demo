@@ -1,0 +1,9 @@
+// In the fuel line: it reads how much ethanol there is in the fuel by how well it conducts.
+FlexSensor(
+    maker: "engine-electronics",
+    name: "Flex fuel sensor",
+    packed: (0.09, 0.05, 0.05),
+    mass: 0.2,
+    price: 9000, // cents
+    data: (),
+)

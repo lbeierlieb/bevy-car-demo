@@ -12,6 +12,7 @@ Ecu(
         knock: true,
         egt: true,
         boost: true,
+        flex: true,
         pressure: 4.0, // bar absolute
         revs: 9500,
         logging: true,

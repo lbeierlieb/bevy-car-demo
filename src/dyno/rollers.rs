@@ -420,6 +420,7 @@ impl Rollers {
             Stage::Hold => self.hold.map_or(0.0, |hold| hold.throttle),
             _ => 0.0,
         };
+        car.setup.engine.build.fuel = car.fuel.grade();
         let engine = &car.setup.engine;
         // Held: the rollers' speed for the rpm in the pull gear.
         let held = (self.stage == Stage::Hold)

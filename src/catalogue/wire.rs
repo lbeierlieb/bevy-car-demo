@@ -23,7 +23,9 @@ use crate::physics::cooling::{
 use crate::physics::drivetrain::{Coupler, Differential, Drive, Facing, MAX_GEARS, Slip};
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::direct::{Direct, HighPressurePump};
-use crate::physics::engine::ecu::{BoostControl, DirectControl, EgtProtection, KnockControl};
+use crate::physics::engine::ecu::{
+    BoostControl, DirectControl, EgtProtection, FlexControl, KnockControl,
+};
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -443,6 +445,7 @@ fields!(EngineHardware {
     egt_probe,
     map_sensor,
     boost_solenoid,
+    flex_sensor,
     direct,
 });
 fields!(Direct { injectors, pump });
@@ -454,6 +457,11 @@ fields!(DirectControl {
     injectors,
     rail,
     share
+});
+fields!(FlexControl {
+    ethanol,
+    spark,
+    boost
 });
 fields!(KnockControl {
     on,
@@ -583,6 +591,7 @@ tagged!(Effect {
     17 => BoostSolenoid,
     18 => DirectInjectors(injectors),
     19 => HighPressurePump(pump),
+    20 => FlexSensor,
 });
 
 fields!(Part { id as LongText, name as LongText, effects });

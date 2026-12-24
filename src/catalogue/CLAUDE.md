@@ -851,6 +851,9 @@ carries it, so the web client needn't bake.
   model".
 - **Boost control solenoids** (`BOOST_CONTROL`, on the block, needs a turbo): only the tests have
   one (`testdata/parts/boost-control`), the programmable ECUs drive it (`EcuModel::boost`).
+- **Flex fuel sensors** (`FLEX_SENSOR`, on the block, in its fuel line): for an ECU that reads one
+  (`EcuModel::flex`; "Flex fuel" in `src/physics/engine/CLAUDE.md`): the programmable ones, and the
+  tests' own sensor (`testdata/parts/flex-sensor`).
 - **EGT probes** (`EGT_PROBE`, on the exhaust manifold after its lambda sensor, so it
   comes off with it; tuning shops sell them): no factory engine has one. The turbo
   engines' stock ECUs and the programmable ones have `EcuModel::egt`: with a probe they

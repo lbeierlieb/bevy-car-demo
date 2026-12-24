@@ -616,6 +616,8 @@ Engines and parts:
   `testdata/parts/map-sensor`) ("ECUs").
 - A boost control solenoid (the tests' own now: `testdata/parts/boost-control`), sold with an ECU
   that drives it ("ECUs").
+- A flex fuel sensor (the tests' own now: `testdata/parts/flex-sensor`) for other cars, sold with an
+  ECU that reads it, and injectors, fuel pumps and high-pressure pumps for E85 ("ECUs").
 - Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
   `EcuModel::flat_shift`) without a function or a product yet.
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
@@ -635,6 +637,14 @@ Engines and parts:
   its fuel still weighs lower down); the Corwin has an electric
   pump and a regulator where a car like it had a mechanical one; what a tank taken off held is gone
   ("The fuel system" in `src/catalogue/CLAUDE.md`).
+- Fuels: ethanol's vapour takes no air's place in the ports, no hard cold starts on E85, the fuel in the
+  lines isn't kept apart, octane mixes linearly by volume; the ethanol figures marked as estimates
+  in `src/physics/engine/NOTES-reference.md`, "Fuels".
+- Dual-clutch gearboxes in D, floored from standing: the car shifts up before a gear reaches the speed the
+  clutch shuts at (`dual_clutch::LAUNCH`), so it slips through every gear at about 3700 rpm, unless
+  the wheels spin that fast once at the start: then it's shut, and the engine pulls from under 2500 rpm.
+  The Shrike 3.6's time to 100 km/h in D jumps by a second between the two (`zero_to_hundred`); in S
+  neither happens.
 - Carburettors: no choke or cold start, no accelerator pump, no altitude or temperature
   richening; the ECU's idle control and rev limiter stand in for an idle screw and the
   valves' own limit; never meets boost ("Engine model").

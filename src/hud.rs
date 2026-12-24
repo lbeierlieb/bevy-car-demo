@@ -712,6 +712,17 @@ fn fuel_gauge(painter: &egui::Painter, column: egui::Rect, share: f32, car: &Car
         }
     }
     fuel_pump(painter, symbol, light);
+    // The ethanol in it, where the car has a sensor its ECU reads.
+    let build = &car.setup.engine.build;
+    if build.hardware.flex_sensor && build.ecu.model.flex {
+        painter.text(
+            pos2(bar.left() - 3.0, bar.center().y),
+            Align2::RIGHT_CENTER,
+            crate::physics::fuel::share_label(car.fuel.grade().ethanol),
+            FontId::proportional(9.0),
+            BAR,
+        );
+    }
 }
 
 /// The coolant's temperature (as the needle shows it) from C to H under a thermometer in waves: the scale's top

@@ -91,6 +91,14 @@ pub fn breathing(cooled: f32, charge: f32) -> f32 {
     1.0 + IN_TIME * cooled / charge
 }
 
+/// How many times as much air a cylinder draws on a `fuel` as on petrol, both burning at `lambda` with
+/// the share `direct` of them injected straight in, its charge at `charge` (K).
+pub fn more_air(fuel: &Evaporating, lambda: f32, direct: f32, charge: f32) -> f32 {
+    let [fuel_in, petrol_in] = [fuel, &PETROL].map(|f| 1.0 / (f.stoichiometric * lambda));
+    let cooled = cooling(fuel, direct * fuel_in) + port_cooling(fuel, (1.0 - direct) * fuel_in);
+    breathing(cooled, charge) / breathing(cooling(&PETROL, direct * petrol_in), charge)
+}
+
 /// How far the cooling moves the knock limit (degrees of spark, more advance before it knocks) with
 /// `injected` as in `cooling`. Only of what burns at λ = 1: that a richer mixture knocks later still
 /// is `mixture_knock_shift`'s, whichever way it's injected.
