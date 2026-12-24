@@ -1270,8 +1270,12 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
             );
             let lean = Quat::from_rotation_x(-0.3);
             let axes = [lean * Vec3::X, lean * Vec3::Y, lean * Vec3::Z];
+            // (Under a low rear end, a fastback's, only as high as it lets it.)
             let back = frame.at(x + 0.28, cushion + 0.28, 0.0);
-            b.oriented_box(back, axes, Vec3::new(bench, 0.55, 0.1), CLOTH);
+            let room = body.outline_height(x + 0.36) - 0.05 - (cushion + 0.28);
+            let high = (0.275 + room / axes[1].y).min(0.55);
+            let back = back - axes[1] * (0.55 - high) / 2.0;
+            b.oriented_box(back, axes, Vec3::new(bench, high, 0.1), CLOTH);
         }
     }
 }

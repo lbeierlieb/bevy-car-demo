@@ -479,6 +479,15 @@ impl Body {
         height(&self.deck, x)
     }
 
+    /// The outline's height at `x`: the cabin's where that is higher than the deck.
+    pub fn outline_height(&self, x: f32) -> f32 {
+        let deck = self.deck_height(x);
+        match self.greenhouse() {
+            Some((start, end)) if (start..=end).contains(&x) => deck.max(height(&self.cabin, x)),
+            _ => deck,
+        }
+    }
+
     /// Half the cabin's width at its base at `x`.
     pub fn cabin_half_width(&self, x: f32) -> f32 {
         CABIN_WIDTH * self.half_width(x)
