@@ -996,6 +996,7 @@ impl Parcels {
                     _ => (k, 1),
                 };
                 let of_cell = |cells: &Runs<u16>, (i, j): (usize, usize)| cells.at(i, j);
+                let mut shared: BTreeMap<(u32, u32), usize> = BTreeMap::new();
                 for k in 1..last {
                     let mine = of_cell(cells, beyond(k));
                     match tiles.get(&there) {
@@ -1004,11 +1005,14 @@ impl Parcels {
                             let theirs = of_cell(other, theirs(k));
                             if (mine | theirs) & BUILT == 0 {
                                 let other = first[&there] + u32::from(theirs);
-                                let (a, b) = (root(&mut of, id(mine)), root(&mut of, other));
-                                of[a.max(b) as usize] = a.min(b);
+                                *shared.entry((id(mine), other)).or_default() += 1;
                             }
                         }
                     }
+                }
+                for (a, b) in same(&shared, &fills) {
+                    let (a, b) = (root(&mut of, a), root(&mut of, b));
+                    of[a.max(b) as usize] = a.min(b);
                 }
             }
         }
@@ -1211,6 +1215,26 @@ impl Parcels {
             walls: Vec::new(),
         }
     }
+}
+
+/// Which parcels of two tiles are the same, by how many cells beside the tiles' edge they
+/// `shared`: those filled alike, one of which has most of its cells there with the other.
+/// (Where a line meets the edge the two pictures may put a cell on either side of it: that
+/// joins nothing. A parcel that's one here may be several there.)
+fn same(shared: &BTreeMap<(u32, u32), usize>, fills: &[u8]) -> Vec<(u32, u32)> {
+    let mut most: HashMap<u32, usize> = HashMap::new();
+    for (&(a, b), &n) in shared {
+        for k in [a, b] {
+            let m = most.entry(k).or_default();
+            *m = n.max(*m);
+        }
+    }
+    (shared.iter())
+        .filter(|&(&(a, b), n)| {
+            fills[a as usize] == fills[b as usize] && (most[&a] == *n || most[&b] == *n)
+        })
+        .map(|(&pair, _)| pair)
+        .collect()
 }
 
 /// Joins the lines cut at the tiles' edges: two ends at one place between the same parcels.
@@ -1509,6 +1533,24 @@ mod tests {
         assert_eq!(cell(2350, 3320), cell(2500, 3700) | BUILT);
         assert_ne!(cell(2500, 3700), cell(1500, 3700));
         assert_eq!(read(&write(&tile)).unwrap().cells, tile.cells);
+    }
+
+    /// A street and a garden beside each other over a tile's edge stay two, though the
+    /// pictures have a cell of the line between them on different sides; a yard in two
+    /// pieces there is one.
+    #[test]
+    fn parcels_are_the_same_over_a_tiles_edge_by_most_of_it() {
+        let (white, ground) = (Fill::White as u8, Fill::Ground as u8);
+        let fills = [white, ground, ground, white, ground, ground, ground];
+        let shared = BTreeMap::from([
+            ((0, 3), 30),
+            ((1, 3), 1),
+            ((1, 4), 40),
+            ((2, 4), 1),
+            ((2, 5), 25),
+            ((2, 6), 5),
+        ]);
+        assert_eq!(same(&shared, &fills), [(0, 3), (1, 4), (2, 5), (2, 6)]);
     }
 
     #[test]
