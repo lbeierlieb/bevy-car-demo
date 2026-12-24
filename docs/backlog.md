@@ -306,8 +306,8 @@ settled with the user.
   the low side (`buildings.rs`).
 - Houses: roofs and walls don't look wet in rain; dormers'
   and porches' small roofs don't hang over (`surface::SMALL`).
-- Houses: an outline split into boxes (no survey shape) has flat roofs in its roof's
-  colour, and a church so split a tower on every piece (`House::tower`; Baunach's).
+- Houses: an outline split into boxes the survey tells no roof of has flat roofs in its
+  roof's colour, and a church so split a tower on every piece (`House::tower`; Baunach's).
 - Buildings' purposes (`purpose.rs`): a barn made into a home the survey still has as a
   business looks like a barn; an inn without an address of its own too; shops in the old
   towns without a tag are homes.
@@ -919,7 +919,8 @@ Never measured:
 - Buildings' real shapes (`shapes.rs`, `buildings/shaped.rs`): OSM buildings the survey
   lacks (about 1 in 10), those whose shape a road runs into and those whose shape reaches
   past their OSM outline near a road (another 1 in 10: the roadside was laid out by the
-  OSM outline) keep the fitted box; the
+  OSM outline) keep the fitted box, most with the survey's roof (`boxes.rs`: of a house
+  with wings the main one's alone, eaves of two heights as their mean, no mansards); the
   survey's buildings the map lacks are left out (add them to the map to get them);
   garden things, lanterns and the open country's trees keep off the OSM outlines, not
   the survey's walls; no clock faces or louvres on the survey's church towers; a few

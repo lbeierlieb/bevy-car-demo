@@ -203,6 +203,11 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
   for reaching past the OSM outline near a road. 7,557 shapes (9,200 parts, 91,500
   faces) are 8 MB raw in the terrain file, 1.4 MB compressed (the file grew from 30.0
   to 32.1 MiB).
+- The survey's roof type (`bldg:roofType`) against its own roof faces: they agree on
+  nearly all gables and most else, but the code calls a roof hipped at one end only
+  hipped, calls slopes up to 9° flat and some gabled roofs sloping one way; so
+  `boxes.rs` reads the faces (telling a wing's slopes from a hip). Ridges run across a
+  house's longer side in one box in five (a third of the nearly square ones).
 - What the buildings and parts are (one bake): 6,062 homes, 1,542 garages, 2,210 barns, 665
   sheds, 434 halls, 437 carports, 212 plain; 162 barns, halls and garages found no wall for
   a gate. Roofs' tones: 3,338 red, 4,417 weathered, 808 brown, 1,597 grey, 916 dark, 560

@@ -169,6 +169,13 @@ Plots, gardens, things, lanterns and trees keep the OSM outlines.
   listed in the conflicts file; so is one reaching past its OSM outline near a road
   (`PAST_OSM`, `NEAR_ROAD`: what stands by the road was laid out by the OSM outline, and
   a house nearer trapped an AI driver).
+- **The boxes' roofs** (`tools/bake/src/boxes.rs`, its header has the rules): a building
+  without a shape, or whose shape was dropped, keeps its fitted walls (they stand no nearer
+  to a road) but takes the survey's roof where the survey has a building at its outline:
+  form, ridge's way, eaves, ridge (`Building::survey`, file version 53, stream version 10,
+  drawn by `buildings::Shell`). It's read off the roof's faces, not off the survey's roof
+  type code. The survey's word goes over a tagged `roof:shape`, as with the shapes; the
+  rest keep the game's guess.
 - In the terrain file (version 45, `Terrain::shapes`, `Building::shape`): footprints,
   the faces triangulated, heights over the mean ground at the footprint's first ring
   (the game adds its own ground there: houses stand where the bake moved the ground).

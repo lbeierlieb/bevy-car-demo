@@ -110,7 +110,11 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   bake), set on the game's ground (heights over the mean ground at the footprint's first
   ring; walls' feet lowered below the lowest ground under the footprint). The rest
   (OSM buildings the survey lacks) stand on each outline's fitted rectangle
-  (`Footprint`) with a roof by rule. Either way the bake says what it is
+  (`Footprint`), with the survey's roof where it tells one (`Building::survey`,
+  `Shell::told`: the box turned so its ridge runs as told, maybe along its short side; each
+  end hipped or gabled, `Shell::knees`; walls up to the told eaves, over the mean ground as
+  the shapes stand, with as many storeys as fit), else one by rule (homes' forms in the
+  shares the survey has at their age). Either way the bake says what it is
   (`BuildingKind`, a shape's part by part: `ShapePart::kind`) and its roof's tone
   (`RoofTone`, measured in the aerial photo; `src/editor/CLAUDE.md`, "Roofs' tones"), and
   `Look` makes of them walls, gates and roof (`Look::cover`: tiles, sheet metal or flat by
