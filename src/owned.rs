@@ -651,6 +651,21 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
             .chain(rating.into_iter().flatten())
             .collect()
         }
+        Does::Seat(chair) => {
+            let way = |[low, high]: [f32; 2], ways: [&str; 2]| {
+                format!("{:.0} cm {}, {high:.0} cm {}", -low, ways[0], ways[1])
+            };
+            let sits = match chair.lower {
+                0.0 => None,
+                lower => Some(("Sits", format!("{lower:.0} cm lower than the car's own"))),
+            };
+            (sits.into_iter())
+                .chain([
+                    ("Moves", way(chair.travel, ["ahead", "back"])),
+                    ("Height", way(chair.height, ["lower", "higher"])),
+                ])
+                .collect()
+        }
         Does::Caliper(caliper) if caliper.drum() => vec![
             ("Wheel cylinder", format!("{} mm", caliper.bore)),
             ("Takes", format!("{} drums", size_label(caliper.takes))),

@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 282;
+pub const PROTOCOL: u32 = 283;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -153,6 +153,13 @@ pub enum ToServer {
     /// A new tune on our car's programmable ECU from the laptop in it, the car driving on
     /// (answered with `Retuned`).
     LaptopTune(Box<crate::physics::engine::ecu::Ecu>),
+    /// Knob `knob` of the part at `at` in our car set to `value` from the driver's seat: the
+    /// seat's or a mirror's (see `adjust`; answered with `Adjusted`).
+    Adjust {
+        at: crate::fitting::Path,
+        knob: u8,
+        value: f32,
+    },
     /// About our ECU logs (see `logs`): answered with `Logging`.
     Log(crate::logs::LogAsk),
     /// The maps of our car's engine built of `parts` (only set otherwise: the dyno's
@@ -305,6 +312,13 @@ pub enum ToClient {
     /// the new one, or the one it had and why not.
     Retuned {
         ecu: Box<crate::physics::engine::ecu::Ecu>,
+        why: Option<String>,
+    },
+    /// The seat or a mirror of our car set (`ToServer::Adjust`), or why not.
+    Adjusted {
+        at: crate::fitting::Path,
+        knob: u8,
+        value: f32,
         why: Option<String>,
     },
     /// What we own besides the car we drive, after joining and whenever it changes; and
@@ -569,6 +583,7 @@ tagged!(ToServer {
     25 => EventAct(act),
     26 => LeaveEvent,
     27 => LaptopTune(ecu),
+    32 => Adjust { at, knob, value },
     28 => Travel { to },
     29 => TripReady,
     30 => Try { id, works: crate::fitting::read_works },
@@ -623,6 +638,7 @@ tagged!(ToClient {
     49 => Fit(fit),
     50 => Tried { id, why, hits },
     51 => Laid { id, plan, why },
+    52 => Adjusted { at, knob, value, why },
 });
 
 fields!(NameTag { name, color });

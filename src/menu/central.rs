@@ -229,6 +229,7 @@ struct Driving<'w, 's> {
     catalogue: Option<Res<'w, crate::catalogue::Current>>,
     logs: Option<ResMut<'w, crate::logs::view::Viewer>>,
     laptop: Option<ResMut<'w, crate::laptop::Laptop>>,
+    adjusting: Option<ResMut<'w, crate::adjust::Adjusting>>,
 }
 
 #[derive(SystemParam)]
@@ -573,6 +574,14 @@ fn actions(
         && kit::button(ui, "ECU tuning on the laptop").clicked()
     {
         laptop.show();
+        menu.close();
+    }
+    // The driver's place, set from the seat.
+    if let (Some(_), Some(adjusting)) = (car, &mut driving.adjusting)
+        && !driving.away.0
+        && kit::button(ui, "Seat and mirrors").clicked()
+    {
+        adjusting.show();
         menu.close();
     }
     // What's in the trunk, to look at anywhere (loading it is at the shops that keep parts).

@@ -162,7 +162,7 @@ Chassis(
             SideSkirts: (mount: "corwin.side-skirt"),
             Hatch: (name: "Boot lid", mount: "corwin.hatch"),
             RearBumper: (mount: "corwin.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "corwin.seat"), PassengerSeat: (mount: "corwin.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "corwin.knuckle.front"),
             FrontSprings: (mount: "corwin.spring.front"),

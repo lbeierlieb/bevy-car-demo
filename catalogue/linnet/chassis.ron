@@ -157,7 +157,7 @@ Chassis(
             SideSkirts: (mount: "linnet.side-skirt"),
             Hatch: (name: "Boot lid", mount: "linnet.hatch"),
             RearBumper: (mount: "linnet.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (),
+            DriverSeat: (mount: "linnet.seat"), PassengerSeat: (mount: "linnet.seat"),
             // The corners.
             FrontKnuckles: (mount: "linnet.knuckle.front"),
             FrontSprings: (mount: "linnet.spring.front"),

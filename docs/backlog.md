@@ -571,6 +571,23 @@ Engines and parts:
   car), at what boost couplers let go. The Shrike TT's intercoolers stand behind its rear wheels, the Skerry's in its left pod.
 - The Merrow's crash bar leans with its radiator and stands over the nose (`geometry::cooling::support`): it isn't
   drawn there, but the check has it.
+- Aero parts and flares ("Panels and aero parts" in `src/catalogue/CLAUDE.md`): their downforce, drag and
+  masses are worked out of their size by rules of thumb, never set against a real part; they're plain shapes;
+  the skirts seal nothing, a wing doesn't stall however steep, a splitter doesn't care how low the car
+  rides beyond the usual ground share; the formula car takes none. Factory lips, spoilers and wings keep
+  stated figures.
+- Without its bumper or bonnet a car drags more by one figure a panel (`Panel::missing_drag`), the
+  same for every car; its doors, wings and lid off change no cooling.
+- Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
+  does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
+  the sliders nor the passenger's setting; the window has no key of its own; the race car's
+  seat can be adjusted like a road car's. Only the Corwin, the Vireo and the Shrike have mirror glass to
+  aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
+- For step 6: buckets with brackets for the other cars, and panels in carbon, fibreglass and aluminium
+  (the tests' own now: `src/catalogue/testdata/parts/vireo`, `testdata/parts/seat`).
+- Never built of the plan (`docs/parts.md`): parts inserted into a pipe at the fabrication shop (a cat or
+  a resonator between two cut ends), drive and prop shafts made to measure there, models made in Blender for single parts
+  (wheels, seats, superchargers: all are drawn by code), the sound of gaps in the exhaust and intake where they are.
 - The formula car's pods and flanks aren't in its room (`catalogue/skerry/space.ron`), so pipes made for it may show
   through them.
 - Intakes: unfiltered air wears nothing; a pipe near the exhaust isn't warmed by it; heat soak of the charge pipes;

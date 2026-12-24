@@ -752,6 +752,37 @@ pub fn laptop_tune(
     });
 }
 
+/// `peer`'s seat or a mirror set from the driver's seat (`ToServer::Adjust`): put on the car as it
+/// drives, if it's one of those and goes that far (`crate::adjust::refused`). Told back.
+pub fn adjust(
+    peer: &mut Peer,
+    at: crate::fitting::Path,
+    knob: u8,
+    value: f32,
+    catalogue: &Catalogue,
+) {
+    let Some(spec) = peer.shadow.driven() else {
+        return;
+    };
+    let speed = (peer.shadow.car()).map_or(0.0, |car| car.body.velocity.length());
+    let why = if peer.shadow.lent() {
+        Some("Not while you drive a lent car".into())
+    } else if peer.shadow.pending() {
+        Some("Not while the engine's maps are worked out".into())
+    } else {
+        crate::adjust::refused(catalogue, &spec.car, (&at, knob, value), speed)
+    };
+    if why.is_none() {
+        peer.shadow.adjust(&at, knob, value);
+    }
+    peer.tell(&ToClient::Adjusted {
+        at,
+        knob,
+        value,
+        why,
+    });
+}
+
 /// Why a laptop's tune `ecu` can't go on `peer`'s car now, if it can't.
 fn laptop_refuses(
     peer: &Peer,

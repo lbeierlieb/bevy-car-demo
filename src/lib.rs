@@ -38,6 +38,7 @@ pub mod allocs;
 #[allow(clippy::disallowed_methods)]
 pub mod audio;
 // The web draws the 3D view straight into the canvas (`graphics`, "Render resolution").
+pub mod adjust;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backdrop;
 pub mod blended;

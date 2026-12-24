@@ -1152,6 +1152,9 @@ fn receive(
                 ToServer::LaptopTune(ecu) => {
                     super::stash::laptop_tune(&mut peer, *ecu, &catalogue.0, now);
                 }
+                ToServer::Adjust { at, knob, value } => {
+                    super::stash::adjust(&mut peer, at, knob, value, &catalogue.0);
+                }
                 ToServer::Tune(act) => {
                     let accounts = server.accounts.as_ref();
                     tune(&mut peer, act, accounts);

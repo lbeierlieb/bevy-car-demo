@@ -329,6 +329,17 @@ impl Shadow {
         }
     }
 
+    /// The seat's or a mirror's knob set from the driver's seat (`stash::adjust`): the spec's and the
+    /// car's, built or driving, which drives on as it is.
+    pub fn adjust(&mut self, path: &[u8], knob: u8, value: f32) {
+        for car in [&mut self.car, &mut self.built].into_iter().flatten() {
+            car.setup.adjust(path, knob, value);
+        }
+        if let Some(spec) = &mut self.spec {
+            crate::fitting::set_knob_at(&mut spec.car, path, knob, value);
+        }
+    }
+
     /// How many bakes come before the one its change waits for.
     pub fn bakes_before(&self, baked: &BakedMaps) -> usize {
         self.baking

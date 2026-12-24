@@ -1,19 +1,19 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	vireo	putty	0
+part	0	-	vireo	putty	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	vireo.front-bumper	putty	0
 part	1	Bonnet	vireo.bonnet	putty	0
 part	1	Left fender	vireo.fender	putty	0
 part	1	Right fender	vireo.fender	putty	0
 part	1	Left door	vireo.door	putty	0
-part	2	Mirror	vireo.mirror	putty	0
+part	2	Mirror	vireo.mirror	putty	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	vireo.door	putty	0
-part	2	Mirror	vireo.mirror	putty	0
+part	2	Mirror	vireo.mirror	putty	0	Mirror sideways=0	Mirror up=0
 part	1	Hatch	vireo.hatch	putty	0
 part	1	Rear bumper	vireo.rear-bumper	putty	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Steering knuckle, front left	vireo.knuckle.front	-	0	Camber=-1	Toe=0
 part	2	Hub	vireo.hub.front	-	0
@@ -109,7 +109,7 @@ part	1	Fuel tank	vireo.fuel-tank	-	0
 part	2	Fuel pump	fuel-pump.40-l-h	-	0
 cargo
 part	0	-	lambda-sensor.wideband	-	0
-part	0	-	vireo.mirror	glacier-white	0
+part	0	-	vireo.mirror	glacier-white	0	Mirror sideways=0	Mirror up=0
 tune
 # car-sim ECU tune
 engine Vireo

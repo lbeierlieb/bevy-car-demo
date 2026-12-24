@@ -152,7 +152,7 @@ Chassis(
             Mirrors: (mount: "skerry.mirror"),
             RearSpoiler: (name: "Rear wing", mount: "skerry.rear-spoiler"),
             Diffuser: (mount: "skerry.diffuser"),
-            DriverSeat: (),
+            DriverSeat: (mount: "skerry.seat"),
             // The corners: rod ends, no bushings.
             FrontKnuckles: (mount: "skerry.knuckle.front"),
             FrontSprings: (mount: "skerry.spring.front"),

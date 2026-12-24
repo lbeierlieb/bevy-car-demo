@@ -35,6 +35,8 @@ pub enum Role {
     Diffuser,
     DriverSeat,
     PassengerSeat,
+    /// On a seat's bracket.
+    SeatShell,
     RearBench,
     /// The corners' uprights: the steered ones, and what holds the rear hubs.
     FrontKnuckles,
@@ -301,6 +303,7 @@ impl Role {
             ),
             DriverSeat => (Kind::Seat(Seat::Front), &["Driver's seat"], true),
             PassengerSeat => (Kind::Seat(Seat::Front), &["Passenger seat"], false),
+            SeatShell => (Kind::Seat(Seat::Shell), &["Seat"], true),
             RearBench => (Kind::Seat(Seat::RearBench), &["Rear bench"], false),
             FrontKnuckles => (
                 Kind::Knuckle,
@@ -449,6 +452,7 @@ impl Role {
                 .chain(&[
                     FrontLip,
                     Canards,
+                    SeatShell,
                     EngineMounts,
                     Clutch,
                     CentreCoupling,

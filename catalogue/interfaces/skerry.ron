@@ -28,6 +28,7 @@
     (name: "skerry.pads.rear-vented", is: Pattern),
     (name: "skerry.rear-spoiler", is: Pattern),
     (name: "skerry.rear-subframe", is: Pattern),
+    (name: "skerry.seat", is: Pattern),
     (name: "skerry.splines.front", is: Pattern),
     (name: "skerry.splines.rear", is: Pattern),
     (name: "skerry.spring.front", is: Pattern),

@@ -41,6 +41,7 @@
     (name: "merrow.rear-bumper", is: Pattern),
     (name: "merrow.rear-spoiler", is: Pattern),
     (name: "merrow.rear-subframe", is: Pattern),
+    (name: "merrow.seat", is: Pattern),
     (name: "merrow.side-skirt", is: Pattern),
     (name: "merrow.sound-deadening", is: Pattern),
     (name: "merrow.splines.front", is: Pattern),

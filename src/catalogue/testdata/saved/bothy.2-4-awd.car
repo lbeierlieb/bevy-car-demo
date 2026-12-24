@@ -1,21 +1,21 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	bothy	khaki	0
+part	0	-	bothy	khaki	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	bothy.front-bumper	khaki	0
 part	1	Bonnet	bothy.bonnet	khaki	0
 part	1	Left fender	bothy.fender	khaki	0
 part	1	Right fender	bothy.fender	khaki	0
 part	1	Left door	bothy.door	khaki	0
-part	2	Mirror	bothy.mirror	khaki	0
+part	2	Mirror	bothy.mirror	khaki	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	bothy.door	khaki	0
-part	2	Mirror	bothy.mirror	khaki	0
+part	2	Mirror	bothy.mirror	khaki	0	Mirror sideways=0	Mirror up=0
 part	1	Left rear door	bothy.rear-door	khaki	0
 part	1	Right rear door	bothy.rear-door	khaki	0
 part	1	Tailgate	bothy.hatch	khaki	0
 part	1	Rear bumper	bothy.rear-bumper	khaki	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Steering knuckle, front left	bothy.knuckle.front	-	0	Camber=-0.5	Toe=0
 part	2	Hub	bothy.hub.front	-	0

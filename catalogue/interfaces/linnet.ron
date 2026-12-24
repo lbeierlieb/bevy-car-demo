@@ -42,6 +42,7 @@
     (name: "linnet.rear-bumper", is: Pattern),
     (name: "linnet.rear-spoiler", is: Pattern),
     (name: "linnet.rear-subframe", is: Pattern),
+    (name: "linnet.seat", is: Pattern),
     (name: "linnet.side-skirt", is: Pattern),
     (name: "linnet.sound-deadening", is: Pattern),
     (name: "linnet.splines.front", is: Pattern),

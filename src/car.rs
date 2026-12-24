@@ -127,6 +127,9 @@ pub struct CarSetup {
     pub body_offset: Vec3,
     /// The driver's eyes in the chassis frame.
     pub eye: Vec3,
+    /// Where the seat and how it's set have them from there (`adjust::eyes_moved`; the dash and what's
+    /// on it stay by `eye`).
+    pub eyes_moved: Vec3,
     /// The box around the body (and the wheels, where they stand out), in the chassis
     /// frame: what hits the ground, houses, trees and other cars.
     pub hull: Obb,
@@ -295,7 +298,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
 /// Where a seat's mass sits in `chassis`, behind the front axle (m).
 fn seat_at(chassis: &Chassis, seat: Seat) -> f32 {
     let behind_eyes = match seat {
-        Seat::Front => FRONT_SEATS,
+        Seat::Front | Seat::Shell => FRONT_SEATS,
         Seat::RearBench => REAR_BENCH,
     };
     chassis.eye[0] + behind_eyes - chassis.body.front_overhang
@@ -390,6 +393,13 @@ pub fn factory_unsprung(catalogue: &Catalogue, chassis: usize, axle: usize) -> f
 }
 
 impl CarSetup {
+    /// Knob `n` of the part at `path` set to `value` from the driver's seat (`adjust`): the seat's or
+    /// a mirror's, which change what the driver sees and nothing about the car.
+    pub fn adjust(&mut self, path: &[u8], n: u8, value: f32) {
+        crate::fitting::set_knob_at(&mut self.car, path, n, value);
+        self.eyes_moved = crate::adjust::eyes_moved(&self.build.catalogue, &self.car);
+    }
+
     /// The car that `build` and an engine of `parts` (built as `engine`) make. The
     /// engine's and the gearbox's masses sit where the chassis has them, which sets the
     /// balance; springs and dampers are matched to the weight on each axle, and the
@@ -457,7 +467,9 @@ impl CarSetup {
         let slots = &car.def(catalogue).slots;
         for (slot, item) in slots.iter().zip(&car.slots) {
             if let (Kind::Seat(seat), Some(item)) = (slot.kind, item) {
-                masses.push((item.def(catalogue).mass, seat_at(seat)));
+                // (A bracket with the seat on it.)
+                let mass = item.all().iter().map(|part| part.def(catalogue).mass).sum();
+                masses.push((mass, seat_at(seat)));
             }
         }
         masses.extend(hung);
@@ -483,7 +495,8 @@ impl CarSetup {
         let at = |tank: &Tank| Vec3::new(0.0, tank.height - chassis.cg_height, front_z + tank.at);
         let tank_at = at(&tank);
         let body_offset = Vec3::new(0.0, -chassis.cg_height, front_z + chassis.wheelbase / 2.0);
-        let driver_at = body_offset + driver_place(chassis);
+        let lower = crate::adjust::seat_lower(catalogue, &car);
+        let driver_at = body_offset + driver_place(chassis) - Vec3::Y * lower;
         // Springs, tires and brakes are matched to the car with half a tank and its driver.
         // (That's `tank`, the one it left the factory with.)
         let fitted_tank = crate::items::fuel_parts(catalogue, &car).0;
@@ -770,6 +783,7 @@ impl CarSetup {
             ground_area: ground.map(|(area, _)| area),
             ground_effect: ground.map(|(_, effect)| effect),
             body_offset,
+            eyes_moved: crate::adjust::eyes_moved(catalogue, &car),
             eye: body_offset + Vec3::new(-eye_left, eye_y, body.z(eye_x, &wheels)),
             hull,
             car,
@@ -3378,11 +3392,19 @@ pub mod tests_with_parts {
             |_| {},
         );
         assert!((mass(&stock) - mass(&stripped) - 34.0).abs() < 0.01);
-        let bucket = changed(
-            |catalogue, car| fit(catalogue, car, &["Driver's seat"], Some("seat.bucket")),
-            |_| {},
+        // A bucket on its bracket, in the car there's one made for.
+        let own = CarSetup::named("harlow.5-0");
+        let mut car = own.car.clone();
+        let catalogue = &own.build.catalogue;
+        fit(
+            catalogue,
+            &mut car,
+            &["Driver's seat"],
+            Some("harlow.seat-bracket"),
         );
-        assert!((mass(&stock) - mass(&bucket) - 10.0).abs() < 0.01);
+        fit(catalogue, &mut car, &["Seat"], Some("seat.bucket"));
+        let bucket = CarSetup::looked_at(catalogue, &car, &[]).unwrap();
+        assert!((mass(&own) - mass(&bucket) - 10.0).abs() < 0.01);
         // Taking the rear bench out moves the balance forward.
         assert!(stripped.kerb_front_weight_with(0.0) > stock.kerb_front_weight_with(0.0));
     }

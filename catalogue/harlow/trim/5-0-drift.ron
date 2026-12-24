@@ -22,8 +22,9 @@ Trim(
         Mirrors: "harlow.mirror",
         Hatch: "harlow.hatch",
         RearBumper: "harlow.rear-bumper",
-        DriverSeat: "seat.bucket",
-        PassengerSeat: "seat.bucket",
+        DriverSeat: "harlow.seat-bracket",
+        PassengerSeat: "harlow.seat-bracket",
+        SeatShell: "seat.bucket",
         RearBench: "rear-bench.stock",
         // The corners: a part for both sides, a size where it has several.
         FrontRims: ("harlow.rim.sport", "19×9.0 ET45 5×114.3"),

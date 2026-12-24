@@ -76,16 +76,18 @@ impl Panel {
     ];
 }
 
-/// Seats: the driver's (a slot that must have one) and the passenger's are front seats.
+/// Seats: the driver's (a slot that must have one) and the passenger's are front seats. A shell goes
+/// in any car on a bracket made for it, which is the front seat there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Seat {
     Front,
     RearBench,
+    Shell,
 }
 
 impl Seat {
-    pub const ALL: [Seat; 2] = [Seat::Front, Seat::RearBench];
+    pub const ALL: [Seat; 3] = [Seat::Front, Seat::RearBench, Seat::Shell];
 }
 
 /// The kinds of horn (`Does::Horn`): how each sounds is `audio::horns`'.
@@ -458,6 +460,8 @@ pub enum Does {
     /// The suspension's bushings: a factor on all the chassis' compliance (its rubber
     /// ones' 1; stiffer ones less: see `Chassis::compliance_steer`).
     Bushings(f32),
+    /// A front seat, a bracket for one or the seat on it: how it holds its driver.
+    Seat(crate::adjust::Chair),
     /// The front's top mounts: camber and caster plates (`CarBuild::plates`), whose knob is the
     /// caster from the chassis' (`CarBuild::caster`); none: rubber, which sets nothing.
     TopMounts(Option<crate::chassis::Plates>),

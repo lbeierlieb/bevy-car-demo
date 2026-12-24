@@ -1156,6 +1156,23 @@ fn samples() -> Vec<Sample> {
         Message::Up(ToServer::LaptopTune(Box::new(spec.ecu.clone()))),
     );
     data(
+        "ToServer.Adjust",
+        Message::Up(ToServer::Adjust {
+            at: vec![6, 0],
+            knob: 1,
+            value: -2.5,
+        }),
+    );
+    data(
+        "ToClient.Adjusted",
+        Message::Down(ToClient::Adjusted {
+            at: vec![6, 0],
+            knob: 1,
+            value: -2.5,
+            why: Some("It doesn't go that far".into()),
+        }),
+    );
+    data(
         "ToClient.Retuned",
         Message::Down(ToClient::Retuned {
             ecu: Box::new(spec.ecu.clone()),

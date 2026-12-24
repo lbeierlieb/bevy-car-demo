@@ -256,6 +256,7 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
             Panel::Flare => "Bolt-on flares",
         },
         Kind::Seat(Seat::Front) => "Seats",
+        Kind::Seat(Seat::Shell) => "Seats for brackets",
         Kind::Seat(Seat::RearBench) => "Rear benches",
         Kind::Wheel => "Wheels",
         Kind::Rim => "Rims",

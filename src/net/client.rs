@@ -163,6 +163,7 @@ impl Plugin for ClientPlugin {
                 super::map_stream::stream_map,
                 take_your_car,
                 take_retune,
+                take_adjusted,
                 super::predict::reconcile,
                 pace,
                 dress_cars,
@@ -415,6 +416,19 @@ fn take_retune(mut connection: ResMut<Connection>, mut cars: Query<&mut Car>) {
     }
 }
 
+/// Our car's seat and mirrors as the server set them (`ToClient::Adjusted`).
+fn take_adjusted(mut connection: ResMut<Connection>, mut cars: Query<&mut Car>) {
+    if connection.adjusted.is_empty() {
+        return;
+    }
+    let adjusted = std::mem::take(&mut connection.adjusted);
+    if let Ok(mut car) = cars.single_mut() {
+        for (path, knob, value) in adjusted {
+            car.setup.adjust(&path, knob, value);
+        }
+    }
+}
+
 /// Where the connection to the server stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -561,6 +575,10 @@ pub struct Connection {
     /// that came (s on `Time<Real>`).
     retuned: Option<crate::physics::engine::ecu::Ecu>,
     pub laptop_refused: Option<(String, f64)>,
+    /// The seat's and mirrors' knobs the server set (`ToClient::Adjusted`), until they're on our car
+    /// (`take_adjusted`); and why the last wasn't, with when.
+    adjusted: Vec<(crate::fitting::Path, u8, f32)>,
+    pub adjust_refused: Option<(String, f64)>,
     /// Where our ECU logs are, as the server last said, and when that came (s on
     /// `Time<Real>`).
     pub logging: crate::logs::LogStatus,
@@ -864,6 +882,8 @@ impl Connection {
             tunes: Vec::new(),
             retuned: None,
             laptop_refused: None,
+            adjusted: Vec::new(),
+            adjust_refused: None,
             logging: Default::default(),
             logging_at: 0.0,
             tune_loaded: None,
@@ -909,6 +929,17 @@ impl Connection {
     pub fn laptop_tune(&mut self, ecu: &crate::physics::engine::ecu::Ecu) {
         self.laptop_refused = None;
         self.say(&ToServer::LaptopTune(Box::new(ecu.clone())));
+    }
+
+    /// Asks for knob `knob` of the part at `at` in our car, the seat or a mirror, to be set to `value`
+    /// (`ToServer::Adjust`).
+    pub fn adjust(&mut self, at: &[u8], knob: u8, value: f32) {
+        self.adjust_refused = None;
+        self.say(&ToServer::Adjust {
+            at: at.to_vec(),
+            knob,
+            value,
+        });
     }
 
     pub fn say(&mut self, message: &ToServer) {
@@ -1510,6 +1541,20 @@ fn receive(
                 connection.retuned = Some(*ecu);
                 connection.laptop_refused = why.map(|why| (why, now));
             }
+            ToClient::Adjusted {
+                at,
+                knob,
+                value,
+                why,
+            } => match why {
+                Some(why) => connection.adjust_refused = Some((why, now)),
+                None => {
+                    if let Some(spec) = &mut connection.server_spec {
+                        crate::fitting::set_knob_at(&mut spec.car, &at, knob, value);
+                    }
+                    connection.adjusted.push((at, knob, value));
+                }
+            },
             ToClient::LogPiece {
                 id,
                 index,

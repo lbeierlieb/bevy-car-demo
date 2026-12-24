@@ -14,6 +14,7 @@ use serde::de::{Deserializer, Error, MapAccess, SeqAccess, Visitor};
 
 use super::super::roles::{self, Role};
 use super::{Meets, OneForm, Setting, Sort, unless};
+use crate::adjust::Chair;
 use crate::body::Body;
 use crate::body::addons::Sheet;
 use crate::chassis::{CoolingPlaces, EngineBay, Tunnel};
@@ -493,6 +494,32 @@ fn wrong_panel(made: &Panel) -> Option<String> {
             })
     }
 }
+
+/// A seat: for a car's own place, on a bracket (`Shell`), or such a bracket (`Front`, with a place for
+/// the shell). `chair`: how a front one holds its driver.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Seat {
+    pub place: crate::items::Seat,
+    #[serde(default)]
+    pub chair: Option<Chair>,
+    #[serde(default)]
+    pub slots: Slots,
+}
+one_form!(
+    Seat,
+    |made| {
+        let bench = made.place == crate::items::Seat::RearBench;
+        let fine = made.chair.map_or(bench, |chair| chair.fine() && !bench);
+        let on = |role| role == Role::SeatShell && made.place == crate::items::Seat::Front;
+        unless(
+            fine,
+            "a front seat says how it holds its driver, a bench doesn't",
+        )
+        .or_else(|| made.slots.wrong(on))
+    },
+    |made| made.slots.interfaces()
+);
 
 /// Flares to weld onto the rear quarters: this much more room for the tires (mm).
 #[derive(Clone, Debug, Deserialize)]

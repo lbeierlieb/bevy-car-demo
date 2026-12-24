@@ -491,6 +491,10 @@ glass with the `Mirror` tone (see "Mirrors" in `tools/models/CLAUDE.md`; only th
 Corwin, the Vireo and the Shrike have any, every other car keeps the cockpit's grey
 stand-in and no mirror camera).
 
+- **Eyes elsewhere** (`Glass::aimed`): the model aims each glass for `CarSetup::eye`, the car's own seat.
+  With another seat, or the seat moved (`CarSetup::eyes_moved`), the camera takes the glass turned until it
+  shows the new eyes the same view, then tilted as the player set it (`adjust::mirror_tilt`). The mesh and
+  its picture stay: only the camera is aimed otherwise, nothing written while nothing changes.
 - Settings: "Mirrors" (`graphics::Mirrors`: off, the rear-view mirror only, all) and
   "Mirror resolution" (`MirrorResolution`: the picture's pixels along the glass's
   longer side). Presets (user's decision): Lowest and Low off (so the web's default

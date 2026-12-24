@@ -3,5 +3,6 @@ Seat(
     name: "Stock seat",
     packed: (0.6, 0.55, 1.0),
     mass: 16.0,
-    data: (place: Front),
+    // Moved on its rails, and up and down a little (cm).
+    data: (place: Front, chair: (travel: (-8.0, 8.0), height: (-3.0, 3.0))),
 )

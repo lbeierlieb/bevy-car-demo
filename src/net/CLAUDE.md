@@ -154,7 +154,8 @@ parameters, purchases).
     (`Car::in_scene`, `Car::scene` in the snapshot so the game predicts it), fills it
     (`ToServer::Fill`, only while `Shadow::refuel`), runs it on a dyno (`ToServer::Dyno`,
     only while `Shadow::at_dyno`), retunes it from its laptop (`ToServer::LaptopTune`,
-    `stash::laptop_tune`, `Shadow::retune`: no rebuild), builds what shops did (see
+    `stash::laptop_tune`, `Shadow::retune`: no rebuild), sets its
+    seat and mirrors (`ToServer::Adjust`, `stash::adjust`, `Shadow::adjust`: likewise), builds what shops did (see
     "Owning cars and parts"), lends and gives back cars (`Shadow::lend`, `give_back`).
   - keeps it in its realm's weather (`Shadow::climate`, set every step from the
     server's `Daytime` and `weather::Realms`): the car carries it in its state

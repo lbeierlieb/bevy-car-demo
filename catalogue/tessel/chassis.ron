@@ -156,7 +156,7 @@ Chassis(
             SideSkirts: (mount: "tessel.side-skirt"),
             Hatch: (mount: "tessel.hatch"),
             RearBumper: (mount: "tessel.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "tessel.seat"), PassengerSeat: (mount: "tessel.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "tessel.knuckle.front"),
             FrontSprings: (mount: "tessel.spring.front"),

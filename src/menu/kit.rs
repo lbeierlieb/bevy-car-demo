@@ -31,6 +31,8 @@ pub enum Place {
     Center,
     /// At the right edge, leaving the scene in view (shops, lobbies).
     Right,
+    /// At the bottom, in the middle: over the dash, the road and the mirrors in view.
+    Low,
 }
 
 /// How menus outrank each other for the focus (see `nav::claim`).
@@ -109,6 +111,7 @@ impl<'a> Panel<'a> {
         let (anchor, offset) = match self.place {
             Place::Center => (Align2::CENTER_CENTER, vec2(0.0, 0.0)),
             Place::Right => (Align2::RIGHT_TOP, vec2(-MARGIN, MARGIN)),
+            Place::Low => (Align2::CENTER_BOTTOM, vec2(0.0, -MARGIN)),
         };
         let most_height = screen.height() - 2.0 * MARGIN;
         egui::Area::new(egui::Id::new(self.id))

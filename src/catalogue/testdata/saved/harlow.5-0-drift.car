@@ -1,19 +1,21 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	harlow	oxide-red	0
+part	0	-	harlow	oxide-red	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	harlow.front-bumper	oxide-red	0
 part	1	Bonnet	harlow.bonnet	oxide-red	0
 part	1	Left fender	harlow.fender	oxide-red	0
 part	1	Right fender	harlow.fender	oxide-red	0
 part	1	Left door	harlow.door	oxide-red	0
-part	2	Mirror	harlow.mirror	oxide-red	0
+part	2	Mirror	harlow.mirror	oxide-red	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	harlow.door	oxide-red	0
-part	2	Mirror	harlow.mirror	oxide-red	0
+part	2	Mirror	harlow.mirror	oxide-red	0	Mirror sideways=0	Mirror up=0
 part	1	Boot lid	harlow.hatch	oxide-red	0
 part	1	Rear bumper	harlow.rear-bumper	oxide-red	0
-part	1	Driver's seat	seat.bucket	-	0
-part	1	Passenger seat	seat.bucket	-	0
+part	1	Driver's seat	harlow.seat-bracket	-	0
+part	2	Seat	seat.bucket	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	harlow.seat-bracket	-	0
+part	2	Seat	seat.bucket	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Steering knuckle, front left	harlow.knuckle.front-modified	-	0	Camber=-6.6	Toe=0
 part	2	Hub	harlow.hub.front	-	0

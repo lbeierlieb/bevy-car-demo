@@ -57,7 +57,12 @@ fn main() {
         // the alignment lift, the pumps and the paint booth are at shops; the ECU tuning also
         // on the laptop in the car.
         garage::GaragePlugin,
-        (dyno::DynoPlugin, laptop::LaptopPlugin),
+        (
+            dyno::DynoPlugin,
+            laptop::LaptopPlugin,
+            // The seat and the mirrors, set from the driver's view.
+            adjust::AdjustPlugin,
+        ),
         alignment::AlignmentPlugin,
         gas::GasPlugin,
         paint::PaintPlugin,

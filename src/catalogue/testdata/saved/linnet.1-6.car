@@ -1,19 +1,19 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	linnet	dove-grey	0
+part	0	-	linnet	dove-grey	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	linnet.front-bumper	dove-grey	0
 part	1	Bonnet	linnet.bonnet	dove-grey	0
 part	1	Left fender	linnet.fender	dove-grey	0
 part	1	Right fender	linnet.fender	dove-grey	0
 part	1	Left door	linnet.door	dove-grey	0
-part	2	Mirror	linnet.mirror	dove-grey	0
+part	2	Mirror	linnet.mirror	dove-grey	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	linnet.door	dove-grey	0
-part	2	Mirror	linnet.mirror	dove-grey	0
+part	2	Mirror	linnet.mirror	dove-grey	0	Mirror sideways=0	Mirror up=0
 part	1	Boot lid	linnet.hatch	dove-grey	0
 part	1	Rear bumper	linnet.rear-bumper	dove-grey	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Steering knuckle, front left	linnet.knuckle.front	-	0	Camber=-0.8	Toe=0
 part	2	Hub	linnet.hub.front	-	0
 part	3	Wheel	wheel	-	0

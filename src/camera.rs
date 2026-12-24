@@ -143,6 +143,11 @@ impl Default for ChaseCamera {
 }
 
 impl ChaseCamera {
+    /// Puts the camera in the driver's seat.
+    pub fn sit(&mut self) {
+        self.driver = true;
+    }
+
     /// Whether the camera is in the driver's seat.
     pub fn driver(&self) -> bool {
         self.driver
@@ -358,7 +363,7 @@ pub fn follow(
             // centreline to see out between the seats.
             let rotation = drawn.rotation;
             let stick = camera.stick;
-            let mut eye = car.setup.eye;
+            let mut eye = car.setup.eye + car.setup.eyes_moved;
             let (look_yaw, look_pitch) = if camera.back {
                 eye.x += (car.setup.body_offset.x - eye.x) * BACK_CENTRE;
                 (std::f32::consts::PI, 0.0)

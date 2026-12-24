@@ -41,6 +41,7 @@
     (name: "tessel.rear-bumper", is: Pattern),
     (name: "tessel.rear-spoiler", is: Pattern),
     (name: "tessel.rear-subframe", is: Pattern),
+    (name: "tessel.seat", is: Pattern),
     (name: "tessel.side-skirt", is: Pattern),
     (name: "tessel.sound-deadening", is: Pattern),
     (name: "tessel.splines.front", is: Pattern),

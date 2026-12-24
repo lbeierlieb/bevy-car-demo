@@ -1,0 +1,13 @@
+// Holds a bucket where the car's own seat holds its driver.
+Seat(
+    maker: "seats",
+    name: "Seat bracket",
+    packed: (0.45, 0.45, 0.12),
+    mass: 1.5,
+    interfaces: ["harlow.seat"],
+    data: (
+        place: Front,
+        chair: (travel: (-8.0, 6.0), height: (-2.0, 3.0)),
+        slots: {SeatShell: ()},
+    ),
+)

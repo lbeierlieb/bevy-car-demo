@@ -43,6 +43,7 @@
     (name: "shrike.rear-bumper", is: Pattern),
     (name: "shrike.rear-spoiler", is: Pattern),
     (name: "shrike.rear-subframe", is: Pattern),
+    (name: "shrike.seat", is: Pattern),
     (name: "shrike.side-skirt", is: Pattern),
     (name: "shrike.sound-deadening", is: Pattern),
     (name: "shrike.splines.front", is: Pattern),

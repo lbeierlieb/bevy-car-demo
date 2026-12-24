@@ -156,7 +156,7 @@ Chassis(
             SideSkirts: (mount: "bothy.side-skirt"),
             Hatch: (name: "Tailgate", mount: "bothy.hatch"),
             RearBumper: (mount: "bothy.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "bothy.seat"), PassengerSeat: (mount: "bothy.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "bothy.knuckle.front"),
             FrontSprings: (mount: "bothy.spring.front"),

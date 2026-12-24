@@ -1,0 +1,13 @@
+// Bolts a bucket low in the car, where its own seat was.
+Seat(
+    maker: "seats",
+    name: "Low seat bracket",
+    packed: (0.45, 0.45, 0.08),
+    mass: 1.6,
+    interfaces: ["vireo.seat"],
+    data: (
+        place: Front,
+        chair: (lower: 5.0, travel: (-6.0, 8.0), height: (-1.0, 4.0)),
+        slots: {SeatShell: ()},
+    ),
+)

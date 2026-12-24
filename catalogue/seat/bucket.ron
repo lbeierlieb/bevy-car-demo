@@ -1,8 +1,8 @@
-// A light shell.
+// A light shell, for a bracket made for the car.
 Seat(
     maker: "seats",
     name: "Bucket seat",
     packed: (0.6, 0.5, 1.0),
-    mass: 6.0,
-    data: (place: Front),
+    mass: 4.5,
+    data: (place: Shell, chair: (travel: (-10.0, 10.0), height: (-3.0, 4.0))),
 )

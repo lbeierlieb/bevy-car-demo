@@ -1,19 +1,19 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	pipit	mushroom	0
+part	0	-	pipit	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
 part	1	Bonnet	pipit.bonnet	mushroom	0
 part	1	Left fender	pipit.fender	mushroom	0
 part	1	Right fender	pipit.fender	mushroom	0
 part	1	Left door	pipit.door	mushroom	0
-part	2	Mirror	pipit.mirror	mushroom	0
+part	2	Mirror	pipit.mirror	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	pipit.door	mushroom	0
-part	2	Mirror	pipit.mirror	mushroom	0
+part	2	Mirror	pipit.mirror	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Hatch	pipit.hatch	mushroom	0
 part	1	Rear bumper	pipit.rear-bumper	mushroom	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Steering knuckle, front left	pipit.knuckle.front	-	0	Camber=-0.8	Toe=0
 part	2	Hub	pipit.hub.front	-	0

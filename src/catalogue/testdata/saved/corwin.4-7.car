@@ -1,19 +1,19 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	corwin	faded-olive	0
+part	0	-	corwin	faded-olive	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	corwin.front-bumper	faded-olive	0
 part	1	Bonnet	corwin.bonnet	faded-olive	0
 part	1	Left fender	corwin.fender	faded-olive	0
 part	1	Right fender	corwin.fender	faded-olive	0
 part	1	Left door	corwin.door	faded-olive	0
-part	2	Mirror	corwin.mirror	faded-olive	0
+part	2	Mirror	corwin.mirror	faded-olive	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	corwin.door	faded-olive	0
-part	2	Mirror	corwin.mirror	faded-olive	0
+part	2	Mirror	corwin.mirror	faded-olive	0	Mirror sideways=0	Mirror up=0
 part	1	Boot lid	corwin.hatch	faded-olive	0
 part	1	Rear bumper	corwin.rear-bumper	faded-olive	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Steering knuckle, front left	corwin.knuckle.front	-	0	Camber=-0.3	Toe=0
 part	2	Hub	corwin.hub.front	-	0

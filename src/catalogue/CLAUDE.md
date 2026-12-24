@@ -362,6 +362,19 @@ Read the reference's "The body in pieces" before changing either file.
 - Every aero part and flare, and the carbon bonnet, is a test's part (`testdata/parts/vireo`, the
   Shrike's swan neck wing); the factory has none.
 
+### Seats and mirrors (`adjust.rs`)
+
+- **A seat is the car's own, or a shell on a bracket made for the car** (`Kind::Seat`: `Front` in the car's
+  place, `Shell` on the bracket). The stock seat goes in any car. The Harlow 5.0 Drift's buckets are such
+  shells on the Harlow's bracket. A bracket alone holds nobody and draws nothing.
+- `Does::Seat(Chair)`: how much lower than the car's own the driver is held, and how far it moves back and up;
+  with a bracket, what both allow. Another seat moves the eyes and the driver's weight
+  (`adjust::seat_lower`), a seat moved only the eyes (`CarSetup::eyes_moved`), so driving doesn't change with it.
+  `CarSetup::eye` stays the design's: the dash, the cluster and the models' mirrors go by it.
+- **Set from the driver's seat, not at a shop**: they're knobs of the parts (the seat's: on a bracket the shell's, so it's
+  set the same in another car; each door mirror's; the interior mirror's on the chassis itself), saved
+  with them. `ToServer::Adjust` changes the car as it drives (`adjust::refused` checks), no rebuild.
+
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
 - `db.rs` (native only): sqlx `Any` over SQLite, MySQL/MariaDB and PostgreSQL.

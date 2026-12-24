@@ -40,6 +40,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
+use crate::adjust::mirror_tilt;
 use crate::body::model::{MirrorKind, Model};
 use crate::camera::{ChaseCamera, Watched};
 use crate::car::Car;
@@ -109,6 +110,9 @@ pub struct Glass {
     pub half: Vec2,
     /// How much wider it shows than flat glass of its outline would (1: flat).
     pub widen: f32,
+    /// How far its edge stands out of the plane of the model's glass, turned (m): the picture begins past
+    /// it, or the mirror's own cup would be in it.
+    pub stands_out: f32,
 }
 
 impl Glass {
@@ -145,6 +149,7 @@ impl Glass {
                 up,
                 half,
                 widen,
+                stands_out: 0.0,
             }
         })
     }
@@ -182,7 +187,7 @@ impl Glass {
         // The outline as the reflected eye sees it, at its depth d, then at the near plane.
         let offset = self.centre - eye;
         let middle = Vec2::new(offset.dot(self.across), offset.dot(self.up));
-        let near = d + NEAR_GAP;
+        let near = d + NEAR_GAP + self.stands_out;
         let half = self.half * self.widen;
         let (low, high) = ((middle - half) * near / d, (middle + half) * near / d);
         Some((
@@ -196,6 +201,31 @@ impl Glass {
                 far: FAR,
             },
         ))
+    }
+
+    /// The glass as it stands for eyes at `eye` where the model aims it for ones at `made`: turned about
+    /// its middle until they see what those did, and then by `tilt` (degrees, to the right and up). Its
+    /// outline as it was: the picture stays on the model's glass.
+    pub fn aimed(&self, made: Vec3, eye: Vec3, tilt: [f32; 2]) -> Self {
+        if made == eye && tilt == [0.0; 2] {
+            return *self;
+        }
+        let way = |eye: Vec3| (eye - self.centre).normalize_or(self.normal);
+        let was = way(made);
+        // The way the model's aim shows, which the new normal halves the angle to.
+        let shown = 2.0 * was.dot(self.normal) * self.normal - was;
+        let normal = (way(eye) + shown).normalize_or(self.normal);
+        let turned = Quat::from_rotation_arc(self.normal, normal);
+        let (up, across) = (turned * self.up, turned * self.across);
+        let tilted = Quat::from_axis_angle(up, tilt[0].to_radians())
+            * Quat::from_axis_angle(across, tilt[1].to_radians());
+        Self {
+            normal: tilted * normal,
+            across: tilted * across,
+            up: tilted * up,
+            stands_out: self.half.length() * (tilted * normal).cross(self.normal).length(),
+            ..*self
+        }
     }
 
     /// The picture's size for `longer` pixels along the outline's longer side.
@@ -459,7 +489,7 @@ fn aim(
         Option<Res<crate::map::MapView>>,
         Res<Watched>,
     ),
-    cars: Query<&Transform, (With<Car>, Without<ChaseCamera>, Without<MirrorCamera>)>,
+    cars: Query<(&Transform, &Car), (Without<ChaseCamera>, Without<MirrorCamera>)>,
     main: Query<(&ChaseCamera, &Transform, &Projection), Without<MirrorCamera>>,
     mut cameras: Query<
         (&mut Camera, &mut Transform, &mut Projection),
@@ -475,7 +505,7 @@ fn aim(
         .single()
         .ok()
         .zip(car)
-        .and_then(|((camera, view, lens), car)| {
+        .and_then(|((camera, view, lens), (car, _))| {
             let away = away.is_some_and(|away| away.0);
             let map_open = map.is_some_and(|map| map.open);
             let eye = seat_eye(camera, &watched, away, map_open)?;
@@ -484,7 +514,11 @@ fn aim(
         });
     for mirror in &fitted.mirrors {
         let shown = seen.and_then(|(eye, frustum, car)| {
-            let (local, projection) = mirror.glass.view(eye)?;
+            let setup = &cars.get(fitted.car?).ok()?.1.setup;
+            let tilt = mirror_tilt(&setup.build.catalogue, &setup.car, mirror.glass.kind);
+            let sits = setup.eye + setup.eyes_moved;
+            let glass = mirror.glass.aimed(setup.eye, sits, tilt);
+            let (local, projection) = glass.view(eye)?;
             in_view(&frustum, &mirror.glass, &car).then(|| (car * local, projection))
         });
         if let Ok((mut camera, mut transform, mut lens)) = cameras.get_mut(mirror.camera) {
@@ -551,6 +585,37 @@ mod tests {
     /// The driver on the left at about 1.1 m, an interior mirror ahead in the middle
     /// facing back at them, and a door mirror out to the left.
     const EYE: Vec3 = Vec3::new(-0.36, 1.1, 0.4);
+
+    /// Eyes elsewhere than the model aims a glass for see in it what those would have, and its tilt
+    /// turns what they see; the picture stays on the model's glass.
+    #[test]
+    fn a_glass_aims_itself_at_the_seat() {
+        let centre = Vec3::new(-0.95, 0.95, -0.4);
+        let glass = glass_at(MirrorKind::Left, centre, Vec3::new(0.35, 0.05, 1.0), 1.0);
+        assert_eq!(glass.aimed(EYE, EYE, [0.0; 2]).normal, glass.normal);
+        // What's seen in the glass's middle: the way from there.
+        let seen = |glass: &Glass, eye: Vec3| {
+            let to = (eye - glass.centre).normalize();
+            2.0 * to.dot(glass.normal) * glass.normal - to
+        };
+        let made = seen(&glass, EYE);
+        let lower = EYE + Vec3::new(0.0, -0.05, 0.08);
+        let aimed = glass.aimed(EYE, lower, [0.0; 2]);
+        assert!((seen(&aimed, lower) - made).length() < 1e-5);
+        assert!((seen(&glass, lower) - made).length() > 0.03);
+        // Its frame is still one, and its corners still the model's.
+        assert!(aimed.across.dot(aimed.up).abs() < 1e-6);
+        assert_eq!((aimed.half, aimed.centre), (glass.half, glass.centre));
+        // To the right and up: seen twice as far.
+        for (tilt, way) in [([4.0, 0.0], Vec3::X), ([0.0, 4.0], Vec3::Y)] {
+            let turned = seen(&glass.aimed(EYE, lower, tilt), lower);
+            let by = turned.angle_between(made).to_degrees();
+            assert!((by - 8.0).abs() < 0.7, "{by}");
+            assert!((turned - made).dot(way) > 0.1, "{tilt:?}: {turned} {made}");
+        }
+        let (transform, _) = glass.aimed(EYE, lower, [0.0, 4.0]).view(lower).unwrap();
+        assert!(transform.is_finite());
+    }
 
     /// A point seen in the mirror lands on the glass where geometry says: on the line from
     /// the eye to the point's reflection, as the mirror's camera puts it on the picture.

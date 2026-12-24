@@ -1,0 +1,8 @@
+// The bucket laid up in carbon.
+Seat(
+    maker: "seats",
+    name: "Carbon bucket seat",
+    packed: (0.6, 0.5, 1.0),
+    mass: 3.2,
+    data: (place: Shell, chair: (travel: (-10.0, 10.0), height: (-3.0, 4.0))),
+)

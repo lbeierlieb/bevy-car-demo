@@ -1195,6 +1195,7 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
     let floor = body.floor + 0.08;
     // The cushions' middle: off the floor, lower for a driver sitting low.
     let cushion = (floor + 0.2).min(eye_height - 0.68);
+    let lower = crate::adjust::seat_lower(catalogue, car);
     // Carpet over the floor pan, between the wells, either side of a prop shaft's tunnel.
     let rear = body.front_overhang + chassis.wheelbase - 0.4;
     let tunnel = shafts::drive(catalogue, chassis, car).prop.is_some();
@@ -1215,6 +1216,7 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
         );
     }
     let mut fronts = 0;
+    let mut driver = None;
     let slots = &car.def(catalogue).slots;
     for (slot, item) in slots.iter().zip(&car.slots) {
         let Kind::Seat(seat) = slot.kind else {
@@ -1224,10 +1226,17 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
         if front {
             fronts += 1;
         }
-        if item.is_none() {
+        // (Nothing on a bracket without its seat.)
+        let Some(item) = item
+            .as_ref()
+            .filter(|item| item.slots.iter().all(Option::is_some))
+        else {
             continue;
-        }
+        };
         if front {
+            // (The passenger's sits as the driver's, if it's one like it.)
+            let same = driver.get_or_insert(item.def) == &item.def;
+            let cushion = if same { cushion - lower } else { cushion };
             // The driver's on the left, the passenger on the right.
             let across = if fronts == 1 { -left } else { left };
             let x = eye + 0.1;

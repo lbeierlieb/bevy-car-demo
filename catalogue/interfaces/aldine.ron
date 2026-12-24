@@ -42,6 +42,7 @@
     (name: "aldine.rear-door", is: Pattern),
     (name: "aldine.rear-spoiler", is: Pattern),
     (name: "aldine.rear-subframe", is: Pattern),
+    (name: "aldine.seat", is: Pattern),
     (name: "aldine.side-skirt", is: Pattern),
     (name: "aldine.sound-deadening", is: Pattern),
     (name: "aldine.splines.front", is: Pattern),

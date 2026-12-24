@@ -164,7 +164,7 @@ Chassis(
             SideSkirts: (mount: "harlow.side-skirt"),
             Hatch: (name: "Boot lid", mount: "harlow.hatch"),
             RearBumper: (mount: "harlow.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "harlow.seat"), PassengerSeat: (mount: "harlow.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "harlow.knuckle.front"),
             FrontSprings: (mount: "harlow.spring.front"),

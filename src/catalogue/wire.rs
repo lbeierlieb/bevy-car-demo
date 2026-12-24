@@ -3,6 +3,7 @@
 //! have something does), so a car built from it can't index out of it.
 
 use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, TireCompound, WheelDesign};
+use crate::adjust::Chair;
 use crate::body::Body;
 use crate::body::addons::{Addon, Sheet};
 use crate::cargo::{Area, Hold};
@@ -702,6 +703,7 @@ tagged!(Does {
     35 => Cluster(cluster),
     44 => MadePipe,
     45 => MadeHeader { family },
+    49 => Seat(chair),
 });
 
 // An instrument cluster: sane scales; the look's sizes finite (the game keeps them in the
@@ -889,6 +891,7 @@ tagged!(Addon {
     3 => Diffuser { end, floor, long },
     4 => Flare { edge, out },
 });
+fields!(Chair { lower, travel, height } check |made| made.fine());
 fields!(Knob { name as LongText, low, high, default });
 fields!(SlotDef { name as LongText, kind, required, mount, craft, stock });
 listed!(Craft, Craft::ALL);

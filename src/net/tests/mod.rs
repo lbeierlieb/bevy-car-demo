@@ -18,6 +18,7 @@ use crate::terrain::{Spawn, Terrain};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod accounts;
+mod adjust;
 mod authority;
 mod bakes;
 mod drag;

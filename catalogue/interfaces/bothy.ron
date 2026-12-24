@@ -45,6 +45,7 @@
     (name: "bothy.rear-door", is: Pattern),
     (name: "bothy.rear-spoiler", is: Pattern),
     (name: "bothy.rear-subframe", is: Pattern),
+    (name: "bothy.seat", is: Pattern),
     (name: "bothy.side-skirt", is: Pattern),
     (name: "bothy.sound-deadening", is: Pattern),
     (name: "bothy.splines.front", is: Pattern),

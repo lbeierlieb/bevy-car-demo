@@ -39,7 +39,7 @@ pub use geometry::{Geometry, Space};
 
 pub use cars::{
     Chassis, Figures, Flares, FloorTunnel, FrontSubframe, Paint, Panel, Pick, Place, RearSubframe,
-    Slots, SoundDeadening, Trim, Wheel,
+    Seat, Slots, SoundDeadening, Trim, Wheel,
 };
 
 /// A file of the catalogue: its path in the folder (with `/` between folders), and its text.
@@ -599,14 +599,6 @@ mod geometry;
 fn unless(fine: bool, why: &str) -> Option<String> {
     (!fine).then(|| why.into())
 }
-
-/// A seat, for any car's place of its kind.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Seat {
-    pub place: items::Seat,
-}
-one_form!(Seat, |_| None);
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

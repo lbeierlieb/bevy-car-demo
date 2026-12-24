@@ -268,13 +268,20 @@ pub fn slot_in<'a>(
     let (root, rest) = root_of(car, cargo, held, path)?;
     slot_at(catalogue, root, rest)
 }
+/// Knob `n` of the part at `path` in `car` (itself: an empty one) set to `value`, if it's there.
+pub fn set_knob_at(car: &mut Item, path: &[u8], n: u8, value: f32) {
+    if let Some(knob) = item_mut(car, path).and_then(|part| part.knobs.get_mut(usize::from(n))) {
+        *knob = value;
+    }
+}
+
 /// Which kind of shop sets the knobs of a part of `kind`.
 pub fn knobs_at(kind: Kind, shop: &ShopKind) -> bool {
     match kind {
         Kind::Knuckle
         | Kind::Damper
         | Kind::Tire
-        | Kind::Body(_)
+        | Kind::Body(crate::items::Panel::RearSpoiler)
         | Kind::TopMounts
         | Kind::BrakeValve => *shop == ShopKind::Alignment,
         // The engine's cam gears and boost, a carburettor's jets and advance.

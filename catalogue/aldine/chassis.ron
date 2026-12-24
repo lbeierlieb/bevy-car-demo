@@ -155,7 +155,7 @@ Chassis(
             SideSkirts: (mount: "aldine.side-skirt"),
             Hatch: (name: "Boot lid", mount: "aldine.hatch"),
             RearBumper: (mount: "aldine.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "aldine.seat"), PassengerSeat: (mount: "aldine.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "aldine.knuckle.front"),
             FrontSprings: (mount: "aldine.spring.front"),

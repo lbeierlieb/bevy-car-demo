@@ -171,7 +171,7 @@ Chassis(
             SideSkirts: (mount: "shrike.side-skirt"),
             Hatch: (name: "Engine lid", mount: "shrike.hatch"),
             RearBumper: (mount: "shrike.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "shrike.seat"), PassengerSeat: (mount: "shrike.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "shrike.knuckle.front"),
             FrontSprings: (mount: "shrike.spring.front"),

@@ -45,7 +45,7 @@ with options:
    (keep-out spaces, bumper openings, wings, hangers, the bonnet's underside). Parts get their
    shapes with their system's step; the check covers the parts that have one. Factory cars stay
    identical.
-5. **The systems, a step each,** every one with its parts' geometry, its factory parts
+5. **The systems, a step each** (finished; what's still open of them is in `docs/backlog.md`), every one with its parts' geometry, its factory parts
    and its physics:
    1. wheels, hubs, knuckles and tyres (built: "Parts with physics" in
       `src/catalogue/CLAUDE.md`, "A wheel's room" in `src/geometry/CLAUDE.md`; every factory
@@ -79,7 +79,9 @@ with options:
    11. E85 and flex fuel (built: "The fuel" and "Flex fuel" in `src/physics/engine/CLAUDE.md`, the gas
       station in `src/garage/CLAUDE.md`, the Vireo 1.6 TX in `src/catalogue/CLAUDE.md`; on petrol every
       other car drives as before to the bit);
-   12. body, aero, seats and mirrors.
+   12. body, aero, seats and mirrors (built: "Panels and aero parts" and "Seats and mirrors" in
+      `src/catalogue/CLAUDE.md`, "Mirrors" in the `visuals` skill, "What a new body must bring for its
+      parts" in `tools/models/CLAUDE.md`; every factory car weighs, drives and looks as before).
 6. **Tuning parts added back one at a time,** each tested by the user for fit and function.
 
 **What a step may change:** the factory cars' fingerprints (`catalogue/fixtures.rs`) stay

@@ -177,7 +177,16 @@ fn hubs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
 fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
     for product in &contents.seats {
         let kind = Kind::Seat(product.data.place);
-        add(made(catalogue, product, kind, Does::Nothing));
+        let chair = product.data.chair;
+        let slots = own_slots(&product.data.slots);
+        // (On a bracket it's the seat that's moved.)
+        let knobs = chair
+            .filter(|_| slots.is_empty())
+            .map(|chair| chair.knobs());
+        let does = chair.map_or(Does::Nothing, Does::Seat);
+        add(made(catalogue, product, kind, does)
+            .knobs(knobs.unwrap_or_default())
+            .slots(slots));
     }
     for product in &contents.horns {
         let does = Does::Horn(product.data.sound);
@@ -736,6 +745,8 @@ fn shells_and_theirs(
     for (c, shell) in shells(contents).into_iter().enumerate() {
         let def = made(catalogue, shell, Kind::Chassis, Does::Chassis(c))
             .painted()
+            // (The interior mirror's.)
+            .knobs(crate::adjust::mirror_knobs())
             .slots(shell_slots(&shell.data.slots));
         add(match shell.data.drive.tunnel {
             Tunnel::Factory => def.provides(TUNNEL),
@@ -766,7 +777,10 @@ fn shells_and_theirs(
                 openings: *openings,
             }),
         };
-        let knobs = angle.map(|angle| wing_knobs(angle.low, angle.high, angle.default));
+        let knobs = match panel {
+            crate::items::Panel::Mirror => Some(crate::adjust::mirror_knobs()),
+            _ => angle.map(|angle| wing_knobs(angle.low, angle.high, angle.default)),
+        };
         add(made(catalogue, product, Kind::Body(*panel), does)
             .painted()
             .knobs(knobs.unwrap_or_default())

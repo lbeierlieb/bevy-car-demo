@@ -1,19 +1,19 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	merrow	dull-navy	0
+part	0	-	merrow	dull-navy	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	merrow.front-bumper	dull-navy	0
 part	1	Bonnet	merrow.bonnet	dull-navy	0
 part	1	Left fender	merrow.fender	dull-navy	0
 part	1	Right fender	merrow.fender	dull-navy	0
 part	1	Left door	merrow.door	dull-navy	0
-part	2	Mirror	merrow.mirror	dull-navy	0
+part	2	Mirror	merrow.mirror	dull-navy	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	merrow.door	dull-navy	0
-part	2	Mirror	merrow.mirror	dull-navy	0
+part	2	Mirror	merrow.mirror	dull-navy	0	Mirror sideways=0	Mirror up=0
 part	1	Boot lid	merrow.hatch	dull-navy	0
 part	1	Rear bumper	merrow.rear-bumper	dull-navy	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Steering knuckle, front left	merrow.knuckle.front	-	0	Camber=-1.6	Toe=0
 part	2	Hub	merrow.hub.front	-	0
 part	3	Wheel	wheel	-	0

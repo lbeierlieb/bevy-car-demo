@@ -1,21 +1,21 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	aldine	slate	0
+part	0	-	aldine	slate	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	aldine.front-bumper	slate	0
 part	1	Bonnet	aldine.bonnet	slate	0
 part	1	Left fender	aldine.fender	slate	0
 part	1	Right fender	aldine.fender	slate	0
 part	1	Left door	aldine.door	slate	0
-part	2	Mirror	aldine.mirror	slate	0
+part	2	Mirror	aldine.mirror	slate	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	aldine.door	slate	0
-part	2	Mirror	aldine.mirror	slate	0
+part	2	Mirror	aldine.mirror	slate	0	Mirror sideways=0	Mirror up=0
 part	1	Left rear door	aldine.rear-door	slate	0
 part	1	Right rear door	aldine.rear-door	slate	0
 part	1	Boot lid	aldine.hatch	slate	0
 part	1	Rear bumper	aldine.rear-bumper	slate	0
-part	1	Driver's seat	seat.stock	-	0
-part	1	Passenger seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
+part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0
 part	1	Steering knuckle, front left	aldine.knuckle.front	-	0	Camber=-0.6	Toe=0
 part	2	Hub	aldine.hub.front	-	0

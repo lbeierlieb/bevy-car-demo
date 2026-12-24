@@ -1,15 +1,15 @@
 # car-sim car
-version 23
+version 24
 fuel 21.5 95 0
-part	0	-	skerry	primer-grey	0
+part	0	-	skerry	primer-grey	0	Mirror sideways=0	Mirror up=0
 part	1	Nose	skerry.front-bumper	primer-grey	0
 part	2	Front wing	skerry.front-lip	primer-grey	0	Wing angle=6
 part	1	Engine cover	skerry.bonnet	primer-grey	0
-part	1	Left mirror	skerry.mirror	primer-grey	0
-part	1	Right mirror	skerry.mirror	primer-grey	0
+part	1	Left mirror	skerry.mirror	primer-grey	0	Mirror sideways=0	Mirror up=0
+part	1	Right mirror	skerry.mirror	primer-grey	0	Mirror sideways=0	Mirror up=0
 part	1	Rear wing	skerry.rear-spoiler	primer-grey	0	Wing angle=6
 part	1	Diffuser	skerry.diffuser	primer-grey	0
-part	1	Driver's seat	seat.stock	-	0
+part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Steering knuckle, front left	skerry.knuckle.front	-	0	Camber=-2.5	Toe=0
 part	2	Hub	skerry.hub.front	-	0
 part	3	Wheel	wheel	-	0

@@ -162,7 +162,7 @@ Chassis(
             SideSkirts: (mount: "pipit.side-skirt"),
             Hatch: (mount: "pipit.hatch"),
             RearBumper: (mount: "pipit.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "pipit.seat"), PassengerSeat: (mount: "pipit.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "pipit.knuckle.front"),
             FrontSprings: (mount: "pipit.spring.front"),

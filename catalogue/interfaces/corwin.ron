@@ -43,6 +43,7 @@
     (name: "corwin.rear-bumper", is: Pattern),
     (name: "corwin.rear-spoiler", is: Pattern),
     (name: "corwin.rear-subframe", is: Pattern),
+    (name: "corwin.seat", is: Pattern),
     (name: "corwin.side-skirt", is: Pattern),
     (name: "corwin.sound-deadening", is: Pattern),
     (name: "corwin.splines.front", is: Pattern),

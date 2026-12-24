@@ -155,7 +155,7 @@ Chassis(
             SideSkirts: (mount: "merrow.side-skirt"),
             Hatch: (name: "Boot lid", mount: "merrow.hatch"),
             RearBumper: (mount: "merrow.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (),
+            DriverSeat: (mount: "merrow.seat"), PassengerSeat: (mount: "merrow.seat"),
             // The corners.
             FrontKnuckles: (mount: "merrow.knuckle.front"),
             FrontSprings: (mount: "merrow.spring.front"),

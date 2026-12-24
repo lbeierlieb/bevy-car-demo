@@ -156,7 +156,7 @@ Chassis(
             SideSkirts: (mount: "vireo.side-skirt"),
             Hatch: (mount: "vireo.hatch"),
             RearBumper: (mount: "vireo.rear-bumper"),
-            DriverSeat: (), PassengerSeat: (), RearBench: (),
+            DriverSeat: (mount: "vireo.seat"), PassengerSeat: (mount: "vireo.seat"), RearBench: (),
             // The corners.
             FrontKnuckles: (mount: "vireo.knuckle.front"),
             FrontSprings: (mount: "vireo.spring.front"),

@@ -33,6 +33,12 @@ sent (`Connection::laptop_tune`) once it differs from the car's, no block is bei
 edited and it has been left alone for `SETTLE`; a refusal puts the draft back to the
 car's ECU.
 
+"Seat and mirrors" (`src/adjust.rs`, `AdjustPlugin`; opened from the central menu, so by whatever drives
+it): a window low over the dash (`Place::Low`) in the driver's view, a slider each way for the seat or
+one mirror, "Reset" back to as made. It keeps a draft until the server's word is on the car, asks at most
+every `GAP`, and closes once the car goes faster than a crawl through a village; the seat only moves
+standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/CLAUDE.md`.
+
 ### Navigation (`nav.rs`)
 
 - `MenuInput` comes from every device: the keyboard's arrows, Enter and Esc; any pad's

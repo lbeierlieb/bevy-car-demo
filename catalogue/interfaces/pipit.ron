@@ -44,6 +44,7 @@
     (name: "pipit.rear-bumper", is: Pattern),
     (name: "pipit.rear-spoiler", is: Pattern),
     (name: "pipit.rear-subframe", is: Pattern),
+    (name: "pipit.seat", is: Pattern),
     (name: "pipit.side-skirt", is: Pattern),
     (name: "pipit.sound-deadening", is: Pattern),
     (name: "pipit.splines.front", is: Pattern),
