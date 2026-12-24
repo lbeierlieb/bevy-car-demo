@@ -8,7 +8,7 @@ description: How to make or remake a car's body model in tools/models so it look
 The process. The technical rules (names, tones, welding, limits, the two ways to make a
 skin) are in `tools/models/CLAUDE.md`: read it first, then the script nearest your car.
 Take the sheet method, laid on formulas (`surface.py`, "A body of one sheet" there;
-`vireo.py`, a hatch, and `corwin.py`, a fastback with chrome, are the examples).
+`vireo.py`, a hatch, `corwin.py`, a fastback with chrome, and `aldine.py`, a saloon, are the examples).
 
 Work by looking. Build, look at the picture, name the worst thing about it, fix that, look
 again, and compare with the picture before so nothing gets worse. Big things first: a
@@ -119,8 +119,8 @@ Each must be right before the next begins. Commit each.
 
 ## Bringing a draft into the game
 
-A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo and the
-Corwin did.
+A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
+Corwin and the Aldine did.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
@@ -129,12 +129,19 @@ Corwin did.
    car's byte for byte ours (`build.sh <car> --out FILE`, `cmp`). Its
    paragraphs in the notes come with it.
 2. **Sit in it** before anything else, old and new: the four seat views side by side. An A pillar drawn from outside
-   comes out twice as thick from the seat; moving it later moves the glass, the door and the wipers.
+   comes out twice as thick from the seat; moving it later moves the glass, the door and the wipers. The
+   firewall must reach the fenders' insides, with a shelf over it to the glass's foot (`Trim`, 1 to 2 cm
+   under the glass), or the paint's back shows as a ragged edge beside the dash.
+   Then the bonnet and the flanks as `stripes`: what the form itself has wrong (a hollow beside a fold that
+   comes back up) no net cures.
+   And count (stock, every bolt-on, widebody and bolt-ons together): the widebody adds some 1,000.
 3. **What the parts need of the model**, changed in the script, before measuring anything:
    - no tailpipe (the game draws the exhaust's), no mechanicals;
    - the floor flat at the chassis' `floor` (`PAN`), wells as `Dark` boxes no larger than the old
      ones unless the car is meant to take larger tires (`ARCH_R`: old `space.ron`'s well over two);
      nothing else `Dark` in the nose but the openings (a black chin is `Trim`);
+   - nothing of the shell (a lamp's leg) under the bonnet behind the radiator: `space.py` takes the first
+     thing over the bay for the bonnet, and the airbox "hits the bonnet";
    - the nose's skin ahead of the crash bar the game draws (`cooling` in `chassis.ron`: its corners are
      `front_overhang` + `radiator` - `support`'s last - 0.05 behind the nose), the bumpers' lower edges down
      to the old heights: the rear one's, in the last 12 cm, says where the tailpipes may come out;
@@ -158,16 +165,20 @@ Corwin did.
    moved by what the shape did.
 6. **Tests**: `cargo test --profile release-dev -- body:: geometry:: catalogue:: mechanicals:: car::
    adjust:: cargo:: items:: sim:: wire_bytes`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
-   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached.
+   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
+   mirrors, widebody pieces, plan outlines), where the car joins.
    Anything else is the model's fault: mend the script.
 7. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)
    finds other bores too, and the engine's figures change with them. Only if one hits.
-8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: build the old
-   commit's game and server once and keep them. First three or four pictures (front and rear
+8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
+   game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
+   than the sources): copy them away, and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
    three-quarter, the seat) and the model mended; the whole set only once the tests pass (a set takes the
-   better part of an hour). Day, dusk and night from both three-quarters, the
-   cockpit, every panel off, the add-ons, the lamps on. Judge lamps here, not in the sheets.
+   better part of an hour), as one script in `nix develop -c` (outside it `python3` is missing and
+   every shot fails). Day, dusk and night from both three-quarters, the
+   cockpit, every panel off, the add-ons, the lamps on. Judge lamps here, not in the sheets. Blinking lamps need
+   three frames 0.2 s apart: two may both fall into the dark half.
 9. Commit the tools, the model with its figures, and the refits apart; `check.sh host` at the end.
 
 ## The review
