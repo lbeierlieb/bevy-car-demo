@@ -167,7 +167,11 @@ line in its `wheel.cfg`) and tap `KeyQ`.
 - Direct injection: `TRIM=5,0` at the dyno as above, `TAPS="Enter@230;ArrowRight@300;ArrowRight@306;
   ArrowRight@312"`, 390 frames (rail pressure, the pump, the injectors). An ECU sharing the fuel out
   between both kinds: the tests' `d-series/` parts added to the `CATALOGUE` too, and first in `FITIDS`
-  `d-series.intake-manifold.d23t-bosses,d-series.throttle-body.d23t,d-series.injectors.630-cc-min`.
+  `d-series.intake-manifold.d23t-bosses,d-series.throttle-body.d23t,d-series.injectors.630-cc-min`;
+  its table "Direct fuel %": `ArrowDown*15@306;ArrowRight*6@350` after the first two, 400 frames.
+- Flex fuel at the dyno: `TRIM=0,3 FUEL=40,0.4 TAPS="Enter@230;ArrowRight@300;ArrowDown*10@310;ArrowRight*7@340"`,
+  400 frames (the last map is "More spark on E85"); a whole run (`Enter@230;ArrowDown@300;Enter@310`) takes
+  1100.
 - The dyno waiting for the server's maps of a cam change: `STEP=0.05
   PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowRight@236;ArrowRight@240"
   LOGS="cams=5@246"`, 249 frames ("Working out the engine… 0 s"; 262 frames: "Fitted.").

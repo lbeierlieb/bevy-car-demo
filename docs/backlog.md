@@ -513,6 +513,10 @@ Sound:
 
 Engines and parts:
 
+- The Vireo 1.6 TX's speedometer goes to 220 km/h, its top speed on petrol
+  (`factory_clusters_read_their_trims`); on E85 it does a little more.
+- `players_trade_at_the_marketplace` failed once in a full check on the host and never since: probably a
+  login taking longer than its test waits.
 - A trim's `year` and `price` (its file's) are sent to the game but shown nowhere, and the
   years are Claude's pick; what a car is worth is still guessed by its parts ("A car's files").
 - Wheels (step 5.1 of `docs/parts.md`): a steel rim weighs as much as a cast one of its size
