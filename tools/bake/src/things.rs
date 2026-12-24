@@ -384,7 +384,17 @@ pub fn things(
                     let mut any = false;
                     for (k, t) in [0.2, 0.45, 0.7].iter().enumerate() {
                         let s = s_lo + (s_hi - s_lo) * (t + 0.1 * (roll(id, 350 + k as u64) - 0.5));
-                        any |= try_place(&mut placed, thing::BUSH, &[(s, d)], &[along], CLEAR);
+                        // (A parcel's rear border may lie anywhere: from where it begins.)
+                        let begins = match plot.yard_id() {
+                            None => Some(d),
+                            Some(_) => (0..)
+                                .map(|k| d - 0.5 * f64::from(k))
+                                .take_while(|&d| d > hd1)
+                                .find(|&d| plot.holds(frame.at(s, d + w), OFF_BORDER + 0.5)),
+                        };
+                        let spots = begins.map(|d| (s, d));
+                        any |=
+                            try_place(&mut placed, thing::BUSH, spots.as_slice(), &[along], CLEAR);
                     }
                     any
                 }
