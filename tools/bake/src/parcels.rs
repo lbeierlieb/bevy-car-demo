@@ -894,12 +894,62 @@ pub struct Parcel {
     width: f64,
 }
 
+/// Rows of cells kept as runs of one value: a tile's parcels or a village's ground are the
+/// same for metres on end, and all the listed tiles' cells together would be gigabytes.
+pub struct Runs<T> {
+    width: usize,
+    /// Per row where its runs begin in `runs`, and at last their number.
+    rows: Vec<u32>,
+    /// Per run its first column and its value.
+    runs: Vec<(u32, T)>,
+}
+
+impl<T: Copy + PartialEq> Runs<T> {
+    pub fn of(cells: &[T], width: usize) -> Self {
+        let mut out = Self {
+            width,
+            rows: vec![0],
+            runs: Vec::new(),
+        };
+        for row in cells.chunks_exact(width) {
+            let mut before = None;
+            for (x, &c) in row.iter().enumerate() {
+                if before != Some(c) {
+                    out.runs.push((x as u32, c));
+                    before = Some(c);
+                }
+            }
+            out.rows.push(out.runs.len() as u32);
+        }
+        out.runs.shrink_to_fit();
+        out
+    }
+
+    pub fn at(&self, x: usize, y: usize) -> T {
+        let row = &self.runs[self.rows[y] as usize..self.rows[y + 1] as usize];
+        row[row.partition_point(|r| r.0 as usize <= x) - 1].1
+    }
+
+    /// The cells again, row by row.
+    pub fn cells(&self) -> Vec<T> {
+        let mut out = Vec::with_capacity(self.width * (self.rows.len() - 1));
+        for r in self.rows.windows(2) {
+            let row = &self.runs[r[0] as usize..r[1] as usize];
+            for (i, &(x, c)) in row.iter().enumerate() {
+                let end = row.get(i + 1).map_or(self.width, |n| n.0 as usize);
+                out.extend(std::iter::repeat_n(c, end - x as usize));
+            }
+        }
+        out
+    }
+}
+
 /// The parcels of the listed places, in the map's metres.
 pub struct Parcels {
     /// The frame's centre (UTM).
     centre: Point,
     /// Per tile its cells and its parcels' places in `list`.
-    tiles: BTreeMap<(i64, i64), (Vec<u16>, Vec<u32>)>,
+    tiles: BTreeMap<(i64, i64), (Runs<u16>, Vec<u32>)>,
     pub list: Vec<Parcel>,
     /// Which are the street's.
     pub street: Vec<bool>,
@@ -910,21 +960,24 @@ pub struct Parcels {
 impl Parcels {
     /// The listed tiles' (fetched and boiled down once each), their parcels joined.
     pub fn load(places: &[(i64, i64)], centre: Point) -> Result<Self, Error> {
-        let mut tiles: BTreeMap<(i64, i64), Tile> = BTreeMap::new();
+        let mut tiles: BTreeMap<(i64, i64), (Tile, Runs<u16>)> = BTreeMap::new();
         for &at in places {
-            tiles.insert(at, tile(at)?);
+            let mut tile = tile(at)?;
+            let cells = Runs::of(&std::mem::take(&mut tile.cells), CELLS);
+            tiles.insert(at, (tile, cells));
         }
         let mut first: BTreeMap<(i64, i64), u32> = BTreeMap::new();
         let mut count = 0;
-        for (&at, t) in &tiles {
+        for (&at, (t, _)) in &tiles {
             first.insert(at, count);
             count += t.parcels.len() as u32;
         }
         let mut of: Vec<u32> = (0..count).collect();
         let mut whole = vec![true; count as usize];
+        let fills: Vec<u8> = tiles.values().flat_map(|t| t.0.parcels.clone()).collect();
         // Over the tiles' edges: the cells both pictures have.
         let last = CELLS - 1;
-        for (&(e, n), t) in &tiles {
+        for (&(e, n), (_, cells)) in &tiles {
             let own = first[&(e, n)];
             let id = |c: u16| own + u32::from(c & !BUILT);
             for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
@@ -942,13 +995,13 @@ impl Parcels {
                     (_, 1) => (k, last - 1),
                     _ => (k, 1),
                 };
-                let at = |(i, j): (usize, usize)| j * CELLS + i;
+                let of_cell = |cells: &Runs<u16>, (i, j): (usize, usize)| cells.at(i, j);
                 for k in 1..last {
-                    let mine = t.cells[at(beyond(k))];
+                    let mine = of_cell(cells, beyond(k));
                     match tiles.get(&there) {
                         None => whole[id(mine) as usize] = false,
-                        Some(other) => {
-                            let theirs = other.cells[at(theirs(k))];
+                        Some((_, other)) => {
+                            let theirs = of_cell(other, theirs(k));
                             if (mine | theirs) & BUILT == 0 {
                                 let other = first[&there] + u32::from(theirs);
                                 let (a, b) = (root(&mut of, id(mine)), root(&mut of, other));
@@ -963,7 +1016,6 @@ impl Parcels {
         let mut number: BTreeMap<u32, u32> = BTreeMap::new();
         let mut list: Vec<Parcel> = Vec::new();
         let mut of_tile = vec![0u32; count as usize];
-        let fills: Vec<u8> = tiles.values().flat_map(|t| t.parcels.clone()).collect();
         for k in 0..count {
             let r = root(&mut of, k);
             let new = *number.entry(r).or_insert_with(|| {
@@ -982,16 +1034,17 @@ impl Parcels {
         let mut lines: Vec<Line> = Vec::new();
         let mut walls = Vec::new();
         let mut joined = BTreeMap::new();
-        for ((e, n), t) in tiles {
+        for ((e, n), (t, runs)) in tiles {
+            let cells = runs.cells();
             let own = first[&(e, n)] as usize;
             let ids = of_tile[own..own + t.parcels.len()].to_vec();
             let id = |c: u16| ids[usize::from(c & !BUILT)];
             for j in 1..last {
                 for i in 1..last {
-                    let here = id(t.cells[j * CELLS + i]);
+                    let here = id(cells[j * CELLS + i]);
                     list[here as usize].area += CELL * CELL;
                     for d in [j * CELLS + i + 1, (j + 1) * CELLS + i] {
-                        let there = id(t.cells[d]);
+                        let there = id(cells[d]);
                         if there != here {
                             rim[here as usize] += 1;
                             rim[there as usize] += 1;
@@ -1010,7 +1063,7 @@ impl Parcels {
                 }
             }
             walls.extend((t.walls.iter()).map(|w| w.iter().map(local).collect::<Vec<_>>()));
-            joined.insert((e, n), (t.cells, ids));
+            joined.insert((e, n), (runs, ids));
         }
         for (p, rim) in list.iter_mut().zip(rim) {
             p.width = 2.0 * p.area / (rim as f64 * 0.85 * CELL).max(0.1);
@@ -1030,20 +1083,43 @@ impl Parcels {
     pub fn at(&self, p: Point) -> Option<u32> {
         let (e, n) = (self.centre.0 + p.0, self.centre.1 - p.1);
         let size = TILE as f64;
-        let tile = (
-            (e / size).floor() as i64 * TILE,
-            (n / size).floor() as i64 * TILE,
-        );
+        let tile = self.tile(p);
         let (cells, ids) = self.tiles.get(&tile)?;
         let i = ((e - tile.0 as f64) / CELL) as usize + 1;
         let j = ((tile.1 as f64 + size - n) / CELL) as usize + 1;
-        Some(ids[usize::from(cells[j.min(CELLS - 1) * CELLS + i.min(CELLS - 1)] & !BUILT)])
+        Some(ids[usize::from(cells.at(i.min(CELLS - 1), j.min(CELLS - 1)) & !BUILT)])
     }
 
-    /// The corners of the listed tiles' rectangle.
-    pub fn bounds(&self) -> (Point, Point) {
-        let e = |f: fn(i64, i64) -> i64| self.tiles.keys().map(|t| t.0).reduce(f).unwrap_or(0);
-        let n = |f: fn(i64, i64) -> i64| self.tiles.keys().map(|t| t.1).reduce(f).unwrap_or(0);
+    /// The tile a point is on, listed or not.
+    pub fn tile(&self, p: Point) -> (i64, i64) {
+        let of = |v: f64| (v / TILE as f64).floor() as i64 * TILE;
+        (of(self.centre.0 + p.0), of(self.centre.1 - p.1))
+    }
+
+    /// The listed tiles in groups lying side by side: a village each, or a few grown together.
+    pub fn groups(&self) -> Vec<BTreeSet<(i64, i64)>> {
+        let mut left: BTreeSet<(i64, i64)> = self.tiles.keys().copied().collect();
+        let mut out = Vec::new();
+        while let Some(start) = left.pop_first() {
+            let mut group = BTreeSet::from([start]);
+            let mut next = vec![start];
+            while let Some((e, n)) = next.pop() {
+                for t in [(e + TILE, n), (e - TILE, n), (e, n + TILE), (e, n - TILE)] {
+                    if left.remove(&t) {
+                        group.insert(t);
+                        next.push(t);
+                    }
+                }
+            }
+            out.push(group);
+        }
+        out
+    }
+
+    /// The corners of some tiles' rectangle.
+    pub fn bounds(&self, tiles: &BTreeSet<(i64, i64)>) -> (Point, Point) {
+        let e = |f: fn(i64, i64) -> i64| tiles.iter().map(|t| t.0).reduce(f).unwrap_or(0);
+        let n = |f: fn(i64, i64) -> i64| tiles.iter().map(|t| t.1).reduce(f).unwrap_or(0);
         let (e0, e1) = (e(i64::min), e(i64::max) + TILE);
         let (n0, n1) = (n(i64::min), n(i64::max) + TILE);
         (
@@ -1117,7 +1193,11 @@ impl Parcels {
         }
         Self {
             centre: (0.0, TILE as f64),
-            tiles: [((0, 0), (cells, (0..count as u32).collect()))].into(),
+            tiles: [(
+                (0, 0),
+                (Runs::of(&cells, CELLS), (0..count as u32).collect()),
+            )]
+            .into(),
             list: (0..count)
                 .map(|k| Parcel {
                     white: street.contains(&k),
@@ -1134,44 +1214,43 @@ impl Parcels {
 }
 
 /// Joins the lines cut at the tiles' edges: two ends at one place between the same parcels.
-fn join(mut lines: Vec<Line>) -> Vec<Line> {
-    let mut k = 0;
-    while k < lines.len() {
-        let end = *lines[k].points.last().unwrap();
-        let near = |p: Point| (p.0 - end.0).hypot(p.1 - end.1) < 0.25;
-        let next = (0..lines.len()).find(|&o| {
-            let l = &lines[o];
-            o != k
-                && l.sides == lines[k].sides
-                && (near(l.points[0]) || near(*l.points.last().unwrap()))
-        });
-        let Some(o) = next else {
-            // (Its other end, then the next line.)
-            let start = lines[k].points[0];
-            let there = |p: Point| (p.0 - start.0).hypot(p.1 - start.1) < 0.25;
-            let more = (0..lines.len()).any(|o| {
-                let l = &lines[o];
-                o != k
-                    && l.sides == lines[k].sides
-                    && (there(l.points[0]) || there(*l.points.last().unwrap()))
-            });
-            if more {
-                lines[k].points.reverse();
-            } else {
-                k += 1;
-            }
+fn join(lines: Vec<Line>) -> Vec<Line> {
+    // The lines still there between the same two parcels, in order.
+    let mut alike: HashMap<[u32; 2], Vec<usize>> = HashMap::new();
+    for (k, l) in lines.iter().enumerate() {
+        alike.entry(l.sides).or_default().push(k);
+    }
+    let mut lines: Vec<Option<Line>> = lines.into_iter().map(Some).collect();
+    let near = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1) < 0.25;
+    for k in 0..lines.len() {
+        let Some(mut line) = lines[k].take() else {
             continue;
         };
-        let mut other = lines.remove(o);
-        if o < k {
-            k -= 1;
+        let others = alike.get_mut(&line.sides).unwrap();
+        others.retain(|&o| o != k);
+        loop {
+            let ends_at = |p: Point| {
+                others.iter().position(|&o| {
+                    let l = lines[o].as_ref().unwrap();
+                    near(l.points[0], p) || near(*l.points.last().unwrap(), p)
+                })
+            };
+            let end = *line.points.last().unwrap();
+            if let Some(place) = ends_at(end) {
+                let mut other = lines[others.remove(place)].take().unwrap();
+                if !near(other.points[0], end) {
+                    other.points.reverse();
+                }
+                line.points.extend_from_slice(&other.points[1..]);
+            } else if ends_at(line.points[0]).is_some() {
+                line.points.reverse();
+            } else {
+                break;
+            }
         }
-        if !near(other.points[0]) {
-            other.points.reverse();
-        }
-        lines[k].points.extend_from_slice(&other.points[1..]);
+        lines[k] = Some(line);
     }
-    lines
+    lines.into_iter().flatten().collect()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1430,6 +1509,15 @@ mod tests {
         assert_eq!(cell(2350, 3320), cell(2500, 3700) | BUILT);
         assert_ne!(cell(2500, 3700), cell(1500, 3700));
         assert_eq!(read(&write(&tile)).unwrap().cells, tile.cells);
+    }
+
+    #[test]
+    fn runs_hold_the_cells() {
+        let cells = [1u8, 1, 2, 2, 2, 2, 3, 1, 1, 1, 1, 1];
+        let runs = Runs::of(&cells, 4);
+        assert_eq!(runs.cells(), cells);
+        assert!((0..12).all(|k| runs.at(k % 4, k / 4) == cells[k]));
+        assert_eq!(runs.runs.len(), 6);
     }
 
     #[test]

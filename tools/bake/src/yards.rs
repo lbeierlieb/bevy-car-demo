@@ -26,7 +26,7 @@ use crate::fences::{Fence, FenceKind};
 use crate::format::{class, village};
 use crate::gardens::{add, scale};
 use crate::outlines::{self, Border};
-use crate::parcels::{Line, Parcels, straighten};
+use crate::parcels::{Line, Parcels, Runs, straighten};
 use crate::plots::{self, GATE, Map, Plot, STEP, hard};
 use crate::roads::RoadKind;
 
@@ -133,7 +133,11 @@ impl Yards {
 
     /// Lays the ground (`ground`; `lo` the map's corner).
     pub fn lay(mut self, map: &Map, lo: Point) -> Self {
-        self.ground = Some(ground(map, &self, lo));
+        self.ground = Some(Ground {
+            places: (self.parcels.groups().iter())
+                .map(|tiles| ground(map, &self, tiles, lo))
+                .collect(),
+        });
         self
     }
 
@@ -309,6 +313,12 @@ pub fn borders(
     }
     let id_of = |y: u32| (homes[&y].iter()).map(|p| map.houses[p.house].id).min();
     let farm = |y: u32| homes[&y].iter().any(|p| p.farm);
+    // The gates by squares.
+    let square = |p: Point| ((p.0 / GATE).floor() as i64, (p.1 / GATE).floor() as i64);
+    let mut gates_in: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
+    for &g in gates {
+        gates_in.entry(square(g)).or_default().push(g);
+    }
     let mut out: Vec<(Fence, bool)> = Vec::new();
     // (The lines from the longest: where two run alongside the long one stays.)
     let mut lines: Vec<(&Line, [Option<u32>; 2])> = yards.lines().collect();
@@ -414,8 +424,11 @@ pub fn borders(
                     continue;
                 };
                 let gate = || {
-                    gates
-                        .iter()
+                    let (x, z) = square(p);
+                    (z - 1..=z + 1)
+                        .flat_map(|z| (x - 1..=x + 1).map(move |x| (x, z)))
+                        .filter_map(|s| gates_in.get(&s))
+                        .flatten()
                         .any(|g| (g.0 - p.0).hypot(g.1 - p.1) < GATE / 2.0)
                 };
                 let built = (map.land)(p) != class::FOREST;
@@ -480,34 +493,47 @@ pub fn walls(yards: &Yards, clear: &dyn Fn(Point, f64) -> bool) -> Vec<Fence> {
 // ---------------------------------------------------------------------------------------
 // The ground.
 
-/// The street space's and the yards' ground.
+/// The street space's and the yards' ground, a piece per group of listed tiles.
 pub struct Ground {
+    places: Vec<Place>,
+}
+
+/// The ground over the rectangle round a group of tiles.
+struct Place {
     lo: Point,
     size: (usize, usize),
     /// Per cell its class (`village`), `NONE` where the parcels aren't known.
-    kinds: Vec<u8>,
+    kinds: Runs<u8>,
     /// Per cell its zone: `STREET`, a yard or `NOWHERE`.
-    zone: Vec<u32>,
+    zone: Runs<u32>,
     /// The lines its borders take through its cells, once outlined (`outlined`).
     borders: HashMap<u32, Border>,
 }
 
-impl Ground {
-    fn cell(&self, p: Point) -> Option<usize> {
+impl Place {
+    fn cell(&self, p: Point) -> Option<(usize, usize)> {
         let (x, z) = ((p.0 - self.lo.0) / HALF, (p.1 - self.lo.1) / HALF);
         (x >= 0.0 && z >= 0.0 && (x as usize) < self.size.0 && (z as usize) < self.size.1)
-            .then(|| z as usize * self.size.0 + x as usize)
+            .then_some((x as usize, z as usize))
     }
+}
 
+impl Ground {
     /// The class at a point (`village`) and whether it's street space.
     pub fn at(&self, p: Point) -> Option<(u8, bool)> {
-        let k = self.cell(p)?;
-        (self.kinds[k] != village::NONE).then(|| (self.kinds[k], self.zone[k] == STREET))
+        self.places.iter().find_map(|place| {
+            let (x, z) = place.cell(p)?;
+            let kind = place.kinds.at(x, z);
+            (kind != village::NONE).then(|| (kind, place.zone.at(x, z) == STREET))
+        })
     }
 
     /// The line through the cell at a point.
     pub fn border(&self, p: Point) -> Option<Border> {
-        self.borders.get(&(self.cell(p)? as u32)).copied()
+        self.places.iter().find_map(|place| {
+            let (x, z) = place.cell(p)?;
+            place.borders.get(&((z * place.size.0 + x) as u32)).copied()
+        })
     }
 }
 
@@ -576,9 +602,9 @@ fn disc(reach: i64) -> Vec<(i64, i64)> {
         .collect()
 }
 
-/// The ground of the listed places, its cells the villages' (`lo` the map's corner).
-fn ground(map: &Map, yards: &Yards, lo: Point) -> Ground {
-    let (a, b) = yards.parcels.bounds();
+/// The ground of a group of listed tiles, its cells the villages' (`lo` the map's corner).
+fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> Place {
+    let (a, b) = yards.parcels.bounds(tiles);
     // On the villages' cells.
     let corner = |v: f64, o: f64| o + ((v - o) / 2.0).floor() * 2.0;
     let from = (corner(a.0, lo.0), corner(a.1, lo.1));
@@ -600,7 +626,9 @@ fn ground(map: &Map, yards: &Yards, lo: Point) -> Ground {
     let zone: Vec<u32> = (0..all)
         .map(|k| {
             let p = middle(k);
-            if yards.street(p) {
+            if !tiles.contains(&yards.parcels.tile(p)) {
+                NOWHERE
+            } else if yards.street(p) {
                 STREET
             } else {
                 yards.at(p).unwrap_or(NOWHERE)
@@ -834,11 +862,11 @@ fn ground(map: &Map, yards: &Yards, lo: Point) -> Ground {
             kinds[k] = village::NONE;
         }
     }
-    Ground {
+    Place {
         lo: from,
         size: (nx, nz),
-        kinds,
-        zone,
+        kinds: Runs::of(&kinds, nx),
+        zone: Runs::of(&zone, nx),
         borders: HashMap::new(),
     }
 }
@@ -850,15 +878,32 @@ pub fn outlined(
     yards: &Yards,
     drives: &[plots::Drive],
 ) -> Option<(Ground, Vec<Edging>)> {
-    let ground = yards.ground.as_ref()?;
+    let mut along = Vec::new();
+    let places = (yards.ground.as_ref()?.places.iter())
+        .map(|place| outlined_place(map, yards, drives, place, &mut along))
+        .collect();
+    let ground = Ground { places };
+    let edgings = edgings(map, yards, &ground, &along);
+    Some((ground, edgings))
+}
+
+/// ...a group of tiles', the lines on its property lines added to `along`.
+fn outlined_place(
+    map: &Map,
+    yards: &Yards,
+    drives: &[plots::Drive],
+    ground: &Place,
+    along: &mut Vec<([u8; 2], Vec<Point>)>,
+) -> Place {
     let (nx, nz) = ground.size;
+    let (kinds, zone) = (ground.kinds.cells(), ground.zone.cells());
     let mut covered: Vec<bool> = (0..nx * nz)
         .map(|k| {
             let p = (
                 ground.lo.0 + ((k % nx) as f64 + 0.5) * HALF,
                 ground.lo.1 + ((k / nx) as f64 + 0.5) * HALF,
             );
-            ground.kinds[k] != village::NONE && map.house_at(p, 0.0, |_| false).is_some()
+            kinds[k] != village::NONE && map.house_at(p, 0.0, |_| false).is_some()
         })
         .collect();
     for drive in drives.iter().filter(|d| d.kind != plots::DriveKind::Yard) {
@@ -876,7 +921,7 @@ pub fn outlined(
                     ground.lo.1 + (j as f64 + 0.5) * HALF,
                 );
                 let k = j * nx + i;
-                covered[k] |= ground.zone[k] < STREET && crate::terrain::inside(&outline, p);
+                covered[k] |= zone[k] < STREET && crate::terrain::inside(&outline, p);
             }
         }
     }
@@ -898,19 +943,19 @@ pub fn outlined(
         lo: ground.lo,
         size: ground.size,
         cell: HALF,
-        kinds: &ground.kinds,
-        zone: &ground.zone,
+        kinds: &kinds,
+        zone: &zone,
         covered: &covered,
     };
     let out = outlines::outline(&cells, lines);
-    let ground = Ground {
-        kinds: out.kinds,
+    along.extend(out.along);
+    Place {
+        lo: ground.lo,
+        size: ground.size,
+        kinds: Runs::of(&out.kinds, nx),
+        zone: Runs::of(&zone, nx),
         borders: out.borders,
-        zone: ground.zone.clone(),
-        ..*ground
-    };
-    let edgings = edgings(map, yards, &ground, &out.along);
-    Some((ground, edgings))
+    }
 }
 
 /// Drives over yards that are paved anyway have no paving of their own: a slab across the
