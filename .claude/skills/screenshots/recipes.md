@@ -128,6 +128,16 @@ sun's glint on the rear window beside the roof's broad sheen; the sun's directio
 fixed, `sky::SUN`, so this view is where it mirrors), `"-4.4,1.8,-3.8"` (rear, the side
 glass at a grazing angle); the same with `TIME=dusk`, `TIME=night`, `WEATHER=overcast`,
 and the cockpit recipe above (the view out must stay clear).
+- Aero parts, bolt-on flares, the bucket seat (the tests' parts): a `CATALOGUE` that is a copy of
+  `catalogue/` with `src/catalogue/testdata/parts` over it, `PARKED=1 TIME=day TRIM=0,1`, 90 frames:
+  `FITIDS=vireo.rear-spoiler.wing CARCAM="-3.4,1.7,-3.6"` (`WING=12` its angle),
+  `FITIDS=vireo.front-lip,vireo.canards CARCAM="-2.6,0.9,3.6"`,
+  `FITIDS=vireo.diffuser CARCAM="-1.4,0.35,-3.6"`, the swan neck wing `TRIM=10,1
+  FITIDS=shrike.rear-spoiler.swan-neck`. Flares want wider wheels than the car has: edit the copy's trim.
+  From the bucket: the cockpit recipe with `FITIDS=vireo.seat-bracket,seat.carbon-bucket LOOK=0,-5`.
+- "Seat and mirrors": `PARKED=1 STEP=0.05`, keys `c`,
+  `TAPS="Escape@100;Enter@106;ArrowDown*5@110;Enter@122"`, 150 frames; `ArrowRight*10@160` the right
+  mirror, the head turned to it (240 frames).
 
 ## The central menu
 

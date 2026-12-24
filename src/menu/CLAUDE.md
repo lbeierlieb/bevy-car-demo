@@ -35,7 +35,7 @@ car's ECU.
 
 "Seat and mirrors" (`src/adjust.rs`, `AdjustPlugin`; opened from the central menu, so by whatever drives
 it): a window low over the dash (`Place::Low`) in the driver's view, a slider each way for the seat or
-one mirror, "Reset" back to as made. It keeps a draft until the server's word is on the car, asks at most
+one mirror, "Reset" back to as made. Picking a mirror out of the picture turns the head to it. It keeps a draft until the server's word is on the car, asks at most
 every `GAP`, and closes once the car goes faster than a crawl through a village; the seat only moves
 standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/CLAUDE.md`.
 

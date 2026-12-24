@@ -59,6 +59,8 @@ const SCROLL_ZOOM: f32 = 0.05;
 const PIXELS_PER_LINE: f32 = 100.0;
 const MOST_LINES: f32 = 2.0;
 const BUTTON_ZOOM: f32 = 1.0;
+/// How fast the head turns to something by itself (a share of what's left, 1/s).
+const HEAD_RATE: f32 = 6.0;
 /// How far a look stick pushed all the way turns the head (radians): to the side, up
 /// and down.
 const STICK_YAW: f32 = 2.2;
@@ -146,6 +148,15 @@ impl ChaseCamera {
     /// Puts the camera in the driver's seat.
     pub fn sit(&mut self) {
         self.driver = true;
+    }
+
+    /// Turns the driver's head some of the way to `yaw` (radians, left more than 0) and back to its
+    /// usual height; whether it's there.
+    pub fn turn_head(&mut self, yaw: f32, dt: f32) -> bool {
+        let share = 1.0 - (-HEAD_RATE * dt).exp();
+        self.look_yaw += (yaw - self.look_yaw) * share;
+        self.look_pitch += (DRIVER_PITCH - self.look_pitch) * share;
+        (yaw - self.look_yaw).abs() < 0.005
     }
 
     /// Whether the camera is in the driver's seat.

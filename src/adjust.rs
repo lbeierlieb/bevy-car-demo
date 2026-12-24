@@ -201,6 +201,9 @@ const THINGS: [(&str, Option<MirrorKind>); 4] = [
     ("Right mirror", Some(MirrorKind::Right)),
 ];
 
+/// How far aside of straight ahead a mirror is still well in the picture (radians).
+const IN_VIEW: f32 = 0.45;
+
 /// The least time between two requests as a slider moves (s on `Time<Real>`).
 const GAP: f64 = 0.15;
 
@@ -216,6 +219,8 @@ pub struct Adjusting {
     sent: f64,
     /// Whether the view is still to go into the car.
     sit: bool,
+    /// Which way the head is turning, until it's there (radians, left more than 0).
+    turning: Option<f32>,
     /// When the refusal last taken note of came.
     refusal: Option<f64>,
 }
@@ -235,6 +240,25 @@ fn back(mut input: ResMut<MenuInput>, mut adjusting: ResMut<Adjusting>) {
     if adjusting.open && input.take_back() {
         adjusting.open = false;
     }
+}
+
+/// How far the driver turns the head to have a mirror well in the picture (radians, left more than
+/// 0): not at all for one that's ahead anyway.
+fn turn_to(setup: &crate::car::CarSetup, kind: MirrorKind) -> f32 {
+    let body = setup.build.chassis().body.model;
+    let Some(model) = crate::body::model::Model::get(body) else {
+        return 0.0;
+    };
+    let dress = crate::items::dress(&setup.build.catalogue, &setup.car);
+    let glass = model.mirrors(&dress).into_iter().find(|(k, _)| *k == kind);
+    let Some((_, triangles)) = glass else {
+        return 0.0;
+    };
+    let middle =
+        triangles.iter().flatten().copied().sum::<Vec3>() / (3 * triangles.len()).max(1) as f32;
+    let to = middle - setup.eye - setup.eyes_moved;
+    let yaw = crate::maths::atan2(-to.x, -to.z);
+    yaw - yaw.clamp(-IN_VIEW, IN_VIEW)
 }
 
 /// The window, low in the middle over the dash, so the road and the mirrors stay in view.
@@ -265,6 +289,11 @@ fn window(
         camera.sit();
     }
     let adjusting = &mut *adjusting;
+    if let Some(yaw) = adjusting.turning
+        && camera.turn_head(yaw, time.delta_secs())
+    {
+        adjusting.turning = None;
+    }
     let now = time.elapsed_secs_f64();
     let (catalogue, tree) = (&car.setup.build.catalogue, &car.setup.car);
     let path = |thing: usize| match THINGS[thing].1 {
@@ -297,6 +326,10 @@ fn window(
             let names = THINGS.map(|(name, _)| name);
             if kit::choice(ui, "Set", &mut adjusting.thing, &names).changed() {
                 adjusting.draft = None;
+                adjusting.turning = Some(match THINGS[adjusting.thing].1 {
+                    Some(kind) => turn_to(&car.setup, kind),
+                    None => 0.0,
+                });
             }
             let Some(path) = path(adjusting.thing) else {
                 kit::note(ui, "The car hasn't got one.");
@@ -421,6 +454,16 @@ mod tests {
                 assert_eq!(mirror_tilt(&catalogue, &trim.car, kind), [0.0; 2]);
             }
         }
+    }
+
+    /// Whoever sits on the left has the right mirror out of the picture until the head turns; the
+    /// others are ahead.
+    #[test]
+    fn the_head_turns_to_a_mirror_out_of_the_picture() {
+        let vireo = CarSetup::named("vireo.2-0");
+        assert!((-1.2..-0.3).contains(&turn_to(&vireo, MirrorKind::Right)));
+        assert_eq!(turn_to(&vireo, MirrorKind::Interior), 0.0);
+        assert!((0.0..0.4).contains(&turn_to(&vireo, MirrorKind::Left)));
     }
 
     /// A bucket on its low bracket is lighter than the car's own seat, and has its driver, eyes and
