@@ -19,7 +19,7 @@
 //! **Put together** (`Parcels::load`): tiles' parcels joined over their edges; a parcel
 //! reaching past the listed tiles isn't known (`None`, as anywhere outside). The street's
 //! are the white ones a road for cars runs through, and white strips beside those
-//! (`Parcels::streets`); a white building plot isn't one.
+//! (`Parcels::streets`); a white building plot isn't one, nor is the railway's land.
 //!
 //! `bake parcels <east>_<north> <out.png>` draws a tile's lines over the aerial photo and
 //! says how well they lie on the picture's (`check`).
@@ -1132,11 +1132,10 @@ impl Parcels {
         )
     }
 
-    /// Tells the street's parcels: the white ones with `THROUGH` m of these roads' middles
-    /// in them, and the white strips beside those.
-    pub fn streets<'a>(&mut self, roads: impl Iterator<Item = &'a [Point]>) {
+    /// How far each parcel is run through by some lines (m).
+    fn run_through<'a>(&self, lines: impl Iterator<Item = &'a [Point]>) -> Vec<f64> {
         let mut inside = vec![0.0; self.list.len()];
-        for points in roads {
+        for points in lines {
             for s in points.windows(2) {
                 let len = (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1);
                 let steps = (len / 0.5).ceil().max(1.0) as usize;
@@ -1152,8 +1151,22 @@ impl Parcels {
                 }
             }
         }
+        inside
+    }
+
+    /// Tells the street's parcels: the white ones with `THROUGH` m of these roads' middles
+    /// in them, and the white strips beside those. A railway's land is white too: a parcel
+    /// with more of these `rails` in it than of roads (it's crossed, or has the station's
+    /// forecourt on it) is none.
+    pub fn streets<'a>(
+        &mut self,
+        roads: impl Iterator<Item = &'a [Point]>,
+        rails: impl Iterator<Item = &'a [Point]>,
+    ) {
+        let (road, rail) = (self.run_through(roads), self.run_through(rails));
+        let railway = |k: usize| rail[k] >= THROUGH && rail[k] > road[k];
         for (k, p) in self.list.iter().enumerate() {
-            self.street[k] = p.white && inside[k] >= THROUGH;
+            self.street[k] = p.white && road[k] >= THROUGH && !railway(k);
         }
         loop {
             let mut found = Vec::new();
@@ -1161,7 +1174,8 @@ impl Parcels {
                 let [a, b] = l.sides.map(|s| s as usize);
                 for (a, b) in [(a, b), (b, a)] {
                     let p = &self.list[b];
-                    if self.street[a] && !self.street[b] && p.white && p.width < STRIP {
+                    let strip = p.white && p.width < STRIP && !railway(b);
+                    if self.street[a] && !self.street[b] && strip {
                         found.push(b);
                     }
                 }
@@ -1551,6 +1565,33 @@ mod tests {
             ((2, 6), 5),
         ]);
         assert_eq!(same(&shared, &fills), [(0, 3), (1, 4), (2, 5), (2, 6)]);
+    }
+
+    /// The railway's land isn't the street's, though a road crosses it, nor is a strip of it;
+    /// a street a track crosses stays one.
+    #[test]
+    fn railway_land_is_no_street() {
+        let of = |p: Point| match p.0 {
+            x if x < 50.0 => 1,
+            x if x < 70.0 => 2,
+            x if x < 74.0 => 3,
+            _ => 4,
+        };
+        let line = |x: f64, sides| Line {
+            points: vec![(x, 0.0), (x, 200.0)],
+            sides,
+        };
+        let lines = vec![line(50.0, [1, 2]), line(70.0, [2, 3]), line(74.0, [3, 4])];
+        let mut parcels = Parcels::drawn(5, of, lines, &[]);
+        for (k, p) in parcels.list.iter_mut().enumerate() {
+            (p.white, p.width) = (k > 0, if k == 3 { 4.0 } else { 50.0 });
+        }
+        let road = [(5.0, 100.0), (100.0, 100.0)];
+        let tracks = [[(60.0, 10.0), (60.0, 190.0)], [(72.0, 10.0), (72.0, 190.0)]];
+        parcels.streets([&road[..]].into_iter(), tracks.iter().map(|t| &t[..]));
+        assert_eq!(parcels.street, [false, true, false, false, true]);
+        parcels.streets([&road[..]].into_iter(), std::iter::empty());
+        assert_eq!(parcels.street, [false, true, true, true, true]);
     }
 
     #[test]

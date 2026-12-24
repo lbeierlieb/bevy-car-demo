@@ -1214,6 +1214,9 @@ fn traced_parcels(
         (roads.iter().enumerate())
             .filter(|(r, road)| road.drivable() && !road.path && !road.bridge && !driveways[*r])
             .map(|(_, road)| road.points.as_slice()),
+        (roads.iter())
+            .filter(|road| road.kind == RoadKind::Ballast)
+            .map(|road| road.points.as_slice()),
     );
     eprintln!(
         "{} parcels traced on {} tiles, {} of them the street's",
