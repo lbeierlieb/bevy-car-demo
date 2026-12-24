@@ -260,6 +260,9 @@ the overlay, and before beside after.
   mesh.
 - **Lumps on a calm panel of the tail**: single corners strewn over it. Level lines across it at a
   few heights shade calmly for the same triangles.
+- **A bonnet's lip with few points** (the sheet method): the light fans out from them like dents, seen
+  only against the light. The rows over the bonnet start in points of the lip, with rows across
+  just behind it; look at `--views over --how stripes`, near the nose.
 - **Net points out of order** (the sheet method) where rows crowd together make ripples and
   folds: when stripes ripple, print the rows there and look for heights or places that go
   back and forth.

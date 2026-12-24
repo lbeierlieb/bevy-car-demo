@@ -437,6 +437,13 @@ class Body(carving.Body):
         i = next(i for i, q in enumerate(face) if q[0] > LID_AT)  # (a corner where the bonnet's side meets it)
         t = (LID_AT - face[i - 1][0]) / (face[i][0] - face[i - 1][0])
         face.insert(i, (LID_AT, car.lerp(face[i - 1][1], face[i][1], t)))
+        # (The bonnet's rows start in its edge, or the light fans out from the few points there.)
+        for across in BONNET_ACROSS[1:]:
+            k = next(k for k, q in enumerate(face) if q[0] > across)
+            if min(abs(q[0] - across) for q in face[k - 1 : k + 1]) > 0.02:
+                t = (across - face[k - 1][0]) / (face[k][0] - face[k - 1][0])
+                face.insert(k, (across, car.lerp(face[k - 1][1], face[k][1], t)))
+                i += 1
         self.face = open_(trace(FRONT, face, NOSE))
         skin.region("face", self.face)
         for by in (form.OVER + 0.0004,):
@@ -547,9 +554,10 @@ class Body(carving.Body):
             for part in self.off(trace(TOP, [(x, float(form.BROW(x)) + off) for x in FOLD_AT], (0.0, 0.9)), names):
                 open_(part)
         across = [[(x, a) for x in BONNET_AT] for a in BONNET_ACROSS[1:]]
-        across += [[(0.66, float(form.BROW(0.62)) - 0.004), *((x, 0.436) for x in BONNET_AT[4:])]]
+        across += [[(0.66, float(form.BROW(0.62)) - 0.004), *((x, 0.436) for x in BONNET_AT[5:])]]
         across += [[(x, a + (0.030 if x < 0.3 else 0.0) * (0.69 - a) / 0.075) for x in WING_AT] for a in WING_ACROSS]
         across += [[(x, a) for a in DECK_ACROSS] for x in DECK_AT]
+        across += [[(x, a) for a in BONNET_ACROSS] for x in BONNET_AT[:3]]
         lines = [trace(TOP, line, (0.0, 4.7)) for line in across]
         lines += [trace(REAR, [(a, z) for a in PANEL_ACROSS], TAIL) for z in PANEL_AT]
         lines.append(trace(SIDE, [(x, float(form.RIDGE(x)) - 0.022) for x in SHOULDER_AT], side))
@@ -615,7 +623,7 @@ FOLD_AT = (0.075, 0.13, 0.20, 0.29, 0.40, 0.52)
 FOLDS = (-0.012, 0.0005, 0.016)
 # The rows over bonnet and wings, from above: across at each x (from the middle, beside the folds, on the
 # wings), so that the light on them runs even.
-BONNET_AT = (0.135, 0.26, 0.50, 0.76, 1.02, 1.26)
+BONNET_AT = (0.062, 0.135, 0.26, 0.50, 0.76, 1.02, 1.26)
 BONNET_ACROSS = (0.0, 0.12, 0.24, 0.35)
 WING_AT = (0.26, 0.44, 0.66, 0.92, 1.18, 1.44)
 WING_ACROSS = (0.690, 0.765)
