@@ -523,10 +523,12 @@ impl Shell {
         let grounds = footprint.corners().map(|c| terrain.sample(c.x, c.y).0);
         // Sink into the lowest corner; full wall height above the highest one.
         let bottom = grounds.iter().copied().fold(f32::MAX, f32::min) - 0.3;
+        let highest = grounds.iter().copied().fold(f32::MIN, f32::max);
         if let Some(survey) = &building.survey {
-            return Some(Self::told(terrain, building, survey, footprint, bottom));
+            let grounds = (bottom, highest);
+            return Some(Self::told(terrain, building, survey, footprint, grounds));
         }
-        let top = grounds.iter().copied().fold(f32::MIN, f32::max) + storeys * STOREY + 0.3;
+        let top = highest + storeys * STOREY + 0.3;
         let r = roll(building, 2);
         let age = building.age;
         let squarish = footprint.length < footprint.width * 1.4;
@@ -613,14 +615,17 @@ impl Shell {
 
     /// The walls with the roof the survey tells: its eaves over the mean ground, as the
     /// survey's shapes stand; as many storeys (tagged, else of about `STOREY`) as fit under
-    /// them.
+    /// them, the lowest over the highest corner's ground (as the guessed walls'; else a slope
+    /// buries its windows) as far as that leaves each `LOW_STOREY`. `grounds`: the walls'
+    /// feet and the highest corner's ground (y).
     fn told(
         terrain: &Terrain,
         building: &Building,
         survey: &SurveyRoof,
         footprint: Footprint,
-        bottom: f32,
+        (bottom, highest): (f32, f32),
     ) -> Self {
+        const LOW_STOREY: f32 = 2.4;
         let ground = |p: &Vec2| terrain.sample(p.x, p.y).0;
         let mean = building.outline.iter().map(ground).sum::<f32>() / building.outline.len() as f32;
         let height = (survey.eave - 0.3).max(STOREY);
@@ -642,18 +647,30 @@ impl Shell {
                 (footprint, run)
             }
         };
+        let floor = highest.min(mean + height - storeys * LOW_STOREY).max(mean);
         Self {
             footprint,
             bottom,
             top: (mean + survey.eave).max(bottom + 1.0),
-            floor: mean,
-            storey: (height / storeys).clamp(2.0, 4.0),
+            floor,
+            storey: ((mean + height - floor) / storeys).clamp(2.0, 4.0),
             kind: building.kind,
             roof: survey.shape,
             // (No steeper than about 63°, on a box much narrower than the house.)
             pitch: (survey.rise / run).min(2.0),
             knees: survey.knees,
         }
+    }
+
+    /// Where the ridge ends towards the axis' far end and its near one (along the axis from
+    /// the middle): each hip reaches in as far as its knee is wide, less where the two would
+    /// meet (they share what there is).
+    fn ridge(&self) -> [f32; 2] {
+        let half = self.footprint.length / 2.0;
+        ridge(
+            half,
+            self.knees.map(|f| self.footprint.width / 2.0 * (1.0 - f)),
+        )
     }
 
     /// Height of the roof's top above the walls (none on a flat roof).
@@ -1340,11 +1357,13 @@ impl<'a> House<'a> {
         }
     }
 
-    /// A chimney through the roof, off the ridge.
+    /// A chimney through the roof, off the ridge (never out on a hip, where it would stand
+    /// tall over it).
     fn chimney(&self, mesh: &mut FlatMesh, colour: [f32; 4]) {
         let f = &self.shell.footprint;
         let b = self.building;
-        let a = (roll(b, 20) - 0.5) * f.length * 0.6;
+        let [far, near] = self.shell.ridge();
+        let a = ((roll(b, 20) - 0.5) * f.length * 0.6).clamp(near, far.max(near));
         let p = f.width * 0.15 * if roll(b, 21) < 0.5 { -1.0 } else { 1.0 };
         let c = f.center + f.axis * a + f.axis.perp() * p;
         let rise = self.shell.roof_rise();
@@ -1526,11 +1545,9 @@ fn hip(
     rise: f32,
     knees: [f32; 2],
 ) {
-    // How wide half a knee is and how high; each hip reaches in as far as that along the
-    // ridge (less where the two would meet: they share what there is).
+    // How wide half a knee is and how high.
     let knee = knees.map(|f| (half_w * (1.0 - f), y0 + rise * f));
-    let share = (2.0 * half_l / (knee[0].0 + knee[1].0).max(1e-3)).min(1.0);
-    let ridge = [half_l - knee[0].0 * share, knee[1].0 * share - half_l];
+    let ridge = ridge(half_l, knee.map(|k| k.0));
     let top = y0 + rise;
     // (Without the points that fall together, for a gable or a full hip.)
     let distinct = |points: &[Vec3]| {
@@ -1576,6 +1593,12 @@ fn hip(
             ]);
         }
     }
+}
+
+/// See `Shell::ridge`: of a roof `half` as long as that, its hips reaching in by `hips`.
+fn ridge(half: f32, hips: [f32; 2]) -> [f32; 2] {
+    let share = (2.0 * half / (hips[0] + hips[1]).max(1e-3)).min(1.0);
+    [half - hips[0] * share, hips[1] * share - half]
 }
 
 /// Gutters along a roof face's eaves.
