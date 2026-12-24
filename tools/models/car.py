@@ -46,6 +46,9 @@ TONES = {
     # by it (on `Mirror.L`/`.R` the door mirrors, on the `Shell` the interior one) and
     # shows what each sees on it.
     "Mirror": (0.55, 0.58, 0.62),
+    # Unpainted body panels (the Bothy's): paler than `Trim`, so their shapes show. (The game has
+    # to learn it with the first model that comes into the catalogue with it.)
+    "Cladding": (0.255, 0.255, 0.265),
 }
 TONE_INDEX = {name: i for i, name in enumerate(TONES)}
 # The tones that glow in the renders (how much).
@@ -317,6 +320,7 @@ class Pieces:
         self.halves = {}
         self.wholes = {}
         self.stand_ins = {}
+        self.flat = math.radians(0.5)  # `weld` merges the skin's faces flatter than this
 
     def mesh(self, name):
         return self.halves.setdefault(name, Mesh())
@@ -357,7 +361,7 @@ class Pieces:
     def objects(self):
         stand_ins = {name: self.halves.pop(name) for name in self.stand_ins}
         if any(any(half.skins) for half in self.halves.values()):
-            weld(self.halves)
+            weld(self.halves, self.flat)
         for name, own in stand_ins.items():
             of = self.halves[self.stand_ins[name]]
             half = Mesh()
@@ -482,6 +486,44 @@ def cut_oblong(c, v, w, half_w, half_h, cut):
     return [c + w * a + v * b for a, b in corners]
 
 
+def oval(c, v, w, half_w, half_h, n=12, power=2.6):
+    """A (super)ellipse round `c` in the plane of `v` (up) and `w` (across)."""
+    out = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        x = half_w * math.copysign(abs(math.cos(t)) ** (2 / power), math.cos(t))
+        y = half_h * math.copysign(abs(math.sin(t)) ** (2 / power), math.sin(t))
+        out.append(c + w * x + v * y)
+    return out
+
+
+def door_mirror(pieces, P, side, eye, at, glass, convex, flank_at, pod, foot, power=2.6, tone="Paint", n=12, foot_tone="Dark"):
+    """A door mirror (`side` -1 the left, 1 the right): a rounded pod drawn out forwards on a
+    foot, its glass aimed for the driver: behind and a little out, the car's flank just in
+    view at its inner edge. `at` the glass's middle (building coordinates: along, across, up),
+    `glass` its half width and height, `convex` in %, `flank_at` where the flank is widest
+    (along, across), `pod`: (ahead of the glass, share of its width, of its height), from the
+    front, `power` how square, `tone` its colour; `foot`: (along, across, up, half length, half thickness), from the door;
+    `n`: how many corners go round the pod; `foot_tone`: the foot's colour."""
+    mesh = pieces.whole("Mirror.L" if side < 0 else "Mirror.R")
+    hw, hh = glass
+    x, a, z = at
+    m = Vector((x, side * a, z))
+    half = (1 + convex / 100) * hw / (m - eye).length
+    flank = math.atan2(abs(m.y) - flank_at[1], flank_at[0] - m.x)
+    turn, down = 0.85 * half - flank, -0.025
+    count, n = n, aimed(eye, m, Vector((math.cos(turn) * math.cos(down), side * math.sin(turn) * math.cos(down), math.sin(down))))
+    v, w = across(n)
+    ahead = Vector((-1.0, -0.10 * side, -0.06))  # the pod points down the road, not off its glass
+    solid(mesh, [[P(*p) for p in oval(m + ahead * d, v, w, hw * sw, hh * sh, count, power)] for d, sw, sh in pod], tone)
+    glass_face(P, mesh, oval(m + n * 0.002, v, w, hw * 1.04, hh * 1.05, count, power), n, "Dark")
+    glass_face(P, mesh, oval(m + n * 0.004, v, w, hw, hh, count, power), n, "Mirror")
+    rings = []
+    for x, a, z, long, thick in foot:
+        rings.append([P(x + long * dx, side * a, z + thick * dz + long * dx * 0.10) for dx, dz in ((1, 0), (0.55, -0.8), (-0.5, -1), (-1, -0.2), (-0.6, 0.8), (0.4, 1))])
+    solid(mesh, rings, foot_tone)
+
+
 def interior_mirror(mesh, P, up, eye, x, target, glass, cuts):
     """The rear-view mirror hung from the windscreen's upper glass on the `mesh` (the
     `Shell`): a dark housing on a stem from a pad stuck to the glass's inside, its glass
@@ -523,7 +565,7 @@ def interior_mirror(mesh, P, up, eye, x, target, glass, cuts):
     glass_face(P, mesh, cut_oblong(m, v, w, hw, hh, cuts[2]), n, "Mirror")
 
 
-def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0):
+def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0, steps=24):
     """A widebody flare round a wheel arch (see "Widebody pieces" in CLAUDE.md): a solid of
     its own lofted round the arch of radius `r` about `centre` (station, height), down to
     height `foot` at its ends. `section`: (out from the arch's edge, out from the body)
@@ -532,13 +574,15 @@ def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0):
     the body's side is there. `rivets`: (how many, out from the arch's edge, out from the
     body, size, tone) of the heads along a bolt-on one's flange, or None (a factory one,
     its section running out flat onto the body). `ends`: how far it stands out at its feet
-    (a share of the section's), so a factory one fades into the sill below the axle."""
+    (a share of the section's), so a factory one fades into the sill below the axle; or a
+    function of the way round (0 to 1) giving the share there, for one that fades softly
+    (where it's 0 the section lies just inside the body). `steps`: how many pieces the arch has."""
     cx, cz = centre
     # Its path round the arch (station, height, out from the arch's middle), front foot to
     # rear foot.
     path = [(cx - r, foot, (-1.0, 0.0))]
-    for i in range(25):
-        t = math.pi * (1 - i / 24)
+    for i in range(steps + 1):
+        t = math.pi * (1 - i / steps)
         path.append((cx + r * math.cos(t), cz + r * math.sin(t), (math.cos(t), math.sin(t))))
     path.append((cx + r, foot, (1.0, 0.0)))
 
@@ -547,14 +591,24 @@ def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0):
         return P(ps, side_at(ps, pz) + side, pz)
 
     last = len(path) - 1
-    rings = [[point(s, z, n, out, side * (ends if i in (0, last) else 1.0)) for out, side in section] for i, (s, z, n) in enumerate(path)]
-    for a, b in zip(rings, rings[1:]):
-        middle = Vector([sum(p[i] for p in a + b) / (2 * len(a)) for i in range(3)])
+    if callable(ends):
+        shares = [ends(i / last) for i in range(last + 1)]
+        rings = [[point(s, z, n, out, side * k - 0.004 * (1 - k)) for out, side in section] for (s, z, n), k in zip(path, shares)]
+        # (Which way its faces point is judged where it stands out in full, by the band up
+        # to the lip: the first ones lie nearly flat.)
+        full = [[point(s, z, n, out, side) for out, side in section] for s, z, n in path]
+    else:
+        full = rings = [[point(s, z, n, out, side * (ends if i in (0, last) else 1.0)) for out, side in section] for i, (s, z, n) in enumerate(path)]
+    for a, b, full_a, full_b in zip(rings, rings[1:], full, full[1:]):
+        middle = Vector([sum(p[i] for p in full_a + full_b) / (2 * len(a)) for i in range(3)])
         for k in range(len(section)):
             j = (k + 1) % len(section)
             quad = [a[k], a[j], b[j], b[k]]
-            centre_ = Vector([sum(p[i] for p in quad) / 4 for i in range(3)])
-            if normal(quad).dot(centre_ - middle) < 0:
+            i = under - 1 if callable(ends) else k
+            j = (i + 1) % len(section)
+            whole = [full_a[i], full_a[j], full_b[j], full_b[i]]
+            centre_ = Vector([sum(p[i] for p in whole) / 4 for i in range(3)])
+            if normal(whole).dot(centre_ - middle) < 0:
                 quad.reverse()
             mesh.face(quad, "Dark" if k >= under else "Paint")
     for ring_, ahead in ((rings[0], rings[1]), (rings[-1], rings[-2])):
@@ -571,7 +625,7 @@ def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0):
 
 
 class End:
-    """An end of the car in plan (see `vireo.py`'s head): `low` and `top`, the outlines of the
+    """An end of the car in plan (as `corwin.py`'s): `low` and `top`, the outlines of the
     bumper and of the body over it (how far behind the tip the outline is at a across; the
     top's starts `ledge` behind, the bumper's top between), each followed by the rings' bow
     out to `a0`; beyond, the bow goes on at `slope` and the rings are cut to the outline, out to `half`
@@ -1557,12 +1611,15 @@ def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale
 def args():
     """The script's own arguments (after Blender's "--"): --out FILE, --render DIR,
     --add-ons (render the add-on parts too), --wide (render the widebody pieces), --views
-    a,b (which views, see `render`), --smooth (render smooth shaded, `SMOOTH_ANGLE`)."""
+    a,b (which views, see `render`), --smooth (render smooth shaded, `SMOOTH_ANGLE`),
+    --grid K (a sheet's mesh K times as coarse: 0.35 shows the sheet's own shape, where a
+    script passes it on)."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    out = {"out": None, "render": None, "add-ons": False, "wide": False, "views": None, "smooth": None}
+    out = {"out": None, "render": None, "add-ons": False, "wide": False, "views": None, "smooth": None, "grid": 1.0}
     while argv:
         key = argv.pop(0).lstrip("-")
         out[key] = True if key in ("add-ons", "wide") else SMOOTH_ANGLE if key == "smooth" else argv.pop(0)
     if out["views"]:
         out["views"] = out["views"].split(",")
+    out["grid"] = float(out["grid"])
     return out

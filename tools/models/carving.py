@@ -1,0 +1,205 @@
+"""What cutting lines into a sheet (`surface.py`) and laying details on it take, for every car made
+that way: a skin without slivers at the middle (`Skin`), lines along bends and folds (`Body`), the
+details' tools (`Work`), strips across the car and along it."""
+
+import math
+
+import car
+import numpy as np
+import surface
+from mathutils import Vector
+
+
+class Skin(surface.Skin):
+    """The mesh, but for corners on the car's middle beside a line's end there: they'd leave
+    slivers, and a sliver's normal shows as a stray mark."""
+
+    def thin(self, places, space=0.8):
+        out = super().thin(places, space)
+        if any(v for _, v in places):
+            return out
+        ends = self.sheet([q for line, _ in self.lines for q in line if q[1] < 1e-6])
+        clear = [np.linalg.norm(ends - self.sheet([q])[0], axis=1).min() > 0.022 for q in out]
+        return [q for i, q in enumerate(out) if clear[i] or i in (0, len(out) - 1)]
+
+
+def followed(sheet, places, off=0.0028):
+    """An open line with more corners where the sheet bends under it: where the straight edge
+    between two of them would leave the sheet by more than `off` (m), a shut line crossing a fold
+    say."""
+    out = [tuple(places[0])]
+    for p, q in zip(places, places[1:]):
+        todo = [(np.array(p, float), np.array(q, float), 0)]
+        while todo:
+            a, b, deep = todo.pop()
+            t = np.linspace(0, 1, 9)[:, None]
+            line = sheet(a + (b - a) * t)
+            chord = line[0] + (line[-1] - line[0]) * t
+            far = np.linalg.norm(line - chord, axis=1)
+            size = np.linalg.norm(line[-1] - line[0])
+            if far.max() > off and deep < 4 and size > 0.016:
+                k = min(max(int(far.argmax()), 2), 6)
+                middle = a + (b - a) * t[k]
+                todo += [(middle, b, deep + 1), (a, middle, deep + 1)]
+            else:
+                out.append(tuple(map(float, b)))
+    return out
+
+
+def crossed(line, curve, beside):
+    """A line seen from the side with corners where it crosses `curve` (a fold), and lines `beside`
+    it: between corners a line runs straight on the sheet, which isn't quite straight in the view
+    where the sheet folds."""
+    out = [line[0]]
+    for p, q in zip(line, line[1:]):
+        f0, f1 = ([float(r[1] - curve(r[0])) - d for d in beside] for r in (p, q))
+        cuts = sorted(a / (a - b) for a, b in zip(f0, f1) if a * b < 0)
+        out += [tuple(car.lerp(p[k], q[k], t) for k in (0, 1)) for t in cuts if 0.08 < t < 0.92] + [q]
+    return out
+
+
+class Body:
+    """The skin with every line cut into it, and what each of its regions is: a car's own builds
+    `skin` and says each triangle's piece, tone and inside (`kind`)."""
+
+    @staticmethod
+    def bend(sheet, along, between, shares):
+        """Lines along a bend of the sheet: at each place `along` (columns, or rows where
+        `between` says so) where a share of the turn between two rows (or columns) is done."""
+        across, (first, last) = between
+        q = np.linspace(first, last, 61)
+        lines = [[] for _ in shares]
+        for w in along:
+            uv = np.stack([q, np.full(61, w)] if across == "u" else [np.full(61, w), q], axis=1)
+            n, p = sheet.normal(uv), sheet(uv)
+            turn = np.arccos(np.clip((n[1:] * n[:-1]).sum(1), -1, 1)) + np.linalg.norm(np.diff(p, axis=0), axis=1) * 1.5
+            done = np.concatenate([[0], np.cumsum(turn)])
+            for line, share in zip(lines, shares):
+                at = float(np.interp(share * done[-1], done, q))
+                line.append((at, float(w)) if across == "u" else (float(w), at))
+        return lines
+
+    @staticmethod
+    def level(sheet, along, between, far, at):
+        """Lines where `far` of the sheet's points (x, a, z) has the values `at`: one place on
+        each row (or column) `along`, between two of the others; none where it hasn't."""
+        across, (first, last) = between
+        q = np.linspace(first, last, 241)
+        lines = [[] for _ in at]
+        for w in along:
+            uv = np.stack([q, np.full(len(q), w)] if across == "u" else [np.full(len(q), w), q], axis=1)
+            f = far(*sheet(uv).T)
+            for line, value in zip(lines, at):
+                hit = np.flatnonzero((f[1:] - value) * (f[:-1] - value) <= 0)
+                if len(hit):
+                    k = hit[0]
+                    k = float(np.interp(0, *zip(*sorted(((f[k] - value, q[k]), (f[k + 1] - value, q[k + 1]))))))
+                    line.append((k, float(w)) if across == "u" else (float(w), k))
+        return [line for line in lines if len(line) > 1]
+
+    def off(self, line, names):
+        """The parts of a line outside the regions `names`."""
+        parts, now = [], []
+        for p, q in zip(line, line[1:]):
+            runs = [[p, q]]
+            for name in names:
+                cut_ = []
+                for run in runs:
+                    got = self.skin.trim(run, name, False, 0.012)
+                    cut_ += [got[i : i + 2] for i in range(0, len(got) - 1, 2)]
+                runs = cut_
+            for run in runs:
+                if now and math.dist(now[-1], run[0]) > 1e-6:
+                    parts.append(now)
+                    now = []
+                now = [*(now or [run[0]]), run[1]]
+            if not runs and now:
+                parts.append(now)
+                now = []
+        return [part for part in [*parts, now] if len(part) > 1 and math.dist(self.skin.flat(part[0]), self.skin.flat(part[-1])) > 0.02]
+
+
+class Work:
+    """What the details are made with: the pieces and the sheet they lie on."""
+
+    def __init__(self, pieces, made, P):
+        self.pieces, self.made, self.sheet, self.P = pieces, made, made.skin.sheet, P
+
+    def lay(self, piece, view, outline, tone, lift, near):
+        mesh = self.pieces.mesh(piece) if isinstance(piece, str) else piece
+        surface.patch(self.sheet, self.P, mesh, view, outline, tone, lift, near)
+
+    def seam(self, piece, places, width=0.0055, lift=0.0014, tone="Dark"):
+        surface.seam(self.sheet, self.P, self.pieces.mesh(piece), places, width, lift, tone)
+
+    def at(self, view, outline, near, way, back):
+        """Points of an outline drawn on the skin, `back` along `way` behind it."""
+        return self.sheet(self.sheet.trace(view, outline, near)) + np.array(way) * back
+
+    def face(self, mesh, points, tone, way):
+        """A face turned to face `way` (building directions)."""
+        quad = [self.P(*p) for p in points]
+        if car.normal(quad).dot(Vector(self.P(*way)) - Vector(self.P(0, 0, 0))) < 0:
+            quad.reverse()
+        mesh.face(quad, tone)
+
+    def bowl(self, mesh, spot, facing, side, steps, n, tone_in):
+        """A round lamp: rings of `n` corners round `spot` (radius, how far ahead, the tone of
+        the band inwards), its last ring filled with `tone_in`. `facing`: the way it looks,
+        `side`: a direction across it."""
+        f, u = Vector(facing).normalized(), Vector(side).normalized()
+        w = f.cross(u)
+        ring = lambda r, ahead: [Vector(spot) + f * ahead + u * (r * math.cos(2 * math.pi * i / n)) + w * (r * math.sin(2 * math.pi * i / n)) for i in range(n)]  # noqa: E731
+        rings = [ring(r, ahead) for r, ahead, _ in steps]
+        for k, (p, q) in enumerate(zip(rings, rings[1:])):
+            for i in range(n):
+                j = (i + 1) % n
+                out = (p[i] + p[j]) / 2 - Vector(spot)
+                self.face(mesh, [p[i], p[j], q[j], q[i]], steps[k][2], f if steps[k][0] > steps[k + 1][0] else out)
+        self.face(mesh, rings[-1], tone_in, f)
+
+
+def across_car(mesh, rings, tone):
+    """A closed strip across the whole car through `rings` from the middle out, mirrored. (It
+    bends, so which way its faces point is told in its middle, by the ring there alone:
+    `car.solid` goes by one end and the whole part's middle.)"""
+    rings = [[(-x, y, z) for x, y, z in ring] for ring in rings[:0:-1]] + rings
+    k = len(rings) // 2
+    a, b = rings[k], rings[k + 1]
+    centre = Vector([sum(p[i] for p in a + b) / (2 * len(a)) for i in range(3)])
+    out = 0.0
+    for i in range(len(a)):
+        quad = [Vector(p) for p in (a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i])]
+        out += car.normal(quad).dot(sum(quad, Vector((0, 0, 0))) / 4 - centre)
+    mesh.solid(rings if out > 0 else [ring[::-1] for ring in rings], tone)
+
+
+def strip(w, piece, places, half, out, ends=(True, True), tone="Trim"):
+    """A rubbing strip lying along a line on the skin, `half` its height, standing `out`; its `ends`
+    round, cut off, or (None) going on in the middle."""
+    p, n = w.sheet(places), w.sheet.normal(places)
+    n[:, 2] = 0.0  # (its face stands upright)
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    up = np.array([0, 0, 1.0])
+    size = np.ones(len(p))
+    if ends[0]:
+        size[0] = 0.45
+    if ends[1]:
+        size[-1] = 0.45
+    root = lambda q, k, s: q + up * half * k * s - n_ * 0.0055  # noqa: E731
+    rings = []
+    for q, n_, s in zip(p, n, size):
+        rings.append([root(q, -1, s), q - up * half * 0.72 * s + n_ * out * s, q + up * half * 0.72 * s + n_ * out * s, root(q, 1, s)])
+    mesh = w.pieces.mesh(piece)
+    for r, q, n_ in zip(rings, rings[1:], n):
+        for k, way in ((0, n_ - up), (1, n_), (2, n_ + up)):
+            w.face(mesh, [r[k], q[k], q[k + 1], r[k + 1]], tone, way)
+    for r, q, some in ((rings[0], rings[1], ends[0]), (rings[-1], rings[-2], ends[1])):
+        if some is not None:
+            w.face(mesh, r, tone, r[1] - q[1])
+
+
+def span(outline, r):
+    """Where the upright through `r` enters and leaves a closed outline."""
+    hits = [p[1] + (q[1] - p[1]) * (r - p[0]) / (q[0] - p[0]) for p, q in zip(outline, [*outline[1:], outline[0]]) if (p[0] - r) * (q[0] - r) < 0]
+    return min(hits), max(hits)
