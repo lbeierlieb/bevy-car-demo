@@ -14,8 +14,10 @@
 //!   street's parcels everything beside the carriageway is paved, but verges (`VERGE`) stay
 //!   green; in a yard what the photo shows, smoothed inside its lines and without patches
 //!   smaller than `PATCH`.
-//! - **Edgings** (`edgings`): lines of paving stones along the property lines open to the
-//!   street and along the carriageways' edges in the street space, only seen.
+//! - **Its borders** (`outlined`, `outlines.rs`) are lines, not cells' steps.
+//! - **Edgings** (`edgings`): a row of setts along the carriageways' edges where it's paved
+//!   beside them, a narrow kerb along the property lines between paving and green (none
+//!   where paving meets paving), only seen.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -23,6 +25,7 @@ use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::{class, village};
 use crate::gardens::{add, scale};
+use crate::outlines::{self, Border};
 use crate::parcels::{Line, Parcels, straighten};
 use crate::plots::{self, GATE, Map, Plot, STEP, hard};
 use crate::roads::RoadKind;
@@ -74,6 +77,14 @@ const VERGE_LEAST: f64 = 25.0;
 /// (cells) and it reaches this far from the carriageway (cells).
 const WIDE: i64 = 8;
 const WIDE_ROOM: u16 = 6;
+
+/// Edgings shorter than these are left out (m): kerbstones at a property line, setts along a
+/// carriageway, which close gaps up to `KERB_GAP`.
+const KERB_LEAST: f64 = 2.0;
+const SETTS_LEAST: f64 = 4.0;
+const KERB_GAP: f64 = 5.0;
+/// The setts reach this far onto the carriageway (m), so no ground shows between.
+const LAPPED: f64 = 0.05;
 
 /// The parcels as the plots see them.
 pub struct Yards {
@@ -475,8 +486,10 @@ pub struct Ground {
     size: (usize, usize),
     /// Per cell its class (`village`), `NONE` where the parcels aren't known.
     kinds: Vec<u8>,
-    /// Cells of the street space.
-    street: Vec<bool>,
+    /// Per cell its zone: `STREET`, a yard or `NOWHERE`.
+    zone: Vec<u32>,
+    /// The lines its borders take through its cells, once outlined (`outlined`).
+    borders: HashMap<u32, Border>,
 }
 
 impl Ground {
@@ -489,7 +502,12 @@ impl Ground {
     /// The class at a point (`village`) and whether it's street space.
     pub fn at(&self, p: Point) -> Option<(u8, bool)> {
         let k = self.cell(p)?;
-        (self.kinds[k] != village::NONE).then(|| (self.kinds[k], self.street[k]))
+        (self.kinds[k] != village::NONE).then(|| (self.kinds[k], self.zone[k] == STREET))
+    }
+
+    /// The line through the cell at a point.
+    pub fn border(&self, p: Point) -> Option<Border> {
+        self.borders.get(&(self.cell(p)? as u32)).copied()
     }
 }
 
@@ -820,8 +838,79 @@ fn ground(map: &Map, yards: &Yards, lo: Point) -> Ground {
         lo: from,
         size: (nx, nz),
         kinds,
-        street: zone.iter().map(|&z| z == STREET).collect(),
+        zone,
+        borders: HashMap::new(),
     }
+}
+
+/// The laid ground with its borders as lines (`outlines.rs`), run up to the houses' walls and
+/// the drives' slabs; and the edgings.
+pub fn outlined(
+    map: &Map,
+    yards: &Yards,
+    drives: &[plots::Drive],
+) -> Option<(Ground, Vec<Edging>)> {
+    let ground = yards.ground.as_ref()?;
+    let (nx, nz) = ground.size;
+    let mut covered: Vec<bool> = (0..nx * nz)
+        .map(|k| {
+            let p = (
+                ground.lo.0 + ((k % nx) as f64 + 0.5) * HALF,
+                ground.lo.1 + ((k / nx) as f64 + 0.5) * HALF,
+            );
+            ground.kinds[k] != village::NONE && map.house_at(p, 0.0, |_| false).is_some()
+        })
+        .collect();
+    for drive in drives.iter().filter(|d| d.kind != plots::DriveKind::Yard) {
+        let outline = drive.corners();
+        let (lo, hi) = outline
+            .iter()
+            .fold(((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)), |(a, b), p| {
+                ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1)))
+            });
+        let index = |v: f64, lo: f64, n: usize| (((v - lo) / HALF).max(0.0) as usize).min(n);
+        for j in index(lo.1, ground.lo.1, nz)..index(hi.1 + HALF, ground.lo.1, nz) {
+            for i in index(lo.0, ground.lo.0, nx)..index(hi.0 + HALF, ground.lo.0, nx) {
+                let p = (
+                    ground.lo.0 + (i as f64 + 0.5) * HALF,
+                    ground.lo.1 + (j as f64 + 0.5) * HALF,
+                );
+                let k = j * nx + i;
+                covered[k] |= ground.zone[k] < STREET && crate::terrain::inside(&outline, p);
+            }
+        }
+    }
+    let zone_of = |parcel: u32| {
+        if yards.parcels.street[parcel as usize] {
+            STREET
+        } else {
+            yards.of[parcel as usize].unwrap_or(NOWHERE)
+        }
+    };
+    let lines = (yards.parcels.lines.iter())
+        .map(|l| Line {
+            points: l.points.clone(),
+            sides: l.sides.map(zone_of),
+        })
+        .filter(|l| l.sides[0] != l.sides[1])
+        .collect();
+    let cells = outlines::Cells {
+        lo: ground.lo,
+        size: ground.size,
+        cell: HALF,
+        kinds: &ground.kinds,
+        zone: &ground.zone,
+        covered: &covered,
+    };
+    let out = outlines::outline(&cells, lines);
+    let ground = Ground {
+        kinds: out.kinds,
+        borders: out.borders,
+        zone: ground.zone.clone(),
+        ..*ground
+    };
+    let edgings = edgings(map, yards, &ground, &out.along);
+    Some((ground, edgings))
 }
 
 /// Drives over yards that are paved anyway have no paving of their own: a slab across the
@@ -861,9 +950,15 @@ pub struct Edging {
     pub points: Vec<Point>,
 }
 
-/// The edgings of the street space: kerbstones along the property lines where the yard is
-/// open to the street or its ground another, setts along the carriageways' edges.
-pub fn edgings(map: &Map, yards: &Yards) -> Vec<Edging> {
+/// The edgings of the street space: setts along the carriageways' edges where the ground
+/// beside them is paved, kerbstones along the property lines (`along`, the ground's outlines
+/// there) between paving and green.
+fn edgings(
+    map: &Map,
+    yards: &Yards,
+    ground: &Ground,
+    along_lines: &[([u8; 2], Vec<Point>)],
+) -> Vec<Edging> {
     use crate::format::edging::{KERBSTONE, SETTS, WIDTH};
     let mut out = Vec::new();
     let village = |p: Point| {
@@ -872,25 +967,23 @@ pub fn edgings(map: &Map, yards: &Yards) -> Vec<Edging> {
             class::RESIDENTIAL | class::LAWN | class::YARD
         ) || map.house_at(p, 8.0, |_| false).is_some()
     };
-    let street_paved = |p: Point| {
-        (yards.ground.as_ref())
-            .and_then(|g| g.at(p))
-            .is_some_and(|(c, street)| street && hard(c))
+    let mut add_runs = |kind: u8, points: &[Point], keep: &[bool], least: f64| {
+        out.extend(runs(points, keep, least).into_iter().map(|points| Edging {
+            kind,
+            points: straighten(&points, 0.03),
+        }));
     };
-    for line in &yards.parcels.lines {
-        let street = line.sides.map(|s| yards.parcels.street[s as usize]);
-        if street[0] == street[1] {
+    for (classes, points) in along_lines {
+        if classes.contains(&village::NONE) || hard(classes[0]) == hard(classes[1]) {
             continue;
         }
-        let points = along(&line.points, STEP);
+        let points = along(points, STEP);
         let keep: Vec<bool> = (0..points.len())
             .map(|i| {
                 let p = points[i];
                 let a = across(&points, i);
-                let paved = [-1.0, 1.0]
-                    .iter()
-                    .any(|&s| street_paved(add(p, scale(a, 0.7 * s))));
-                paved
+                let street = [-0.7, 0.7].map(|s| yards.street(add(p, scale(a, s))));
+                street[0] != street[1]
                     && village(p)
                     && map.house_at(p, 0.1, |_| false).is_none()
                     && map
@@ -898,44 +991,53 @@ pub fn edgings(map: &Map, yards: &Yards) -> Vec<Edging> {
                         .is_none()
             })
             .collect();
-        out.extend(runs(&points, &keep, 1.5).into_iter().map(|points| Edging {
-            kind: KERBSTONE,
-            points,
-        }));
+        add_runs(KERBSTONE, &points, &keep, KERB_LEAST);
     }
     for (r, road) in map.roads.iter().enumerate() {
         if road.kind != RoadKind::Asphalt || road.path || road.raised || road.bridge {
             continue;
         }
         let half = WIDTH[SETTS as usize] / 2.0;
-        // (Its points about `STEP` apart with its width there.)
         for sign in [-1.0, 1.0] {
-            let mut points = Vec::new();
-            for i in 0..road.points.len() {
-                let w = road.widths[i] / 2.0;
-                let n = across(&road.points, i);
-                points.push(add(road.points[i], scale(n, sign * (w + half))));
-            }
-            let points = along(&points, STEP);
-            let keep: Vec<bool> = (0..points.len())
+            let points: Vec<Point> = (0..road.points.len())
                 .map(|i| {
-                    let p = points[i];
-                    let out = scale(across(&points, i), sign * (half + 0.1));
-                    street_paved(add(p, out))
-                        && village(p)
+                    let n = across(&road.points, i);
+                    add(
+                        road.points[i],
+                        scale(n, sign * (road.widths[i] / 2.0 + half - LAPPED)),
+                    )
+                })
+                .collect();
+            let points = along(&points, STEP);
+            let free: Vec<bool> = (points.iter())
+                .map(|&p| {
+                    village(p)
                         && map.road_at(p, 0.0, r).is_none()
                         && !map.on_corner(p, 0.0)
                         && map.house_at(p, 0.1, |_| false).is_none()
                 })
                 .collect();
-            out.extend(runs(&points, &keep, 1.5).into_iter().map(|points| Edging {
-                kind: SETTS,
-                points,
-            }));
+            let mut keep: Vec<bool> = (0..points.len())
+                .map(|i| {
+                    let out = scale(across(&points, i), sign * (half + 0.35));
+                    free[i] && (ground.at(add(points[i], out))).is_some_and(|(c, _)| hard(c))
+                })
+                .collect();
+            // (Not broken by a few metres of green.)
+            let mut from = None;
+            for i in 0..keep.len() {
+                if !keep[i] {
+                    continue;
+                }
+                if let Some(a) = from.replace(i)
+                    && length(&points[a..=i]) <= KERB_GAP
+                    && free[a..i].iter().all(|&f| f)
+                {
+                    keep[a..i].fill(true);
+                }
+            }
+            add_runs(SETTS, &points, &keep, SETTS_LEAST);
         }
-    }
-    for e in &mut out {
-        e.points = straighten(&e.points, 0.03);
     }
     out
 }
@@ -1127,7 +1229,7 @@ mod tests {
 
     /// The street space is paved up to the property line whatever strip of grass the photo
     /// shows; in the yards the photo decides, without its stray cells; edgings along the
-    /// line and the carriageway, cut at the chunks' borders.
+    /// line where it's green behind it and the carriageway, cut at the chunks' borders.
     #[test]
     fn the_street_space_is_paved_up_to_the_line() {
         with(|map, yards| {
@@ -1145,13 +1247,15 @@ mod tests {
             assert_eq!(ground.at((112.25, 111.25)), Some((village::LAWN, false)));
             assert_eq!(ground.at((134.25, 112.25)), Some((village::PAVERS, false)));
             assert_eq!(ground.at((50.0, 50.0)), None);
-            let edgings = edgings(map, yards);
+            let (_, edgings) = outlined(map, yards, &[]).unwrap();
             let long = |kind: u8| -> f64 {
                 (edgings.iter().filter(|e| e.kind == kind))
                     .map(|e| length(&e.points))
                     .sum()
             };
-            assert!((long(edging::KERBSTONE) - 120.0).abs() < 5.0);
+            // (Two lawns, one paved up to x 138; the far side isn't known.)
+            let kerb = long(edging::KERBSTONE);
+            assert!((kerb - 52.0).abs() < 4.0, "{kerb}");
             assert!((long(edging::SETTS) - 120.0).abs() < 5.0);
             let cut = by_chunk(&edgings, (0.0, 0.0), 96.0, |p| Some((p.0 / 96.0) as u32));
             let all: f64 = cut.iter().map(|(_, e)| length(&e.points)).sum();

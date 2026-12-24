@@ -39,6 +39,7 @@ mod motorway;
 #[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
 mod osm;
+mod outlines;
 mod parcels;
 mod photo;
 mod plots;
@@ -2484,6 +2485,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 })
                 .collect(),
             roads: &roads,
+            traced: &|p| parcels.as_ref().is_some_and(|m| m.at(p).is_some()),
         })?
     } else {
         surfaces::Seen::none()
@@ -2517,7 +2519,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (`BAKE_SURFACES`' pictures: the fences by rule alone.)
     let mut lines_before: Vec<surfaces::Line> = Vec::new();
     // Where the parcels are traced: the ground and the edgings (`yards.rs`).
-    let mut traced: Option<std::sync::Arc<yards::Yards>> = None;
+    let mut traced: Option<yards::Ground> = None;
     let mut edgings: Vec<yards::Edging> = Vec::new();
 
     // Plots, their borders and drives, and their front gardens (after the mapped barriers
@@ -2595,9 +2597,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let map = map.with_yards(yards.clone());
         let (mut plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);
         if let Some(yards) = &yards {
-            edgings = yards::edgings(&map, yards);
             yards::over_paving(&plots.plots, &mut plots.drives, yards);
-            traced = Some(yards.clone());
+            if let Some((ground, lines)) = yards::outlined(&map, yards, &plots.drives) {
+                (traced, edgings) = (Some(ground), lines);
+            }
         }
         // The outbuildings the drives lead to are garages; then every gate's wall.
         for (shape, owners) in shapes.iter_mut().zip(&owners) {
@@ -3197,7 +3200,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 })
                 .collect(),
             plots: &plots.plots,
-            yards: traced.as_ref().and_then(|y| y.ground.as_ref()),
+            yards: traced.as_ref(),
             before: std::mem::take(&mut lines_before),
             after: lines_after(&fence_list, &drives, &plots.yard_cells),
         };
@@ -3214,7 +3217,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             seen.median_lean.0,
             seen.median_lean.1
         );
-        layers.chunks
+        layers
     } else {
         Default::default()
     };
@@ -3585,7 +3588,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&49u32.to_le_bytes());
+    put(&50u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -3988,7 +3991,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // The villages' ground's layers.
     let mut layer_bytes = Vec::new();
     for c in (0..chunks_x * chunks_z).filter(|&c| chunks.on_index(c)) {
-        match village_layers.get(&c) {
+        match village_layers.chunks.get(&c) {
             Some(layer) => {
                 layer_bytes.push(1);
                 layer_bytes.extend_from_slice(layer);
@@ -4026,6 +4029,22 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         );
     }
     put(&edging_bytes);
+    // The lines of the layers' borders where the parcels are traced, by the chunk.
+    let mut border_bytes = Vec::new();
+    let bordered: Vec<(u32, &Vec<u8>)> = (village_layers.borders.iter())
+        .filter_map(|(c, b)| Some((*place.get(c)?, b)))
+        .collect();
+    border_bytes.extend((bordered.len() as u32).to_le_bytes());
+    for (chunk, borders) in &bordered {
+        border_bytes.extend(chunk.to_le_bytes());
+        border_bytes.extend(((borders.len() / surfaces::BORDER) as u32).to_le_bytes());
+        border_bytes.extend_from_slice(borders);
+    }
+    put(&border_bytes);
+    eprintln!(
+        "borders of the traced ground: {} KiB raw",
+        border_bytes.len() / 1024
+    );
     eprintln!(
         "{} edgings, {} KiB raw",
         edging_pieces.len(),
@@ -4033,7 +4052,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     );
     eprintln!(
         "the villages' ground: {} layers, {} KiB raw, {} KiB deflated alone",
-        village_layers.len(),
+        village_layers.chunks.len(),
         layer_bytes.len() / 1024,
         miniz_oxide::deflate::compress_to_vec_zlib(&layer_bytes, 8).len() / 1024
     );

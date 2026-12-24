@@ -104,6 +104,11 @@ const FILL: u32 = 24;
 const PLANTS: f32 = 0.17;
 /// Soil: a little green (NDVI from here), browner and darker than the roads' asphalt.
 const SOIL_NDVI: f32 = 0.09;
+/// Dried-up grass, where the parcel map is traced (`Sight::traced`): a trace of green left in
+/// the NDVI from here (the roads and paving stay under 0.04) and yellowish: greener than red
+/// and blue are together by this share of the brightness.
+const DRY_NDVI: f32 = 0.05;
+const DRY_GREEN: f32 = 0.025;
 /// Too dark to tell (the sum of red, green and blue, and the near infrared).
 const DARK_SUM: f32 = 120.0;
 const DARK_NIR: f32 = 45.0;
@@ -139,6 +144,9 @@ pub struct Sight<'a> {
     /// Hedges: line, half width, height (m).
     pub hedges: Vec<(&'a [Point], f64, f64)>,
     pub roads: &'a [Road],
+    /// Whether the parcel map is traced at a point: its gardens' and greens' dry grass is
+    /// told from soil and paving there.
+    pub traced: &'a (dyn Fn(Point) -> bool + Sync),
 }
 
 /// What the layers are made with (`layers`), beside what's seen.
@@ -169,10 +177,17 @@ pub struct Line {
     pub colour: [u8; 3],
 }
 
+/// A border's bytes (`Layers::borders`).
+pub const BORDER: usize = 5;
+
 /// The layers: per chunk with one its cells packed (`format::village`), and what's worth
 /// logging.
+#[derive(Default)]
 pub struct Layers {
     pub chunks: BTreeMap<usize, Vec<u8>>,
+    /// The lines of its borders (`BORDER` bytes each: the cell in the layer (u16), the class
+    /// beyond, the two ends) of a chunk with any.
+    pub borders: BTreeMap<usize, Vec<u8>>,
     /// Cells per class (`village`), seen and ruled.
     pub seen: [usize; village::COUNT as usize],
     pub ruled: [usize; village::COUNT as usize],
@@ -451,8 +466,8 @@ const ASPHALT: Reference = Reference {
     rough: 8.0,
 };
 
-/// A cell's class from the photo there (`None`: it can't be told).
-fn classify(c: [f32; 4], rough: f32, asphalt: Reference) -> Option<u8> {
+/// A cell's class from the photo there (`None`: it can't be told); `dry` grass is told too.
+fn classify(c: [f32; 4], rough: f32, asphalt: Reference, dry: bool) -> Option<u8> {
     let [r, g, b, nir] = c;
     let light = r + g + b;
     if light < DARK_SUM && nir < DARK_NIR {
@@ -465,6 +480,9 @@ fn classify(c: [f32; 4], rough: f32, asphalt: Reference) -> Option<u8> {
     // In a shadow the colours lie (blue from the sky): unseen.
     if light < asphalt.middle * SHADE {
         return None;
+    }
+    if dry && ndvi >= DRY_NDVI && 2.0 * g - r - b >= DRY_GREEN * light {
+        return Some(village::LAWN);
     }
     let warmer = r - b - asphalt.warm;
     if ndvi >= SOIL_NDVI && warmer > 12.0 && light < asphalt.middle - 20.0 {
@@ -798,9 +816,10 @@ fn see(sight: &Sight, photo: &Photo, looked: Looked, reference: Reference) -> Ve
         if kinds[k] != UNSEEN || hidden[k] || road[k] {
             continue;
         }
-        let p = utm(middle(x0, k % W, k / W));
+        let here = middle(x0, k % W, k / W);
+        let p = utm(here);
         if let Some(c) = photo.at(p)
-            && let Some(class) = classify(c, photo.rough(p), reference)
+            && let Some(class) = classify(c, photo.rough(p), reference, (sight.traced)(here))
         {
             kinds[k] = class;
         }
@@ -1433,8 +1452,8 @@ fn work(map: &Map, seen: &Seen, drives: &[usize], plots: &[usize], chunk: usize)
             if let Some((class, _)) = yards.at(middle(x0, k % W, k / W)) {
                 ruled[k] = kinds[k] != class;
                 kinds[k] = class;
-                // (No drive over what's paved already.)
-                settled[k] = crate::plots::hard(class);
+                // (The drives' slabs are drawn, and driven on, by their outlines.)
+                settled[k] = true;
             }
         }
     }
@@ -1532,6 +1551,7 @@ pub fn layers(map: &Map, seen: &Seen) -> Result<Layers, Error> {
     results.sort_by_key(|r| r.0);
     let mut layers = Layers {
         chunks: BTreeMap::new(),
+        borders: BTreeMap::new(),
         seen: [0; village::COUNT as usize],
         ruled: [0; village::COUNT as usize],
     };
@@ -1551,6 +1571,24 @@ pub fn layers(map: &Map, seen: &Seen) -> Result<Layers, Error> {
                         layers.seen[class] += 1;
                     }
                 }
+            }
+        }
+        if let Some(yards) = map.yards {
+            let x0 = origin(map.lo, map.chunks, c);
+            let mut bytes = Vec::new();
+            for j in 0..N {
+                for i in 0..N {
+                    let line = yards.border(middle(x0, i + MARGIN, j + MARGIN));
+                    if unpack(&packed, i, j) != village::NONE
+                        && let Some(b) = line
+                    {
+                        bytes.extend(((j * N + i) as u16).to_le_bytes());
+                        bytes.extend([b.other, b.from, b.to]);
+                    }
+                }
+            }
+            if !bytes.is_empty() {
+                layers.borders.insert(c, bytes);
             }
         }
         layers.chunks.insert(c, packed);
@@ -1697,4 +1735,38 @@ fn picture(
     crate::canopy::png(&format!("{out}-surfaces.png"), n, n, &over)?;
     crate::canopy::png(&format!("{out}-ndvi.png"), n, n, &ndvi)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A colour with the near infrared for an NDVI.
+    fn seen(r: f32, g: f32, b: f32, ndvi: f32) -> [f32; 4] {
+        [r, g, b, r * (1.0 + ndvi) / (1.0 - ndvi)]
+    }
+
+    /// Grass dried up in high summer is lawn where the parcels are traced: a little park's,
+    /// a big garden's; its gravel paths, sand and the roads are not.
+    #[test]
+    fn dry_grass_is_lawn_where_the_parcels_are_traced() {
+        let class = |c: [f32; 4], dry| classify(c, 5.0, ASPHALT, dry);
+        for grass in [
+            seen(178.0, 173.0, 152.0, 0.061),
+            seen(178.0, 171.0, 144.0, 0.082),
+            seen(165.0, 157.0, 119.0, 0.127),
+        ] {
+            assert_eq!(class(grass, true), Some(village::LAWN), "{grass:?}");
+            assert_ne!(class(grass, false), Some(village::LAWN), "{grass:?}");
+        }
+        for other in [
+            seen(181.0, 170.0, 152.0, 0.019),
+            seen(228.0, 214.0, 192.0, -0.029),
+            seen(185.0, 182.0, 171.0, 0.033),
+            seen(201.0, 189.0, 169.0, 0.019),
+        ] {
+            assert_eq!(class(other, true), class(other, false), "{other:?}");
+            assert_ne!(class(other, true), Some(village::LAWN), "{other:?}");
+        }
+    }
 }

@@ -217,15 +217,24 @@ the roads near. An unsure roof takes its building's or its neighbours' (`settle`
 other villages go by the plots' rules below until the user has judged it):
 - `map/gerach.parcels` lists the 500 m tiles; each is one picture of the state's
   Parzellarkarte (a map service, no vector data), fetched once into the folder parcels of
-  the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new tile with `bake parcels <east>_<north> <out.png>`: it prints how far the lines are off the
+  the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new tile with
+  `bake parcels <east>_<north> <out.png>`: it prints how far the lines are off the
   picture's and draws them over the photo.
 - User's decision: the property lines say where the street ends, the photo what is grass
   or paving inside a yard.
 - The street's parcels are the white ones a road for cars runs in (white building plots
   aren't). Everything beside the carriageway there is paved (file: the villages' layer),
-  but real verges; edgings (`format::edging`, the game's `src/terrain/edging.rs`: file
-  version 49, by chunk) line the property line and the carriageway's edge. They are paint:
-  flush, no kerb to climb, so traffic and AI drivers drive as before.
+  but real verges. Edgings (`format::edging`, the game's `src/terrain/edging.rs`: file
+  version 49, by chunk): a row of setts along the carriageway's edge where it's paved
+  beside it, a narrow kerb on the property line between paving and green, none where
+  paving meets paving. They are paint: flush, no kerb to climb, so traffic and AI drivers
+  drive as before.
+- The ground's borders there are lines, not cells' steps (`tools/bake/src/outlines.rs`; file
+  version 50, stream version 7, `terrain::village::Border`): exactly the property line where
+  they run along one, else straight pieces with rounded corners, up to the walls and the
+  drives' slabs. Only drawn; the wheels go by the cells, which go by the lines.
+- Dry grass is told from soil and paving there by its yellowish green (`DRY_GREEN` in
+  `surfaces.rs`, `Sight::traced`), elsewhere not (the plots' rules were set without it).
 - Drives over a yard that's paved anyway have no slab of their own (`DriveKind::Yard`);
   a drive runs on over it far enough for a car to stand off the road (`YARD_REACH`). A
   barn's paved ground is the farm's `YARD`, where parked cars stand. Bits of raised
