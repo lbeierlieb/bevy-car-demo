@@ -100,7 +100,7 @@ const OLD_CORE: f64 = 150.0;
 /// How far past the chunks near the map the lidar is read (m): the 3×3 box filter and
 /// the bilinear sampling.
 const LIDAR_MARGIN: f64 = 3.0;
-const USER_AGENT: &str = "car-sim-bake/0.3 (Bevy car simulation demo)";
+const USER_AGENT: &str = "map-bake/0.4";
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cache");
 /// Public Overpass servers, tried in turn (one is often at capacity).
 const OVERPASS: &[&str] = &[

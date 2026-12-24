@@ -1,7 +1,8 @@
 //! `bake detail`: OpenStreetMap's objects of the kinds the world's detail is made of
 //! (power lines and their towers and poles, substations, generators and solar plants,
 //! masts and towers, wayside crosses, shrines and memorials, bus stops and shelters,
-//! hunting stands, sport pitches' sport), added to a map file whose areas were imported
+//! hunting stands, sport pitches' sport, places' names, place-name signs, fountains,
+//! benches, notice boards, containers, hydrants), added to a map file whose areas were imported
 //! before `import` fetched them (it fetches them for new areas too: `clauses`).
 //!
 //! It only adds: elements not in the file yet (nodes, ways and the nodes they need, also
@@ -35,6 +36,22 @@ const KINDS: &[(&str, bool)] = &[
     ("[\"amenity\"~\"^(shelter|hunting_stand)$\"]", false),
     // Pitches and tracks are in the file already (`leisure`); this brings their sport.
     ("[\"sport\"]", false),
+    // What stands about a village.
+    (
+        "[\"amenity\"~\"^(fountain|drinking_water|recycling|bench|post_box)$\"]",
+        false,
+    ),
+    ("[\"man_made\"~\"^(water_well|street_cabinet)$\"]", false),
+];
+
+/// The same for nodes alone (their tags on ways say something else): places, place-name
+/// signs, dead ends, notice boards and maps, hydrants.
+const NODES: &[&str] = &[
+    "[\"place\"~\"^(city|town|village|hamlet|suburb|isolated_dwelling)$\"]",
+    "[\"traffic_sign\"=\"city_limit\"]",
+    "[\"noexit\"=\"yes\"]",
+    "[\"information\"~\"^(board|map)$\"]",
+    "[\"emergency\"=\"fire_hydrant\"]",
 ];
 
 /// The keys added to elements already in the file: those `osm::KEEP` gained for the
@@ -42,26 +59,32 @@ const KINDS: &[(&str, bool)] = &[
 /// were kept before.)
 pub const KEYS: &[&str] = &[
     "bench",
+    "board_type",
     "bus",
     "cables",
     "colour",
     "design",
     "direction",
+    "emergency",
     "generator:method",
     "generator:place",
     "generator:source",
     "generator:type",
     "historic",
     "hunting_stand",
+    "information",
     "line",
     "line_attachment",
     "location",
     "man_made",
     "material",
     "memorial",
+    "noexit",
+    "place",
     "plant:source",
     "power",
     "public_transport",
+    "recycling_type",
     "rotor:diameter",
     "shelter",
     "shelter_type",
@@ -70,6 +93,7 @@ pub const KEYS: &[&str] = &[
     "support",
     "tower:construction",
     "tower:type",
+    "traffic_sign",
     "voltage",
     "wires",
 ];
@@ -83,6 +107,9 @@ pub fn clauses(bbox: &str) -> String {
             out += &format!("relation[\"type\"=\"multipolygon\"]{filter}({bbox});");
         }
     }
+    for filter in NODES {
+        out += &format!("node{filter}({bbox});");
+    }
     out
 }
 
@@ -94,6 +121,11 @@ fn kind(tags: &Tags) -> Option<String> {
         "historic",
         "amenity",
         "public_transport",
+        "place",
+        "traffic_sign",
+        "information",
+        "emergency",
+        "noexit",
     ] {
         if let Some(value) = tags.get(key) {
             return Some(format!("{key}={value}"));
@@ -132,6 +164,8 @@ pub fn detail(map: &str, lat: &str, lon: &str, list: &str) -> Result<(), Error> 
         fresh.merge(part);
     }
     let (tagged, added) = add(&mut osm, &fresh);
+    let told = municipalities(&mut osm)?;
+    eprintln!("{told} places told their municipality and district");
     std::fs::write(map, osm.write())?;
     eprintln!(
         "{map}: added {} tags to elements in it, {} elements",
@@ -145,6 +179,69 @@ pub fn detail(map: &str, lat: &str, lon: &str, list: &str) -> Result<(), Error> 
         eprintln!("  new {kind}: {count}");
     }
     Ok(())
+}
+
+/// Tells the places (`place` nodes) that lack it which municipality and district they lie
+/// in (`is_in:municipality`, `is_in:county`: what stands on their place-name signs below
+/// the name), by the outlines of OSM's boundaries (`admin_level` 8 and 6), which are far
+/// too long to keep in the file. How many it told.
+fn municipalities(osm: &mut Osm) -> Result<usize, Error> {
+    let places: Vec<(i64, (f64, f64))> = (osm.nodes.iter())
+        .filter(|(_, n)| !n.meta.deleted() && n.meta.tags.contains_key("place"))
+        .filter(|(_, n)| !n.meta.tags.contains_key("is_in:municipality"))
+        .map(|(&id, n)| (id, (n.lon, n.lat)))
+        .collect();
+    if places.is_empty() {
+        return Ok(0);
+    }
+    let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for &(_, p) in &places {
+        lo = (lo.0.min(p.0), lo.1.min(p.1));
+        hi = (hi.0.max(p.0), hi.1.max(p.1));
+    }
+    let bbox = format!("{:.6},{:.6},{:.6},{:.6}", lo.1, lo.0, hi.1, hi.0);
+    let query = format!(
+        "[out:xml][timeout:600];relation[\"boundary\"=\"administrative\"]\
+         [\"admin_level\"~\"^(6|8)$\"]({bbox});(._;>;);out body;"
+    );
+    let xml = crate::cached(&format!("boundaries_{bbox}.xml"), || {
+        crate::overpass(&query, &bbox)
+    })?;
+    let borders = Osm::parse(&String::from_utf8(xml)?)?;
+    let mut told = 0;
+    for relation in borders.relations.values() {
+        let tag = |k: &str| relation.meta.tags.get(k).map(String::as_str);
+        let (key, Some(name)) = (
+            match tag("admin_level") {
+                Some("8") => "is_in:municipality",
+                _ => "is_in:county",
+            },
+            tag("name"),
+        ) else {
+            continue;
+        };
+        // (Its border's pieces, in any order: inside by how many a ray crosses.)
+        let pieces: Vec<[(f64, f64); 2]> = (relation.members.iter())
+            .filter_map(|m| borders.ways.get(&m.id).filter(|_| m.kind == "way"))
+            .flat_map(|w| w.refs.windows(2))
+            .filter_map(|w| Some([borders.nodes.get(&w[0])?, borders.nodes.get(&w[1])?]))
+            .map(|n| n.map(|n| (n.lon, n.lat)))
+            .collect();
+        for &(id, p) in &places {
+            let crossed = (pieces.iter())
+                .filter(|[a, b]| {
+                    (a.1 > p.1) != (b.1 > p.1)
+                        && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * (b.0 - a.0)
+                })
+                .count();
+            if crossed % 2 == 1 {
+                let tags = &mut osm.nodes.get_mut(&id).expect("a place").meta.tags;
+                tags.entry(key.into()).or_insert_with(|| name.into());
+                told += usize::from(key == "is_in:municipality");
+            }
+        }
+    }
+    Ok(told)
 }
 
 /// Adds `fresh` to `osm` as `detail` does: the `KEYS` its elements lack, then the
