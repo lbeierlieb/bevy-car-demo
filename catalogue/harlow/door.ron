@@ -6,6 +6,7 @@ Panel(
     interfaces: ["harlow.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "harlow.mirror")},
     ),
 )

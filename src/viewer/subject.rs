@@ -24,6 +24,8 @@ pub enum Subject {
     },
     /// A brake's caliper (a drum's plate) or disc (a drum), as it's seen behind the wheels.
     Brake { def: usize },
+    /// A wing, a splitter, canards, a diffuser or a flare: drawn by its own figures.
+    Addon { def: usize },
     /// A spring in its size with nothing on it, or a damper pulled halfway out.
     Spring { def: usize, variant: usize },
     /// A gearbox, a clutch, an axle drive, shafts, engine mounts, as they're drawn under a car.
@@ -90,6 +92,9 @@ fn picture(library: &Library, def: usize, variant: usize) -> Subject {
     let none = |why: &str| Subject::None(why.into());
     let trim = trims_with(library, def, variant);
     let size = part.variants.get(variant).map(|variant| variant.size);
+    if part.addon.is_some() {
+        return Subject::Addon { def };
+    }
     match (part.kind, size) {
         (Kind::Body(panel), _) => trim.map_or(
             none("No factory car has it, so there's no model it's part of."),
@@ -228,6 +233,9 @@ pub fn words(library: &Library, subject: &Subject) -> String {
             Some(tire) => format!("{} on a {} rim", tire.label(), rim.label()),
             None => format!("{}, bare", rim.label()),
         },
+        Subject::Addon { def } => {
+            format!("{}, as it's laid on its car", catalogue.defs[*def].name)
+        }
         Subject::Brake { def } => format!(
             "{}, as it's seen behind the wheel",
             catalogue.defs[*def].name

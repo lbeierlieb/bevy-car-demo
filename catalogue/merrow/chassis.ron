@@ -179,6 +179,8 @@ Chassis(
             PropShaft: (mount: "merrow.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "merrow.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "merrow.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "merrow.exhaust"),
             Catalyst: (mount: "merrow.exhaust"),

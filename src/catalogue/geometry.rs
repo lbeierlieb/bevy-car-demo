@@ -90,6 +90,13 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
         let made = geometry.made().map_err(|why| format!("{file}: {why}"))?;
         all[d] = Some(Arc::new(made));
     }
+    // A panel after another's shape takes its room.
+    for panel in &contents.panels {
+        let like = panel.data.like.as_deref().and_then(place);
+        if let (Some(d), Some(like), None) = (place(&panel.id), like, &panel.geometry) {
+            all[d] = all[like].clone();
+        }
+    }
     for (d, def) in catalogue.defs.iter().enumerate() {
         if let Does::Chassis(c) = def.does {
             let own = all[d]
@@ -443,6 +450,19 @@ fn figured(catalogue: &Catalogue, def: &PartDef) -> Option<Geometry> {
             ..Geometry::default()
         })
     };
+    if let Some(addon) = &def.addon {
+        let angle = def.knobs.first().map_or(0.0, |knob| knob.default);
+        let shape = |(name, solid): (&str, Solid)| Shape {
+            name: name.into(),
+            solid,
+            margin: 0.0,
+        };
+        return Some(Geometry {
+            shapes: addon.room(angle).into_iter().map(shape).collect(),
+            arches: addon.arch().into_iter().collect(),
+            ..Geometry::default()
+        });
+    }
     match def.does {
         Does::Caliper(caliper) => taking(brakes::caliper(&caliper)),
         Does::Disc(disc) => taking(brakes::disc(&disc)),

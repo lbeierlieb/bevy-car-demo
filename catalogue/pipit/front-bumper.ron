@@ -6,7 +6,8 @@ Panel(
     interfaces: ["pipit.front-bumper"],
     data: (
         panel: FrontBumper,
+        made: Plastic,
         openings: (0.06, 0.0), // m² for the air, to the radiator and to the corners: a guess
-        slots: {FrontLip: (mount: "pipit.front-lip")},
+        slots: {FrontLip: (mount: "pipit.front-lip"), Canards: (mount: "pipit.canards")},
     ),
 )

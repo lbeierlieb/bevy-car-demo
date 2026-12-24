@@ -1,0 +1,8 @@
+// Two plates on either corner of the front bumper.
+Panel(
+    maker: "cars-everyday",
+    name: "Canards",
+    packed: (0.4, 0.3, 0.2),
+    interfaces: ["vireo.canards"],
+    data: (panel: Canards, made: Carbon, figures: Canards(plates: 2, out: 0.08)),
+)

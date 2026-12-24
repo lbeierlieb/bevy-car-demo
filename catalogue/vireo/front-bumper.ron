@@ -6,7 +6,8 @@ Panel(
     interfaces: ["vireo.front-bumper"],
     data: (
         panel: FrontBumper,
+        made: Plastic,
         openings: (0.04, 0.0), // m² for the air, to the radiator and to the corners: a guess
-        slots: {FrontLip: (mount: "vireo.front-lip")},
+        slots: {FrontLip: (mount: "vireo.front-lip"), Canards: (mount: "vireo.canards")},
     ),
 )

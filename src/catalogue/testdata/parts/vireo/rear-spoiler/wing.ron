@@ -1,0 +1,18 @@
+// An aluminium wing on stands, out in the air over the hatch.
+Panel(
+    maker: "cars-everyday",
+    name: "Aluminium wing",
+    packed: (1.45, 0.35, 0.3),
+    interfaces: ["vireo.rear-spoiler"],
+    data: (
+        panel: RearSpoiler,
+        made: Aluminium,
+        figures: Wing(
+            span: 1.4,
+            chord: 0.25,
+            over: 0.28,
+            back: 0.05,
+            angle: (low: 0.0, high: 14.0, default: 4.0),
+        ),
+    ),
+)

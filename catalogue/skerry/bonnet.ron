@@ -4,5 +4,5 @@ Panel(
     packed: (1.6, 0.8, 0.5),
     mass: 8.0,
     interfaces: ["skerry.bonnet"],
-    data: (panel: Bonnet),
+    data: (panel: Bonnet, made: Fibreglass),
 )

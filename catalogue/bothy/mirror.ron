@@ -4,5 +4,5 @@ Panel(
     packed: (0.25, 0.15, 0.15),
     mass: 1.0,
     interfaces: ["bothy.mirror"],
-    data: (panel: Mirror),
+    data: (panel: Mirror, made: Plastic),
 )

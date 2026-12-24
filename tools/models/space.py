@@ -8,7 +8,8 @@
 Measured: the wheel wells and the wings' lips over the wheels (stock, and the wide pieces' where the
 car has them), the firewall (a rear engine's bulkhead), the undersides of the bonnet
 or engine lid and of the bodywork beside it, the floor from below, the front bumper's openings,
-the wing's feet. What a body model hasn't got is stated in `CARS`, placed by what's measured: the
+the wing's feet, and the edges parts from other makers go on (`edges`: the front bumper's lower lip,
+its corners where canards go, the rear bumper's lower edge, the wheel arches). What a body model hasn't got is stated in `CARS`, placed by what's measured: the
 tunnel, the steering rack, the front subframe's crossmember; the strut towers stand on the wells,
 the rails run along their inner faces. (The radiator's support and the crash bar are the chassis'
 file's: `src/geometry/cooling.rs`.)
@@ -120,6 +121,24 @@ class Model:
                 r += 0.002
         return min(xs) if len(xs) == 5 else None
 
+    def arch(self, axle, track):
+        """The edge of the right wheel arch from its front foot over the top to its rear one, in steps
+        of 15 degrees: each the first face met from outside, going out from the tire. Shorter where the
+        body has none so far down."""
+        faces = [c for _, _, c in self.body]
+        path = []
+        for degrees in range(-90, 91, 15):
+            turn = math.radians(degrees)
+            r = 0.27
+            while r < 0.6:
+                y, z = 0.31 + r * math.cos(turn), axle + r * math.sin(turn)
+                hit = self.outside(faces, y, z)
+                if hit and hit > track / 2 - 0.02:
+                    path.append((hit, y, z))
+                    break
+                r += 0.002
+        return path
+
     @staticmethod
     def outside(faces, y, z):
         """How far out (x) the furthest of `faces` is at (y, z)."""
@@ -193,6 +212,10 @@ def point(name, at, to=(0, -1, 0), opening=None):
     up = ", up: (0.0, 0.0, 1.0)" if abs(to[1]) > 0.9 else ""
     opening = f", opening: {tup(opening)}" if opening else ""
     return f'(name: "{name}", at: {tup(at)}, to: {tup(to)}{up}{opening})'
+
+
+def edge(name, path):
+    return f'(name: "{name}", path: [{", ".join(tup(p) for p in path)}])'
 
 
 def spread(low, high, most):
@@ -451,6 +474,41 @@ def measure(car):
             behind.append(point(f"exhaust {side}", (x, lower - 0.05, tail - 0.02), (0, 0, 1),
                                 (0.24, 0.1)))
 
+    # The edges other makers' parts go on, of the right side (the left one is its mirror image): along
+    # the bumpers' lower edges from the middle out to the wheel wells, round the front bumper's corner
+    # at two heights, and round the wheel arches.
+    edges = {}
+    if "front" in wells and "rear" in wells:
+        for which, piece, start, sign, limit in (
+                ("front", "FrontBumper", nose - 0.2, 1, wells["front"][1] - 0.02),
+                ("rear", "RearBumper", tail + 0.2, -1, wells["rear"][2] + 0.02)):
+            near = [p for name, _, c in model.faces if name == piece for p in c
+                    if abs(p[2] - (nose if sign > 0 else tail)) < 0.25]
+            if not near:
+                continue
+            lower = min(p[1] for p in near)
+            path, x = [], 0.004
+            while x < outside:
+                hit = model.ray(2, sign, start, (x, lower + 0.02))
+                if not hit or sign * (limit - hit[0]) < 0:
+                    break
+                path.append((x, lower, hit[0]))
+                x += 0.01
+            # (Six of them, evenly.)
+            path = [path[round(k * (len(path) - 1) / 5)] for k in range(6)]
+            edges.setdefault(f"{car}.{which}-bumper", []).append(edge("lower edge", path))
+            if which == "front":
+                top = number(body, "bumper_top")
+                for k, share in enumerate((0.35, 0.7)):
+                    y, path = lower + (top - lower) * share, []
+                    for z in spread(nose + 0.16, min(nose + 0.46, limit - 0.03), 0.075):
+                        hit = model.ray(0, -1, outside + 0.4, (y, z))
+                        if hit:
+                            path.append((hit[0], y, z))
+                    edges[f"{car}.front-bumper"].append(edge(f"corner {k + 1}", path))
+        for part, axle, track in ((f"{car}.fender", front, tracks[0]), (car, rear, tracks[1])):
+            edges.setdefault(part, []).append(edge("wheel arch", model.arch(axle, track)))
+
     # Where a wing's stands go: their feet on the model's wing.
     feet = [p for piece, _, c in model.faces if piece == "RearWing" for p in c if p[0] > 0.02]
     if feet:
@@ -463,8 +521,9 @@ def measure(car):
     def part(name, points, shapes, rooms=()):
         out = f'        "{name}": (\n'
         lips = arches.pop(name, [])
+        along = edges.pop(name, [])
         for field, rows in (("points", points), ("shapes", shapes), ("wells", rooms),
-                            ("arches", lips)):
+                            ("arches", lips), ("edges", along)):
             if rows:
                 out += f"            {field}: [\n" + "".join(f"                {r},\n" for r in rows)
                 out += "            ],\n"
@@ -485,8 +544,8 @@ def measure(car):
         parts += part(f"{car}.hatch", wing, [])
     if behind:
         parts += part(f"{car}.rear-bumper", behind, [])
-    for wing_part in list(arches):
-        parts += part(wing_part, [], [])
+    for rest in list(arches) + [name for name in edges if name not in arches]:
+        parts += part(rest, [], [])
     with open(f"{CATALOGUE}/{car}/space.ron", "w") as out:
         out.write(f"""// The room in and under the {car.capitalize()}'s body, measured off its model by
 // tools/models/space.py: change that or the model and run it again, not this file. A part whose

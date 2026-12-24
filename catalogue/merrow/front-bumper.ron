@@ -6,7 +6,8 @@ Panel(
     interfaces: ["merrow.front-bumper"],
     data: (
         panel: FrontBumper,
+        made: Plastic,
         openings: (0.2, 0.0), // m² for the air, to the radiator and to the corners: half its grille and intakes, as the model has them
-        slots: {FrontLip: (mount: "merrow.front-lip")},
+        slots: {FrontLip: (mount: "merrow.front-lip"), Canards: (mount: "merrow.canards")},
     ),
 )

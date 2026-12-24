@@ -6,6 +6,7 @@ Panel(
     interfaces: ["corwin.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (name: "Boot spoiler", mount: "corwin.rear-spoiler")},
     ),
 )

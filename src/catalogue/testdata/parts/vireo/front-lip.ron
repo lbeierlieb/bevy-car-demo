@@ -1,0 +1,8 @@
+// A plate standing out under the front bumper.
+Panel(
+    maker: "cars-everyday",
+    name: "Front splitter",
+    packed: (1.7, 0.5, 0.06),
+    interfaces: ["vireo.front-lip"],
+    data: (panel: FrontLip, made: Carbon, figures: Splitter(reach: 0.07)),
+)

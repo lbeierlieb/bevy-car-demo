@@ -2,6 +2,8 @@
 [
     (name: "harlow.anti-roll-bar.front", is: Pattern),
     (name: "harlow.anti-roll-bar.rear", is: Pattern),
+    (name: "harlow.arch-flare.front", is: Pattern),
+    (name: "harlow.arch-flare.rear", is: Pattern),
     (name: "harlow.axle-drive.rear", is: Pattern),
     (name: "harlow.axle-drive.rear.splines", is: Pattern),
     (name: "harlow.bonnet", is: Pattern),
@@ -11,6 +13,7 @@
     (name: "harlow.bushings", is: Pattern),
     (name: "harlow.caliper.front", is: Pattern),
     (name: "harlow.caliper.rear", is: Pattern),
+    (name: "harlow.canards", is: Pattern),
     (name: "harlow.damper.front", is: Pattern),
     (name: "harlow.damper.rear", is: Pattern),
     (name: "harlow.differential.rear", is: Pattern),

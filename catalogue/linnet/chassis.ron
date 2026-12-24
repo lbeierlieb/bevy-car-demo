@@ -181,6 +181,8 @@ Chassis(
             PropShaft: (mount: "linnet.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "linnet.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "linnet.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "linnet.exhaust"),
             Catalyst: (mount: "linnet.exhaust"),

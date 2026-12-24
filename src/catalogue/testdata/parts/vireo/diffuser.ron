@@ -1,0 +1,8 @@
+// A floor rising under the rear bumper, as far ahead as the silencer lets it.
+Panel(
+    maker: "cars-everyday",
+    name: "Rear diffuser",
+    packed: (1.3, 0.7, 0.2),
+    interfaces: ["vireo.diffuser"],
+    data: (panel: Diffuser, made: Aluminium, figures: Diffuser(long: 0.18, floor: 0.255)),
+)

@@ -624,8 +624,8 @@ Engines and parts:
 - Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
   `EcuModel::flat_shift`) without a function or a product yet.
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,
-  the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, diffusers, wings, the Skerry's
-  low-drag wing), wider arches for every car, lowering springs, sport and track
+  the engines' in `src/catalogue/tuning.rs`; `catalogue::with_every_variant` has them all): aero (lips, skirts, wings, splitters, canards, diffusers, the Skerry's
+  low-drag wing), panels in other sheets, bolt-on flares, wider arches for every car, lowering springs, sport and track
   dampers and coilovers for the cars without, coilover springs in many sizes, anti-roll bars in
   other sizes (each car had five an axle), big brakes and other discs and
   drums beyond the trims' (whole sets: caliper, disc, pads), a brake

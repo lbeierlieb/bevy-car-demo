@@ -1044,6 +1044,7 @@ fn add_rig_meshes(
                         wing: false,
                         wide: [false; 2],
                         flares: None,
+                        addons: Vec::new(),
                     };
                     meshes.add(model.mesh(&dress))
                 })

@@ -1,0 +1,7 @@
+// The stock bonnet laid up in carbon: 4 kg in place of 12.
+Panel(
+    maker: "cars-everyday",
+    name: "Carbon bonnet",
+    packed: (1.2, 1.4, 0.1),
+    data: (panel: Bonnet, made: Carbon, like: "vireo.bonnet"),
+)

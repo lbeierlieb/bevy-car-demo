@@ -6,6 +6,7 @@ Panel(
     interfaces: ["vireo.rear-bumper"],
     data: (
         panel: RearBumper,
+        made: Plastic,
         slots: {Diffuser: (mount: "vireo.diffuser")},
     ),
 )

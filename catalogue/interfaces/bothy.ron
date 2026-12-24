@@ -2,6 +2,8 @@
 [
     (name: "bothy.anti-roll-bar.front", is: Pattern),
     (name: "bothy.anti-roll-bar.rear", is: Pattern),
+    (name: "bothy.arch-flare.front", is: Pattern),
+    (name: "bothy.arch-flare.rear", is: Pattern),
     (name: "bothy.axle-drive.rear", is: Pattern),
     (name: "bothy.axle-drive.rear.splines", is: Pattern),
     (name: "bothy.bonnet", is: Pattern),
@@ -11,6 +13,7 @@
     (name: "bothy.bushings", is: Pattern),
     (name: "bothy.caliper.front", is: Pattern),
     (name: "bothy.caliper.rear", is: Pattern),
+    (name: "bothy.canards", is: Pattern),
     (name: "bothy.damper.front", is: Pattern),
     (name: "bothy.damper.rear", is: Pattern),
     (name: "bothy.differential.rear", is: Pattern),

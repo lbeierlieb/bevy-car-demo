@@ -197,6 +197,8 @@ Chassis(
             PropShaft: (mount: "shrike.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "shrike.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "shrike.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "shrike.exhaust"),
             Catalyst: (mount: "shrike.exhaust"),

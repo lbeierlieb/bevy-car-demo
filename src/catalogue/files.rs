@@ -38,8 +38,8 @@ pub use engines::*;
 pub use geometry::{Geometry, Space};
 
 pub use cars::{
-    Chassis, Flares, FloorTunnel, FrontSubframe, Paint, Panel, Pick, Place, RearSubframe, Slots,
-    SoundDeadening, Trim, Wheel,
+    Chassis, Figures, Flares, FloorTunnel, FrontSubframe, Paint, Panel, Pick, Place, RearSubframe,
+    Slots, SoundDeadening, Trim, Wheel,
 };
 
 /// A file of the catalogue: its path in the folder (with `/` between folders), and its text.
@@ -364,6 +364,10 @@ pub trait Sort {
     /// What one of `size` weighs (kg), where its file doesn't say, if its kind has a rule for it.
     fn weighs(&self, _: &Self::Size) -> Option<f32> {
         None
+    }
+    /// Whether what it weighs is worked out of the rest of its file, which then doesn't say.
+    fn reckoned(&self) -> bool {
+        false
     }
     /// The interfaces its block names, and what they must be declared as.
     fn interfaces(&self) -> Vec<(String, Meets)> {
@@ -1453,7 +1457,7 @@ impl Known {
         let by_rule =
             (product.variants.iter()).all(|made| product.data.weighs(&made.size).is_some());
         let massless = product.mass.is_none() && (product.variants.is_empty() || !by_rule);
-        if massless
+        if massless != product.data.reckoned()
             || !product.mass.is_none_or(weighs)
             || !(product.packed.iter()).all(|x| x.is_finite() && *x > 0.0)
         {

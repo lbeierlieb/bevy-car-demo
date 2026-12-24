@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, DAMPER_CLICK};
 use crate::input::WheelInput;
-use crate::items::{Aero, Does, Item, Kind, Seat};
+use crate::items::{Aero, Does, Item, Kind, Panel, Seat};
 use crate::net::wire::{Reader, Wire, decode, encode};
 use crate::physics::Ambient;
 use crate::physics::brakes::Brake;
@@ -249,7 +249,6 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 .filter(|slot| slot.kind == kind)
                 .count();
             let axle = |per_axle: usize| [0.0, made.wheelbase][(before / per_axle).min(1)];
-            use crate::items::Panel;
             match kind {
                 Kind::Spring | Kind::Damper => axle(2),
                 // A rear transaxle's front axle drive.
@@ -283,6 +282,9 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                     Panel::SideSkirt => made.wheelbase / 2.0,
                     Panel::Hatch | Panel::RearSpoiler => (made.wheelbase + tail) / 2.0,
                     Panel::RearBumper | Panel::Diffuser => tail,
+                    Panel::Canards => -body.front_overhang,
+                    // (On the shell: a rear one.)
+                    Panel::Flare => made.wheelbase,
                 },
                 _ => made.mass_at,
             }
@@ -687,7 +689,12 @@ impl CarSetup {
                 aero.drag += panel.missing_drag();
                 continue;
             };
-            let Does::Body(part) = item.def(catalogue).does else {
+            let def = item.def(catalogue);
+            let Does::Body(part) = def.does else {
+                // (A bolt-on flare stands in the wind: its own figures say how much.)
+                if let (Kind::Body(Panel::Flare), Some(flare)) = (def.kind, &def.addon) {
+                    aero.drag += flare.air(chassis.wheelbase).drag;
+                }
                 continue;
             };
             let part = part.at(&item.knobs);

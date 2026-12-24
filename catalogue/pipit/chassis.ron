@@ -187,6 +187,8 @@ Chassis(
             // Welded in or on.
             FloorTunnel: (mount: "pipit.tunnel"),
             RearFlares: (mount: "pipit.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "pipit.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "pipit.exhaust"),
             Catalyst: (mount: "pipit.exhaust"),

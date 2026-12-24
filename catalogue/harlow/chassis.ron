@@ -188,6 +188,8 @@ Chassis(
             PropShaft: (mount: "harlow.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "harlow.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "harlow.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "harlow.exhaust"),
             Catalyst: (mount: "harlow.exhaust"),

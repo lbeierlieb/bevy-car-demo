@@ -180,6 +180,8 @@ Chassis(
             PropShaft: (mount: "bothy.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "bothy.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "bothy.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "bothy.exhaust"),
             Catalyst: (mount: "bothy.exhaust"),

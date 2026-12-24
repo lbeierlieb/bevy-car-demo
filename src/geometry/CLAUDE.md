@@ -152,6 +152,9 @@ takes, as simple solids. What a car is like to drive never depends on it.
   car is the one driven (`Fitting::known`, in memory: not over a rejoin), so a part taken off that
   didn't fit goes back where it was.
 - **Where a geometry comes from**, the later over the earlier:
+  - A part by its own figures (`body::addons`: a wing, splitter, canards, diffuser): `Addon::room`, along
+    the edges of `space.ron`; a bolt-on flare only an arch's lip (`Addon::arch`). A panel `like` another
+    has that one's.
   - An engine's block, head and manifolds and a gearbox: worked out of their figures
     (`engine.rs`): bore, stroke, cylinders, layout, rods, and the family file's `shape`.
     **`mechanicals.rs` draws them by the same functions**: change a shape there, and the drawing
@@ -171,7 +174,7 @@ takes, as simple solids. What a car is like to drive never depends on it.
     measured one.
 - **A body model changed**: the server refuses the catalogue until `nix develop -c python3 -I
   tools/models/space.py <car>` has run (`space.ron` has the model's fingerprint). It finds the
-  wells, the wings' lips, the firewall, the undersides, the openings and the wing's feet by itself; `CARS` at
+  wells, the wings' lips, the edges other makers' parts go along, the firewall, the undersides, the openings and the wing's feet by itself; `CARS` at
   its top states what models haven't got (the tunnel, the steering rack, the crossmember).
   Then run `geometry::` tests and look at the bay (`cargo run --bin catalogue -- <trim>/bay`).
   Never edit `space.ron` by hand.

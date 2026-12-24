@@ -8,6 +8,7 @@ use crate::cluster::{Cluster, Look};
 use super::chassis::shells;
 use super::engines::each_engine_part;
 use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
+use super::panels::Made as Laid;
 pub use super::parts::INTAKE_MANIFOLD;
 use super::parts::{
     BOOST_CONTROL, CAM_PHASERS, CAMSHAFTS, CONNECTING_RODS, CRANKSHAFT, DIRECT_INJECTORS,
@@ -17,6 +18,7 @@ use super::parts::{
 };
 use super::roles::{Role, on_shell};
 use super::{Catalogue, DIVERTER, INTERCOOLER, RADIATOR, Shared};
+use crate::body::addons::{Addon, Sheet};
 use crate::chassis::{GearboxKind, Tunnel};
 use crate::items::{
     Aero, Assembly, Craft, Does, Hub, Kind, Knob, OVERHEAD_CAMS, PartDef, Size, SlotDef, Steers,
@@ -43,7 +45,7 @@ pub(super) fn with_items(
     all: bool,
 ) -> Result<Catalogue, String> {
     let mut catalogue = catalogue;
-    catalogue.defs = defs(&catalogue, contents, all);
+    catalogue.defs = defs(&catalogue, contents, &super::panels::all(contents)?, all);
     // A product with the id of a part from the code (the wheel, a "None").
     for (id, file) in contents.ids() {
         if catalogue.defs.iter().filter(|def| def.id == id).count() > 1 {
@@ -437,6 +439,8 @@ pub(super) struct Def {
     provides: Vec<String>,
     knobs: Vec<Knob>,
     slots: Vec<SlotDef>,
+    sheet: Option<Sheet>,
+    addon: Option<Box<Addon>>,
 }
 
 impl Def {
@@ -468,7 +472,16 @@ impl Def {
             provides: Vec::new(),
             knobs: Vec::new(),
             slots: Vec::new(),
+            sheet: None,
+            addon: None,
         }
+    }
+
+    /// A panel of `sheet`, drawn by `addon` where its body's model has no piece for it.
+    pub(super) fn panel(mut self, sheet: Sheet, addon: Option<Addon>) -> Self {
+        self.sheet = Some(sheet);
+        self.addon = addon.map(Box::new);
+        self
     }
 
     pub(super) fn needs(mut self, what: &str) -> Self {
@@ -539,6 +552,8 @@ impl Def {
             provides: self.provides,
             knobs: self.knobs,
             slots: self.slots,
+            sheet: self.sheet,
+            addon: self.addon,
         }
     }
 }
@@ -712,7 +727,12 @@ fn family_of(catalogue: &Catalogue, id: &str) -> usize {
 
 /// The shells, and the parts made for one alone: panels, flares, sound deadening, subframes,
 /// floor tunnels.
-fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def)) {
+fn shells_and_theirs(
+    catalogue: &Catalogue,
+    contents: &Contents,
+    panels: &[Laid],
+    add: &mut impl FnMut(Def),
+) {
     for (c, shell) in shells(contents).into_iter().enumerate() {
         let def = made(catalogue, shell, Kind::Chassis, Does::Chassis(c))
             .painted()
@@ -722,17 +742,22 @@ fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl 
             _ => def,
         });
     }
-    for product in &contents.panels {
+    for laid in panels {
+        let product = &laid.product;
         let files::Panel {
             panel,
+            made: sheet,
+            figures,
             air,
             arch,
             openings,
             ..
         } = &product.data;
-        let angle = air.as_ref().and_then(|air| air.angle);
+        let angle = (air.as_ref().and_then(|air| air.angle))
+            .or_else(|| figures.as_ref().and_then(|figures| figures.angle()));
         let does = match (arch, air) {
             (Some(wider), _) => Does::Arch { wider: *wider },
+            (None, None) if laid.air.is_some() => Does::Body(laid.air.unwrap_or_default()),
             (None, air) => Does::Body(Aero {
                 drag: air.as_ref().map_or(0.0, |air| air.drag),
                 downforce: air.as_ref().map_or([0.0; 2], |air| air.downforce),
@@ -745,7 +770,8 @@ fn shells_and_theirs(catalogue: &Catalogue, contents: &Contents, add: &mut impl 
         add(made(catalogue, product, Kind::Body(*panel), does)
             .painted()
             .knobs(knobs.unwrap_or_default())
-            .slots(own_slots(&product.data.slots)));
+            .slots(own_slots(&product.data.slots))
+            .panel(*sheet, laid.addon.clone()));
     }
     for product in &contents.flares {
         let wider = product.data.arch;
@@ -1050,10 +1076,10 @@ pub(super) fn manifold_slots(catalogue: &Catalogue, family: &Family, m: usize) -
 }
 
 /// Every part there is: the files', the wheel that holds a rim and a tire, and the "None"s.
-fn defs(catalogue: &Catalogue, contents: &Contents, all: bool) -> Vec<PartDef> {
+fn defs(catalogue: &Catalogue, contents: &Contents, panels: &[Laid], all: bool) -> Vec<PartDef> {
     let mut defs = Vec::new();
     let mut add = |def: Def| defs.push(def.done());
-    shells_and_theirs(catalogue, contents, &mut add);
+    shells_and_theirs(catalogue, contents, panels, &mut add);
     engine_mounts(catalogue, contents, &mut add);
     simple(catalogue, contents, &mut add);
     hubs(catalogue, contents, &mut add);

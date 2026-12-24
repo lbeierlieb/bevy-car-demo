@@ -1,0 +1,8 @@
+// Bolted onto the edge of the arch, one on either side: room for wider tires without a welder.
+Panel(
+    maker: "cars-everyday",
+    name: "Front arch flare",
+    packed: (0.9, 0.6, 0.1),
+    interfaces: ["vireo.arch-flare.front"],
+    data: (panel: Flare, made: Plastic, arch: 60),
+)

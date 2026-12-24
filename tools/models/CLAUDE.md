@@ -223,6 +223,25 @@ per part). What they don't say, or what is easy to get wrong:
 - Dark wedges on a sloping nose in the game under a low sun (not in the renders) are
   the game's lighting of the faceted nose, not the decals (the backlog).
 
+## What a new body must bring for its parts
+
+`tools/models/space.py <car>` measures the rest off the model; nothing about a body's shape is typed into a
+part. It needs:
+
+- the pieces by their names (see "Pieces" below), each panel hollow, so taking one off shows what's
+  under it, and `RearWing` standing with its feet on the lid: where any wing's stands go;
+- wheel wells as `Dark` boxes, and the wings' cut round them: the wells' walls, the lips and the "wheel
+  arch" edges (bolt-on flares; a formula car has none);
+- a front bumper whose lower edge runs from the middle to the front wells, and with a side round the
+  corner (the splitter's "lower edge", the canards' "corner 1" and "corner 2"), and a rear one with a
+  lower edge (the diffuser, the tail pipes' openings);
+- the bumper's openings for air as recesses, the firewall as a flat wall across, the bonnet's inside;
+- `Mirror` faces aimed from the chassis' `eye`, and that `eye` where the car's own seat has the driver.
+
+What a model hasn't got is stated in `CARS` at the top of `space.py`. Afterwards: `geometry::` and
+`catalogue::panels` tests, and a look at `cargo run --bin catalogue -- <trim>/bay`. The mounts and masses in the
+catalogue's files stay.
+
 ## Rules a model must keep
 
 - **Frame**: Blender X right, Y forward, Z up, metres; the origin on the ground midway

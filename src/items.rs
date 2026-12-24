@@ -9,6 +9,7 @@
 //! paint), for the shops that still change cars that way. Where a tree says more than a
 //! `CarBuild` can (another spring on the right than on the left), the left one counts.
 
+use crate::body::addons::{Addon, Sheet};
 use crate::catalogue::{
     Catalogue, Clutch, DIRECT_INJECTORS, EGT_PROBE, EcuDef, HIGH_PRESSURE_PUMP, INJECTORS,
     INTERCOOLER, RADIATOR, THROTTLE_BODY,
@@ -49,10 +50,15 @@ pub enum Panel {
     Diffuser,
     /// A four-door's rear doors (behind the front ones; only a four-door's model has them).
     RearDoor,
+    /// Plates on the front bumper's corners, the pair.
+    Canards,
+    /// A flare bolted onto the edge of a wheel arch: a front one on its fender, a rear one on the
+    /// shell.
+    Flare,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 12] = [
+    pub const ALL: [Panel; 14] = [
         Panel::FrontBumper,
         Panel::FrontLip,
         Panel::Bonnet,
@@ -65,6 +71,8 @@ impl Panel {
         Panel::RearBumper,
         Panel::Diffuser,
         Panel::RearDoor,
+        Panel::Canards,
+        Panel::Flare,
     ];
 }
 
@@ -1033,6 +1041,12 @@ impl Aero {
 }
 
 impl Panel {
+    /// One that no body's model has a piece for: it's only ever drawn by its own figures
+    /// (`PartDef::addon`).
+    pub fn by_figures(self) -> bool {
+        matches!(self, Panel::Canards | Panel::Flare)
+    }
+
     /// Drag area a missing piece adds (m²): an open engine bay, a gap where a door was;
     /// mirrors only add drag, so without them there's less.
     pub fn missing_drag(self) -> f32 {
@@ -1044,7 +1058,12 @@ impl Panel {
             Panel::Mirror => -0.008,
             Panel::Hatch => 0.04,
             Panel::RearBumper => 0.02,
-            Panel::FrontLip | Panel::SideSkirt | Panel::RearSpoiler | Panel::Diffuser => 0.0,
+            Panel::FrontLip
+            | Panel::SideSkirt
+            | Panel::RearSpoiler
+            | Panel::Diffuser
+            | Panel::Canards
+            | Panel::Flare => 0.0,
         }
     }
 }
@@ -1256,6 +1275,10 @@ pub struct PartDef {
     pub provides: Vec<String>,
     pub knobs: Vec<Knob>,
     pub slots: Vec<SlotDef>,
+    /// What a body panel is made of.
+    pub sheet: Option<Sheet>,
+    /// What it's drawn by where it's no piece of its body's model (a wing, a splitter…).
+    pub addon: Option<Box<Addon>>,
 }
 
 /// A size or version of a part: what makes it itself.
@@ -2655,9 +2678,9 @@ pub fn powertrain<'a>(catalogue: &'a Catalogue, car: &'a Item) -> &'a Item {
 }
 
 /// The room `car`'s (a car's tree) arches give the wheels of `axle` (0 front): the shell's
-/// (`Chassis::room`), wider by its widebody fenders at the front (as wide as the narrower
-/// of the two; a missing fender leaves the shell's edge) and its welded rear flares at the
-/// rear (`Does::Arch`).
+/// (`Chassis::room`), wider by its widebody fenders or the flares bolted on its fenders at the
+/// front (as wide as the narrower side; a missing fender leaves the shell's edge) and its rear
+/// flares at the rear, welded on or bolted on both sides (`Does::Arch`).
 pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::wheels::WheelRoom {
     let Does::Chassis(c) = car.def(catalogue).does else {
         return crate::wheels::WheelRoom {
@@ -2671,14 +2694,22 @@ pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::whee
         _ => 0,
     };
     let slots = &car.def(catalogue).slots;
-    let arches: Vec<u16> = (slots.iter().zip(&car.slots))
-        .filter(|(slot, _)| match axle {
-            0 => slot.kind == Kind::Body(Panel::Fender),
-            _ => slot.kind == Kind::Flares,
-        })
-        .map(|(_, item)| wider(item.as_ref()))
-        .collect();
-    room.width += arches.into_iter().min().unwrap_or(0);
+    let least = |kind: Kind| {
+        let mut least = None;
+        for (slot, item) in slots.iter().zip(&car.slots) {
+            if slot.kind == kind {
+                let flare = (item.as_ref())
+                    .and_then(|item| item.fitted(catalogue, Kind::Body(Panel::Flare)).next());
+                let room = wider(item.as_ref()).max(wider(flare));
+                least = Some(least.map_or(room, |least: u16| least.min(room)));
+            }
+        }
+        least.unwrap_or(0)
+    };
+    room.width += match axle {
+        0 => least(Kind::Body(Panel::Fender)),
+        _ => least(Kind::Flares).max(least(Kind::Body(Panel::Flare))),
+    };
     // A wider track moves the wheel out by half of what it adds: as much less width fits. So
     // does a rim with less offset.
     let further = 2.0 * wheels_out(catalogue, car)[axle.min(1)].max(0.0);
@@ -2866,6 +2897,7 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
         side: Side,
         color: &dyn Fn(Option<usize>) -> [f32; 3],
         pieces: &mut Vec<(Panel, Side, [f32; 3])>,
+        addons: &mut Vec<crate::body::addons::Fitted>,
     ) {
         let slots = &item.def(catalogue).slots;
         let mut seen = Vec::new();
@@ -2881,7 +2913,12 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
             seen.push(panel);
             let sided = matches!(
                 panel,
-                Panel::Fender | Panel::Door | Panel::RearDoor | Panel::Mirror | Panel::SideSkirt
+                Panel::Fender
+                    | Panel::Door
+                    | Panel::RearDoor
+                    | Panel::Mirror
+                    | Panel::SideSkirt
+                    | Panel::Flare
             );
             let side = match (sided, pair) {
                 (false, _) => Side::Middle,
@@ -2889,13 +2926,30 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
                 (true, false) => side,
             };
             if let Some(fitted) = fitted {
-                pieces.push((panel, side, color(fitted.paint)));
-                walk(catalogue, fitted, side, color, pieces);
+                let color_of = color(fitted.paint);
+                match &fitted.def(catalogue).addon {
+                    Some(addon) => addons.push(crate::body::addons::Fitted {
+                        panel,
+                        addon: (**addon).clone(),
+                        angle: fitted.knobs.first().copied().unwrap_or(0.0),
+                        side,
+                        color: color_of,
+                    }),
+                    None => pieces.push((panel, side, color_of)),
+                }
+                walk(catalogue, fitted, side, color, pieces, addons);
             }
         }
     }
-    let mut pieces = Vec::new();
-    walk(catalogue, car, Side::Middle, &color, &mut pieces);
+    let (mut pieces, mut addons) = (Vec::new(), Vec::new());
+    walk(
+        catalogue,
+        car,
+        Side::Middle,
+        &color,
+        &mut pieces,
+        &mut addons,
+    );
     // The fenders with wider arches (left first), and flares welded on at the rear.
     let slots = &car.def(catalogue).slots;
     let arch = |item: &Item| matches!(item.def(catalogue).does, Does::Arch { .. });
@@ -2919,6 +2973,7 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
         wing,
         wide,
         flares,
+        addons,
     }
 }
 

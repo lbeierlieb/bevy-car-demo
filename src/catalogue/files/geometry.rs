@@ -36,6 +36,18 @@ pub struct Geometry {
     pub wells: Vec<Well>,
     #[serde(default)]
     pub arches: Vec<Arch>,
+    /// Edges of a body's panels, of the right side, that parts by their own figures go along
+    /// (`body::addons`): each its name and its points.
+    #[serde(default)]
+    pub edges: Vec<Edge>,
+}
+
+/// An edge other makers' parts go along ("lower edge", "wheel arch").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edge {
+    pub name: String,
+    pub path: Vec<[f32; 3]>,
 }
 
 /// A wheel well: its inner wall from the car's middle, and its front and back ends along it (m).
@@ -231,6 +243,11 @@ impl Geometry {
         let arches = (self.arches.iter()).all(|arch| above_0(&[arch.lip]));
         let wells = (self.wells.iter())
             .all(|well| above_0(&[well.inner, well.ends[1] - well.ends[0]]) && fine(&well.ends));
+        let edges =
+            (self.edges.iter()).all(|edge| edge.path.len() >= 2 && fine(&edge.path.concat()));
+        if !edges {
+            return Err("an edge has two points or more".into());
+        }
         if !(arches && wells) {
             return Err("a wheel well has walls and ends, an arch a lip".into());
         }

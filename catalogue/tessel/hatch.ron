@@ -6,6 +6,7 @@ Panel(
     interfaces: ["tessel.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (name: "Roof spoiler", mount: "tessel.rear-spoiler")},
     ),
 )

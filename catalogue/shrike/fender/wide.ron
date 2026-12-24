@@ -8,6 +8,7 @@ Panel(
     interfaces: ["shrike.fender"],
     data: (
         panel: Fender,
+        made: Steel,
         arch: 80,
     ),
 )

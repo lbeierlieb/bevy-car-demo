@@ -10,6 +10,7 @@ Panel(
     interfaces: ["skerry.front-lip"],
     data: (
         panel: FrontLip,
+        made: Fibreglass,
         air: (
             drag: 0.12,
             downforce: (0.9, 0.0),

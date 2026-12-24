@@ -1,0 +1,19 @@
+// A big carbon wing, its stands round from above so the side that sucks is clear.
+Panel(
+    maker: "cars-rear-engined",
+    name: "Swan neck wing",
+    packed: (1.65, 0.45, 0.35),
+    interfaces: ["shrike.rear-spoiler"],
+    data: (
+        panel: RearSpoiler,
+        made: Carbon,
+        figures: Wing(
+            span: 1.6,
+            chord: 0.3,
+            over: 0.32,
+            back: 0.08,
+            swan: true,
+            angle: (low: 0.0, high: 16.0, default: 5.0),
+        ),
+    ),
+)

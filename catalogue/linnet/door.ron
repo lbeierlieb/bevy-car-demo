@@ -6,6 +6,7 @@ Panel(
     interfaces: ["linnet.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "linnet.mirror")},
     ),
 )

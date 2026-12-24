@@ -2,6 +2,8 @@
 [
     (name: "aldine.anti-roll-bar.front", is: Pattern),
     (name: "aldine.anti-roll-bar.rear", is: Pattern),
+    (name: "aldine.arch-flare.front", is: Pattern),
+    (name: "aldine.arch-flare.rear", is: Pattern),
     (name: "aldine.bonnet", is: Pattern),
     (name: "aldine.booster", is: Pattern),
     (name: "aldine.brake-ducts.front", is: Pattern),
@@ -9,6 +11,7 @@
     (name: "aldine.bushings", is: Pattern),
     (name: "aldine.caliper.front", is: Pattern),
     (name: "aldine.caliper.rear", is: Pattern),
+    (name: "aldine.canards", is: Pattern),
     (name: "aldine.damper.front", is: Pattern),
     (name: "aldine.damper.rear", is: Pattern),
     (name: "aldine.diffuser", is: Pattern),

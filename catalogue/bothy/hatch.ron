@@ -6,6 +6,7 @@ Panel(
     interfaces: ["bothy.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (name: "Roof spoiler", mount: "bothy.rear-spoiler")},
     ),
 )

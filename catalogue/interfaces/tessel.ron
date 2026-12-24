@@ -2,6 +2,8 @@
 [
     (name: "tessel.anti-roll-bar.front", is: Pattern),
     (name: "tessel.anti-roll-bar.rear", is: Pattern),
+    (name: "tessel.arch-flare.front", is: Pattern),
+    (name: "tessel.arch-flare.rear", is: Pattern),
     (name: "tessel.bonnet", is: Pattern),
     (name: "tessel.booster", is: Pattern),
     (name: "tessel.brake-ducts.front", is: Pattern),
@@ -9,6 +11,7 @@
     (name: "tessel.bushings", is: Pattern),
     (name: "tessel.caliper.front", is: Pattern),
     (name: "tessel.caliper.rear", is: Pattern),
+    (name: "tessel.canards", is: Pattern),
     (name: "tessel.damper.front", is: Pattern),
     (name: "tessel.damper.rear", is: Pattern),
     (name: "tessel.diffuser", is: Pattern),

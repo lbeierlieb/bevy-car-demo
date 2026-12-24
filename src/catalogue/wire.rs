@@ -4,6 +4,7 @@
 
 use super::{Catalogue, Clutch, EcuDef, Maker, MakerKind, Paint, TireCompound, WheelDesign};
 use crate::body::Body;
+use crate::body::addons::{Addon, Sheet};
 use crate::cargo::{Area, Hold};
 use crate::chassis::{
     BarRun, Case, Chassis, CoolingPlaces, EngineBay, Gearbox, GearboxKind, Orientation, Plates,
@@ -880,6 +881,14 @@ fields!(Aero {
     wing,
     openings
 });
+listed!(Sheet, Sheet::ALL);
+tagged!(Addon {
+    0 => Wing { span, chord, foot, over, back, swan },
+    1 => Splitter { edge, reach },
+    2 => Canards { edges, out },
+    3 => Diffuser { end, floor, long },
+    4 => Flare { edge, out },
+});
 fields!(Knob { name as LongText, low, high, default });
 fields!(SlotDef { name as LongText, kind, required, mount, craft, stock });
 listed!(Craft, Craft::ALL);
@@ -914,6 +923,8 @@ fields!(PartDef {
     provides,
     knobs,
     slots,
+    sheet,
+    addon,
 });
 fields!(Trim { id as LongText, name as LongText, base, stock, year, price, car });
 fields!(Assembly { id as LongText, name as LongText, item });
@@ -1155,6 +1166,7 @@ impl Catalogue {
             does(def)
                 && sizes(def)
                 && def.maker.is_none_or(|maker| maker < self.makers.len())
+                && def.addon.as_ref().is_none_or(|addon| addon.fine())
                 && kind(&def.kind)
                 && def.slots.iter().all(|slot| kind(&slot.kind))
                 && def

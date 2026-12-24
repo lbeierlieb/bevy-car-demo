@@ -26,6 +26,11 @@ pub enum Role {
     Mirrors,
     /// On the lid, or on the shell: a spoiler or a wing.
     RearSpoiler,
+    /// On the front bumper's corners.
+    Canards,
+    /// Bolted on a front fender's arch, and on the shell's rear ones.
+    FrontFlare,
+    BoltOnRearFlares,
     /// Under the rear bumper, or the shell's.
     Diffuser,
     DriverSeat,
@@ -141,7 +146,7 @@ const BODY: [Role; 14] = [
     PassengerSeat,
     RearBench,
 ];
-const REST: [Role; 41] = [
+const REST: [Role; 42] = [
     FrontAntiRollBar,
     RearAntiRollBar,
     Gearbox,
@@ -183,6 +188,7 @@ const REST: [Role; 41] = [
     FrontBrakeDucts,
     RearBrakeDucts,
     FuelTank,
+    BoltOnRearFlares,
 ];
 /// An axle's corners' places.
 const FRONT_CORNER: [Role; 3] = [FrontKnuckles, FrontSprings, FrontDampers];
@@ -203,7 +209,14 @@ pub const EVERY_SHELL: [Role; 10] = [
 ];
 
 /// What goes on another part than the shell: on a panel, in a front or a rear subframe.
-pub const ON_A_PANEL: &[Role] = &[FrontLip, Mirrors, RearSpoiler, Diffuser];
+pub const ON_A_PANEL: &[Role] = &[
+    FrontLip,
+    Canards,
+    Mirrors,
+    RearSpoiler,
+    Diffuser,
+    FrontFlare,
+];
 pub const IN_FRONT_SUBFRAME: &[Role] = &[EngineMounts];
 pub const IN_REAR_SUBFRAME: &[Role] = &[RearAxleDrive, RearDriveShafts];
 
@@ -279,6 +292,13 @@ impl Role {
             ),
             RearSpoiler => (Kind::Body(Panel::RearSpoiler), &["Rear spoiler"], false),
             Diffuser => (Kind::Body(Panel::Diffuser), &["Diffuser"], false),
+            Canards => (Kind::Body(Panel::Canards), &["Canards"], false),
+            FrontFlare => (Kind::Body(Panel::Flare), &["Arch flare"], false),
+            BoltOnRearFlares => (
+                Kind::Body(Panel::Flare),
+                &["Left rear arch flare", "Right rear arch flare"],
+                false,
+            ),
             DriverSeat => (Kind::Seat(Seat::Front), &["Driver's seat"], true),
             PassengerSeat => (Kind::Seat(Seat::Front), &["Passenger seat"], false),
             RearBench => (Kind::Seat(Seat::RearBench), &["Rear bench"], false),
@@ -406,6 +426,10 @@ impl Role {
             Kind::Damper => axle(FrontDampers, RearDampers, n),
             Kind::AntiRollBar => Some([FrontAntiRollBar, RearAntiRollBar][n.min(1)]),
             Kind::BrakeDucts => Some([FrontBrakeDucts, RearBrakeDucts][n.min(1)]),
+            Kind::Body(Panel::Flare) => Some(match on {
+                Kind::Body(_) => FrontFlare,
+                _ => BoltOnRearFlares,
+            }),
             Kind::Seat(Seat::Front) => Some([DriverSeat, PassengerSeat][n.min(1)]),
             Kind::Differential => Some(match on {
                 Kind::AxleDrive if front => FrontDifferential,
@@ -424,6 +448,7 @@ impl Role {
             _ => (BODY.iter().chain(&REST))
                 .chain(&[
                     FrontLip,
+                    Canards,
                     EngineMounts,
                     Clutch,
                     CentreCoupling,

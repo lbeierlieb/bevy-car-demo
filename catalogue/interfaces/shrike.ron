@@ -2,6 +2,8 @@
 [
     (name: "shrike.anti-roll-bar.front", is: Pattern),
     (name: "shrike.anti-roll-bar.rear", is: Pattern),
+    (name: "shrike.arch-flare.front", is: Pattern),
+    (name: "shrike.arch-flare.rear", is: Pattern),
     (name: "shrike.axle-drive.front", is: Pattern),
     (name: "shrike.axle-drive.front.splines", is: Pattern),
     (name: "shrike.bonnet", is: Pattern),
@@ -11,6 +13,7 @@
     (name: "shrike.bushings", is: Pattern),
     (name: "shrike.caliper.front", is: Pattern),
     (name: "shrike.caliper.rear", is: Pattern),
+    (name: "shrike.canards", is: Pattern),
     (name: "shrike.damper.front", is: Pattern),
     (name: "shrike.damper.rear", is: Pattern),
     (name: "shrike.differential.front", is: Pattern),

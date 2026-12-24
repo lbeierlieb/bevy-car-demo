@@ -181,6 +181,8 @@ Chassis(
             // Welded in or on.
             FloorTunnel: (mount: "tessel.tunnel"),
             RearFlares: (mount: "tessel.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "tessel.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "tessel.exhaust"),
             Catalyst: (mount: "tessel.exhaust"),

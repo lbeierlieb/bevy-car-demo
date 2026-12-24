@@ -335,6 +335,27 @@ fn show(
                 one(commands, mesh, meshes, MeshMaterial3d(material))
             })
         }
+        Subject::Addon { def } => {
+            let part = &catalogue.defs[*def];
+            let items::Kind::Body(panel) = part.kind else {
+                return nothing;
+            };
+            let mesh = part.addon.as_ref().map(|addon| {
+                let angle = part.knobs.first().map_or(0.0, |knob| knob.default);
+                crate::body::addons::Fitted {
+                    panel,
+                    addon: (**addon).clone(),
+                    angle,
+                    side: crate::body::Side::Right,
+                    color: [0.35, 0.38, 0.42],
+                }
+                .mesh()
+            });
+            let material = crate::visuals::body_material(materials);
+            mesh.map_or(nothing, |mesh| {
+                one(commands, mesh, meshes, MeshMaterial3d(material))
+            })
+        }
         Subject::Brake { def } => {
             let mesh = match catalogue.defs[*def].does {
                 items::Does::Disc(disc) => crate::rims::disc_mesh(&disc),

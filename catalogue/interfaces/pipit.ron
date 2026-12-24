@@ -2,6 +2,8 @@
 [
     (name: "pipit.anti-roll-bar.front", is: Pattern),
     (name: "pipit.anti-roll-bar.rear", is: Pattern),
+    (name: "pipit.arch-flare.front", is: Pattern),
+    (name: "pipit.arch-flare.rear", is: Pattern),
     (name: "pipit.axle-drive.rear", is: Pattern),
     (name: "pipit.axle-drive.rear.splines", is: Pattern),
     (name: "pipit.bonnet", is: Pattern),
@@ -11,6 +13,7 @@
     (name: "pipit.bushings", is: Pattern),
     (name: "pipit.caliper.front", is: Pattern),
     (name: "pipit.caliper.rear", is: Pattern),
+    (name: "pipit.canards", is: Pattern),
     (name: "pipit.damper.front", is: Pattern),
     (name: "pipit.damper.rear", is: Pattern),
     (name: "pipit.differential.rear", is: Pattern),

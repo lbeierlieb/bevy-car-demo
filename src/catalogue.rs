@@ -48,6 +48,8 @@ pub mod models {
 #[cfg(test)]
 mod fixtures;
 #[cfg(any(test, server))]
+pub(crate) mod panels;
+#[cfg(any(test, server))]
 mod parts;
 #[cfg(any(test, server))]
 mod roles;

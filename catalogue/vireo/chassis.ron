@@ -179,6 +179,8 @@ Chassis(
             FrontDriveShafts: (mount: "vireo.splines.front"),
             // Welded in or on.
             RearFlares: (mount: "vireo.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "vireo.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "vireo.exhaust"),
             Catalyst: (mount: "vireo.exhaust"),

@@ -6,7 +6,8 @@ Panel(
     interfaces: ["linnet.front-bumper"],
     data: (
         panel: FrontBumper,
+        made: Plastic,
         openings: (0.05, 0.0), // m² for the air, to the radiator and to the corners: a guess
-        slots: {FrontLip: (mount: "linnet.front-lip")},
+        slots: {FrontLip: (mount: "linnet.front-lip"), Canards: (mount: "linnet.canards")},
     ),
 )

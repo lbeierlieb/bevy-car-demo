@@ -449,16 +449,25 @@ impl Model {
                 builder.shaded_linear(corners, normals, mesh_color(tone, paint));
             }
         }
+        (dress.addons.iter())
+            .filter(|addon| panel == Some(addon.panel))
+            .for_each(|addon| addon.fill(&mut builder));
         (builder.triangles() > 0).then(|| builder.build())
     }
 
     /// The box round the panels and flares `dress` has (its lowest and highest corner), if the model
     /// has any of them.
     pub(crate) fn panel_bounds(&self, dress: &Dress) -> Option<[Vec3; 2]> {
+        let mut addons = Builder::default();
+        dress
+            .addons
+            .iter()
+            .for_each(|addon| addon.fill(&mut addons));
         let corners = || {
             (self.dressed(dress))
                 .filter(|(piece, _)| matches!(piece.part, Part::Panel(..) | Part::Flare(_)))
                 .flat_map(|(piece, _)| piece.triangles.iter().flat_map(|(corners, _)| *corners))
+                .chain(addons.corners().flatten())
         };
         Some([corners().reduce(Vec3::min)?, corners().reduce(Vec3::max)?])
     }
@@ -496,6 +505,7 @@ impl Model {
                 builder.shaded_linear(corners, normals, tones[usize::from(tone)]);
             }
         }
+        dress.addons.iter().for_each(|addon| addon.fill(builder));
     }
 
     /// The lamps' lenses a little proud of the body's (for `Body::lamps`), with the head
@@ -1028,6 +1038,10 @@ mod tests {
             for panel in Panel::ALL {
                 let sides: &[Side] = match panel {
                     Panel::RearDoor => &[],
+                    of if of.by_figures() => {
+                        assert!(!has(Part::Panel(of, Side::Middle, false)), "{name}: {of:?}");
+                        &[]
+                    }
                     Panel::Fender
                     | Panel::Door
                     | Panel::Hatch

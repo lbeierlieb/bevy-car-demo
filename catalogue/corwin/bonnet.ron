@@ -4,5 +4,5 @@ Panel(
     packed: (1.2, 1.4, 0.1),
     mass: 12.0,
     interfaces: ["corwin.bonnet"],
-    data: (panel: Bonnet),
+    data: (panel: Bonnet, made: Steel),
 )

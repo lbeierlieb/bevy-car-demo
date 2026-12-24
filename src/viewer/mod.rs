@@ -252,6 +252,8 @@ pub fn kind_name(catalogue: &Catalogue, kind: Kind) -> String {
             Panel::RearSpoiler => "Rear spoilers and wings",
             Panel::RearBumper => "Rear bumpers",
             Panel::Diffuser => "Diffusers",
+            Panel::Canards => "Canards",
+            Panel::Flare => "Bolt-on flares",
         },
         Kind::Seat(Seat::Front) => "Seats",
         Kind::Seat(Seat::RearBench) => "Rear benches",

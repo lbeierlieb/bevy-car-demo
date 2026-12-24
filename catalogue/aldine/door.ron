@@ -6,6 +6,7 @@ Panel(
     interfaces: ["aldine.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "aldine.mirror")},
     ),
 )

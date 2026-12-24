@@ -6,6 +6,7 @@ Panel(
     interfaces: ["shrike.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (mount: "shrike.rear-spoiler")},
     ),
 )

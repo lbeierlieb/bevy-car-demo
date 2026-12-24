@@ -906,7 +906,7 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
         let takes = |slot: &crate::items::SlotDef| slot.takes(part.def(catalogue));
         if matches!(
             kind,
-            Kind::Turbo | Kind::Knuckle | Kind::Body(Panel::Fender)
+            Kind::Turbo | Kind::Knuckle | Kind::Body(Panel::Fender | Panel::Flare)
         ) && slots.iter().any(takes)
         {
             for (slot, place) in slots.iter().zip(&mut item.slots) {
@@ -940,10 +940,13 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
             item.slots[place] = Some(new);
             return true;
         }
-        item.slots
-            .iter_mut()
-            .flatten()
-            .any(|child| put(catalogue, child, part))
+        let children = item.slots.iter_mut().flatten();
+        if kind == Kind::Body(Panel::Flare) {
+            // (One on each fender.)
+            return children.fold(false, |put_on, child| put(catalogue, child, part) | put_on);
+        }
+        let mut children = children;
+        children.any(|child| put(catalogue, child, part))
     }
     let ids = list("FITIDS");
     for id in ids.split(',').filter(|id| !id.is_empty()) {

@@ -6,6 +6,7 @@ Panel(
     interfaces: ["pipit.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "pipit.mirror")},
     ),
 )

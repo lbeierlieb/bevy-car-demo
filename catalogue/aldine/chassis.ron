@@ -180,6 +180,8 @@ Chassis(
             // Welded in or on.
             FloorTunnel: (mount: "aldine.tunnel"),
             RearFlares: (mount: "aldine.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "aldine.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "aldine.exhaust"),
             Catalyst: (mount: "aldine.exhaust"),

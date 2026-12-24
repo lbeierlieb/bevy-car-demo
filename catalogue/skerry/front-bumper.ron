@@ -6,6 +6,7 @@ Panel(
     interfaces: ["skerry.front-bumper"],
     data: (
         panel: FrontBumper,
+        made: Fibreglass,
         slots: {FrontLip: (name: "Front wing", mount: "skerry.front-lip")},
     ),
 )

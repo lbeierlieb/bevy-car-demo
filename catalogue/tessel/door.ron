@@ -6,6 +6,7 @@ Panel(
     interfaces: ["tessel.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "tessel.mirror")},
     ),
 )

@@ -4,5 +4,5 @@ Panel(
     packed: (1.0, 0.3, 0.7),
     mass: 4.0,
     interfaces: ["vireo.fender"],
-    data: (panel: Fender),
+    data: (panel: Fender, made: Steel, slots: {FrontFlare: (mount: "vireo.arch-flare.front")}),
 )

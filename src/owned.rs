@@ -569,6 +569,40 @@ fn ecu_facts(ecu: &crate::catalogue::EcuDef) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The speed the air's forces are given at (m/s), and how it's written.
+const IN_THE_AIR: (f32, &str) = (160.0 / 3.6, "at 160 km/h");
+
+/// A body panel's: what it's made of, and what the air does with it, a wing at its angle.
+fn panel_facts(
+    catalogue: &Catalogue,
+    item: &Item,
+    sheet: crate::body::addons::Sheet,
+) -> Vec<(&'static str, String)> {
+    use crate::items::Does;
+    let mut facts = vec![("Made of", sheet.name().to_lowercase())];
+    match &item.def(catalogue).does {
+        Does::Body(aero) => {
+            let air = aero.at(&item.knobs);
+            // (A square metre of it, in what a scale would say.)
+            let kilos = 0.5 * 1.2 * IN_THE_AIR.0 * IN_THE_AIR.0 / 9.81;
+            let force = |area: f32| format!("{:+.0} kg", area * kilos);
+            if air.downforce != [0.0; 2] {
+                let [front, rear] = air.downforce.map(force);
+                let at = IN_THE_AIR.1;
+                facts.push(("Downforce", format!("front {front}, rear {rear} {at}")));
+            }
+            if (air.drag * kilos).abs() >= 0.5 {
+                facts.push(("Drag", format!("{} {}", force(air.drag), IN_THE_AIR.1)));
+            }
+        }
+        Does::Arch { wider } if *wider > 0 => {
+            facts.push(("Room", format!("for tires {wider} mm wider")));
+        }
+        _ => {}
+    }
+    facts
+}
+
 /// What a part of the wheels, the brakes or the suspension is, in its size, as rows for people (a
 /// wheel's: its rim's and its tire's); nothing for other parts.
 pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> {
@@ -577,6 +611,9 @@ pub fn facts(catalogue: &Catalogue, item: &Item) -> Vec<(&'static str, String)> 
     use crate::physics::brakes::{Acts, size_label};
     use crate::physics::springs::{Spring, Thread};
     let mm = |tenths: u16| format!("{:.1} mm", f32::from(tenths) / 10.0);
+    if let Some(sheet) = item.def(catalogue).sheet {
+        return panel_facts(catalogue, item, sheet);
+    }
     match item.def(catalogue).does {
         Does::Wheel => (item.slots.iter().flatten())
             .flat_map(|part| facts(catalogue, part))

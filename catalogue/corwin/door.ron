@@ -6,6 +6,7 @@ Panel(
     interfaces: ["corwin.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "corwin.mirror")},
     ),
 )

@@ -2,6 +2,8 @@
 [
     (name: "vireo.anti-roll-bar.front", is: Pattern),
     (name: "vireo.anti-roll-bar.rear", is: Pattern),
+    (name: "vireo.arch-flare.front", is: Pattern),
+    (name: "vireo.arch-flare.rear", is: Pattern),
     (name: "vireo.bonnet", is: Pattern),
     (name: "vireo.booster", is: Pattern),
     (name: "vireo.brake-ducts.front", is: Pattern),
@@ -9,6 +11,7 @@
     (name: "vireo.bushings", is: Pattern),
     (name: "vireo.caliper.front", is: Pattern),
     (name: "vireo.caliper.rear", is: Pattern),
+    (name: "vireo.canards", is: Pattern),
     (name: "vireo.damper.front", is: Pattern),
     (name: "vireo.damper.rear", is: Pattern),
     (name: "vireo.diffuser", is: Pattern),

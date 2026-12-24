@@ -6,6 +6,7 @@ Panel(
     interfaces: ["shrike.rear-bumper"],
     data: (
         panel: RearBumper,
+        made: Plastic,
         slots: {Diffuser: (mount: "shrike.diffuser")},
     ),
 )

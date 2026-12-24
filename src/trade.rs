@@ -95,7 +95,9 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
     let euros = match def.kind {
         Kind::Chassis => 3000,
         Kind::Body(Panel::Mirror) => 60,
-        Kind::Body(Panel::FrontLip | Panel::SideSkirt | Panel::Diffuser) => 150,
+        Kind::Body(
+            Panel::FrontLip | Panel::SideSkirt | Panel::Diffuser | Panel::Canards | Panel::Flare,
+        ) => 150,
         Kind::Body(Panel::RearSpoiler) => 200,
         Kind::Body(_) => 250,
         Kind::Seat(_) => 150,

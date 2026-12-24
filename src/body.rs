@@ -23,6 +23,7 @@ use bevy::prelude::*;
 
 use crate::items::Panel;
 
+pub mod addons;
 pub mod model;
 
 pub(crate) use model::{Holes, Model};
@@ -116,9 +117,12 @@ impl Side {
     /// The side a piece of `panel` on `side` is on: the paired ones keep it.
     fn of_panel(panel: Panel, side: Side) -> Side {
         match panel {
-            Panel::Fender | Panel::Door | Panel::RearDoor | Panel::Mirror | Panel::SideSkirt => {
-                side
-            }
+            Panel::Fender
+            | Panel::Door
+            | Panel::RearDoor
+            | Panel::Mirror
+            | Panel::SideSkirt
+            | Panel::Flare => side,
             _ => Side::Middle,
         }
     }
@@ -136,6 +140,8 @@ pub struct Dress {
     pub wide: [bool; 2],
     /// Rear flares welded onto the shell, in this colour (drawn where the model has them).
     pub flares: Option<[f32; 3]>,
+    /// What's drawn of its own figures, over the model.
+    pub addons: Vec<addons::Fitted>,
 }
 
 impl Dress {
@@ -162,6 +168,7 @@ impl Dress {
             wing: false,
             wide: [false; 2],
             flares: None,
+            addons: Vec::new(),
         }
     }
 
@@ -205,6 +212,9 @@ impl Dress {
         if let Some(flares) = &mut self.flares {
             mix(flares);
         }
+        self.addons
+            .iter_mut()
+            .for_each(|addon| mix(&mut addon.color));
         self
     }
 
@@ -219,6 +229,9 @@ impl Dress {
         self.flares.as_ref().map(bits).hash(&mut hasher);
         for (panel, side, color) in &self.pieces {
             (*panel as u8, side, bits(color)).hash(&mut hasher);
+        }
+        for addon in &self.addons {
+            addon.hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -730,7 +743,8 @@ mod tests {
             };
             for panel in Panel::ALL {
                 let fewer = count(&full.clone().without(panel));
-                if (panel == Panel::RearDoor && !four_door) || absent(panel) {
+                let none = panel.by_figures() || absent(panel);
+                if (panel == Panel::RearDoor && !four_door) || none {
                     assert_eq!(fewer, all, "{}", chassis.name);
                 } else {
                     assert!(fewer < all, "{} {panel:?}: {fewer} of {all}", chassis.name);

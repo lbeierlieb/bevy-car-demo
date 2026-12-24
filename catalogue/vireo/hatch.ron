@@ -6,6 +6,7 @@ Panel(
     interfaces: ["vireo.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (name: "Roof spoiler", mount: "vireo.rear-spoiler")},
     ),
 )

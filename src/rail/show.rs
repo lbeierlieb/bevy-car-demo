@@ -79,6 +79,7 @@ fn show(
             wing: false,
             wide: [false; 2],
             flares: None,
+            addons: Vec::new(),
         };
         let mesh = meshes.add(model.mesh(&dress));
         let material = materials.add(StandardMaterial {

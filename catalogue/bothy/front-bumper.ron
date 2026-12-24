@@ -6,7 +6,8 @@ Panel(
     interfaces: ["bothy.front-bumper"],
     data: (
         panel: FrontBumper,
+        made: Plastic,
         openings: (0.11, 0.0), // m² for the air, to the radiator and to the corners: a guess
-        slots: {FrontLip: (mount: "bothy.front-lip")},
+        slots: {FrontLip: (mount: "bothy.front-lip"), Canards: (mount: "bothy.canards")},
     ),
 )

@@ -186,6 +186,8 @@ Chassis(
             PropShaft: (mount: "corwin.prop-shaft"),
             // Welded in or on.
             RearFlares: (mount: "corwin.flares.rear"),
+            // Bolted on.
+            BoltOnRearFlares: (mount: "corwin.arch-flare.rear"),
             // The exhaust after the engine.
             FrontPipe: (mount: "corwin.exhaust"),
             Catalyst: (mount: "corwin.exhaust"),

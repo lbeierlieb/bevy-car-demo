@@ -15,6 +15,7 @@ use serde::de::{Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use super::super::roles::{self, Role};
 use super::{Meets, OneForm, Setting, Sort, unless};
 use crate::body::Body;
+use crate::body::addons::Sheet;
 use crate::chassis::{CoolingPlaces, EngineBay, Tunnel};
 use crate::items::{Panel as Piece, Size};
 use crate::physics::suspension::Linkage;
@@ -351,12 +352,22 @@ one_form!(
 #[serde(deny_unknown_fields)]
 pub struct Panel {
     pub panel: Piece,
+    pub made: Sheet,
+    /// The panel (its id) of the same shape it's made after, of another sheet: it goes where that
+    /// one does, looks like it, takes its room and lets in its air, has its slots, and weighs what
+    /// its own sheet makes of that one's mass.
+    #[serde(default)]
+    pub like: Option<String>,
+    /// What it's drawn, weighed and does to the air by, where the body's model has no piece for it.
+    #[serde(default)]
+    pub figures: Option<Figures>,
     #[serde(default)]
     pub air: Option<PanelAir>,
     /// `items::Aero::openings` (m²).
     #[serde(default)]
     pub openings: [f32; 2],
-    /// A widebody fender: this much more room for the tires (mm).
+    /// A widebody fender, or a flare bolted on a wing: this much more room for the tires (mm, both
+    /// sides' together).
     #[serde(default)]
     pub arch: Option<u16>,
     #[serde(default)]
@@ -374,9 +385,94 @@ pub struct PanelAir {
     #[serde(default)]
     pub angle: Option<Setting>,
 }
-one_form!(
-    Panel,
-    |made| {
+
+/// A part's own figures (m, degrees); where it goes is measured off the body it's for
+/// (`<car>/space.ron`: its edges and the wing's mounts).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Figures {
+    /// Its middle this high over its stands' feet and behind them.
+    Wing {
+        span: f32,
+        chord: f32,
+        over: f32,
+        back: f32,
+        /// Its stands come round from above.
+        #[serde(default)]
+        swan: bool,
+        angle: Setting,
+    },
+    /// This far out under the front bumper's lower edge.
+    Splitter { reach: f32 },
+    /// Plates on the front bumper's corners, one or two on either side, this far out.
+    Canards { plates: usize, out: f32 },
+    /// Under the rear bumper: from this far ahead of its edge, there this high over the ground.
+    Diffuser { long: f32, floor: f32 },
+}
+
+impl Figures {
+    fn goes(&self) -> Piece {
+        match self {
+            Figures::Wing { .. } => Piece::RearSpoiler,
+            Figures::Splitter { .. } => Piece::FrontLip,
+            Figures::Canards { .. } => Piece::Canards,
+            Figures::Diffuser { .. } => Piece::Diffuser,
+        }
+    }
+
+    pub fn angle(&self) -> Option<Setting> {
+        match self {
+            Figures::Wing { angle, .. } => Some(*angle),
+            _ => None,
+        }
+    }
+}
+
+impl Sort for Panel {
+    type Size = super::OneForm;
+    const SIZED: bool = false;
+
+    fn size(size: &super::OneForm) -> Size {
+        match *size {}
+    }
+
+    fn interfaces(&self) -> Vec<(String, Meets)> {
+        self.slots.interfaces()
+    }
+
+    fn reckoned(&self) -> bool {
+        self.like.is_some() || self.figures.is_some() || self.panel == Piece::Flare
+    }
+
+    fn wrong(&self) -> Option<String> {
+        wrong_panel(self)
+    }
+
+    fn wrong_size(size: &super::OneForm) -> Option<String> {
+        match *size {}
+    }
+}
+
+fn wrong_panel(made: &Panel) -> Option<String> {
+    let said = made.air.is_some() || made.arch.is_some() || made.openings != [0.0; 2];
+    if made.like.is_some() {
+        let own = said || made.figures.is_some() || !made.slots.0.is_empty();
+        return unless(!own, "a panel like another has only what that one has");
+    }
+    if let Some(figures) = &made.figures {
+        return unless(
+            !said && figures.goes() == made.panel && figures.angle().is_none_or(|a| a.fine()),
+            "a part by its figures says what it is, no air, and is in the place for its kind",
+        );
+    }
+    let flare = made.panel == Piece::Flare;
+    if flare || made.panel == Piece::Canards {
+        return unless(
+            flare && made.air.is_none() && made.arch.is_some_and(|arch| (10..=150).contains(&arch)),
+            "a bolt-on flare gives 10 to 150 mm more room, and canards have figures",
+        );
+    }
+    {
         let fender = made.panel == Piece::Fender && made.air.is_none();
         (made.slots.wrong(|role| roles::ON_A_PANEL.contains(&role)))
             .or_else(|| unless(made.arch.is_none() || fender, "only a fender is wider"))
@@ -395,9 +491,8 @@ one_form!(
                     "a setting starts within its range",
                 )
             })
-    },
-    |made| made.slots.interfaces()
-);
+    }
+}
 
 /// Flares to weld onto the rear quarters: this much more room for the tires (mm).
 #[derive(Clone, Debug, Deserialize)]

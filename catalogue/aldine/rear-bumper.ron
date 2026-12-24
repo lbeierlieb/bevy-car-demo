@@ -6,6 +6,7 @@ Panel(
     interfaces: ["aldine.rear-bumper"],
     data: (
         panel: RearBumper,
+        made: Plastic,
         slots: {Diffuser: (mount: "aldine.diffuser")},
     ),
 )

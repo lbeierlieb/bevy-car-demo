@@ -6,6 +6,7 @@ Panel(
     interfaces: ["tessel.rear-bumper"],
     data: (
         panel: RearBumper,
+        made: Plastic,
         slots: {Diffuser: (mount: "tessel.diffuser")},
     ),
 )

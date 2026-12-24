@@ -6,6 +6,7 @@ Panel(
     interfaces: ["vireo.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "vireo.mirror")},
     ),
 )

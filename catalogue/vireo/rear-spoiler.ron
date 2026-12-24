@@ -7,6 +7,7 @@ Panel(
     interfaces: ["vireo.rear-spoiler"],
     data: (
         panel: RearSpoiler,
+        made: Plastic,
         air: (
             drag: 0.006,
             downforce: (0.0, 0.03),

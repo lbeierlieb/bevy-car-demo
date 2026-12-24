@@ -6,6 +6,7 @@ Panel(
     interfaces: ["linnet.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (name: "Boot spoiler", mount: "linnet.rear-spoiler")},
     ),
 )

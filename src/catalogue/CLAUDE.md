@@ -125,7 +125,8 @@ just the `wheel` that holds a rim and a tire, and the "None"s.
     catalogue with the trim's file and why (`trims::built`, `trims::problem`).
   - `shown` orders the cars in showrooms, and a chassis' trims. `year` and `price` are sent
     but nothing shows or uses them yet.
-  - A panel's `air` is `items::Aero` (with an `angle` it's a wing), `arch` a widebody's.
+  - A panel's `air` is `items::Aero` (with an `angle` it's a wing), `arch` a widebody's or a bolt-on
+    flare's. See "Panels and aero parts".
     A rear subframe has a mount for an axle drive iff it has a place for one.
 - **Engines** (`files/engines.rs`, made by `catalogue/engines.rs`): a family has a folder
   (`b-series/`), with what's made for it in a folder each kind.
@@ -333,6 +334,33 @@ shading" in `tools/models/CLAUDE.md`). `mechanicals.rs` draws what's under the b
 the tree (`mechanicals::underside`: the triangles' lists, which `Body::shell` puts after
 the body's in one mesh).
 Read the reference's "The body in pieces" before changing either file.
+
+### Panels and aero parts (`body/addons.rs`, `catalogue/panels.rs`)
+
+- **A panel is a piece of its body's model**, made for that one shell, and its file says what it's
+  `made` of (`Sheet`; a factory panel's mass is stated, as the shells' are what's left of the car's).
+  - `like: "vireo.bonnet"`: the same shape in another sheet. It goes, looks, takes room and lets in air
+    as that one, and weighs its mass times what the two sheets weigh a square metre
+    (`Sheet::weighs`: guessed from what bonnets in each weigh).
+- **A wing, splitter, canards, diffuser or bolt-on flare has no piece in a model**: the file has its
+  `figures` (a flare its `arch`), and `catalogue/panels.rs` lays it along the edges and mounts measured
+  off the body it's for (`edges` and the wing mounts in `space.ron`), found by the interface it goes on.
+  So a new body moves them all by measuring it again; no part says where it is.
+  - `Addon` (`PartDef::addon`, sent with the catalogue) is all there is of it: the game draws it
+    (`Dress::addons`, into the body's own mesh: triangles, no draw call), the server checks its room, its
+    weight and `Aero` follow from its size (`Addon::mass`, `Addon::air`: a finite wing's lift slope, the
+    rest from what tests of such parts give on their area).
+  - Its force is split over the axles by where it is, its drag's height too: a wing behind the rear axle
+    lifts the front a little.
+  - Factory spoilers, lips and wings stay pieces of the models with their stated `air`, so a factory
+    car's sum is what it was to the bit.
+- **Bolt-on flares** (`Panel::Flare`): on a stock front fender and on the shell's rear quarters, each
+  side its own part; an axle has their room only with both (`items::wheel_room`). At the rear they don't
+  add to welded ones, the wider counts.
+- **A missing piece**: `Panel::missing_drag`, its weight off, what's under it seen; without the front
+  bumper the radiator stands open (`items::openings`). A missing add-on costs nothing.
+- Every aero part and flare, and the carbon bonnet, is a test's part (`testdata/parts/vireo`, the
+  Shrike's swan neck wing); the factory has none.
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 

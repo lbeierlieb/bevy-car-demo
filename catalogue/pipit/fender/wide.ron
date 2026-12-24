@@ -8,6 +8,7 @@ Panel(
     interfaces: ["pipit.fender"],
     data: (
         panel: Fender,
+        made: Steel,
         arch: 80,
     ),
 )

@@ -6,6 +6,7 @@ Panel(
     interfaces: ["bothy.door"],
     data: (
         panel: Door,
+        made: Steel,
         slots: {Mirrors: (mount: "bothy.mirror")},
     ),
 )

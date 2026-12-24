@@ -6,6 +6,7 @@ Panel(
     interfaces: ["corwin.rear-bumper"],
     data: (
         panel: RearBumper,
+        made: Plastic,
         slots: {Diffuser: (mount: "corwin.diffuser")},
     ),
 )

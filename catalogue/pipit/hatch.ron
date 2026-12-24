@@ -6,6 +6,7 @@ Panel(
     interfaces: ["pipit.hatch"],
     data: (
         panel: Hatch,
+        made: Steel,
         slots: {RearSpoiler: (name: "Roof spoiler", mount: "pipit.rear-spoiler")},
     ),
 )
