@@ -174,14 +174,14 @@ settled with the user.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
-- Car models: only the Corwin's and the Vireo's skins are welded; the others' insides crack along bent
-  quads (thin lines of light seen from the cabin) and their pieces meet with
-  T-junctions: remake them on the Corwin's blueprint ("A welded skin" in
-  `tools/models/CLAUDE.md`; rounded windows and raked posts as patches, "Shapes across
-  the bands").
-- Car models: the user's review of the Tessel, Merrow, Aldine, Bothy and Corwin (its A
-  pillar looks thick from the driver's seat); night lamps and mechanicals checked on
-  every model ("Car models", `tools/models/corwin.py`).
+- Car models: only the Corwin's, the Vireo's and the Shrike's skins are welded; the others' insides crack
+  along bent quads (thin lines of light seen from the cabin) and their pieces meet with
+  T-junctions: remake them as one sheet ("A body of one sheet" in `tools/models/CLAUDE.md`).
+- Car models: the user's review of the Tessel, Merrow, Aldine and Bothy; night lamps and mechanicals
+  checked on every model.
+- The Corwin's new body, still weak: the head lamps' ribs only show from near; a radiator support's
+  corners come within millimetres of the nose's skin behind the bumper (`cooling` in
+  `catalogue/corwin/chassis.ron`: the factory's airbox leaves the radiator no room to go back).
 - Tests on engines no car has (`EngineSetup::default()`, `EngineBuild::new`, the W20,
   `EngineHardware::turbo`): moving them to factory engines means
   re-pinning many numbers (the user's call).
@@ -480,7 +480,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin has them (others keep the cockpit's grey block, no view) until
+- Mirrors: only the Corwin, the Vireo and the Shrike have them (others keep the cockpit's grey block, no view) until
   each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
@@ -499,7 +499,7 @@ Map, water, scenery:
   and dirt").
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
-- Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike and the
+- Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike, the Vireo and the
   Corwin; the other models draw a widebody fender as the stock one and no flares ("Car
   models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
   `tools/models/CLAUDE.md`).
@@ -834,7 +834,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin marks them; the other models still have their lamps cut by the game
+  Corwin, the Vireo and the Shrike mark them; the other models still have their lamps cut by the game
   (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a

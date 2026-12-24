@@ -40,7 +40,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   face, tail and lamps are deliberately not the best-known one's), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (the Vireo so far, the European 1992–95 car) resemble their real models
+  - The remade cars (so far the Vireo, the European 1992–95 car, and the Corwin, the 1965 fastback) resemble their real models
     closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
     copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -85,7 +85,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   (`flat_models_are_drawn_as_they_always_were`). Decals are their own faces lifted off
   the body, so they shade smooth among themselves, sharp at their edges (as in the
   renders). The lamps' lenses (`Model::lamps`) stay flat. To turn it on for a car: give
-  its script a `SMOOTH`, pass it to `export` and `render` as `corwin.py` does, make its
+  its script a `SMOOTH`, pass it to `export` and `render` as `vireo.py` does, make its
   crisp edges meet at more than the angle, and check the renders and the game. An old
   game can't read the line: a smooth model's first build goes with a `PROTOCOL` bump.
 - **Rigs** (traffic that isn't a catalogue car: the lorry, `lorry.py`; the tractor,
@@ -114,15 +114,14 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 ## How a model is built
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
-hatch of one smooth sheet ("A body of one sheet" below: the blueprint for new models), `shrike.py` a
+hatch and `corwin.py` a fastback of one smooth sheet ("A body of one sheet" below: the blueprint for new models), `shrike.py` a
 rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far round, one
 outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
 of the loft, the quarter window tapering to a point as a band; its lamps marked by job,
 painted onto the loft's faces (`Wrap.paint`) with coarse cells, as the loft's own cuts
 already follow the surface; its mirrors with `Mirror` glass, the left one far enough
-forward and out to be seen from the seat through the side glass under the A pillar), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` and
-`corwin.py` fastbacks (the Corwin's skin welded, its edges made for smooth shading, its lamps marked by job, its grille a real
-recess, its rear glass round-cornered, bolt-on widebody flares), `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
+forward and out to be seen from the seat through the side glass under the A pillar), `aldine.py` a saloon, `bothy.py` cladding and a split tailgate, `harlow.py` a
+fastback, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
 - **One loft**: rings of the right half's cross-section at stations from nose to tail,
@@ -168,8 +167,8 @@ per part). What they don't say, or what is easy to get wrong:
   copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (`car.loft`'s `weld`; the Corwin, the Vireo and the Shrike so far, the blueprint for
-  new models): the loft's faces of every piece and tone are one closed skin, welded at the
+- **A welded skin** (the Corwin, the Vireo and the Shrike so far, part of the blueprint; a sheet's is
+  "A body of one sheet", a loft's `car.loft`'s `weld`, only the Shrike's): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
   dropped on both sides at once, its own triangulation, each corner's inside along its
@@ -178,11 +177,10 @@ per part). What they don't say, or what is easy to get wrong:
   triangles, triangles of three corners in a line, insides apart. What the eye takes for
   the body's surface (pillars, window frames) is a band of the loft, not a decal over
   it: ring points on a frame's inner edge, on the glass's edge where there's no frame
-  (the band's faces are then left out), and stations at its ends (`corwin.py`'s
-  `frames`, `FRAME_ENDS`). A decal over glass is culled from the cabin with the glass,
+  (the band's faces are then left out), and stations at its ends (`shrike.py`'s
+  `frames`). A decal over glass is culled from the cabin with the glass,
   so the driver sees through it. Decals stay for details lifted off the skin.
-- **Shapes across the bands** (a window's rounded corners, a raked post: part of the
-  blueprint): a `car.Patch` passed to `car.loft` (`patches`; "Patches" in `car.py`), a
+- **Shapes across the bands** of a loft (a window's rounded corners, a raked post): a `car.Patch` passed to `car.loft` (`patches`; "Patches" in `car.py`), a
   region between two stations and two ring points tiled in the loft's own (station,
   place along the ring) coordinates; `loft` cuts the tiles to its cells and lays them on
   the cells' surface as skin faces with insides, so the weld and `check_skin` take them
@@ -190,11 +188,9 @@ per part). What they don't say, or what is easy to get wrong:
   the stations and along the ring; the frame's bands round it, the glass inside, the
   body's paint filling the corner outside), reaching to an existing station and ring
   point so the round's ends cost no station; the frame's straight run along the ring is
-  a ring point on its inner edge (`corwin.py`'s `GLASS_RIM`), its run across the glass
-  the corner's patch reaching to the middle. `corwin.py`'s `patches` (the rear glass,
-  the vent post) shows both. Stations near the arches are thinned out (the arch's own
-  keep the lip round): keep a window's stations there explicitly, as `corwin.py`'s
-  `stations` keeps `GLASS_FOOT`.
+  a ring point on its inner edge, its run across the glass the corner's patch reaching to
+  the middle. `shrike.py`'s `patches` shows it. Stations near the arches are thinned out
+  (the arch's own keep the lip round): keep a window's stations there explicitly.
 - **Mirrored**: a whole piece's halves that meet flat at the middle merge into one
   n-gon across it, triangulated unevenly, and `bodies_are_closed_and_within_their_size`
   (the mean x of all corners at 0) fails. Give a crown a little peak in the middle (the
@@ -239,8 +235,9 @@ per part). What they don't say, or what is easy to get wrong:
     can't help: the depth buffer is precise enough, the vertices themselves are off).
     A rim goes round a face as a ring, not a disc behind it.
   - Moving the eye moves the seats' mass: keep the car's centre with `mass_at`.
-  - The roof lining follows `Body::roof`: the cabin outline's stretch flatter than
-    `ROOF_SLOPE`. Sample both glass slopes steeper than that and the roof flatter, or a
+  - The roof lining follows `Body::roof`: the cabin outline from its first to its last
+    stretch flatter than `ROOF_SLOPE` (one flat bit at the rear glass's foot takes it all the way there:
+    dark slashes through the deck, and the interior mirror sees nothing). Sample both glass slopes steeper than that and the roof flatter, or a
     lining hangs under the glass into the view.
 - **An open car**: the `cabin` outline is only the windscreen's foot and top (no
   greenhouse, no roof lining), the deck through the cockpit is the doors' tops, the
@@ -304,7 +301,7 @@ catalogue's files stay.
   them a widebody fender is drawn as the stock one. Make them after the decals: the
   decals' BVH takes every half there is, and would cast onto them. `build.sh <car>
   --render DIR --wide` renders them (the Pipit's on its wide trim's wheels).
-  - The blueprint (the Corwin's, the Vireo's and the Shrike's, `corwin.py`'s `wide`): the widebody fender is a stand-in
+  - The blueprint (the Corwin's, the Vireo's and the Shrike's, `corwin.py`'s `wide_body`): the widebody fender is a stand-in
     (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
     skin again with the stand-ins in place (`car.REPLACES`). The flares are solids of
@@ -336,7 +333,7 @@ catalogue's files stay.
   Any number of pieces per kind, on any piece (a lens goes with its piece: one on a panel
   is gone without it, `Model::lamps_off`; the beams still start where they did). A lamp's side is its triangles' centres', so a lens across the middle (a
   third brake lamp) is fine, but a reverse lamp there gives one light only. Give each
-  lens a `Dark` or `Metal` housing under it (lifted less), as `corwin.py` does. A lamp
+  lens a `Dark` or `Metal` housing under it (lifted less). A lamp
   on one side only (a rear fog lamp) is cast on the right, where the decals' BVH is, and
   mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
   (`car.left_only`): the model stays mirrored, as
@@ -388,7 +385,7 @@ catalogue's files stay.
 - **Built around the factory wheels** (the chassis' `wheelbase`, `track`, tire radius
   and width, copied into the script): wider wheels fitted later don't move the arches.
 - **Size**: under the triangle limit of `bodies_are_closed_and_within_their_size` (the
-  stock pieces; the Corwin's come near it). Every station costs a whole ring of faces:
+  stock pieces; aim to keep the widebody with every add-on under it too). Every station costs a whole ring of faces:
   let patches reach to stations already there rather than adding their own.
 - **Details** are decals in tones, each on the piece it goes with: plate recesses in
   `Inside`, lamp housings `Dark` under the lenses (lifted less than them), a pillar's

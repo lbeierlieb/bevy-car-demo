@@ -14,7 +14,7 @@ the emissive of `scenery::WindowGlow`.
   child of each car's body with `night::Lenses`. None until the car's model has come
   (`visuals` and `night::lights` draw again then).
 - Which lens is which: a model marking each lamp's job (the lamp tones, "Lamps" in
-  `tools/models/CLAUDE.md`; the Corwin so far) has a lens on each such face
+  `tools/models/CLAUDE.md`; the Corwin, the Vireo and the Shrike so far) has a lens on each such face
   (`Model::marked_lamps`); an older one has its `Lamp` and `TailLamp` faces cut
   (`Model::cut_lamps`, below), pinned to the bit by
   `old_models_lamps_are_cut_as_they_always_were` until every model is remade.
