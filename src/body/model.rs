@@ -514,11 +514,36 @@ impl Model {
     /// those faces is (`marked_lamps`); one marking them only as `Lamp` and `TailLamp`
     /// has them cut by the game (`cut_lamps`).
     pub(crate) fn lamps(&self) -> Lamps {
+        self.lamps_without(0)
+    }
+
+    /// The lamps but those on the pieces `off` (`lamps_off`).
+    pub(crate) fn lamps_without(&self, off: u64) -> Lamps {
         if self.marks_lamps() {
-            self.marked_lamps()
+            self.marked_lamps(off)
         } else {
             self.cut_lamps()
         }
+    }
+
+    /// The pieces with lamps marked by job that `dress` hasn't got (a bit each, by their place): their
+    /// lenses go with them. None on a whole car, and none of an older model's, whose lamps are cut
+    /// from all of it.
+    pub(crate) fn lamps_off(&self, dress: &Dress) -> u64 {
+        let panel = |piece: &Piece| match piece.part {
+            Part::Panel(panel, side, _) => Some((panel, side)),
+            _ => None,
+        };
+        let on: Vec<_> = (self.dressed(dress))
+            .map(|(piece, _)| panel(piece))
+            .collect();
+        let off = |piece: &Piece| {
+            let lit = |&(_, tone): &(_, u8)| (HEAD_LAMP..=REAR_FOG).contains(&tone);
+            panel(piece).is_some() && !on.contains(&panel(piece)) && piece.triangles.iter().any(lit)
+        };
+        (self.pieces.iter().enumerate())
+            .filter(|(_, piece)| off(piece))
+            .fold(0, |bits, (n, _)| bits | 1 << n)
     }
 
     /// Whether the model marks its lamps by job (any face in a tone from `HEAD_LAMP` to
@@ -571,12 +596,13 @@ impl Model {
     /// The lenses of a model marking its lamps by job: each lamp tone's faces a lens
     /// (`Lens::of`), the indicators and the tail-and-turn lamps by side; the beams from
     /// each side's head lamps' centre, the reverse lights from each side's reverse
-    /// lamps'. `Lamp` and `TailLamp` faces are no lenses here (just their colours).
-    fn marked_lamps(&self) -> Lamps {
+    /// lamps'. Without the pieces `off`. `Lamp` and `TailLamp` faces are no lenses here (just their colours).
+    fn marked_lamps(&self, off: u64) -> Lamps {
         let mut lenses: Vec<(Lens, Vec<[Vec3; 3]>)> = Vec::new();
         let mut heads = [(Vec3::ZERO, 0.0); 2];
         let mut reversing = [(Vec3::ZERO, 0.0); 2];
-        for piece in &self.pieces {
+        let on = (self.pieces.iter().enumerate()).filter(|(n, _)| off & 1 << n == 0);
+        for (_, piece) in on {
             for &(t, tone) in &piece.triangles {
                 let centroid = (t[0] + t[1] + t[2]) / 3.0;
                 let right = centroid.x > 0.0;
@@ -1546,6 +1572,25 @@ mod tests {
         (corners.chunks(3))
             .map(|c| [p(c[0]), p(c[1]), p(c[2])])
             .collect()
+    }
+
+    /// A piece taken off takes its lenses along; a whole car has them all.
+    #[test]
+    fn lenses_go_with_their_pieces() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::named("vireo.2-0");
+        let model = Model::get(setup.build.chassis().body.model).unwrap();
+        let mut dress = crate::items::dress(&catalogue, &setup.car);
+        assert_eq!(model.lamps_off(&dress), 0);
+        let count = |lamps: Lamps| {
+            let faces = |(_, mesh): &(Lens, Mesh)| mesh.count_vertices();
+            lamps.lenses.iter().map(faces).sum::<usize>()
+        };
+        let whole = count(model.lamps());
+        dress.pieces.retain(|(panel, _, _)| *panel != Panel::Hatch);
+        let off = model.lamps_off(&dress);
+        assert_eq!(off.count_ones(), 1);
+        assert!(count(model.lamps_without(off)) < whole);
     }
 
     /// A model marking each lamp's job has a lens on each such face, a little proud of it,

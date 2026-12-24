@@ -291,8 +291,8 @@ catalogue's files stay.
     blinks with the side its centre is on (x < 0 left).
   - `ReverseLamp` (white, lit reversing; the reverse lights start at each side's
     reverse lamps' centre).
-  Any number of pieces per kind, on any piece (a lens is drawn whether or not its piece
-  is fitted). A lamp's side is its triangles' centres', so a lens across the middle (a
+  Any number of pieces per kind, on any piece (a lens goes with its piece: one on a panel
+  is gone without it, `Model::lamps_off`; the beams still start where they did). A lamp's side is its triangles' centres', so a lens across the middle (a
   third brake lamp) is fine, but a reverse lamp there gives one light only. Give each
   lens a `Dark` or `Metal` housing under it (lifted less), as `corwin.py` does. A lamp
   on one side only (a rear fog lamp) is cast on the right, where the decals' BVH is, and

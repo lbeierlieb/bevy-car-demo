@@ -342,7 +342,7 @@ struct Shared {
     /// (its triangles' lists) to go with each body.
     unders: HashMap<(u64, usize, u64), crate::body::Builder>,
     /// Each chassis' lamp lenses, one mesh (`night::lenses_mesh`, lit by `night`).
-    lamps: HashMap<(u64, usize), Handle<Mesh>>,
+    lamps: HashMap<(u64, usize, u64), Handle<Mesh>>,
     /// Rigs' bodies by model and paint, and their lamp lenses by model.
     rigs: HashMap<(u64, [u8; 3]), Handle<Mesh>>,
     rig_lamps: HashMap<u64, Handle<Mesh>>,
@@ -610,12 +610,16 @@ fn add_car_meshes(
         // The lamps' lenses, one mesh. A ghost has them too, hidden (`night`), or a car
         // drawn while it was one (bought, or changed in a shop) would have none once it's
         // solid.
+        // Those of a piece that isn't there go with it.
         let lamps = glow.as_ref().filter(|_| body).and_then(|glow| {
+            let model = crate::body::model::Model::get(build.chassis().body.model)?;
+            let off = model.lamps_off(&dress);
+            let key = (key.0, key.1, off);
             let mesh = match shared.lamps.get(&key) {
                 Some(mesh) => mesh.clone(),
                 None => {
                     let _span = crate::profile_span!("car meshes: a chassis' lamps");
-                    let lenses = crate::night::lenses_mesh(build.chassis().body.lamps()?);
+                    let lenses = crate::night::lenses_mesh(model.lamps_without(off));
                     let mesh = meshes.add(lenses);
                     shared.lamps.insert(key, mesh.clone());
                     mesh
