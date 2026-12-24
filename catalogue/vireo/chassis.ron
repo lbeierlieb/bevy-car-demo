@@ -210,6 +210,9 @@ Chassis(
             length: 4.07,
             width: 1.695,
             front_overhang: 0.811,
+            // The box it collides with, as it was: moved with the nose, a car hitting a long guard
+            // rail steeply is held up by it more than by its single pieces.
+            hull_overhang: 0.85,
             floor: 0.14,
             // As its model (`tools/models/vireo.py`): a round nose under slim lamps, the bonnet
             // rising to the windscreen's foot, then the belt along the greenhouse, low at the

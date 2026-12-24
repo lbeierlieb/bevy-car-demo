@@ -133,18 +133,23 @@ first.
      nothing else `Dark` in the nose but the openings (a black chin is `Trim`);
    - the front fenders' own lips (`lips`), a wing that stands on the `Hatch`, `CONVEX` as before,
      the interior mirror in the driver's picture;
-   - few corners on one-sided details (a fuel flap): the model's mean across has to stay at 0.
+   - few corners on one-sided details (a fuel flap): the model's mean across has to stay at 0;
+   - what is seen with panels off: head lamps held by the shell (`lamp_carriers`), insides behind the
+     tail lamps, the door's rear edge cut as a line through the pillar. Look at `sheet --without
+     Bonnet,Fender,FrontBumper,Door` and `--without Hatch,RearBumper`.
 3. **The chassis' figures** (`chassis.ron`): the script's `FRONT_OVERHANG` and `EYE` first. The eye
    moves with the overhang, or the seats' weight moves; choose the millimetre at which `eye -
-   overhang` comes out the same number in f32, or every drive's hash changes. Then `look.sh measure
+   overhang` comes out the same number in f32, or every drive's hash changes. The box it collides
+   with moves with the nose: where a test of a crash or a scrape can't take that, `hull_overhang`
+   keeps the old one. Then `look.sh measure
    <car> --outlines` into `deck`, `cabin` and `plan` (smooth out what a rub strip or a wiper does to
    them, keep the cabin's top at its old height), and `hold`'s `from`.
 4. **Build, then measure**: `build.sh <car>`, `space.py <car>`, in this order after every change of the
    script. Read the diff of `space.ron`: wells, lips, openings, firewall and wing feet should have
    moved by what the shape did.
 5. **Tests**: `cargo test --profile release-dev -- body:: geometry:: catalogue:: mechanicals:: car::
-   adjust:: cargo:: items::`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
-   a stock car may only have its box's `center` moved), tests that state how far the old wing reached.
+   adjust:: cargo:: items:: sim:: wire_bytes`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
+   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached.
    Anything else is the model's fault: mend the script.
 6. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)

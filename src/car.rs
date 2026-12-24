@@ -1024,7 +1024,8 @@ pub fn body_box(chassis: &Chassis, track: [f32; 2], fitted: &[Wheel; 2]) -> Obb 
     let top = (body.deck.iter().map(|p| p[1]))
         .chain(body.cabin.iter().map(|p| p[1]))
         .fold(0.0, f32::max);
-    let (nose, tail) = (body.z(0.0, &wheels), body.z(body.length, &wheels));
+    let ahead = body.hull_overhang.unwrap_or(body.front_overhang);
+    let [nose, tail] = [0.0, body.length].map(|x| x - ahead - wheels.wheelbase / 2.0);
     let half_width = (0..2)
         .map(|i| (track[i] + fitted[i].tire.width_m()) / 2.0)
         .fold(body.width / 2.0, f32::max);

@@ -938,7 +938,7 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None):
         if lips and lips[k]:
             rim = [(q[0], q[1] - 0.015, q[2]) for q in run]
             for p0, p1, q0, q1 in zip(run, run[1:], rim, rim[1:]):
-                lips[k].face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", None, skin=True)
+                lips[k].face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", "Inside", skin=True)
         for p0, p1, q0, q1 in zip(rim, rim[1:], inner, inner[1:]):
             shell.face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", None, skin=True)
         n = len(inner)

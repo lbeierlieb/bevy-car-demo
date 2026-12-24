@@ -379,6 +379,9 @@ class Body(carving.Body):
             for dx in shifts:
                 line = [(car.lerp(low[0], high[0], t) + dx, car.lerp(low[1], high[1], t)) for t in np.linspace(-0.15, 1.15, 6)]
                 open_(skin.trim(trace(SIDE, line, side), "side glass"))
+        # (The post's middle, where the door ends.)
+        line = [(car.lerp(POST[0][0], POST[1][0], t), car.lerp(POST[0][1], POST[1][1], t)) for t in np.linspace(-0.15, 1.15, 6)]
+        open_(skin.trim(trace(SIDE, line, side), "daylight"))
         line = curve(SCREEN, STEP * 2, turn=26)
         screen = open_(trace(TOP, line, (0.9, 2.1)))
         skin.region("screen", screen)
@@ -513,7 +516,7 @@ class Body(carving.Body):
             return "Hatch", "Glass" if within("rear glass") else "Dark", None
         # (Nobody sees the inside of the lamps' and openings' floors.)
         if within("tail lamp"):
-            return "Hatch" if within("gate") else "Shell", "Dark", None
+            return ("Hatch", "Dark", None) if within("gate") else ("Shell", "Dark", "Trim")  # (seen with the hatch off)
         if within("lamp"):
             return "Shell", "Dark", None
         if within("gate"):
@@ -678,6 +681,18 @@ def head_lamps(w):
         for p, q in zip(rows, rows[1:]):
             for i in range(3):
                 w.face(mesh, [p[i], q[i], q[i + 1], p[i + 1]], tone if i == 1 else "Metal", (-0.7, 0.7, 0.2))
+
+
+def lamp_carriers(w):
+    """What holds a head lamp with the panels off: a plate behind it and a leg to the frame rail."""
+    mesh = w.pieces.mesh("Shell")
+    plate = []
+    for a in (0.345, 0.45, 0.56, 0.67, 0.77):
+        x = float(w.sheet(w.sheet.trace(FRONT, [(a, 0.600)], NOSE))[0][0]) + 0.045
+        plate.append(section(x, a, 0.485, [(0.018, 0), (0, 0), (0, 0.140), (0.018, 0.140)]))
+    car.solid(mesh, plate, "Trim")
+    x = float(w.sheet(w.sheet.trace(FRONT, [(0.505, 0.600)], NOSE))[0][0]) + 0.063
+    car.solid(mesh, [section(x, a, 0.400, [(0.32, 0), (0, 0.085), (0, 0.170), (0.32, 0.060)]) for a in (0.480, 0.530)], "Trim")
 
 
 def tail_lamps(w):
@@ -869,7 +884,7 @@ def add_ons(w):
     car.solid(w.pieces.mesh("SideSkirt.R"), rings, "Paint")
 
 
-PARTS = (seams, rub_strips, head_lamps, tail_lamps, front_details, rear_details, handles, mirrors, visor, wide_body, add_ons)
+PARTS = (seams, rub_strips, head_lamps, lamp_carriers, tail_lamps, front_details, rear_details, handles, mirrors, visor, wide_body, add_ons)
 
 
 def build(grid=1.0):

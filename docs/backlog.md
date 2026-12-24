@@ -167,6 +167,10 @@ settled with the user.
   `catalogue/f-series/block/f47.ron`).
 - Car models: other cars' models could be made smooth-ready (crisp edges over the angle,
   soft ones well under) and switched on ("Smooth shading" in `tools/models/CLAUDE.md`).
+- The Vireo's collision box still stands where its old body did, 4 cm ahead of the drawn one
+  (`hull_overhang` in `catalogue/vireo/chassis.ron`): moved with the body, a car hitting a joined guard
+  rail at 20 degrees gets 1.53 m less far than along its pieces
+  (`a_car_slides_along_a_joined_guard_rail_as_along_its_pieces` allows 1.5). Find out why first.
 - Car models: only the Corwin's skin is welded; the others' insides crack along bent
   quads (thin lines of light seen from the cabin) and their pieces meet with
   T-junctions: remake them on the Corwin's blueprint ("A welded skin" in

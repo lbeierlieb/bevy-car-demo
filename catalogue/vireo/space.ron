@@ -2,7 +2,7 @@
 // tools/models/space.py: change that or the model and run it again, not this file. A part whose
 // own file has a geometry says it there instead (another bonnet, with a scoop).
 Space(
-    model: "8e50235599365a3b",
+    model: "6d7da9d1b2872353",
     parts: {
         "vireo": (
             points: [
@@ -18,8 +18,8 @@ Space(
                 (name: "rear wheel well", solid: Box(at: (0.709, 0.385, 1.284), size: (0.218, 0.489, 0.679)), margin: 0.01),
                 (name: "firewall", solid: Wall(at: (0.0, 0.502, -0.896), to: (0.0, 0.0, -1.0), size: (1.5, 0.725)), margin: 0.01),
                 (name: "bodywork", solid: Wall(at: (0.0, 0.882, -0.968), to: (0.0, -0.99, 0.14), size: (0.3, 0.146), up: (0.0, 0.14, 0.99)), margin: 0.01),
-                (name: "bodywork", solid: Wall(at: (0.255, 0.872, -0.968), to: (0.0, -0.996, 0.089), size: (0.21, 0.146), up: (0.0, 0.089, 0.996)), margin: 0.01),
-                (name: "bodywork", solid: Wall(at: (-0.255, 0.872, -0.968), to: (0.0, -0.996, 0.089), size: (0.21, 0.146), up: (0.0, 0.089, 0.996)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (0.255, 0.872, -0.968), to: (0.0, -0.997, 0.078), size: (0.21, 0.145), up: (0.0, 0.078, 0.997)), margin: 0.01),
+                (name: "bodywork", solid: Wall(at: (-0.255, 0.872, -0.968), to: (0.0, -0.997, 0.078), size: (0.21, 0.145), up: (0.0, 0.078, 0.997)), margin: 0.01),
                 (name: "strut tower", solid: Box(at: (-0.575, 0.702, -1.285), size: (0.2, 0.147, 0.24)), margin: 0.01),
                 (name: "frame rail", solid: Box(at: (-0.505, 0.4, -1.331), size: (0.06, 0.12, 0.87)), margin: 0.01),
                 (name: "strut tower", solid: Box(at: (0.575, 0.702, -1.285), size: (0.2, 0.147, 0.24)), margin: 0.01),
@@ -44,20 +44,20 @@ Space(
         "vireo.bonnet": (
             shapes: [
                 (name: "bonnet", solid: Wall(at: (0.0, 0.755, -1.694), to: (0.0, -0.953, 0.303), size: (0.3, 0.152), up: (0.0, 0.303, 0.953)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (0.0, 0.796, -1.548), to: (0.0, -0.97, 0.244), size: (0.3, 0.15), up: (0.0, 0.244, 0.97)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (0.0, 0.826, -1.403), to: (0.0, -0.987, 0.161), size: (0.3, 0.147), up: (0.0, 0.161, 0.987)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (0.0, 0.849, -1.258), to: (0.0, -0.99, 0.141), size: (0.3, 0.146), up: (0.0, 0.141, 0.99)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (0.0, 0.868, -1.113), to: (0.0, -0.992, 0.123), size: (0.3, 0.146), up: (0.0, 0.123, 0.992)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.796, -1.548), to: (0.0, -0.969, 0.245), size: (0.3, 0.15), up: (0.0, 0.245, 0.969)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.827, -1.403), to: (0.0, -0.986, 0.164), size: (0.3, 0.147), up: (0.0, 0.164, 0.986)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.849, -1.258), to: (0.0, -0.991, 0.136), size: (0.3, 0.146), up: (0.0, 0.136, 0.991)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.0, 0.868, -1.113), to: (0.0, -0.993, 0.12), size: (0.3, 0.146), up: (0.0, 0.12, 0.993)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (0.255, 0.744, -1.694), to: (0.0, -0.943, 0.332), size: (0.21, 0.154), up: (0.0, 0.332, 0.943)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (-0.255, 0.744, -1.694), to: (0.0, -0.943, 0.332), size: (0.21, 0.154), up: (0.0, 0.332, 0.943)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (0.255, 0.785, -1.548), to: (0.0, -0.975, 0.224), size: (0.21, 0.149), up: (0.0, 0.224, 0.975)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (-0.255, 0.785, -1.548), to: (0.0, -0.975, 0.224), size: (0.21, 0.149), up: (0.0, 0.224, 0.975)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (0.255, 0.814, -1.403), to: (0.0, -0.984, 0.176), size: (0.21, 0.147), up: (0.0, 0.176, 0.984)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (-0.255, 0.814, -1.403), to: (0.0, -0.984, 0.176), size: (0.21, 0.147), up: (0.0, 0.176, 0.984)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (0.255, 0.839, -1.258), to: (0.0, -0.988, 0.155), size: (0.21, 0.147), up: (0.0, 0.155, 0.988)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (-0.255, 0.839, -1.258), to: (0.0, -0.988, 0.155), size: (0.21, 0.147), up: (0.0, 0.155, 0.988)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (0.255, 0.859, -1.113), to: (0.0, -0.993, 0.122), size: (0.21, 0.146), up: (0.0, 0.122, 0.993)), margin: 0.01),
-                (name: "bonnet", solid: Wall(at: (-0.255, 0.859, -1.113), to: (0.0, -0.993, 0.122), size: (0.21, 0.146), up: (0.0, 0.122, 0.993)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.838, -1.258), to: (0.0, -0.989, 0.145), size: (0.21, 0.147), up: (0.0, 0.145, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.838, -1.258), to: (0.0, -0.989, 0.145), size: (0.21, 0.147), up: (0.0, 0.145, 0.989)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (0.255, 0.859, -1.113), to: (0.0, -0.992, 0.128), size: (0.21, 0.146), up: (0.0, 0.128, 0.992)), margin: 0.01),
+                (name: "bonnet", solid: Wall(at: (-0.255, 0.859, -1.113), to: (0.0, -0.992, 0.128), size: (0.21, 0.146), up: (0.0, 0.128, 0.992)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (0.49, 0.684, -1.694), to: (0.0, -0.85, 0.526), size: (0.26, 0.171), up: (0.0, 0.526, 0.85)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (-0.49, 0.684, -1.694), to: (0.0, -0.85, 0.526), size: (0.26, 0.171), up: (0.0, 0.526, 0.85)), margin: 0.01),
                 (name: "bonnet", solid: Wall(at: (0.49, 0.752, -1.548), to: (0.0, -0.968, 0.251), size: (0.26, 0.15), up: (0.0, 0.251, 0.968)), margin: 0.01),
