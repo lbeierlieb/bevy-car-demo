@@ -17,6 +17,7 @@ use crate::physics::engine::ecu::{
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Header, Parts};
 use crate::physics::engine::table::Table;
+use crate::physics::fuel::Grade;
 
 /// A car as built: from it, `setup` makes the car the simulation runs. On the wire it's
 /// the car's items and the tune; `build` and `parts` are what the items resolve to.
@@ -54,7 +55,7 @@ impl CarSpec {
             hardware: self.parts.hardware(),
             maps,
             ecu: self.ecu.clone(),
-            octane: self.parts.octane(),
+            fuel: Grade::petrol(self.parts.octane()),
         };
         let mut setup = CarSetup::with_car(
             self.build.clone(),

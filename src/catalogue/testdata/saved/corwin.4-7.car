@@ -1,6 +1,6 @@
 # car-sim car
-version 21
-fuel 21.5 95
+version 22
+fuel 21.5 95 0
 part	0	-	corwin	faded-olive	0
 part	1	Front bumper	corwin.front-bumper	faded-olive	0
 part	1	Bonnet	corwin.bonnet	faded-olive	0

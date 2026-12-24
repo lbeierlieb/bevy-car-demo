@@ -38,13 +38,13 @@ use crate::physics::engine::damage::Damage;
 use crate::physics::engine::ecu::Ecu;
 use crate::physics::engine::parts::Effect;
 use crate::physics::exhaust::Stage;
-use crate::physics::fuel::Fuel;
+use crate::physics::fuel::{Fuel, Grade};
 use crate::physics::tire::RIBS;
 use crate::physics::tubes::Shape;
 use crate::spec::CarSpec;
 
 /// The format's version.
-const VERSION: u32 = 21;
+const VERSION: u32 = 22;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -65,8 +65,9 @@ const TUNE: &str = "tune";
 /// of doesn't know.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Condition {
+    /// What's in the tank: how much (L) and what.
     pub fuel: f32,
-    pub octane: f32,
+    pub grade: Grade,
     /// Each corner's ribs' wear (0 new, 1 worn through), and its cords' (1: popped).
     pub treads: [[f32; RIBS]; 4],
     pub cords: [f32; 4],
@@ -84,7 +85,7 @@ impl Condition {
     pub fn of(car: &Car) -> Self {
         Self {
             fuel: car.fuel.litres(),
-            octane: car.fuel.octane(),
+            grade: car.fuel.grade(),
             treads: car.corners.each_ref().map(|corner| corner.tread.wear),
             cords: car.corners.each_ref().map(|corner| corner.tread.cords),
             damage: car.drivetrain.engine.damage,
@@ -97,7 +98,7 @@ impl Condition {
 
     /// Gives `car` this condition (as much fuel as fits its tank).
     pub fn apply(&self, car: &mut Car) {
-        car.fuel = Fuel::with(self.fuel, self.octane);
+        car.fuel = Fuel::with(self.fuel, self.grade);
         car.fuel.fit(&car.setup.tank);
         car.load_fuel();
         for ((corner, wear), cords) in car.corners.iter_mut().zip(self.treads).zip(self.cords) {
@@ -168,8 +169,8 @@ impl Condition {
     }
 
     /// The condition of a car whose parts carry `car`'s wear (see `put_on`), with `fuel`
-    /// litres of `octane` in the tank.
-    pub fn of_parts(catalogue: &Catalogue, car: &Item, fuel: f32, octane: f32) -> Self {
+    /// litres of `grade` in the tank.
+    pub fn of_parts(catalogue: &Catalogue, car: &Item, fuel: f32, grade: Grade) -> Self {
         let mut damage = Damage::default();
         let (mut clutch, mut gears) = (0.0, [0.0; MAX_GEARS]);
         for item in car.all() {
@@ -232,7 +233,7 @@ impl Condition {
         });
         Self {
             fuel,
-            octane,
+            grade,
             treads,
             cords,
             damage,
@@ -332,7 +333,8 @@ pub fn trimmed(mut values: Vec<f32>) -> Vec<f32> {
 /// `spec` as built and in `condition`, as text.
 pub fn write(catalogue: &Catalogue, spec: &CarSpec, condition: &Condition) -> String {
     let mut text = format!("# car-sim car\nversion {VERSION}\n");
-    text += &format!("fuel {} {}\n", condition.fuel, condition.octane);
+    let Grade { octane, ethanol } = condition.grade;
+    text += &format!("fuel {} {octane} {ethanol}\n", condition.fuel);
     let mut car = spec.car.clone();
     condition.put_on(catalogue, &mut car);
     write_item(catalogue, &car, 0, "-", &mut text);
@@ -742,8 +744,12 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         let mut words = line.split_whitespace();
         let key = words.next().unwrap_or_default();
         let numbers: Vec<f32> = words.filter_map(|w| w.parse().ok()).collect();
-        if let ("fuel", [litres, octane]) = (key, numbers.as_slice()) {
-            fuel = Some((*litres, *octane));
+        if let ("fuel", [litres, octane, ethanol]) = (key, numbers.as_slice()) {
+            let grade = Grade {
+                octane: *octane,
+                ethanol: *ethanol,
+            };
+            fuel = Some((*litres, grade));
         }
     }
     let mut car = car_parts
@@ -779,15 +785,16 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
     let spec: CarSpec = decode_with(&encode(&spec), Some(catalogue)).ok_or(
         "not a car the catalogue allows (a part in the wrong place, a setting out of range)",
     )?;
-    let octane = spec.parts.octane();
-    let (litres, octane) = fuel.unwrap_or((spec.build.chassis().tank.litres, octane));
+    let pump = Grade::petrol(spec.parts.octane());
+    let (litres, grade) = fuel.unwrap_or((spec.build.chassis().tank.litres, pump));
     let finite = |x: f32| x.is_finite().then_some(x);
     let litres = finite(litres).unwrap_or(0.0).max(0.0);
-    let octane = finite(octane)
-        .unwrap_or(crate::physics::fuel::PUMP_OCTANE)
-        .clamp(80.0, 110.0);
+    let grade = match grade.is_finite() {
+        true => grade.held(),
+        false => Grade::PUMP,
+    };
     // The wear is on the parts.
-    let condition = Condition::of_parts(catalogue, &spec.car, litres, octane);
+    let condition = Condition::of_parts(catalogue, &spec.car, litres, grade);
     Ok((spec, condition))
 }
 
@@ -856,7 +863,7 @@ mod tests {
                 if !made.hold.areas.is_empty() {
                     spec.cargo = vec![Item::new(&catalogue, silencer, 0)];
                 }
-                car.fuel = Fuel::with(17.3, 97.5);
+                car.fuel = Fuel::with(17.3, crate::physics::fuel::Grade::petrol(97.5));
                 car.corners[2].tread.wear = [0.1, 0.2, 0.3, 0.2, 0.15];
                 car.drivetrain.engine.damage.cylinders[1].piston = 0.4;
                 car.drivetrain.engine.damage.head_gasket = 0.05;
@@ -934,7 +941,7 @@ mod tests {
         assert_eq!(tires[3].1.wear, [0.1, 0.2, 0.3, 0.2, 0.15]);
         // A popped tire is worth nothing.
         assert_eq!(crate::trade::worn_value(&catalogue, tires[0].1), 0);
-        let back = Condition::of_parts(&catalogue, &tree, condition.fuel, condition.octane);
+        let back = Condition::of_parts(&catalogue, &tree, condition.fuel, condition.grade);
         assert_eq!(back, condition);
         // Both kinds of the pistons' wear come back from a save and over the wire.
         let (saved, read_back) = read(&catalogue, &write(&catalogue, &spec, &condition)).unwrap();

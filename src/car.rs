@@ -14,7 +14,7 @@ use crate::physics::collision::Obb;
 use crate::physics::drivetrain::{Coupler, Drivetrain, EngineSetup, REVERSE_SPEED};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::parts::{Fitted, Header, Parts};
-use crate::physics::fuel::{self, Fuel, Tank};
+use crate::physics::fuel::{self, Fuel, Grade, Tank};
 use crate::physics::rigid_body::RigidBody;
 use crate::physics::springs;
 use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner, Valving};
@@ -1309,7 +1309,10 @@ impl Car {
     pub fn new(setup: CarSetup, position: Vec3, rotation: Quat) -> Self {
         let body = RigidBody::new(position, rotation, setup.sprung_mass, setup.inertia);
         // Full of the grade its engine's factory fills it with.
-        let fuel = Fuel::with(setup.tank.litres, setup.engine.parts.octane());
+        let fuel = Fuel::with(
+            setup.tank.litres,
+            Grade::petrol(setup.engine.parts.octane()),
+        );
         let corners = std::array::from_fn(|n| {
             let (side, front) = ([-1.0, 1.0][n % 2], n < 2);
             let z = if front { setup.front_z } else { setup.rear_z };
@@ -1375,7 +1378,7 @@ impl Car {
     #[cfg(test)]
     pub fn refuel(&mut self, fill: f32) {
         let litres = fill.clamp(0.0, 1.0) * self.setup.tank.litres;
-        self.fuel = Fuel::with(litres, self.setup.engine.parts.octane());
+        self.fuel = Fuel::with(litres, Grade::petrol(self.setup.engine.parts.octane()));
         self.load_fuel();
     }
 
@@ -1471,7 +1474,7 @@ impl Car {
         car.fuel = self.fuel;
         // (Into a tank where there was none, the shop puts enough to drive to a gas station.)
         if self.setup.tank.litres <= 0.0 {
-            car.fuel = Fuel::with(SHOP_FUEL, car.setup.engine.parts.octane());
+            car.fuel = Fuel::with(SHOP_FUEL, Grade::petrol(car.setup.engine.parts.octane()));
         }
         car.fuel.fit(&car.setup.tank);
         car.load_fuel();

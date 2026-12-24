@@ -31,7 +31,7 @@ pub mod thermal;
 pub mod turbo;
 
 use crate::maths;
-use crate::physics::fuel::{DENSITY, Feed, RAIL};
+use crate::physics::fuel::{Blend, Feed, Grade, RAIL};
 use std::f32::consts::PI;
 
 use crate::physics::intake::bay_warmth;
@@ -50,7 +50,7 @@ const GAMMA: f32 = 1.4;
 /// Air-fuel mass ratio of a stoichiometric (λ = 1) petrol mixture.
 const STOICHIOMETRIC: f32 = 14.7;
 /// Lower heating value of petrol (J/kg).
-const FUEL_ENERGY: f32 = 44e6;
+pub const FUEL_ENERGY: f32 = 44e6;
 /// Discharge coefficient of the throttle and idle valve, the throttle plate's angle when
 /// closed, and the share of the bore's area it still leaks then.
 const THROTTLE_DISCHARGE: f32 = 0.8;
@@ -118,8 +118,8 @@ pub struct EngineBuild {
     pub hardware: EngineHardware,
     pub maps: EngineMaps,
     pub ecu: Ecu,
-    /// Research octane number of the fuel: a car sets it from what's in its tank.
-    pub octane: f32,
+    /// The fuel it burns: a car sets it from what's in its tank.
+    pub fuel: Grade,
 }
 
 impl EngineBuild {
@@ -127,14 +127,14 @@ impl EngineBuild {
     /// of a `model` ECU for 95 octane. Not on the web, which never bakes.
     #[cfg(any(test, server))]
     pub fn new(hardware: EngineHardware, model: ecu::EcuModel) -> Self {
-        let octane = crate::physics::fuel::PUMP_OCTANE;
+        let fuel = Grade::PUMP;
         let maps = EngineMaps::for_hardware(&hardware);
-        let ecu = Ecu::calibrated(&hardware, &maps, octane, model);
+        let ecu = Ecu::calibrated(&hardware, &maps, fuel.octane, model);
         Self {
             hardware,
             maps,
             ecu,
-            octane,
+            fuel,
         }
     }
 }
@@ -166,7 +166,7 @@ impl EngineBuild {
             hardware,
             maps,
             ecu,
-            octane: parts.octane(),
+            fuel: Grade::petrol(parts.octane()),
         }
     }
 
@@ -183,7 +183,7 @@ impl EngineBuild {
             },
             hardware,
             maps: EngineMaps::blank(),
-            octane: parts.octane(),
+            fuel: Grade::petrol(parts.octane()),
         }
     }
 }
@@ -236,8 +236,8 @@ pub struct Engine {
     /// `MIXTURE_LAG` by the fuel film on the ports' walls (a tip-in's lean step, the ECU a
     /// step behind the manifold, doesn't knock by itself).
     pub charge_lambda: f32,
-    /// How much what's injected directly cools the charge in the cylinders under `charge_temperature`
-    /// (K, `direct::cooling`; 0 with all of it injected into the ports), as of the last step.
+    /// How much the fuel evaporating cools the charge in the cylinders under `charge_temperature`
+    /// (K, `direct::cooling`, `port_cooling`; 0 with petrol injected into the ports), as of the last step.
     pub chilled: f32,
     /// The knock in the last step (degrees past the knock limit), for the knock sensor.
     pub knock: f32,
@@ -290,8 +290,8 @@ pub struct Cycle {
     pub mixture_knock: f32,
     /// Highest cylinder pressure, without the knock's pressure waves (Pa).
     pub peak_pressure: f32,
-    /// How much what's injected directly cools the charge in the cylinder (K), and how much of the
-    /// knock limit that moved (`direct::knock_shift`).
+    /// How much the fuel evaporating cools the charge in the cylinder (K), and how much of the knock
+    /// limit that moved (`direct::knock_shift`, `port_knock_shift`).
     pub cooled: f32,
     pub direct_knock: f32,
 }
@@ -497,7 +497,10 @@ impl Engine {
         // the liners) and the oil (through the bearings), and the oil also cools the
         // pistons.
         let cylinders = hardware.cylinders as usize;
-        let fuel_power = cycle.fuel * FUEL_ENERGY * cycles * self.damage.firing(cylinders);
+        let fuel_power = cycle.fuel
+            * Blend::of(build.fuel.ethanol).energy
+            * cycles
+            * self.damage.firing(cylinders);
         let friction_power = cycle.friction * cycles;
         let profile = self.actuators.cam_profile;
         let walls = build.maps.heat_to_coolant(profile, rpm.abs(), cycle.load);
@@ -739,7 +742,8 @@ impl Engine {
         let port = injected(build, &self.actuators, rpm);
         let boost = (self.intake_pressure - AMBIENT_PRESSURE) / 1e5;
         let directly = self.fed_directly(build, rpm).map(|feed| feed.fuel);
-        let wants = |fuel: f32| fuel * hardware.cylinders as f32 * rpm / 120.0 / DENSITY * 3600.0;
+        let density = Blend::of(build.fuel.ethanol).density;
+        let wants = |fuel: f32| fuel * hardware.cylinders as f32 * rpm / 120.0 / density * 3600.0;
         Some(match directly {
             // (With injectors in the ports too it holds their pressure as well.)
             Some(fuel) if self.actuators.direct < 1.0 => {
@@ -757,7 +761,9 @@ impl Engine {
         let fuel = self.actuators.fuel * self.actuators.direct;
         hardware.direct.map(|there| {
             let (told, cylinders) = (&control.injectors, hardware.cylinders);
-            there.feeds(fuel, control.rail, told, cylinders, rpm)
+            let blend = Blend::of(build.fuel.ethanol);
+            let fuels = (&blend, Blend::of(self.actuators.ethanol).passes);
+            there.feeds(fuels, fuel, control.rail, told, cylinders, rpm)
         })
     }
 
@@ -782,26 +788,35 @@ impl Engine {
         } else {
             0.0
         };
-        // What the part of it injected straight in does to the charge there.
-        let (cooled, direct_knock) = if straight > 0.0 && fuel > 0.0 {
+        // What the part of it injected straight in does to the charge there, and what a fuel that isn't
+        // petrol does to it from the ports.
+        let blend = Blend::of(build.fuel.ethanol);
+        let evaporating = &blend.evaporating;
+        let (mut cooled, mut direct_knock) = if straight > 0.0 && fuel > 0.0 {
             let injected = fuel / air * straight / (port + straight);
             (
-                direct::cooling(&direct::PETROL, injected),
-                direct::knock_shift(&direct::PETROL, injected),
+                direct::cooling(evaporating, injected),
+                direct::knock_shift(evaporating, injected),
             )
         } else {
             (0.0, 0.0)
         };
+        if blend.ethanol > 0.0 && port > 0.0 && fuel > 0.0 {
+            let injected = fuel / air * port / (port + straight);
+            cooled += direct::port_cooling(evaporating, injected);
+            direct_knock += direct::port_knock_shift(evaporating, injected);
+        }
         let cylinders = hardware.cylinders as usize;
         let firing = self.damage.firing(cylinders);
         // Compressed without burning, the charge peaks at top dead centre.
         let motored = p * maths::powf(hardware.compression_ratio, 1.3);
         let (lambda, indicated, exhaust_temperature, knock, peak) = if fuel > 0.0 && firing > 0.0 {
-            let lambda = air / (fuel * STOICHIOMETRIC);
+            let lambda = air / (fuel * evaporating.stoichiometric);
             let profile = a.cam_profile;
-            let offset = a.spark - maps.mbt(profile, rpm, load);
-            let indicated = air / STOICHIOMETRIC
-                * FUEL_ENERGY
+            let offset = a.spark - maps.mbt(profile, rpm, load) * blend.advance;
+            let indicated = air / evaporating.stoichiometric
+                * blend.energy
+                * blend.gains
                 * maps.efficiency(profile, rpm, load)
                 * maps::spark_efficiency(offset)
                 * maps::lambda_efficiency(lambda)
@@ -809,9 +824,18 @@ impl Engine {
                 * firing;
             // The dead cylinders pump their charge through unburnt.
             let burnt = maps.burnt_temperature(profile, rpm, load, offset, lambda);
+            // (More of it for the same air: as much heat makes the gas less hot.)
+            let burnt = match blend.ethanol > 0.0 {
+                true => {
+                    let gas = |air_of_fuel: f32| 1.0 + 1.0 / (lambda * air_of_fuel);
+                    let cooler = gas(STOICHIOMETRIC) / gas(evaporating.stoichiometric);
+                    self.charge_temperature + (burnt - self.charge_temperature) * cooler
+                }
+                false => burnt,
+            };
             let temperature = firing * burnt + (1.0 - firing) * self.charge_temperature;
             let (charge, coolant) = (self.charge_temperature, self.thermal.coolant);
-            let shift = maps::knock_limit_shift(charge, coolant, build.octane);
+            let shift = maps::knock_limit_shift(charge, coolant, build.fuel.octane);
             let mixture = mixture_knock_shift(self.charge_lambda);
             let limit = maps.knock_limit(profile, rpm, load) + direct_knock;
             let knock = (a.spark - limit - shift - mixture).max(0.0);
@@ -864,19 +888,21 @@ fn mixture_knock_shift(lambda: f32) -> f32 {
 /// open at most the whole cycle (two revolutions); none without either.
 fn injected(build: &EngineBuild, a: &Actuators, rpm: f32) -> f32 {
     let hardware = &build.hardware;
+    // (An ECU works its pulse out for the fuel it takes to be there.)
+    let passes = Blend::of(build.fuel.ethanol).passes;
     if hardware.carburettor.is_some() {
-        return a.fuel;
+        return a.fuel * passes;
     }
     let Some(fitted) = hardware.injectors else {
         return 0.0;
     };
     let cycle = 120.0 / rpm.abs().max(1.0);
-    if a.pulse <= cycle && fitted == build.ecu.injectors {
+    if a.pulse <= cycle && fitted == build.ecu.injectors && a.ethanol == build.fuel.ethanol {
         // The injectors the ECU worked the pulse out for: what it meant (the same sum
         // back, without its rounding).
         a.fuel * (1.0 - a.direct)
     } else {
-        fitted.delivers(a.pulse.min(cycle))
+        direct::passing(&fitted, passes).delivers(a.pulse.min(cycle))
     }
 }
 
@@ -2423,7 +2449,7 @@ mod tests {
         }
         // Cheaper fuel than it was tuned for: it knocks lightly at low rpm.
         let cheap = EngineBuild {
-            octane: 91.0,
+            fuel: Grade::petrol(91.0),
             ..build.clone()
         };
         let knock = run_flat_out(&cheap, 2000.0, 2.0)
@@ -2451,7 +2477,7 @@ mod tests {
         );
         // Light knock on cheaper fuel wears the pistons, and the rods hold.
         let cheap = EngineBuild {
-            octane: 91.0,
+            fuel: Grade::petrol(91.0),
             ..EngineBuild::default()
         };
         let engine = run_flat_out(&cheap, 2000.0, 60.0);
@@ -2469,7 +2495,7 @@ mod tests {
         // the cylinder pressure down (the factory tune on pump fuel does).
         let build = |parts: &parts::Parts| {
             let mut build = EngineBuild::new(parts.hardware(), ecu::EcuModel::STOCK);
-            build.octane = 110.0;
+            build.fuel.octane = 110.0;
             build.ecu = Ecu::calibrated(&build.hardware, &build.maps, 110.0, parts.ecu_model());
             build
         };

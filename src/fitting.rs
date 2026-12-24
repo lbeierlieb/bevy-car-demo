@@ -1957,7 +1957,12 @@ mod tests {
         let at = slots_of(&catalogue, &before.car, Kind::DriveShafts);
         assert_eq!(at.len(), 1);
         let mut broken = before.clone();
-        let mut condition = crate::saved::Condition::of_parts(&catalogue, &broken.car, 40.0, 95.0);
+        let mut condition = crate::saved::Condition::of_parts(
+            &catalogue,
+            &broken.car,
+            40.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         condition.shafts[0] = 1.0;
         condition.put_on(&catalogue, &mut broken.car);
         let workshop = shop(ShopKind::named("car"), &["vireo.drive-shafts"]);
@@ -1967,7 +1972,12 @@ mod tests {
             keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &broken, &[fit("vireo.drive-shafts")]).unwrap();
-        let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 40.0, 95.0);
+        let now = crate::saved::Condition::of_parts(
+            &catalogue,
+            &done.spec.car,
+            40.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(now.shafts, [0.0; 3]);
         let off: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();
         assert!(off.iter().any(|shafts| shafts.wear == [1.0]), "{off:?}");
@@ -3044,7 +3054,12 @@ mod tests {
         let catalogue = crate::catalogue::with_every_variant();
         let mut before = spec_in(&catalogue, 0);
         // Worn pistons, as the car was.
-        let mut condition = crate::saved::Condition::of_parts(&catalogue, &before.car, 30.0, 95.0);
+        let mut condition = crate::saved::Condition::of_parts(
+            &catalogue,
+            &before.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         condition.damage.cylinders[2].piston = 0.6;
         condition.damage.cylinders[0].rod = 0.2;
         condition.put_on(&catalogue, &mut before.car);
@@ -3062,7 +3077,12 @@ mod tests {
         );
         // The new pistons are new, the rods as worn as they were; the old pistons kept their
         // wear, in the trunk or held.
-        let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
+        let now = crate::saved::Condition::of_parts(
+            &catalogue,
+            &done.spec.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(now.damage.cylinders[2].piston, 0.0);
         assert_eq!(now.damage.cylinders[0].rod, 0.2);
         let old: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();
@@ -3092,7 +3112,12 @@ mod tests {
         };
         let done = run(&catalogue, &engines, &before, &[swap("b-series.block.b16")]).unwrap();
         assert_eq!(done.spec.cargo.len() + done.held.len(), 1);
-        let swapped = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
+        let swapped = crate::saved::Condition::of_parts(
+            &catalogue,
+            &done.spec.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(swapped.damage.cylinders[0].rod, 0.2);
         let bare = run(&catalogue, &engines, &before, &[swap("b-series.block.b20")]).unwrap();
         assert!(!bare.spec.parts.runs());
@@ -3512,7 +3537,12 @@ mod tests {
         let workshop = shop(ShopKind::named("car"), &["*"]);
         let why = run(&catalogue, &workshop, &before, std::slice::from_ref(&back)).unwrap_err();
         assert_eq!(why, "That hasn't come off");
-        let mut condition = crate::saved::Condition::of_parts(&catalogue, &before.car, 30.0, 95.0);
+        let mut condition = crate::saved::Condition::of_parts(
+            &catalogue,
+            &before.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         condition.damage.popped[0] = 1.0;
         condition.put_on(&catalogue, &mut before.car);
         assert!(came_off(&catalogue, item_at(&before.car, &at).unwrap()));
@@ -3520,7 +3550,12 @@ mod tests {
         assert!(run(&catalogue, &paint, &before, std::slice::from_ref(&back)).is_err());
         let done = run(&catalogue, &workshop, &before, std::slice::from_ref(&back)).unwrap();
         assert!(!came_off(&catalogue, item_at(&done.spec.car, &at).unwrap()));
-        let after = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
+        let after = crate::saved::Condition::of_parts(
+            &catalogue,
+            &done.spec.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(after.damage.popped, [0.0; 2]);
         assert_eq!(decode::<Work>(&encode(&back)), Some(back));
     }
@@ -3533,7 +3568,12 @@ mod tests {
         // (With parts for hardware the factory doesn't fit.)
         let catalogue = crate::catalogue::with_every_variant();
         let mut before = spec_in(&catalogue, 0);
-        let mut condition = crate::saved::Condition::of_parts(&catalogue, &before.car, 30.0, 95.0);
+        let mut condition = crate::saved::Condition::of_parts(
+            &catalogue,
+            &before.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         condition.damage.cylinders[1].piston = 0.3;
         condition.put_on(&catalogue, &mut before.car);
         let engines = shop(ShopKind::named("engine"), ENGINE_SHOP);
@@ -3563,7 +3603,12 @@ mod tests {
         assert_eq!(id(&crank), "crankshaft.b16.stroker");
         assert_eq!(id(&rods), "connecting-rods.b16.stroker.cast");
         assert_eq!(id(&under(&rods, &[0])), "b-series.pistons.b16");
-        let now = crate::saved::Condition::of_parts(&catalogue, car, 30.0, 95.0);
+        let now = crate::saved::Condition::of_parts(
+            &catalogue,
+            car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(now.damage.cylinders[1].piston, 0.3);
         // The old crank with its rods (no pistons) off.
         let off: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();
@@ -3659,7 +3704,12 @@ mod tests {
         );
         let held: Vec<Kind> = done.held.iter().map(|i| i.def(&catalogue).kind).collect();
         assert!(held.contains(&Kind::LongBlock), "{held:?}");
-        let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
+        let now = crate::saved::Condition::of_parts(
+            &catalogue,
+            &done.spec.car,
+            30.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(now.damage.cylinders[3].rod, 0.5);
         // A third engine isn't kept there.
         let two = [kept.clone(), kept.clone(), kept];
@@ -4499,13 +4549,23 @@ mod tests {
         };
         // The old tires are worn: they keep it, the new ones are new.
         let mut worn = before.clone();
-        let mut condition = crate::saved::Condition::of_parts(&catalogue, &worn.car, 40.0, 95.0);
+        let mut condition = crate::saved::Condition::of_parts(
+            &catalogue,
+            &worn.car,
+            40.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         condition.treads = [[0.3; crate::physics::tire::RIBS]; 4];
         // One has popped: the new one hasn't.
         condition.cords = [0.0, 1.0, 0.0, 0.0];
         condition.put_on(&catalogue, &mut worn.car);
         let done = run(&catalogue, &tires, &worn, &[fit]).unwrap();
-        let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 40.0, 95.0);
+        let now = crate::saved::Condition::of_parts(
+            &catalogue,
+            &done.spec.car,
+            40.0,
+            crate::physics::fuel::Grade::PUMP,
+        );
         assert_eq!(now.treads, [[0.0; crate::physics::tire::RIBS]; 4]);
         assert_eq!(now.cords, [0.0; 4]);
         let off: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();

@@ -1493,7 +1493,7 @@ fn fit(view: &mut DynoView, parts: Parts, hardware: EngineHardware, maps: Engine
         hardware,
         maps,
         ecu: old.ecu.clone(),
-        octane: old.octane,
+        fuel: old.fuel,
     };
     let damage = car.drivetrain.engine.damage;
     let setup = car.setup.changed(car.setup.build.clone(), parts, engine);

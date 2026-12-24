@@ -242,7 +242,8 @@ fn tow(met: Air) -> String {
 /// What's in the tank, what the engine burns, and how far it goes on what's left.
 pub fn fuel(ui: &mut egui::Ui, car: &Car) {
     let (fuel, tank) = (&car.fuel, &car.setup.tank);
-    let per_hour = car.drivetrain.engine.fuel_flow / fuel::DENSITY * 3600.0;
+    let per_hour =
+        car.drivetrain.engine.fuel_flow / fuel::Blend::of(fuel.grade().ethanol).density * 3600.0;
     let speed = car.body.velocity.length();
     let now = if speed > 3.0 {
         format!("{:.1} L/100 km", per_hour / (speed * 3.6) * 100.0)
@@ -255,10 +256,10 @@ pub fn fuel(ui: &mut egui::Ui, car: &Car) {
         ""
     };
     ui.label(format!(
-        "fuel {:.1} of {:.0} L, {:.1} octane    now {now}{starving}",
+        "fuel {:.1} of {:.0} L, {}    now {now}{starving}",
         fuel.litres(),
         tank.litres,
-        fuel.octane()
+        fuel.grade().label()
     ));
     let average = fuel
         .average()

@@ -5,10 +5,23 @@
 use bevy::prelude::*;
 
 use crate::geometry::Solid;
-use crate::physics::engine::direct::{FEED, FEED_LEAST};
+use crate::physics::engine::FUEL_ENERGY;
+use crate::physics::engine::direct::{Evaporating, FEED, FEED_LEAST, PETROL};
 
 /// Density of petrol (kg/L).
 pub const DENSITY: f32 = 0.745;
+/// Ethanol: its density (kg/L), its lower heating value (J/kg), the heat it takes to evaporate and the
+/// air it burns with. Sources in `engine/NOTES-reference.md`, "Fuels".
+const ETHANOL_DENSITY: f32 = 0.789;
+const ETHANOL_ENERGY: f32 = 26.9e6;
+const ETHANOL: Evaporating = Evaporating {
+    heat: 920e3,
+    stoichiometric: 9.0,
+};
+/// It burns faster than petrol: the best spark is so much of petrol's advance later, and the engine
+/// makes so much more of its heat (the shares for neat ethanol).
+const ETHANOL_LATER: f32 = 0.12;
+const ETHANOL_GAINS: f32 = 0.025;
 /// Fuel the pump can't reach even standing level, as a share of the tank.
 const UNUSABLE: f32 = 0.01;
 /// Over how much of the tank the pickup goes from covered to drawing only air.
@@ -201,6 +214,98 @@ pub fn power_of(flow: f32) -> f32 {
     flow * DENSITY * 1000.0 / GRAMS_A_KWH * 1000.0
 }
 
+/// What a fuel is, whatever there is of it: petrol, or petrol with ethanol in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grade {
+    /// Its research octane number.
+    pub octane: f32,
+    /// The share of ethanol by volume (0..1): 0.85 is E85. None in petrol.
+    pub ethanol: f32,
+}
+
+impl Grade {
+    /// What a car comes with.
+    pub const PUMP: Self = Self::petrol(PUMP_OCTANE);
+
+    pub const fn petrol(octane: f32) -> Self {
+        Self {
+            octane,
+            ethanol: 0.0,
+        }
+    }
+
+    /// What's within what a tank ever holds.
+    pub fn held(self) -> Self {
+        Self {
+            octane: self.octane.clamp(80.0, 110.0),
+            ethanol: self.ethanol.clamp(0.0, 1.0),
+        }
+    }
+
+    pub fn is_finite(self) -> bool {
+        self.octane.is_finite() && self.ethanol.is_finite()
+    }
+
+    /// "95.0 octane", "104.0 octane, E85".
+    pub fn label(self) -> String {
+        match self.ethanol >= 0.005 {
+            true => format!("{:.1} octane, {}", self.octane, share_label(self.ethanol)),
+            false => format!("{:.1} octane", self.octane),
+        }
+    }
+}
+
+/// How a fuel with `ethanol` in it (0..1) is called: "E40".
+pub fn share_label(ethanol: f32) -> String {
+    format!("E{:.0}", ethanol * 100.0)
+}
+
+/// What petrol with so much ethanol in it is to an engine and to what feeds it. With none in it every
+/// figure is petrol's, to the bit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blend {
+    /// The share of ethanol by volume (0..1).
+    pub ethanol: f32,
+    /// Its density (kg/L).
+    pub density: f32,
+    /// Its lower heating value (J/kg).
+    pub energy: f32,
+    /// The heat it takes to evaporate, and the air it burns with.
+    pub evaporating: Evaporating,
+    /// How much more of it (by weight) goes through an injector or a jet than of petrol.
+    pub passes: f32,
+    /// The best spark's advance as a share of petrol's, and how much more the engine makes of its heat.
+    pub advance: f32,
+    pub gains: f32,
+}
+
+impl Blend {
+    pub fn of(ethanol: f32) -> Self {
+        let density = DENSITY + (ETHANOL_DENSITY - DENSITY) * ethanol;
+        // (By weight.)
+        let share = ethanol * ETHANOL_DENSITY / density;
+        let mix = |petrol: f32, ethanol: f32| petrol + (ethanol - petrol) * share;
+        Self {
+            ethanol,
+            density,
+            energy: mix(FUEL_ENERGY, ETHANOL_ENERGY),
+            evaporating: Evaporating {
+                heat: mix(PETROL.heat, ETHANOL.heat),
+                stoichiometric: mix(PETROL.stoichiometric, ETHANOL.stoichiometric),
+            },
+            passes: (density / DENSITY).sqrt(),
+            advance: 1.0 - ETHANOL_LATER * share,
+            gains: 1.0 + ETHANOL_GAINS * share,
+        }
+    }
+
+    /// How many litres of it stand for one of petrol at the same mixture: its injectors, pumps and
+    /// tank give or take so many times as much.
+    pub fn volume(&self) -> f32 {
+        PETROL.stoichiometric / self.evaporating.stoichiometric * DENSITY / self.density
+    }
+}
+
 /// The fuel in a car's tank.
 #[derive(Clone, Copy, Debug)]
 pub struct Fuel {
@@ -208,8 +313,10 @@ pub struct Fuel {
     /// little to take off a full tank in single precision).
     litres: f64,
     pub burnt: f64,
-    /// Its research octane number: fuels of different grades in the tank mix by volume.
+    /// Its research octane number, and the share of ethanol in it by volume: fuels of different
+    /// grades in the tank mix by volume.
     octane: f32,
+    ethanol: f32,
     /// Distance driven since filling up (m).
     pub distance: f64,
     /// The acceleration the fuel has settled to, sideways and lengthwise, as a share of
@@ -225,16 +332,18 @@ impl Fuel {
             litres: litres.into(),
             burnt: 0.0,
             octane: PUMP_OCTANE,
+            ethanol: 0.0,
             distance: 0.0,
             slosh: 0.0,
             supply: 1.0,
         }
     }
 
-    /// `litres` of fuel of `octane` (RON), as a tank was left.
-    pub fn with(litres: f32, octane: f32) -> Self {
+    /// `litres` of fuel of `grade`, as a tank was left.
+    pub fn with(litres: f32, grade: Grade) -> Self {
         Self {
-            octane,
+            octane: grade.octane,
+            ethanol: grade.ethanol,
             ..Self::new(litres)
         }
     }
@@ -249,24 +358,35 @@ impl Fuel {
         self.octane
     }
 
-    /// Fills in `litres` of fuel of `octane` (RON), up to what fits into `tank`: the
-    /// octane numbers mix by volume (near enough for pump grades). Filling up starts the
+    /// What's in it.
+    pub fn grade(&self) -> Grade {
+        Grade {
+            octane: self.octane,
+            ethanol: self.ethanol,
+        }
+    }
+
+    /// Fills in `litres` of fuel of `grade`, up to what fits into `tank`: the octane numbers mix by
+    /// volume (near enough for pump grades), as the ethanol does. Filling up starts the
     /// consumption over.
-    pub fn fill(&mut self, tank: &Tank, litres: f32, octane: f32) {
+    pub fn fill(&mut self, tank: &Tank, litres: f32, grade: Grade) {
         let before = self.litres;
         let added = f64::from(litres.max(0.0)).min(f64::from(tank.litres) - before);
         if added <= 0.0 {
             return;
         }
         self.litres = before + added;
-        let mixed = (before * f64::from(self.octane) + added * f64::from(octane)) / self.litres;
-        self.octane = mixed as f32;
+        let (total, there) = (self.litres, before);
+        let mixed =
+            |old: f32, new: f32| ((there * f64::from(old) + added * f64::from(new)) / total) as f32;
+        self.octane = mixed(self.octane, grade.octane);
+        self.ethanol = mixed(self.ethanol, grade.ethanol);
         (self.burnt, self.distance) = (0.0, 0.0);
     }
 
     /// Mass of the fuel (kg).
     pub fn mass(&self) -> f32 {
-        self.litres() * DENSITY
+        self.litres() * Blend::of(self.ethanol).density
     }
 
     /// Average consumption since filling up (L/100 km), once there's a kilometre to go by.
@@ -282,7 +402,8 @@ impl Fuel {
     /// Advances by `dt` with the engine burning `flow` (kg/s) and the car feeling
     /// `specific_force` (its acceleration less gravity, in the car's frame: y up, m/s²).
     pub fn step(&mut self, tank: &Tank, flow: f32, specific_force: Vec3, dt: f32) {
-        let burnt = (f64::from(flow / DENSITY) * f64::from(dt)).min(self.litres);
+        let density = Blend::of(self.ethanol).density;
+        let burnt = (f64::from(flow / density) * f64::from(dt)).min(self.litres);
         self.litres -= burnt;
         self.burnt += burnt;
         let f = specific_force;
@@ -312,6 +433,7 @@ crate::snapshot::snapshot!(Fuel {
     litres,
     burnt,
     octane,
+    ethanol,
     distance,
     slosh,
     supply
@@ -334,17 +456,49 @@ mod tests {
     #[test]
     fn grades_mix_by_volume() {
         let mut fuel = Fuel::new(20.0);
-        fuel.fill(&TANK, 20.0, 102.0);
+        fuel.fill(&TANK, 20.0, Grade::petrol(102.0));
         assert_eq!(fuel.litres(), 40.0);
         assert!((fuel.octane() - 98.5).abs() < 1e-4, "{}", fuel.octane());
         // Only what fits goes in.
-        fuel.fill(&TANK, 30.0, 95.0);
+        fuel.fill(&TANK, 30.0, Grade::petrol(95.0));
         assert_eq!(fuel.litres(), 50.0);
         assert!((fuel.octane() - 97.8).abs() < 1e-4, "{}", fuel.octane());
         // An empty tank takes the grade put in.
         let mut fuel = Fuel::new(0.0);
-        fuel.fill(&TANK, 5.0, 98.0);
+        fuel.fill(&TANK, 5.0, Grade::petrol(98.0));
         assert_eq!(fuel.octane(), 98.0);
+    }
+
+    /// Ethanol mixes as the octane does. Petrol without any is petrol to the bit; E85 burns with about a
+    /// third less air, weighs more, and takes 35 to 45 % more litres for the same mixture, each holding
+    /// about 70 % of the heat.
+    #[test]
+    fn ethanol_mixes_by_volume() {
+        let e85 = Grade {
+            octane: 104.0,
+            ethanol: 0.85,
+        };
+        let mut fuel = Fuel::new(20.0);
+        let petrol = fuel.mass();
+        assert_eq!(petrol, 20.0 * DENSITY);
+        fuel.fill(&TANK, 20.0, e85);
+        assert!((fuel.grade().ethanol - 0.425).abs() < 1e-6);
+        assert!((fuel.octane() - 99.5).abs() < 1e-4);
+        assert!(fuel.mass() > 2.0 * petrol);
+        let plain = Blend::of(0.0);
+        assert_eq!(
+            (plain.density, plain.energy, plain.evaporating),
+            (DENSITY, FUEL_ENERGY, PETROL)
+        );
+        assert_eq!((plain.passes, plain.advance, plain.gains), (1.0, 1.0, 1.0));
+        let blend = Blend::of(e85.ethanol);
+        assert!((blend.evaporating.stoichiometric - 9.8).abs() < 0.05);
+        assert!((1.35..1.45).contains(&blend.volume()), "{}", blend.volume());
+        let heat = blend.energy * blend.density / (FUEL_ENERGY * DENSITY);
+        assert!((0.68..0.74).contains(&heat), "{heat}");
+        // A kilogram of air makes as much of either.
+        let of_air = |b: Blend| b.energy / b.evaporating.stoichiometric;
+        assert!((of_air(blend) / of_air(plain) - 1.0).abs() < 0.01);
     }
 
     fn settle(fuel: &mut Fuel, force: Vec3) {
@@ -427,7 +581,7 @@ mod tests {
     fn no_tank_holds_no_fuel() {
         let mut fuel = Fuel::new(20.0);
         fuel.fit(&TANK.none());
-        fuel.fill(&TANK.none(), 10.0, 95.0);
+        fuel.fill(&TANK.none(), 10.0, Grade::PUMP);
         assert_eq!(fuel.litres(), 0.0);
         assert!(fuel.dry(&TANK.none()));
         for _ in 0..240 {

@@ -1,6 +1,6 @@
 # car-sim car
-version 21
-fuel 21.5 95
+version 22
+fuel 21.5 95 0
 part	0	-	skerry	primer-grey	0
 part	1	Nose	skerry.front-bumper	primer-grey	0
 part	2	Front wing	skerry.front-lip	primer-grey	0	Wing angle=6

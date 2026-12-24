@@ -86,6 +86,22 @@ What `direct.rs` is set from (read as abstracts and summaries, not the full pape
 - High-pressure pumps: 200 bar for the first generations, 250 to 350 for newer ones (makers' data
   sheets). `WINDOW`, the pump's losses and the injectors' dead times are estimates.
 
+## Fuels
+
+What `fuel.rs` has for ethanol (`fuel::Blend`: petrol to the bit with none in it), mixed by weight:
+
+- 789 kg/m³ and 26.9 MJ/kg (a Univ. of Bologna paper on ethanol blends: 794 and 26.9; IEA-AMF: 0.79
+  kg/l), 9.0:1 by weight against petrol's 14.7 (US DOE fuel table), 920 kJ/kg to evaporate (NREL
+  63091: about 924, against 350 to 400 for petrol's hydrocarbons).
+- E85's 104 octane is the least its standard asks for (from memory, not looked up). Octane mixes
+  linearly by volume, which gives small shares of ethanol too little.
+- Estimates: the share of a port-injected fuel's cooling that reaches the charge
+  (`direct::PORT_REALISED`, the rest evaporates on the walls); the best spark's later advance
+  (`ETHANOL_LATER`) and the better efficiency (`ETHANOL_GAINS`), from its flame being some 10 to 15 %
+  faster.
+- Not modelled: ethanol's vapour taking air's place in the ports, cold starts on E85, the fuel left
+  in the lines, the water it draws.
+
 ## The R-series V10
 
 R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.1, a 276°

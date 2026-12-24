@@ -1,6 +1,6 @@
 # car-sim car
-version 21
-fuel 21.5 95
+version 22
+fuel 21.5 95 0
 part	0	-	vireo	putty	0
 part	1	Front bumper	vireo.front-bumper	putty	0
 part	1	Bonnet	vireo.bonnet	putty	0

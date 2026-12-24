@@ -16,6 +16,7 @@ use crate::geometry::Fit;
 use crate::geometry::fit::{self, Hit};
 use crate::items::Item;
 use crate::owned::{GARAGE_CARS, GARAGE_PARTS, Owned, Parked, SHOP_HOLD, Source, Stash, name};
+use crate::physics::fuel::Grade;
 use crate::saved::{self, Condition};
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
@@ -67,8 +68,8 @@ pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
         None => (peer.shadow.spec().filter(|_| !peer.shadow.lent())).map(|spec| {
             let condition = peer.shadow.condition_waiting().cloned().unwrap_or_else(|| {
                 let tank = spec.build.chassis().tank.litres;
-                let octane = spec.parts.octane();
-                Condition::of_parts(catalogue, &spec.car, tank, octane)
+                let grade = Grade::petrol(spec.parts.octane());
+                Condition::of_parts(catalogue, &spec.car, tank, grade)
             });
             saved::write(catalogue, spec, &condition)
         }),
@@ -110,7 +111,12 @@ const NEW_TANK: f32 = 0.5;
 /// fuel.
 pub fn new_condition(catalogue: &Catalogue, spec: &CarSpec) -> Condition {
     let litres = spec.build.chassis().tank.litres * NEW_TANK;
-    Condition::of_parts(catalogue, &spec.car, litres, spec.parts.octane())
+    Condition::of_parts(
+        catalogue,
+        &spec.car,
+        litres,
+        Grade::petrol(spec.parts.octane()),
+    )
 }
 
 /// `drive`, another car than the one before: what didn't fit in that one is no concern of it.
@@ -491,7 +497,7 @@ fn try_work(
     // The car is as worn as the parts in it now: a new part is new, one brought as worn
     // as it was (the server says so, not the game).
     let condition = condition.map(|condition| {
-        Condition::of_parts(catalogue, &done.spec.car, condition.fuel, condition.octane)
+        Condition::of_parts(catalogue, &done.spec.car, condition.fuel, condition.grade)
     });
     if done.held != peer.owned.held_at(&shop.name) {
         *peer.owned.held_at_mut(&shop.name) = done.held;

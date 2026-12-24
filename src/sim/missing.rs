@@ -30,7 +30,12 @@ fn changed(
     let mut spec = CarSpec::of(&CarSetup::of_trim(&catalogue, trim).unwrap());
     change(&catalogue, &mut spec.car);
     let read: CarSpec = decode_with(&encode(&spec), Some(&catalogue)).expect("a car all the same");
-    let condition = crate::saved::Condition::of_parts(&catalogue, &read.car, 30.0, 95.0);
+    let condition = crate::saved::Condition::of_parts(
+        &catalogue,
+        &read.car,
+        30.0,
+        crate::physics::fuel::Grade::PUMP,
+    );
     let text = crate::saved::write(&catalogue, &read, &condition);
     let (saved, _) = crate::saved::read(&catalogue, &text).expect("saved as it is");
     assert_eq!(saved, read);

@@ -290,7 +290,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`Car::load_fuel`). Springs, tires and brakes are matched to half a tank
   (`corner_mass`). Starved or empty, the engine stops and needs the ignition once fuel
   comes back; a dry tank (`Fuel::dry`) isn't started at all (`Car::start_engine`). The
-  tank's octane mixes by volume (`Fuel::fill`). What the pump gives is the engine's ("Fuel pump" in
+  tank's octane and its share of ethanol mix by volume (`Fuel::fill`, `fuel::Grade`); the fuel's
+  weight, what's burnt and the pump go by the mix (`fuel::Blend`). What the pump gives is the engine's ("Fuel pump" in
   `src/physics/engine/CLAUDE.md`). R keeps the fuel; cars start full.
 - **The driver** (user's decision): every car carries `car::DRIVER_MASS` at
   `CarSetup::driver_at` (`car::driver_place`), a point load in `Car::load_fuel` like the

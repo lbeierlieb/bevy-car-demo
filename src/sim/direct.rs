@@ -57,8 +57,12 @@ fn direct_injection_figures() {
         }
         if number("BOOST").is_some() {
             use crate::physics::engine::ecu::Ecu;
-            build.ecu =
-                Ecu::calibrated(&build.hardware, &build.maps, build.octane, build.ecu.model);
+            build.ecu = Ecu::calibrated(
+                &build.hardware,
+                &build.maps,
+                build.fuel.octane,
+                build.ecu.model,
+            );
         }
         if let Some(more) = number("SPARK") {
             let spark = &mut build.ecu.spark;
@@ -284,7 +288,7 @@ fn built(boost: f32, octane: f32, ports: bool) -> EngineBuild {
     turbo.wastegate.spring = boost * 1e5;
     let model = build.ecu.model;
     build.ecu = crate::physics::engine::ecu::Ecu::calibrated(hardware, &build.maps, octane, model);
-    build.octane = octane;
+    build.fuel.octane = octane;
     build
 }
 

@@ -13,6 +13,7 @@ use super::{
     intake_area, orifice_flow,
 };
 use crate::maths;
+use crate::physics::fuel::Blend;
 
 /// Opening of the idle air valve with the engine at its idle speed, and the controller's
 /// gains on the speed error (per rpm, and per rpm·s).
@@ -294,6 +295,8 @@ pub struct Actuators {
     /// The share of `fuel` it has injected straight into the cylinders (`DirectControl`; `pulse` is
     /// the port injectors' for the rest).
     pub direct: f32,
+    /// The share of ethanol in the fuel it injects for (0..1).
+    pub ethanol: f32,
 }
 
 /// Direct injection (`EcuModel::injection`): the injectors it drives and their rail's pressure. An
@@ -568,7 +571,7 @@ fn direct_share(hardware: &EngineHardware, injection: Injection, fuel: f32, rpm:
         Some(there) if injection.direct() => match hardware.injectors {
             Some(_) if injection.port() => {
                 let rail = there.rail(f32::MAX);
-                let most = there.most(rail, hardware.cylinders, rpm);
+                let most = there.most(&Blend::of(0.0), rail, hardware.cylinders, rpm);
                 (DIRECT_UP_TO * most / fuel).min(1.0)
             }
             _ => 1.0,
@@ -1257,6 +1260,7 @@ impl Ecu {
             boost_target,
             boost_duty,
             direct,
+            ethanol: 0.0,
         }
     }
 }
@@ -1713,6 +1717,7 @@ crate::snapshot::snapshot!(Actuators {
     boost_target,
     boost_duty,
     direct,
+    ethanol,
 });
 
 #[cfg(test)]

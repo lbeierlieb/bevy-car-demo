@@ -1,7 +1,7 @@
 # Notes: Engine model
 
 Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/physics/engine/`, with `src/physics/CLAUDE.md`; keep it up to date.
-Reference in `src/physics/engine/NOTES-reference.md`: the heads on the flow bench with their burns and the engines' peaks (read it when calibrating `cycle.rs` or `ports.rs`), what wears what in the damage model (read it before changing damage or limits), the factory injector sets, the R-series V10's specs. The printers for measuring engines are in `src/physics/NOTES-reference.md`, "Measuring tools".
+Reference in `src/physics/engine/NOTES-reference.md`: the heads on the flow bench with their burns and the engines' peaks (read it when calibrating `cycle.rs` or `ports.rs`), what wears what in the damage model (read it before changing damage or limits), the factory injector sets, what the fuels' figures come from, the R-series V10's specs. The printers for measuring engines are in `src/physics/NOTES-reference.md`, "Measuring tools".
 How each part of the model works is in its module's header and its constants' doc comments (`cycle.rs`, `ports.rs`, `ecu.rs`, `carburettor.rs`, `damage.rs`, `turbo.rs`, `thermal.rs`, `manifold.rs`); this note has the rules and the gotchas.
 
 ## Engine model
@@ -179,6 +179,13 @@ switching).
       tank's pump, which feeds it at `direct::FEED` whatever the boost. The engine runs lean past
       any of them; within all of them the share is exactly 1.
     - Its rail pressure is a setting of the tune, held to what the pump's valve takes.
+  - **The fuel** (`EngineBuild::fuel`, a `fuel::Grade`: octane and the share of ethanol, set from
+    the tank by the car each step; `fuel::Blend` is what it does): all live, the baked maps are
+    petrol's. Torque comes of the air and λ, never of the fuel's weight; λ counts by the fuel in the
+    cylinder, while the ECU injects for the one it takes to be there (`Actuators::ethanol`). Injected
+    into the ports, only what isn't petrol cools the charge there (petrol's share is in the maps):
+    `direct::port_cooling`. With no ethanol every figure is petrol's to the bit; keep it so. Figures
+    and sources: `NOTES-reference.md`, "Fuels"; printer: `sim::fuels::fuel_figures`.
   - Transient fuelling (`Ecu::manifold_ahead`, every injected ECU): the ECU runs its own
     model of the intake (`Ecu::intake`) and fuels and fires for the manifold as the step
     will leave it. The model's pressures run free, never set from the sensor, so a settled

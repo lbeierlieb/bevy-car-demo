@@ -1,6 +1,6 @@
 # car-sim car
-version 21
-fuel 21.5 95
+version 22
+fuel 21.5 95 0
 part	0	-	merrow	dull-navy	0
 part	1	Front bumper	merrow.front-bumper	dull-navy	0
 part	1	Bonnet	merrow.bonnet	dull-navy	0

@@ -1151,7 +1151,8 @@ fn receive(
                 }
                 ToServer::Fill { grade, litres } => {
                     if let Some(&(_, octane, _)) = crate::gas::GRADES.get(usize::from(grade)) {
-                        peer.shadow.fill(litres, octane);
+                        let grade = crate::physics::fuel::Grade::petrol(octane);
+                        peer.shadow.fill(litres, grade);
                     }
                 }
                 ToServer::Put { state } => {

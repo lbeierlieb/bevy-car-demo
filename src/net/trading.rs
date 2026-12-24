@@ -324,8 +324,8 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
             let spec = spec_of_trim(catalogue, usize::from(ware.trim), &ware.car)
                 .ok_or("That car can't be built")?;
             let tank = spec.build.chassis().tank.litres * USED_TANK;
-            let octane = spec.parts.octane();
-            let condition = Condition::of_parts(catalogue, &spec.car, tank, octane);
+            let grade = crate::physics::fuel::Grade::petrol(spec.parts.octane());
+            let condition = Condition::of_parts(catalogue, &spec.car, tank, grade);
             bought(
                 peer,
                 (spec, Some(condition)),

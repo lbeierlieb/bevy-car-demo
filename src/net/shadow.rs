@@ -51,6 +51,7 @@ use crate::heli::HeliPose;
 use crate::heli::rescue::{Rescue, fly};
 use crate::physics::collision::{Obb, Obstacles};
 use crate::physics::engine::maps::{EngineMaps, fingerprint};
+use crate::physics::fuel::Grade;
 use crate::physics::rigid_body::RigidBody;
 use crate::saved::Condition;
 use crate::sim::{Air, STEP, slipstream, step_car_in};
@@ -448,17 +449,17 @@ impl Shadow {
         }
     }
 
-    /// Fills the car up with `litres` of `octane` (as far as the tank takes them), if it may
+    /// Fills the car up with `litres` of `grade` (as far as the tank takes them), if it may
     /// be refuelled (stopped at a gas station), as a move.
-    pub fn fill(&mut self, litres: f32, octane: f32) {
+    pub fn fill(&mut self, litres: f32, grade: Grade) {
         let Some(car) = self.car.as_mut().filter(|_| self.refuel) else {
             return;
         };
-        if !litres.is_finite() || !octane.is_finite() {
+        if !litres.is_finite() || !grade.is_finite() {
             return;
         }
         let tank = car.setup.tank;
-        car.fuel.fill(&tank, litres, octane.clamp(80.0, 110.0));
+        car.fuel.fill(&tank, litres, grade.held());
         car.load_fuel();
         self.moved = self.moved.wrapping_add(1);
         self.tell(self.done);
@@ -1122,7 +1123,7 @@ impl Shadow {
                 // the change was asked for).
                 if let (Some(condition), Some(car)) = (&mut self.condition, &self.car) {
                     condition.fuel = car.fuel.litres();
-                    condition.octane = car.fuel.octane();
+                    condition.grade = car.fuel.grade();
                 }
                 self.build(spec, Some(maps), baked);
                 self.switched = true;
