@@ -218,7 +218,7 @@ impl ExhaustSize {
 }
 
 /// The parts (their ids) a factory engine is built of. What's left out isn't there: a turbo, a
-/// supercharger, a knock sensor.
+/// supercharger, a knock sensor, boost control, a flex fuel sensor.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryParts {
@@ -259,6 +259,10 @@ pub struct FactoryParts {
     /// None for a carburettor.
     #[serde(default)]
     pub map_sensor: Option<String>,
+    #[serde(default)]
+    pub boost_control: Option<String>,
+    #[serde(default)]
+    pub flex_sensor: Option<String>,
     // What it's tuned with, but is the car's (a trim lists its own).
     pub ecu: String,
     #[serde(default)]
@@ -291,6 +295,8 @@ impl FactoryParts {
             (parts::SUPERCHARGER, self.supercharger.as_ref()),
             (parts::KNOCK_SENSOR, self.knock_sensor.as_ref()),
             (parts::MAP_SENSOR, self.map_sensor.as_ref()),
+            (parts::BOOST_CONTROL, self.boost_control.as_ref()),
+            (parts::FLEX_SENSOR, self.flex_sensor.as_ref()),
             (parts::INTERCOOLER, self.intercooler.as_ref()),
             (parts::DIVERTER, self.diverter_valve.as_ref()),
         ];
@@ -843,6 +849,10 @@ pub struct ExhaustManifold {
     /// How wide each collector's flange for the exhaust is, inside (mm; on a turbo it's the
     /// turbine's outlet that the exhaust goes on).
     pub outlet: f32,
+    /// Where along a cast one its turbo is, on an inline engine: from the middle, by the block's length,
+    /// a transverse engine's away from the gearbox (as usual if not said).
+    #[serde(default)]
+    pub aside: Option<f32>,
 }
 one_form!(
     ExhaustManifold,
@@ -850,9 +860,10 @@ one_form!(
         (50.0..=3000.0).contains(&made.primaries)
             && (5.0..=200.0).contains(&made.bore)
             && (1..=MAX_CYLINDERS as u32).contains(&made.branches)
-            && (15.0..=200.0).contains(&made.outlet),
+            && (15.0..=200.0).contains(&made.outlet)
+            && made.aside.is_none_or(|aside| aside.abs() <= 0.4),
         "a manifold's primaries are 50 to 3000 mm long and 5 to 200 mm wide, into one branch at least, its flange 15 to \
-         200 mm wide"
+         200 mm wide, its turbo within 0.4 of the block's length from the middle"
     ),
     |made| vec![(exhaust_mount(&made.family), Meets::Pattern)]
 );

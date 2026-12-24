@@ -819,7 +819,7 @@ mod tests {
                     "vireo/trim/2-0.ron",
                     edit("shown: 2,", "shown: 2, base: true,"),
                 ),
-                [SHELL, "2 of its 3 trims say they're its `base`"],
+                [SHELL, "2 of its 4 trims say they're its `base`"],
             ),
             (
                 with("vireo/trim/2-0.ron", edit("stock: true,", "")),

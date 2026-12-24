@@ -1,0 +1,14 @@
+// Forged: strong enough for the turbo's push on E85, no heavier than the plain ones.
+ConnectingRods(
+    maker: "engine-internals",
+    name: "B16T forged connecting rods",
+    packed: (0.4, 0.3, 0.15),
+    mass: 3.0,
+    data: (
+        family: "b-series",
+        stroke: 83.6, // mm: the crankshafts they're made for
+        length: 139.0, // mm, centre to centre
+        mass: 0.48, // kg, each
+        strength: 38000.0, // N: the pull that breaks one
+    ),
+)

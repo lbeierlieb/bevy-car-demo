@@ -3003,14 +3003,18 @@ mod tests {
     }
 
     /// Every factory engine with injectors in its ports makes the power it makes on injectors
-    /// that never run out (within 0.5 %), holding them open at most about 85 % of the time.
+    /// that never run out (within 0.5 %), holding them open at most about 85 % of the time. One with a
+    /// flex fuel sensor on E85, which its injectors are for.
     #[test]
     fn factory_engines_have_injectors_to_spare() {
         let catalogue = crate::catalogue::builtin();
         for family in &catalogue.families {
             for version in &family.versions {
                 let parts = parts::Parts::factory(&version.code).unwrap();
-                let build = EngineBuild::of_parts(&parts);
+                let mut build = EngineBuild::of_parts(&parts);
+                if build.hardware.flex_sensor {
+                    build.fuel = crate::gas::GRADES[3].fuel;
+                }
                 if build.hardware.carburettor.is_some() {
                     assert!(build.hardware.injectors.is_none(), "{}", version.code);
                     continue;

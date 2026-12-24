@@ -512,7 +512,8 @@ fields!(Manifold {
     && (0.0..=200.0).contains(&manifold.primary_bore)
     && (manifold.open() || manifold.primary_bore >= 5.0)
     && (1..=crate::physics::engine::damage::MAX_CYLINDERS as u32).contains(&manifold.branches));
-fields!(ManifoldDef { id as LongText, name as LongText, manifold, mounts, outlet });
+fields!(ManifoldDef { id as LongText, name as LongText, manifold, mounts, outlet, aside }
+    check |made| (-0.4..=0.4).contains(&made.aside));
 fields!(EcuDef { id as LongText, name as LongText, model, factory, tune });
 fields!(HeadDef {
     id as LongText,

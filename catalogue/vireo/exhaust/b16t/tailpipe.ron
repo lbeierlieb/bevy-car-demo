@@ -1,0 +1,18 @@
+// One line: down behind the engine, under the floor right of the tank, out at the right.
+// Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
+Exhaust(
+    maker: "exhausts",
+    name: "Vireo B16T tailpipe",
+    packed: (0.33, 0.17, 0.14),
+    mass: 1.0,
+    interfaces: ["vireo.exhaust"],
+    data: (
+        place: Tail,
+        pipes: [
+            (
+                path: [(294, 118, 1678), (294, 118, 1738), (375, 227, 1890), (375, 227, 1950)],
+                bore: (53.57, 53.57), ends: (Slip, Tip),
+            ),
+        ],
+    ),
+)

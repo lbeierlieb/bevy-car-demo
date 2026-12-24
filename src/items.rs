@@ -3509,6 +3509,7 @@ mod tests {
                 "vireo.1-6",
                 "vireo.2-0",
                 "vireo.1-6r",
+                "vireo.1-6-tx",
                 "merrow.r80",
                 "tessel.2-0",
                 "tessel.2-0r",

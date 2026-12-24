@@ -1,0 +1,26 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Vireo B16T hot charge pipe",
+    packed: (0.75, 0.54, 0.5),
+    mass: 0.8,
+    interfaces: ["vireo.intake"],
+    data: (
+        place: Hot,
+        pipes: [
+            (
+                path: [(-75.22026, 593.8686, -1194.2418), (-75.22026, 628.8686, -1194.2418)],
+                bore: (42.0, 50.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-75.22026, 628.8686, -1194.2418), (27, 739, -1298), (232, 724, -1527), (405, 334, -1858), (380, 305, -1885)],
+                bore: (50.0, 50.0), ends: (Weld, Weld),
+                bosses: [(Boost, 0.15)],
+            ),
+            (
+                path: [(380, 305, -1885), (345, 305, -1885)],
+                bore: (50.0, 60.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

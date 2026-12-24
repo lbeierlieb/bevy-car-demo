@@ -498,6 +498,7 @@ mod tests {
                 "K 5-speed long (transverse)",
                 "K 5-speed short (transverse)",
                 "K 6-speed close-ratio (transverse)",
+                "Reinforced 5-speed (transverse)",
                 "T 6-speed (transverse)",
                 "T 6-speed AWD (transverse)",
             ]

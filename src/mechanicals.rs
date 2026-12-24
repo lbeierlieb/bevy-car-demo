@@ -763,10 +763,11 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
         Does::Manifold { manifold, .. } => family.manifolds.get(manifold),
         _ => None,
     });
+    let aside = made.map_or(exhaust::ASIDE, |made| made.aside);
     let made = made.map_or(engine.stock.exhaust.manifold, |made| made.manifold);
     let header = manifold.and_then(|item| item.header(catalogue));
     let mounted = manifold.map_or(0, |item| item.fitted(catalogue, Kind::Turbo).count());
-    let headers = Headers::of(family, &made, mounted, hardware);
+    let headers = Headers::of(family, (&made, aside), mounted, hardware);
     // How thick its tubes are, or a cast one's stubs.
     let inside = made.primary_bore as f32 / 1000.0;
     let (primary, stub) = (

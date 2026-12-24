@@ -153,19 +153,12 @@ mod tests {
                 stock.push((hardware, file, text));
             }
         }
-        // The engines tests measure against: the 2-litre four everything is scaled from,
-        // and the 1.6 turbocharged.
-        let references = [
-            ("W20", EngineHardware::default()),
-            ("B16T", EngineHardware::turbo()),
-        ];
-        for (code, hardware) in references {
-            let file = format!("{}.maps", code.to_lowercase());
-            let text = (BAKED.iter())
-                .find(|(baked, _)| *baked == code)
-                .map_or("", |(_, text)| *text);
-            stock.push((hardware, file, text));
-        }
+        // The engine tests measure against: the 2-litre four everything is scaled from. (The other,
+        // `EngineHardware::turbo`, breathes as the factory's B16T.)
+        let text = (BAKED.iter())
+            .find(|(baked, _)| *baked == "W20")
+            .map_or("", |(_, text)| *text);
+        stock.push((EngineHardware::default(), "w20.maps".into(), text));
         stock
     }
 
@@ -220,5 +213,6 @@ mod tests {
             );
             assert_eq!(maps.unwrap().to_text(&hardware), text);
         }
+        assert!(is_stock(&EngineHardware::turbo()));
     }
 }

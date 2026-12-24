@@ -272,3 +272,161 @@ fn a_flex_fuel_sensor_needs_an_ecu_that_reads_it() {
     let told = crate::physics::engine::ecu::mismatches(&build.hardware, &build.ecu, "the ECU");
     assert!(told.iter().any(|says| says.contains("flex")), "{told:?}");
 }
+
+/// What `trim` goes through in `seconds` flat out from standing on `ethanol`, shifting by itself.
+#[derive(Debug, Default)]
+struct Drive {
+    /// The highest of each: coolant, charge (°C), exhaust metal (°C), and how far knock control took the
+    /// spark back (degrees).
+    coolant: f32,
+    charge: f32,
+    metal: f32,
+    retard: f32,
+    /// How far the boost swings in the last ten seconds, in top gear (bar).
+    swings: f32,
+    /// What it did to the clutch, the turbo and the worst cylinder.
+    clutch: f32,
+    turbo: f32,
+    cylinder: f32,
+    top_speed: f32,
+}
+
+fn flat_out(trim: &str, ethanol: f32, seconds: f32) -> Drive {
+    let terrain = Terrain::flat();
+    let mut car = Car::standing(with(trim, &[]), &terrain);
+    car.fuel = Fuel::with(car.setup.tank.litres, mixed(ethanol));
+    car.traction_control = true;
+    car.drivetrain.automatic = true;
+    let mut went = Drive::default();
+    let (mut low, mut high) = (f32::MAX, f32::MIN);
+    let steps = (seconds * CHASSIS_HZ as f32) as usize;
+    for step in 0..steps {
+        car.controls.throttle = 1.0;
+        car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
+        step_car(&mut car, &terrain, DT);
+        let engine = &car.drivetrain.engine;
+        went.coolant = went.coolant.max(engine.thermal.coolant - 273.15);
+        went.charge = went.charge.max(engine.charge_temperature - 273.15);
+        went.metal = went.metal.max(engine.exhaust_metal - 273.15);
+        went.retard = went.retard.max(engine.actuators.retard);
+        went.top_speed = went.top_speed.max(car.forward_speed() * 3.6);
+        if steps - step < 10 * CHASSIS_HZ as usize {
+            low = low.min(engine.boost_pressure);
+            high = high.max(engine.boost_pressure);
+        }
+    }
+    let damage = &car.drivetrain.engine.damage;
+    went.swings = (high - low) / 1e5;
+    went.clutch = car.drivetrain.clutch_wear;
+    went.turbo = damage.turbo;
+    went.cylinder = (damage.cylinders.iter()).fold(0.0, |worst, c| worst.max(c.piston).max(c.rod));
+    went
+}
+
+/// Litres in 100 km at a steady 100 km/h.
+fn cruising(trim: &str, ethanol: f32) -> f32 {
+    let terrain = Terrain::flat();
+    let mut car = Car::standing(with(trim, &[]), &terrain);
+    car.fuel = Fuel::with(car.setup.tank.litres, mixed(ethanol));
+    car.drivetrain.automatic = true;
+    let mut from = (0.0, 0.0);
+    for step in 0..(90 * CHASSIS_HZ as usize) {
+        if step == 40 * CHASSIS_HZ as usize {
+            from = (car.fuel.burnt, car.fuel.distance);
+        }
+        let off = 100.0 / 3.6 - car.forward_speed();
+        car.controls.throttle = (0.3 * off + 0.15).clamp(0.0, 1.0);
+        car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
+        step_car(&mut car, &terrain, DT);
+    }
+    ((car.fuel.burnt - from.0) / (car.fuel.distance - from.1) * 1e5) as f32
+}
+
+/// Prints what cars go through on petrol, E40 and E85 (`MEASURE` as in `fuel_figures`).
+#[test]
+#[ignore]
+fn fuel_drives() {
+    let only = std::env::var("MEASURE").unwrap_or("vireo.1-6-tx".into());
+    let catalogue = crate::catalogue::builtin();
+    for trim in catalogue.trims.iter().filter(|t| t.id.contains(&only)) {
+        for ethanol in [0.0, 0.4, 0.85] {
+            let litres = cruising(&trim.id, ethanol);
+            println!(
+                "{} on {}: {litres:.1} l/100 km at 100 km/h, {:.0} km a tank, {:.1?}",
+                trim.id,
+                share_label(ethanol),
+                with(&trim.id, &[]).tank.litres / litres * 100.0,
+                flat_out(&trim.id, ethanol, 180.0)
+            );
+        }
+    }
+}
+
+/// The factory's flex fuel car is a good car on either fuel and on what's between: E85 makes it clearly
+/// stronger, with more boost and spark, and nothing knocks, hunts, overheats, slips or wears.
+#[test]
+fn the_flex_fuel_vireo_drives_well_on_any_mix() {
+    let trim = "vireo.1-6-tx";
+    let made = [0.0, 0.4, 0.85].map(|ethanol| {
+        let build = engine_of(trim, ethanol);
+        let at = |rpm: f32| {
+            let engine = run(&build, rpm, 1.0, 10.0);
+            let cycle = engine.cycle(&build, rpm);
+            assert!(engine.knock + engine.actuators.retard < 0.5, "{rpm} rpm");
+            assert!((0.7..0.92).contains(&cycle.lambda), "λ {}", cycle.lambda);
+            let short = engine.fed(&build, rpm).map_or(0.0, |feed| feed.of_limit());
+            assert!(short < 0.9, "{short} of its pump at {rpm} rpm");
+            let duty = crate::physics::engine::hardware::duty(engine.actuators.pulse, rpm);
+            assert!(duty < 0.9, "{duty} of its injectors at {rpm} rpm");
+            (engine.torque(&build, rpm), engine.actuators.spark)
+        };
+        let went = flat_out(trim, ethanol, 120.0);
+        println!(
+            "{}: {:.1?} {:.1?} {went:.1?}",
+            share_label(ethanol),
+            at(3500.0),
+            at(5500.0)
+        );
+        assert!(went.coolant < 112.0 && went.swings < 0.05);
+        assert!(went.turbo == 0.0 && went.cylinder == 0.0 && went.clutch < 0.01);
+        [at(3500.0), at(5500.0)]
+    });
+    for at in 0..2 {
+        assert!(made[2][at].0 > 1.15 * made[0][at].0);
+        assert!((made[0][at].0..made[2][at].0).contains(&made[1][at].0));
+    }
+    assert!(!suits::say(&engine_of(trim, 0.0), mixed(0.85)).0);
+}
+
+/// Prints the flex fuel car without its sensor, on the fuel its ECU isn't told of: `cargo test --profile
+/// release-dev the_wrong_fuel -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn the_wrong_fuel() {
+    for (told, burns) in [(0.0, 0.85), (0.0, 0.4), (0.85, 0.0)] {
+        let mut build = engine_of("vireo.1-6-tx", burns);
+        build.hardware.flex_sensor = false;
+        build.ecu.flex.ethanol = told;
+        println!("told {}, on {}", share_label(told), share_label(burns));
+        println!("  {}", suits::say(&build, mixed(burns)).1);
+        let mut rpm = 2000.0;
+        while rpm < build.ecu.rev_limit {
+            let engine = run(&build, rpm, 1.0, 30.0);
+            let cycle = engine.cycle(&build, rpm);
+            let worst =
+                (engine.damage.cylinders.iter()).fold(0.0f32, |worst, c| worst.max(c.piston));
+            println!(
+                "  {rpm:.0} rpm: {:.0} N·m, {:.2} bar, λ {:.2}, knock {:.1}° and {:.1}° taken back, egt \
+                 {:.0} °C, pistons {:.1} % worn in 30 s",
+                engine.torque(&build, rpm),
+                (engine.boost_pressure - AMBIENT_PRESSURE) / 1e5,
+                cycle.lambda,
+                engine.knock,
+                engine.actuators.retard,
+                cycle.collector_temperature - 273.15,
+                worst * 100.0
+            );
+            rpm += 1000.0;
+        }
+    }
+}

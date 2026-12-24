@@ -103,7 +103,7 @@ pub fn say(build: &EngineBuild, fuel: Grade) -> (bool, String) {
             None => "Its ECU doesn't know the fuel and injects too little of it: ",
         };
         said.push(format!(
-            "{why}at full throttle the engine runs {percent:.0} % lean, makes less power and wears."
+            "{why}at full throttle the engine runs {percent:.0} % lean: hot, and with less power."
         ));
         if !sensed && hardware.carburettor.is_none() {
             said.push(

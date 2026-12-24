@@ -29,9 +29,10 @@ const UNDER_SNAIL: f32 = 0.01;
 const ON_PORT: f32 = 0.012;
 /// What a made header is called.
 pub const HEADER: &str = "header";
-/// How far an inline engine's collector is from its middle (by the block's length), and from its
-/// head (m): between a transverse one's drive shaft and the steering rack.
-const ASIDE: f32 = 0.2;
+/// How far an inline engine's collector (or a cast manifold's turbo, unless it says otherwise) is from
+/// its middle (by the block's length), and from its head (m): between a transverse one's drive shaft
+/// and the steering rack.
+pub const ASIDE: f32 = 0.2;
 const PAST_THE_SHAFT: f32 = 0.118;
 
 /// An exhaust manifold's shape: cast (a log with stubs) or bent of tubes, its primaries' length
@@ -42,6 +43,8 @@ pub struct Headers {
     /// Cast in pairs (a cast 4-2-1).
     pub paired: bool,
     share: f32,
+    /// How far a turbo on a cast inline one is from the engine's middle, as `ASIDE`.
+    aside: f32,
     pub branches: u32,
     turbos: Vec<f32>,
 }
@@ -63,10 +66,11 @@ pub struct Gathered {
 }
 
 impl Headers {
-    /// The `manifold` of `family` with `turbos` on it, on an engine with `hardware`.
+    /// The `manifold` of `family` with `turbos` on it, `aside` from the engine's middle, on an engine
+    /// with `hardware`.
     pub fn of(
         family: &Family,
-        manifold: &Manifold,
+        (manifold, aside): (&Manifold, f32),
         turbos: usize,
         hardware: &EngineHardware,
     ) -> Self {
@@ -76,6 +80,7 @@ impl Headers {
             cast: manifold.made != Made::Tubes,
             paired: manifold.made == Made::CastPaired,
             share: manifold.primary_length / family.primaries,
+            aside,
             branches: manifold.branches,
             turbos: snail.map_or(Vec::new(), |snail| vec![snail; turbos]),
         }
@@ -87,6 +92,7 @@ impl Headers {
             cast: false,
             paired: false,
             share: 1.0,
+            aside: ASIDE,
             branches: banks.max(2),
             turbos: Vec::new(),
         }
@@ -202,12 +208,13 @@ impl Headers {
         // Off the engine's middle, clear of its mount there: across the car away from the gearbox (and
         // out past the drive shaft under it), along it towards the gearbox.
         let across = placed.axes.x_axis.x.abs() > 0.5;
-        let u = if across { ASIDE } else { -ASIDE };
+        let place = |aside: f32| if across { aside } else { -aside };
+        let u = place(ASIDE);
         let end = if self.paired && cylinders == 4 && turbine.is_none() {
             beside(u, -0.04, PAST_THE_SHAFT)
         } else if self.cast {
             match turbine {
-                Some(radius) => beside(u, deck, 0.04 + radius) - Vec3::Y * 0.02,
+                Some(radius) => beside(place(self.aside), deck, 0.04 + radius) - Vec3::Y * 0.02,
                 None => beside(u, 0.02, PAST_THE_SHAFT),
             }
         } else {
@@ -267,7 +274,9 @@ pub(super) fn side<'a>(
         Some((item, family.manifolds.get(manifold)?))
     });
     let turbos = manifold.map_or(0, |(item, _)| item.fitted(catalogue, Kind::Turbo).count());
-    let headers = Headers::of(family, &hardware.exhaust.manifold, turbos, hardware);
+    let aside = manifold.map_or(ASIDE, |(_, made)| made.aside);
+    let made = (&hardware.exhaust.manifold, aside);
+    let headers = Headers::of(family, made, turbos, hardware);
     let measured = Measured::of(family, hardware);
     let seat = chassis.engine_seat(bay, f, family);
     let placed = frame(&chassis.body, &chassis.wheels(), bay, seat);

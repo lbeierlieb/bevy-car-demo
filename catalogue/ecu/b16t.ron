@@ -1,0 +1,15 @@
+Ecu(
+    maker: "engine-electronics",
+    name: "B16T flex fuel ECU",
+    packed: (0.25, 0.2, 0.05),
+    mass: 1.0,
+    data: (
+        tuned_for: "B16T",
+        cylinders: 4,
+        knock: true,
+        egt: true,
+        boost: true,
+        flex: true,
+        pressure: 2.5, // bar absolute
+    ),
+)

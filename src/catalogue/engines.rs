@@ -185,6 +185,7 @@ fn manifold(product: &Product<files::ExhaustManifold>) -> ManifoldDef {
         },
         mounts: made.turbos,
         outlet: made.outlet,
+        aside: made.aside.unwrap_or(crate::geometry::exhaust::ASIDE),
     }
 }
 

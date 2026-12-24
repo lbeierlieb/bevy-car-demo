@@ -151,8 +151,8 @@ switching).
     hunt (`BOOST_EASES`: a usual proportional gain makes that worse). Targets by rpm and gear
     (`Engine::gear`, set by the drivetrain) are held to `BOOST_MARGIN` under the sensor's range;
     EGT protection's `boost_cut` comes off the target. No target over the spring, no sensor or no
-    solenoid: duty 0, exactly the spring's boost. The factory turbo cars have no solenoid: their
-    curves are their springs' (Claude's choice).
+    solenoid: duty 0, exactly the spring's boost. The factory turbo cars but the flex fuel
+    one have no solenoid: their curves are their springs' (Claude's choice).
   - What the ECU doesn't read or drive, or has wrong, `ecu::mismatches` says in plain sentences,
     at the dyno, on the laptop and in the shops; no factory car has any
     (`mismatches_are_told`).

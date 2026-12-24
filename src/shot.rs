@@ -1466,7 +1466,7 @@ fn tell_server(car: &crate::car::Car, connection: Option<ResMut<crate::net::Conn
     }
 }
 
-/// FUEL="litres": the driven car has that much in its tank from frame 160 on (after a
+/// FUEL="litres[,ethanol]": the driven car has that much (with such a share of ethanol) in its tank from frame 160 on (after a
 /// join and `PLACE`; for the gas station's pump).
 fn drain(
     mut cars: Query<&mut crate::car::Car>,
@@ -1481,7 +1481,12 @@ fn drain(
         return;
     }
     if let Ok(mut car) = cars.single_mut() {
-        car.fuel = crate::physics::fuel::Fuel::new(spec.parse().unwrap());
+        let (litres, ethanol) = spec.split_once(',').unwrap_or((&spec, "0"));
+        let mix = crate::physics::fuel::Grade {
+            octane: 95.0,
+            ethanol: ethanol.parse().unwrap(),
+        };
+        car.fuel = crate::physics::fuel::Fuel::with(litres.parse().unwrap(), mix);
         car.load_fuel();
         tell_server(&car, connection);
     }

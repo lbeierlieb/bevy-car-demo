@@ -1,4 +1,4 @@
-// Sized for a 1.6: on the hot small hatch's triple.
+// Sized for a 1.6: on the hot small hatch's triple and the flex fuel hatch.
 Turbo(
     maker: "turbos",
     name: "45 mm turbo",

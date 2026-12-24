@@ -1,0 +1,35 @@
+// Laid by the ignored test `lay_the_factory_intakes` (in the body's design frame, mm).
+Intake(
+    maker: "exhausts",
+    name: "Vireo B16T cold charge pipe",
+    packed: (0.39, 0.31, 0.31),
+    mass: 0.8,
+    interfaces: ["vireo.intake"],
+    data: (
+        place: Cold,
+        pipes: [
+            (
+                path: [(-345, 305, -1885), (-380, 305, -1885)],
+                bore: (60.0, 51.0), ends: (Coupler, Weld),
+            ),
+            (
+                path: [(-380, 305, -1885), (-401, 327, -1859), (-369, 405, -1770), (-300, 442, -1735)],
+                bore: (51.0, 51.0), ends: (Weld, Weld),
+                bosses: [(Valve, 0.6), (AirTemperature, 0.8)],
+            ),
+            (
+                path: [(-300, 442, -1735), (-171, 511, -1669)],
+                bore: (51.0, 51.0), ends: (Weld, Weld),
+                shell: (is: Resonator, size: (70.0, 70.0), flow: 2042.8, holds: Some(0.6250242)),
+            ),
+            (
+                path: [(-171, 511, -1669), (-101.80002, 548.3, -1634)],
+                bore: (51.0, 51.0), ends: (Weld, Weld),
+            ),
+            (
+                path: [(-101.80002, 548.3, -1634), (-66.80002, 548.3, -1634)],
+                bore: (51.0, 49.0), ends: (Weld, Coupler),
+            ),
+        ],
+    ),
+)

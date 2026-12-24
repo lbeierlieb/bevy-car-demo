@@ -102,6 +102,7 @@ takes, as simple solids. What a car is like to drive never depends on it.
   - **The outlets** (`exhaust::outlets`) are where the manifold's collectors or the turbines end up with
     the engine on its mounts; `items::Item::resolve` and `mechanicals` go by the same ones.
     An inline engine's collector stands off its middle, between a transverse one's drive shaft and the steering rack.
+    A cast manifold's file may put its turbo elsewhere along the head (`aside`).
   - **Gaps are told, not refused** (`exhaust::gaps`): a part that doesn't meet the next leaves the
     exhaust open. A front pipe that meets no outlet (an engine swapped) isn't checked against what's on
     the engine. What's refused is what's in the way, a hanger out of reach (`BRACKET`; silencers and

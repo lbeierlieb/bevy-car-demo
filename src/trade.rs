@@ -918,8 +918,15 @@ mod tests {
             assert!(ware.price < new / 2, "{} of {}", ware.price, new);
             assert!(trade_in_price(&catalogue, &ware.car, &[]) < ware.price);
         }
-        // Afforded with what a new player has.
-        assert!(cars.iter().all(|ware| ware.price <= START_MONEY));
+        // Afforded with what a new player has (the 1.6 TX is worth more).
+        let plain = Shop {
+            sells: ["vireo.1-6", "vireo.2-0", "vireo.1-6r"]
+                .map(String::from)
+                .to_vec(),
+            ..shop.clone()
+        };
+        let plain = used_cars(&catalogue, &plain, 7, 0);
+        assert!(plain.iter().all(|ware| ware.price <= START_MONEY));
         let mut dice = Dice::new(1);
         let trim = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let (mut low, mut high) = (trim.clone(), trim.clone());

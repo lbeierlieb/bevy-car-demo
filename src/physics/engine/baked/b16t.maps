@@ -1,4 +1,4 @@
-# car-sim engine maps: B-series four 1.6 turbo, modified
+# car-sim engine maps: B16T 1.6 SOHC flex fuel turbo
 fingerprint b1b3e55897dc92a1
 table ve0
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000 9500

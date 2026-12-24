@@ -20,10 +20,11 @@ use crate::physics::exhaust::{Boss, WALL};
 use crate::physics::intake::Charge;
 
 /// Each engine in each car, by a trim that has it.
-const LAYOUTS: [(&str, &str, &str); 18] = [
+const LAYOUTS: [(&str, &str, &str); 19] = [
     ("vireo", "b16", "vireo.1-6"),
     ("vireo", "b16r", "vireo.1-6r"),
     ("vireo", "b20", "vireo.2-0"),
+    ("vireo", "b16t", "vireo.1-6-tx"),
     ("merrow", "r80", "merrow.r80"),
     ("tessel", "k20", "tessel.2-0"),
     ("tessel", "k20r", "tessel.2-0r"),

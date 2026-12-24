@@ -101,6 +101,7 @@ fn cars() -> Vec<Lay> {
                 ("b16", "vireo.1-6"),
                 ("b20", "vireo.2-0"),
                 ("b16r", "vireo.1-6r"),
+                ("b16t", "vireo.1-6-tx"),
             ],
             ways: transverse(
                 -1245.0,

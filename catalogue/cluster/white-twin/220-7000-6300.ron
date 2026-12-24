@@ -1,0 +1,12 @@
+Cluster(
+    maker: "electrics",
+    name: "White-numeral twin-dial cluster, 220 km/h, 7,000 rpm (red from 6,300)",
+    packed: (0.32, 0.16, 0.12),
+    mass: 0.0,
+    data: (
+        speedo: 220,
+        revs: 7000,
+        red: 6300,
+        dials: "white-twin",
+    ),
+)

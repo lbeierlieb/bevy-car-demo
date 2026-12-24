@@ -17,12 +17,15 @@ fn flat_out(trim: &str, fitted: &[(&str, Option<&str>)], rpm: f32) -> (Feed, f32
 }
 
 /// No factory engine comes near what its pump can do, its boost overshooting as it's floored
-/// included, and none has a pump far too big. (Its injectors:
-/// `factory_engines_have_injectors_to_spare`.)
+/// included, and none has a pump far too big; an engine with a flex fuel sensor on the fuel it needs the
+/// most of, E85. (Its injectors: `factory_engines_have_injectors_to_spare`.)
 #[test]
 fn factory_pumps_have_flow_to_spare() {
     for trim in &builtin().trims {
-        let setup = with(&trim.id, &[]);
+        let mut setup = with(&trim.id, &[]);
+        if setup.engine.build.hardware.flex_sensor {
+            setup.engine.build.fuel = crate::gas::GRADES[3].fuel;
+        }
         let build = &setup.engine.build;
         let (mut most, mut at) = (0.0f32, 0.0);
         let mut rpm = 2000.0;

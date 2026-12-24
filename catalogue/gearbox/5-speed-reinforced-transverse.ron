@@ -1,0 +1,24 @@
+// The hatch's 5-speed with wider, shot-peened gears for the turbo engine, a longer first gear and final drive.
+Gearbox(
+    maker: "gearboxes-manual",
+    name: "Reinforced 5-speed (transverse)",
+    packed: (0.6, 0.45, 0.4),
+    mass: 31.0, // without its differential
+    data: (
+        kind: Transverse,
+        bellhousing: "B-series",
+        // The clutch its input shaft takes, and the widest its bellhousing has room for (mm).
+        clutch: (splines: "22-spline 24 mm input shaft", room: 215.0),
+        // Its case (mm): the bellhousing long and across, all of it from the engine, its
+        // differential's middle away from the engine, up and across from the crankshaft.
+        case: (bell: (130.0, 330.0), long: 360.0, axle: (130.0, -50.0, -160.0)),
+        gears: [3.05, 1.9, 1.31, 0.97, 0.78],
+        reverse: 3.4,
+        final_drive: 3.88,
+        torque: 320.0,
+        shift_time: 0.28,
+        engage_time: 0.16,
+        drive_shafts: "B-series drive shaft splines",
+        differential: (goes: "B-series differential", stock: "differential.b-series.open"),
+    ),
+)

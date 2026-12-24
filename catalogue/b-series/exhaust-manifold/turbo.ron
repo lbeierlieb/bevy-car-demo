@@ -1,3 +1,4 @@
+// The turbo stands over the gearbox's side, where its pipes have room beside the front strut.
 ExhaustManifold(
     maker: "cars-everyday",
     name: "Turbo manifold",
@@ -11,5 +12,6 @@ ExhaustManifold(
         branches: 1,
         outlet: 45.0, // mm, inside
         turbos: true,
+        aside: Some(-0.3),
     ),
 )

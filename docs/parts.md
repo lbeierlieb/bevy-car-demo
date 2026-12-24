@@ -76,7 +76,9 @@ with options:
    10. direct injection (built, its physics too, all but the H50's, see the backlog: "Direct injection" in
       `src/physics/engine/CLAUDE.md` and `src/catalogue/CLAUDE.md`; every other car drives as before
       to the bit);
-   11. E85 and flex fuel;
+   11. E85 and flex fuel (built: "The fuel" and "Flex fuel" in `src/physics/engine/CLAUDE.md`, the gas
+      station in `src/garage/CLAUDE.md`, the Vireo 1.6 TX in `src/catalogue/CLAUDE.md`; on petrol every
+      other car drives as before to the bit);
    12. body, aero, seats and mirrors.
 6. **Tuning parts added back one at a time,** each tested by the user for fit and function.
 
@@ -395,8 +397,7 @@ are. A test that would need a looser bound or another scenario is a question for
   for their trims.
 - **Injectors:** products for an engine family's rail, with their flow. They work as
   now: the ECU fuels for the set it's told of.
-- **Later:** a fuel pressure regulator (base pressure, rising with boost), and other
-  fuels such as E85.
+- **Later:** a fuel pressure regulator (base pressure, rising with boost).
 - **Direct injection:** its parts and its physics are step 5.10 (user's decision).
   - **Parts:**
     - a head's injection is port or direct; a DI head is its own product, with

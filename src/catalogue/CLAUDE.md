@@ -32,8 +32,7 @@ server; the server sends engine maps; the catalogue is files the server reads).
 - Every car comes as `ToClient::YourCar`. The server gives a car only once it has its
   engine's maps (stock, or baked on the server: `BakedMaps`); `client::take_your_car`
   waits for maps that aren't in its cache (`ToServer::Maps`). The game never bakes; the
-  dyno's trial builds come from the server too (see "Trial bakes"). The B16T's maps are
-  shipped although no factory car has that engine: a player can build it.
+  dyno's trial builds come from the server too (see "Trial bakes").
 - Body models are asked for on `Catalogue` and cached (`body/model.rs`, see "Car
   models").
 - `CarSetup::to_look_at` and `looked_at` (blank maps and ECU) are for cars only looked
@@ -849,11 +848,11 @@ carries it, so the web client needn't bake.
   ones, whose range has a good margin over their boost with its overshoot; the F47's carburettor
   has none. A sensor swapped isn't told to the ECU: a dyno (or the laptop) does. See "Engine
   model".
-- **Boost control solenoids** (`BOOST_CONTROL`, on the block, needs a turbo): only the tests have
-  one (`testdata/parts/boost-control`), the programmable ECUs drive it (`EcuModel::boost`).
+- **Boost control solenoids** (`BOOST_CONTROL`, on the block, needs a turbo): the B16T
+  has one (`boost-control/*.ron`), its ECU and the programmable ones drive it (`EcuModel::boost`).
 - **Flex fuel sensors** (`FLEX_SENSOR`, on the block, in its fuel line): for an ECU that reads one
-  (`EcuModel::flex`; "Flex fuel" in `src/physics/engine/CLAUDE.md`): the programmable ones, and the
-  tests' own sensor (`testdata/parts/flex-sensor`).
+  (`EcuModel::flex`; "Flex fuel" in `src/physics/engine/CLAUDE.md`): the B16T's (which has the
+  sensor, `flex-sensor/*.ron`) and the programmable ones.
 - **EGT probes** (`EGT_PROBE`, on the exhaust manifold after its lambda sensor, so it
   comes off with it; tuning shops sell them): no factory engine has one. The turbo
   engines' stock ECUs and the programmable ones have `EcuModel::egt`: with a probe they
@@ -875,7 +874,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   car: the fixtures, `every_swap_drives`, the shops file. No code matches on a car's name.
 - **Tests name the car they mean** (`CarSetup::named("vireo.1-6")`, `catalogue::car`,
   `catalogue::trim`), never its place.
-- Index: Vireo (hatch; B family, the start car), Merrow (R80), Tessel, Aldine, Bothy
+- Index: Vireo (hatch; B family, the start car; the B16T in the 1.6 TX), Merrow (R80), Tessel, Aldine, Bothy
   (the K cars, front drive), Harlow (D23T, H50), Corwin (F47), Skerry (formula car;
   K20R, K20S), Linnet (roadster; N16), Pipit (small hatch; the T triples: T15, and
   the T16T in the all-wheel-drive 1.6 R4), Shrike (rear-engined 2+2; the S flat sixes:
@@ -902,6 +901,13 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
 - Tests that break things with a turbo on the B16 use the B16R (`twin_cam_turbo`): the
   8-valve head doesn't breathe enough.
 - The Vireo takes no AWD parts (user's decision).
+- **The Vireo 1.6 TX** (user's wish: an "experimental" flex fuel trim; its figures Claude's): the B16T,
+  mild on petrol and about a fifth stronger on E85, on the 1.6R's tires, brakes and suspension, with a
+  clutch and a 5-speed of its own rated for E85's torque. Its injectors are sized for E85, so on petrol
+  they're hardly half open. The gearbox's first gear is long: with a shorter one the wheels spin on E85,
+  and driven without a clutch it shifts up and back down. Its turbo stands on the gearbox's side
+  (`ExhaustManifold`'s `aside`): on the usual side the front strut is in its pipes' way.
+  `the_flex_fuel_vireo_drives_well_on_any_mix` holds it.
 - **Harlow**: accepted as they are (user's decisions): the 5.0 is lighter than the real
   car (no per-trim mass), and the test
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are

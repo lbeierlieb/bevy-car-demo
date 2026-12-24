@@ -173,6 +173,9 @@ pub struct ManifoldDef {
     pub mounts: bool,
     /// How wide its flange for the exhaust is, inside (mm); with turbos theirs counts.
     pub outlet: f32,
+    /// How far its turbo is from the engine's middle, by the block's length: a transverse engine's
+    /// away from the gearbox (`geometry::exhaust::ASIDE`). Only a cast one's on an inline engine.
+    pub aside: f32,
 }
 
 impl ManifoldDef {

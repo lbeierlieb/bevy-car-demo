@@ -1,0 +1,55 @@
+// The start car's 1.6 with a turbo on a cast manifold and pistons for it, set mild for petrol: what
+// it's made for is E85, on which its ECU asks for more boost and spark by what its flex fuel
+// sensor reads.
+Block(
+    maker: "cars-everyday",
+    name: "1.6 SOHC flex fuel turbo",
+    packed: (0.58, 0.58, 0.63),
+    mass: 71.0,
+    data: (
+        family: "b-series",
+        code: "B16T",
+        bore: 78.0, // mm
+        stroke: 83.6, // mm: the crankshafts it takes
+        coolant_capacity: 48388.46, // J/K, with the block
+        oil_capacity: 13196.853, // J/K, with the sump
+        radiator: (0.24, 0.6), // m² and its share of the heat, on a test bench
+        octane: 95.0, // RON
+        boost: 0.55, // bar, where the wastegate opens
+        // How much the factory's exhaust flows (mm²).
+        exhaust: (pipe: 1519.3357, catalyst: 1599.3007, silencer: 1279.4405),
+        // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
+        intake: (filter: 1650.0, duct: 1.5993007, charge: Some(2262.961119413376)),
+        parts: (
+            // In the block.
+            crankshaft: "b-series.crankshaft.b16",
+            connecting_rods: "b-series.connecting-rods.b16t",
+            pistons: "b-series.pistons.b16t",
+            head_gasket: "b-series.head-gasket.multi-layer",
+            // The head and what's in it.
+            head: "b-series.head.b16",
+            camshafts: "b-series.camshafts.b16",
+            valve_springs: "b-series.valve-springs.b16",
+            cam_phasers: "b-series.cam-phasers.sprockets",
+            porting: "porting.as-cast",
+            // The intake.
+            intake_manifold: "b-series.intake-manifold.b16",
+            throttle_body: "b-series.throttle-body.b16",
+            injectors: "b-series.injectors.440-cc-min",
+            // The exhaust side.
+            exhaust_manifold: "b-series.exhaust-manifold.turbo",
+            turbo: "turbo.45-mm",
+            lambda_sensor: "lambda-sensor.narrowband",
+            // On the block.
+            flywheel: "b-series.flywheel.b16",
+            knock_sensor: "knock-sensor.piezo",
+            map_sensor: "map-sensor.2.5-bar",
+            boost_control: "boost-control.solenoid",
+            flex_sensor: "flex-sensor.capacitive",
+            // The car's own, as the engine is tuned with them.
+            ecu: "ecu.b16t",
+            intercooler: "intercooler.front-600x150x60",
+            diverter_valve: "diverter-valve.recirculating",
+        ),
+    ),
+)

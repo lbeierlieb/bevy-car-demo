@@ -176,7 +176,7 @@ settled with the user.
   pillar looks thick from the driver's seat); night lamps and mechanicals checked on
   every model ("Car models", `tools/models/corwin.py`).
 - Tests on engines no car has (`EngineSetup::default()`, `EngineBuild::new`, the W20,
-  the B16T, whose maps ship in `store::BAKED`): moving them to factory engines means
+  `EngineHardware::turbo`): moving them to factory engines means
   re-pinning many numbers (the user's call).
 - Events: `run_rounds` (`events/rounds.rs`) as a dispatcher over a per-game state enum
   (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
@@ -614,10 +614,9 @@ Engines and parts:
   the T, D, H and S families) ("ECUs").
 - Intake pressure sensors for more boost (3 and 4 bar, the tests' own now:
   `testdata/parts/map-sensor`) ("ECUs").
-- A boost control solenoid (the tests' own now: `testdata/parts/boost-control`), sold with an ECU
-  that drives it ("ECUs").
-- A flex fuel sensor (the tests' own now: `testdata/parts/flex-sensor`) for other cars, sold with an
-  ECU that reads it, and injectors, fuel pumps and high-pressure pumps for E85 ("ECUs").
+- An ECU for other cars that drives the boost control solenoid ("ECUs").
+- An ECU for other cars that reads the flex fuel sensor, and injectors, fuel pumps and high-pressure
+  pumps for E85 ("ECUs").
 - Launch control and the flat-shift cut: features an ECU can have (`EcuModel::launch`,
   `EcuModel::flat_shift`) without a function or a product yet.
 - The other tuning parts, whose data stays in the tests' parts (`src/catalogue/testdata/parts`,

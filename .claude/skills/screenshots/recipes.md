@@ -149,7 +149,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
 `TAPS="Enter@190"` goes into the scene (points in `SKILL.md`).
 
 - Gas station: "Pump" is the second row (`ArrowDown@236;Enter@240`); `FUEL=12` empties
-  the tank to 12 L at frame 160.
+  the tank to 12 L at frame 160 (`FUEL=12,0.85`: of E85). E85 is only where the shops file says so:
+  `PLACE="43,2416,150"` (Tankstelle Baunach), the grade `ArrowRight*3@236`.
+- The Vireo 1.6 TX: `TRIM=0,3`; its bay with the "Cars" recipe.
 - Alignment shop with the scales: `PLACE="-1480,-1305,150" TAPS="Enter@190"`, 260
   frames (`CAR=5`: `Enter@200`, 280): the console's screen, the scales' readout box and
   the front left wheel on its pad are all in the first view.
@@ -159,7 +161,7 @@ line in its `wheel.cfg`) and tap `KeyQ`.
 - Dyno: the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and boost, injectors and
   knock), "Hold" the third; a hold needs ~200 frames more to settle.
 - The ECU page with an aftermarket ECU's sensor and boost settings: a `CATALOGUE` with the tests'
-  `ecu/`, `map-sensor/` and `boost-control/` (`src/catalogue/testdata/parts`) added, `TRIM=5,0
+  `ecu/` and `map-sensor/` (`src/catalogue/testdata/parts`) added, `TRIM=5,0
   STEP=0.05 PLACE="-2601,-3784,150" FITIDS="map-sensor.3-bar,boost-control.solenoid,ecu.programmable-4"
   TAPS="Enter@230;ArrowRight@300;ArrowDown*10@310"`, 390 frames.
 - Direct injection: `TRIM=5,0` at the dyno as above, `TAPS="Enter@230;ArrowRight@300;ArrowRight@306;
