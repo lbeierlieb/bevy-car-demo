@@ -72,6 +72,14 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
   modules' frames in `Fine`) and the panels on roofs (`House::solar`; their frames with
   the detailed houses). It casts shadows (the tables' show). `things_cost` (ignored)
   prints the chunk with the most panels.
+- **Place-name signs' letters** are the `Letters` layer (`src/things/letters.rs` draws
+  each letter as strokes, `src/shaders/letters.wesl`): the vertex shader fades a letter
+  into the board's yellow as its strokes get thinner than a pixel (the width is in the
+  vertex colour's alpha), so far writing neither flickers nor needs MSAA. Drawn within
+  `signs::LETTERS_RANGE`: a draw call only near an entrance. Boards, poles, the road signs
+  and their letters are in `Fine`.
+- **Drain covers and gullies** (`src/markings/drains.rs`): flat paint in the chunk's paint
+  mesh, by rule from the roads when the scenery is built (no bump, nothing in the map file).
 - **Tall things** (`src/things/tall.rs`, `TallPlugin` in `SceneryPlugin`): masts,
   towers and turbines from `FAR` up are drawn in their chunk's objects as every thing,
   and also as a far copy (their simple mesh, an entity each) from the fog's end on, so

@@ -387,6 +387,25 @@ corner houses a short rectangle, houses far from their road a rectangle round th
   in rows (`Placer::why_not_among`). They're drawn cheaply into the chunk's `Small` layer
   (no shadows, seen from afar); costs: `things_cost` (ignored; a cemetery's chunk is the
   densest). `gerachs_graves_stand_in_their_cemeteries_and_are_solid` checks Gerach.
+- **Signs** (`tools/bake/src/signs.rs`, its header has the rules; drawn by
+  `src/things/signs.rs`): yellow place-name signs with the villages' real names (user's
+  decision: only there; every other name is made up), what's behind them crossed out, and
+  a few road signs, all on the right as driven, facing who reads them. Things of the same
+  list, placed after the solar parks; a sign's words are the file's boards
+  (`Terrain::boards`, version 52, in a streamed map's layer), found by the sign's place to
+  the bit. The road signs must say what the traffic does
+  (`signs_say_what_the_traffic_does`): a give-way or stop sign stands only at a mapped
+  line, not one nearer the other end of its leg (traffic doesn't know those), priority
+  signs only where another leg has a sign, a 30 zone only where the game's own limit is 30;
+  none beyond the edge barricades. If the traffic's rules change, change the bake's. No speed limit signs: the
+  limits outside villages are the game's own (`network::limit`), none a sign shows.
+- **Village places** (`tools/bake/src/places.rs`, its header has the rules; drawn by
+  `src/things/village.rs`): benches, fountains, troughs, pumps, notice boards, bottle
+  banks, post boxes, cable cabinets, hydrants' signs, as mapped or by rule. Solid by their
+  box as the bus stops' signs and the lanterns are, the thin poles too. A fountain by rule
+  keeps to open ground of nobody's plot. In `format::thing` the kinds from `VILLAGE` on.
+- **Fire stations** (`houses::FIRE_STATION`, `BuildingKind::FireStation`): red bay doors to
+  the road (`purpose::gates`, as a hall's), no other door, the word over them.
 - **Solar parks** (`tools/bake/src/solar.rs`, its header has the rules; drawn by
   `src/things/solar.rs`): tables (`thing::SOLAR` on; the length is the variant's module
   columns, `format::thing::half`) in rows facing true south (the frame's grid north is

@@ -391,6 +391,17 @@ the main thread, besides copying it in from the transferred buffer).
   or N, NE …) turns an object no road is near. In the terrain file every placed thing
   (the gardens' and these) is a kind and a variant byte (`format::thing`), x, z, angle
   and height; the bake's write comment in `main.rs` has the layout.
+- **Signs and village places** (`tools/bake/src/signs.rs`, `places.rs`):
+  `traffic_sign=city_limit` with `name` is a village's entrance (which way is in is told by
+  the houses); a `place` node (`town`, `village`, `hamlet`) says what else stands on its
+  signs: `is_in:municipality` ("Markt Rattelsdorf", as it's written there; left out on the
+  main place's own) and `is_in:county`, both filled in by `bake detail` from the boundary
+  relations as bare names, the "Markt", "Stadt" or "Gemeinde" before them by hand.
+  `maxspeed=30` gets a zone sign, `amenity=parking` (public, big enough) a parking sign.
+  `amenity` `bench`, `fountain`, `drinking_water`, `post_box`, `recycling` (not
+  `recycling_type=centre`), `man_made` `water_well`, `street_cabinet`, `information`
+  `board`, `map`, `emergency=fire_hydrant`; `direction` as above. `amenity=fire_station` on
+  a building makes it one.
 - **Tall things** (`tools/bake/src/tall.rs`): `man_made=mast` (`tower:construction` or
   `structure` with `lattice` a lattice mast, `tube`/`freestanding`/`monopole`/`concrete`
   a tubular one, untagged hashed; `tower:type=advertising` a pylon with a panel),

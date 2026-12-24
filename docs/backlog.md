@@ -128,6 +128,14 @@ settled with the user.
   shelters (`SHELTER_SHARE`), crosses' and shrines' untagged materials hashed; the
   "H" sign drawn as the real Zeichen 224 (yellow disc, green ring and H); shrines on
   trees, plaques and things on walls left out; hunting stands face the most open land.
+- Signs and village places (`tools/bake/src/signs.rs`, `places.rs`,
+  `src/things/signs.rs`, `village.rs`): their looks; how many by rule (`CABINETS_APART`,
+  `CROSS_SHARE`, `PRIORITY_APART`, `DEAD_END`, `HYDRANTS_APART`); drain covers' spacing
+  (`src/markings/drains.rs`); side streets with no mapped line have no sign though traffic
+  gives way there by class; two mapped give-way lines nearer the other end of their short
+  leg (by (3325, 4441) and (-3532, -6147)) are unknown to the traffic, which drives on there
+  as on the road with priority, so they have no sign (`rules` in
+  `src/traffic/junctions.rs`); an entrance whose road leaves the map names no next place.
 - Tall things (`tools/bake/src/tall.rs`, `src/things/tall.rs`): their looks; untagged
   masts' and communication towers' construction and heights hashed, untagged
   `man_made=tower` an observation tower, a share of village stations old towers
