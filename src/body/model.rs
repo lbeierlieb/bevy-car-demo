@@ -597,13 +597,15 @@ impl Model {
     /// (`Lens::of`), the indicators and the tail-and-turn lamps by side; the beams from
     /// each side's head lamps' centre, the reverse lights from each side's reverse
     /// lamps'. Without the pieces `off`. `Lamp` and `TailLamp` faces are no lenses here (just their colours).
+    /// Shaded as the faces under them are, or a bowed lens glints in wedges and parts
+    /// along its triangles.
     fn marked_lamps(&self, off: u64) -> Lamps {
-        let mut lenses: Vec<(Lens, Vec<[Vec3; 3]>)> = Vec::new();
+        let mut lenses: Vec<(Lens, Builder)> = Vec::new();
         let mut heads = [(Vec3::ZERO, 0.0); 2];
         let mut reversing = [(Vec3::ZERO, 0.0); 2];
         let on = (self.pieces.iter().enumerate()).filter(|(n, _)| off & 1 << n == 0);
         for (_, piece) in on {
-            for &(t, tone) in &piece.triangles {
+            for (&(t, tone), &normals) in piece.triangles.iter().zip(&piece.normals) {
                 let centroid = (t[0] + t[1] + t[2]) / 3.0;
                 let right = centroid.x > 0.0;
                 let Some(lens) = Lens::of(tone, right) else {
@@ -619,19 +621,18 @@ impl Model {
                     side.0 += centroid * area(&t);
                     side.1 += area(&t);
                 }
-                let normal = (t[1] - t[0]).cross(t[2] - t[0]);
-                let out = normal.normalize_or_zero() * 0.006;
-                let proud = t.map(|v| v + out);
-                match lenses.iter_mut().find(|l| l.0 == lens) {
-                    Some(l) => l.1.push(proud),
-                    None => lenses.push((lens, vec![proud])),
-                }
+                let proud = std::array::from_fn(|k| t[k] + normals[k] * 0.006);
+                let n = (lenses.iter().position(|l| l.0 == lens)).unwrap_or_else(|| {
+                    lenses.push((lens, Builder::default()));
+                    lenses.len() - 1
+                });
+                (lenses[n].1).shaded_linear(proud, normals, [1.0; 4]);
             }
         }
         lenses.sort_by_key(|l| l.0 as u8);
         Lamps {
-            lenses: (lenses.iter())
-                .map(|(lens, ts)| (*lens, mesh_of(ts)))
+            lenses: (lenses.into_iter())
+                .map(|(lens, builder)| (lens, builder.build()))
                 .collect(),
             heads: middles(heads),
             reversing: middles(reversing),
