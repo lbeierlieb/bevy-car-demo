@@ -36,11 +36,10 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the
   first-generation pony car's 1965–66 fastback, the Linnet the first-generation small
   Japanese roadster, the Pipit the three-door supermini of the twenty-twenties built
-  for rallying, the Shrike a rear-engined 2+2 sports coupé of the twenty-twenties whose
-  face, tail and lamps are deliberately not the best-known one's), from public dimensions and photos (which stay out of the repo),
+  for rallying, the Shrike the rear-engined 2+2 sports coupé of 2020), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, and the Aldine) resemble their real models
+  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine and the Shrike) resemble their real models
     closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
     copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -114,13 +113,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 ## How a model is built
 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
-hatch, `corwin.py` a fastback and `aldine.py` a saloon of one smooth sheet ("A body of one sheet" below: the blueprint for new models), `shrike.py` a
-rear-engined coupé on the same blueprint (welded, smooth; its ends rounded far round, one
-outline each for bumper and body, no ledge; the wings' crests and the hips' crease lines
-of the loft, the quarter window tapering to a point as a band; its lamps marked by job,
-painted onto the loft's faces (`Wrap.paint`) with coarse cells, as the loft's own cuts
-already follow the surface; its mirrors with `Mirror` glass, the left one far enough
-forward and out to be seen from the seat through the side glass under the A pillar), `bothy.py` cladding and a split tailgate, `harlow.py` a
+hatch, `corwin.py` a fastback, `aldine.py` a saloon and `shrike.py` a rear-engined coupé of one smooth sheet ("A body
+of one sheet" below: the blueprint for new models), `bothy.py` cladding and a split tailgate, `harlow.py` a
 fastback, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
 per part). What they don't say, or what is easy to get wrong:
 
@@ -129,7 +123,7 @@ per part). What they don't say, or what is easy to get wrong:
   close points). Pieces are cut along bands and stations (`classify`), so put a station
   on every cut line.
 - **A body of one sheet** (`surface.py`, its header first; the Vireo, its shape in
-  `vireo_form.py`, the Aldine in `aldine_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
+  `vireo_form.py`, the Aldine in `aldine_form.py`; the Shrike's is typed row by row, `ROWS`, its ripples taken out by `surface.fair`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
   by formulas (`form`: an upright section carried along the car's plan, a top, a cabin, joined
   with rounded corners; `curves.py` has the curves they are made of). Glass, shut lines,
   arches and lamps are 2D outlines in a view, traced onto it (`Sheet.trace`) and cut into the
@@ -168,7 +162,7 @@ per part). What they don't say, or what is easy to get wrong:
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
 - **A welded skin** (the Corwin, the Vireo, the Aldine and the Shrike so far, part of the blueprint; a sheet's is
-  "A body of one sheet", a loft's `car.loft`'s `weld`, only the Shrike's): the loft's faces of every piece and tone are one closed skin, welded at the
+  "A body of one sheet", a loft's `car.loft`'s `weld`, no car's any more): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
   dropped on both sides at once, its own triangulation, each corner's inside along its
@@ -177,7 +171,7 @@ per part). What they don't say, or what is easy to get wrong:
   triangles, triangles of three corners in a line, insides apart. What the eye takes for
   the body's surface (pillars, window frames) is a band of the loft, not a decal over
   it: ring points on a frame's inner edge, on the glass's edge where there's no frame
-  (the band's faces are then left out), and stations at its ends (`shrike.py`'s
+  (the band's faces are then left out), and stations at its ends (`pipit.py`'s
   `frames`). A decal over glass is culled from the cabin with the glass,
   so the driver sees through it. Decals stay for details lifted off the skin.
 - **Shapes across the bands** of a loft (a window's rounded corners, a raked post): a `car.Patch` passed to `car.loft` (`patches`; "Patches" in `car.py`), a
@@ -189,7 +183,7 @@ per part). What they don't say, or what is easy to get wrong:
   body's paint filling the corner outside), reaching to an existing station and ring
   point so the round's ends cost no station; the frame's straight run along the ring is
   a ring point on its inner edge, its run across the glass the corner's patch reaching to
-  the middle. `shrike.py`'s `patches` shows it. Stations near the arches are thinned out
+  the middle. (No car uses patches now: the new ones are sheets.) Stations near the arches are thinned out
   (the arch's own keep the lip round): keep a window's stations there explicitly.
 - **Mirrored**: a whole piece's halves that meet flat at the middle merge into one
   n-gon across it, triangulated unevenly, and `bodies_are_closed_and_within_their_size`

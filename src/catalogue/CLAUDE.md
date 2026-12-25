@@ -980,7 +980,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
     by what its parts do (as the Harlow's trims). Accepted as it is unless the user
     says otherwise (the backlog).
 - **Shrike** (user's decisions: a rear-engined flat-six 2+2 of a 911's kind with its
-  own name, body and lamps, never the 911's; the 3.6, the 4.0 R and the 3.7 TT;
+  own name, its body and lamps closely like the real one's, without its badges; the 3.6, the 4.0 R and the 3.7 TT;
   dual-clutch gearboxes, a manual only on the 3.6; the R and the TT wide, the TT
   all-wheel drive; no rear-wheel steering for now): one shell for
   every trim, as the Pipit's; the R and the TT come wide. Each trim

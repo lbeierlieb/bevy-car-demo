@@ -229,46 +229,41 @@ Chassis(
             width: 1.852,
             front_overhang: 1.0,
             floor: 0.12,
-            // As its model (`tools/models/shrike.py`, sampled from its curves): the
-            // bumper's rounded nose under the lamps' band, the short front lid low between
-            // the wings, the belt nearly level along the greenhouse to the quarter windows'
-            // points, up the hips' crease to the rear glass's foot, then the engine lid
-            // falling on in the roof's sweep to its lip, the tail panel under it and the
-            // bumper's top sloping down to its face.
+            // As its model (`tools/models/shrike.py`): a blunt nose under a long, low front lid, the
+            // belt nearly level along the greenhouse, up the hips to the rear glass's foot, the engine
+            // lid falling on in the roof's sweep to the light bar, the tail rounded under it.
             deck: [
-                (0.0, 0.47), (0.001, 0.545), (0.004, 0.56), (0.012, 0.568), (0.03, 0.578),
-                (0.06, 0.598), (0.1, 0.625), (0.14, 0.648), (0.2, 0.668), (0.3, 0.698),
-                (0.4, 0.727), (0.5, 0.754), (0.6, 0.779), (0.8, 0.826), (1.0, 0.866),
-                (1.2, 0.899), (1.36, 0.925), (1.62, 0.922), (1.8, 0.915), (2.04, 0.92),
-                (2.4, 0.93), (2.8, 0.942), (3.0, 0.95), (3.2, 0.959), (3.4, 0.967),
-                (3.45, 0.972), (3.6, 0.951), (3.766, 0.942), (3.77, 1.057), (3.9, 1.019),
-                (4.0, 0.989), (4.1, 0.958), (4.2, 0.927), (4.3, 0.893), (4.36, 0.868),
-                (4.375, 0.86), (4.378, 0.853), (4.385, 0.843), (4.415, 0.802), (4.44, 0.77),
-                (4.48, 0.716), (4.505, 0.678), (4.516, 0.648), (4.519, 0.635), (4.52, 0.5),
+                (0.0, 0.47), (0.004, 0.485), (0.008, 0.485), (0.015, 0.502), (0.025, 0.518),
+                (0.04, 0.536), (0.08, 0.561), (0.26, 0.627), (0.46, 0.692), (0.72, 0.761),
+                (0.94, 0.81), (1.36, 0.894), (1.4, 0.914), (1.42, 0.911), (2.23, 0.915),
+                (3.07, 0.938), (3.27, 0.947), (3.31, 0.958), (3.67, 0.993), (3.75, 0.973),
+                (3.805, 0.973), (3.82, 1.009), (3.84, 1.009), (3.98, 0.961), (4.0, 0.949),
+                (4.12, 0.909), (4.36, 0.847), (4.38, 0.84), (4.4, 0.828), (4.42, 0.772),
+                (4.44, 0.748), (4.48, 0.641), (4.495, 0.504), (4.505, 0.491), (4.516, 0.482),
+                (4.52, 0.48),
             ],
-            // A short, steep windscreen (its foot swept ahead in the middle), the roof
-            // peaking over the driver, the long rear glass falling ever steeper on to the
-            // engine lid.
+            // A fast windscreen, the roof peaking over the driver, the long rear glass falling on to the
+            // engine lid. (Its top is the box's the car collides with.)
             cabin: [
-                (1.36, 0.925), (1.4, 0.95), (1.48, 0.999), (1.56, 1.045), (1.64, 1.087),
-                (1.72, 1.128), (1.8, 1.165), (1.88, 1.2), (1.96, 1.23), (2.0, 1.242),
-                (2.04, 1.253), (2.08, 1.263), (2.12, 1.272), (2.2, 1.281), (2.3, 1.287),
-                (2.4, 1.29), (2.5, 1.29), (2.6, 1.287), (2.7, 1.281), (2.8, 1.273),
-                (2.9, 1.259), (3.0, 1.246), (3.1, 1.225), (3.2, 1.204), (3.3, 1.181),
-                (3.4, 1.157), (3.5, 1.131), (3.6, 1.105), (3.7, 1.077), (3.766, 1.058),
+                (1.4, 0.914), (1.42, 0.926), (1.7, 1.092), (1.92, 1.197), (2.12, 1.26),
+                (2.3, 1.285), (2.4, 1.29), (2.5, 1.29), (2.6, 1.284), (2.8, 1.265),
+                (3.04, 1.226), (3.38, 1.143), (3.8, 1.015), (3.82, 1.009),
             ],
             nose: 0.8,
             tail: 0.88,
-            // A nose rounded far round, the front wings, a waist along the doors, the rear
-            // hips the widest (over the 305s' outer faces), a tail rounded further still
-            // (the model's half-width under the deck; the tips are lines across).
+            // A nose rounded far round, the front wings, a waist along the doors, the rear hips the
+            // widest (over the 305s' outer faces), a tail rounded further still (the model's half-width
+            // under the deck; the tips are lines across).
             plan: [
-                (0.0, 0.1), (0.03, 0.272), (0.08, 0.43), (0.15, 0.585), (0.25, 0.731),
-                (0.35, 0.808), (0.452, 0.848), (0.6, 0.898), (0.8, 0.918), (1.0, 0.918),
-                (1.2, 0.917), (1.4, 0.913), (1.65, 0.899), (1.9, 0.89), (2.2, 0.886),
-                (2.5, 0.886), (2.8, 0.89), (3.1, 0.925), (3.35, 0.933), (3.6, 0.933),
-                (3.85, 0.926), (4.068, 0.832), (4.2, 0.766), (4.3, 0.689), (4.38, 0.6),
-                (4.44, 0.463), (4.48, 0.296), (4.52, 0.1),
+                (0.0, 0.1), (0.008, 0.125), (0.015, 0.204), (0.025, 0.277), (0.04, 0.359),
+                (0.06, 0.435), (0.1, 0.545), (0.12, 0.594), (0.14, 0.629), (0.16, 0.659),
+                (0.24, 0.748), (0.28, 0.783), (0.32, 0.808), (0.44, 0.86), (0.58, 0.897),
+                (0.66, 0.916), (0.72, 0.92), (0.82, 0.92), (1.18, 0.921), (1.42, 0.895),
+                (1.66, 0.882), (1.86, 0.876), (2.48, 0.873), (2.88, 0.894), (3.22, 0.938),
+                (3.56, 0.948), (3.7, 0.943), (3.82, 0.931), (4.02, 0.879), (4.12, 0.84),
+                (4.18, 0.807), (4.22, 0.781), (4.3, 0.706), (4.34, 0.663), (4.38, 0.602),
+                (4.42, 0.522), (4.44, 0.466), (4.46, 0.402), (4.48, 0.33), (4.495, 0.251),
+                (4.505, 0.181), (4.52, 0.1),
             ],
             // The roof (the side glass's top 0.55 m from the middle, the roof's panel 0.49)
             // over the cabin's base at the belt (0.735).
