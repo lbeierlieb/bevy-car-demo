@@ -83,6 +83,14 @@ settled with the user.
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
   many), fading from 60 s to gone at 120 s, darkest at 55 % (`FADE`, `DARKEST`,
   `BLOCKS` in `tire_marks.rs`; "Tire marks" in the `visuals` skill).
+- Street space and yards by the parcel map (`map/gerach.parcels`, `tools/bake/src/yards.rs`):
+  a woodpile or the like on a lawn becomes an oval of paving (the photo's classes),
+  and dried-up beds count as lawn (or gravel), so gardens have hardly any soil (beds
+  aren't told from sandpits, sheds and tracks).
+- Closed farmyards (`tools/bake/src/closed_yards.rs`): where walls stand is a guess from
+  the gaps between old homes and barns, no picture shows them from the street; how many
+  there are, the shut gates' share and the walls' looks wait for the user's judgement.
+  Gerach has none: its gaps are too narrow, too near the road, beside a shop or grass.
 - The villages' ground at half a metre (`tools/bake/src/surfaces.rs`): asphalt against
   pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
   cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's
@@ -122,6 +130,14 @@ settled with the user.
   shelters (`SHELTER_SHARE`), crosses' and shrines' untagged materials hashed; the
   "H" sign drawn as the real Zeichen 224 (yellow disc, green ring and H); shrines on
   trees, plaques and things on walls left out; hunting stands face the most open land.
+- Signs and village places (`tools/bake/src/signs.rs`, `places.rs`,
+  `src/things/signs.rs`, `village.rs`): their looks; how many by rule (`CABINETS_APART`,
+  `CROSS_SHARE`, `PRIORITY_APART`, `DEAD_END`, `HYDRANTS_APART`); drain covers' spacing
+  (`src/markings/drains.rs`); side streets with no mapped line have no sign though traffic
+  gives way there by class; two mapped give-way lines nearer the other end of their short
+  leg (by (3325, 4441) and (-3532, -6147)) are unknown to the traffic, which drives on there
+  as on the road with priority, so they have no sign (`rules` in
+  `src/traffic/junctions.rs`); an entrance whose road leaves the map names no next place.
 - Tall things (`tools/bake/src/tall.rs`, `src/things/tall.rs`): their looks; untagged
   masts' and communication towers' construction and heights hashed, untagged
   `man_made=tower` an observation tower, a share of village stations old towers
@@ -282,6 +298,8 @@ settled with the user.
 
 ## Known bugs
 
+- `players_trade_at_the_marketplace` (`src/net/tests/accounts.rs`) fails now and then on a
+  loaded machine: `settle` waits a fixed time, not for the answer.
 - The map (M): the first time it opens in a session it centres on the map's middle, not
   the car; a held arrow key moves it once, then only with the system's key repeat (check
   the Map mode's held move buttons too) ("Navigation" in `src/menu/CLAUDE.md`).
@@ -319,6 +337,21 @@ settled with the user.
   patches show the fine cells' straight edges (visuals skill, "Water").
 - Houses: ground-floor windows follow the highest corner, so on a slope they float on
   the low side (`buildings.rs`).
+- Houses: roofs and walls don't look wet in rain; dormers'
+  and porches' small roofs don't hang over (`surface::SMALL`).
+- Houses: an outline split into boxes the survey tells no roof of has flat roofs in its
+  roof's colour, and a church so split a tower on every piece (`House::tower`; Baunach's).
+- Buildings' purposes (`purpose.rs`): a barn made into a home the survey still has as a
+  business looks like a barn; an inn without an address of its own too; shops in the old
+  towns without a tag are homes.
+- Roofs' tones (`roofs.rs`): one tone a part, so a roof with a red and a grey side is one
+  of them; under trees or panels the neighbours decide.
+- Villages: where a side street climbs away from a junction, the sidewalk round the corner
+  stands clear of the ground or sinks into it (Gerach by -2655, -2235; Baunach by 715, 3090).
+- Villages: the narrow strip between a sidewalk and a wall on the property line changes
+  between lawn and paving every few metres (Reckendorf's cemetery wall).
+- Villages: where the ground at half a metre ends, a big paved yard's edge runs in steps of
+  the cells (the south of Baunach, right of the lane up to the hill).
 - Villages: sidewalks run round curbed corners without a crossing; a long path bridge is
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
@@ -436,7 +469,7 @@ Map, water, scenery:
   grass (only meadows looking ploughed are marked in the conflicts file); tracks across
   fields aren't a class (only the tint shows them); the crops' canopy isn't tinted
   (one colour per crop); conifers vs broadleaves and dead trees from the photo's crown
-  colour (`country::CONIFER_DROP`) not tried; roofs' colours from the photo not tried.
+  colour (`country::CONIFER_DROP`) not tried.
 - The only working wind turbine (OSM node 12660891537) stands about 1.5 km north of
   Gerach's chunks: none on the map until chunks are added there; a substation's yard
   (fence, transformers, gantries) is only tried in a bake test, none on Gerach's chunks
@@ -491,8 +524,11 @@ Map, water, scenery:
 - Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
   would bring them; then underground and multi-storey ones stop being lots); a lot's
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
-- Houses: the old core (half-timbering) is only "near a church"; villages without a
-  mapped church have none (`houses::cores`).
+- Houses: the old core (barns' make, whose barns are whose) is only "near a church";
+  villages without a mapped church have none (`houses::cores`; homes go by their age).
+- Houses: which old ones are half-timbered is by chance (`ages::timbered`); the state's
+  list of monuments would tell, if its licence allows. No winter gardens (`style.rs`):
+  they'd need to be solid.
 - Roads: where OSM splits a two-way road into one-way ones before the island begins (at
   (2445, 4334) some 25 m early), the two one-way ribbons overlap up to the island; the
   lanes and traffic are right (`lanes.rs`' header).
@@ -1068,7 +1104,8 @@ Never measured:
 - Buildings' real shapes (`shapes.rs`, `buildings/shaped.rs`): OSM buildings the survey
   lacks (about 1 in 10), those whose shape a road runs into and those whose shape reaches
   past their OSM outline near a road (another 1 in 10: the roadside was laid out by the
-  OSM outline) keep the fitted box; the
+  OSM outline) keep the fitted box, most with the survey's roof (`boxes.rs`: of a house
+  with wings the main one's alone, eaves of two heights as their mean, no mansards); the
   survey's buildings the map lacks are left out (add them to the map to get them);
   garden things, lanterns and the open country's trees keep off the OSM outlines, not
   the survey's walls; no clock faces or louvres on the survey's church towers; a few

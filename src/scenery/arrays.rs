@@ -16,7 +16,7 @@ use super::{Built, Layer};
 use crate::physics::collision::{TileParts, Upright};
 
 /// The attributes a chunk's meshes have, by their number in the bytes.
-const ATTRIBUTES: [MeshVertexAttribute; 7] = [
+const ATTRIBUTES: [MeshVertexAttribute; 9] = [
     Mesh::ATTRIBUTE_POSITION,
     Mesh::ATTRIBUTE_NORMAL,
     Mesh::ATTRIBUTE_COLOR,
@@ -24,6 +24,8 @@ const ATTRIBUTES: [MeshVertexAttribute; 7] = [
     Mesh::ATTRIBUTE_UV_1,
     PACKED_NORMAL,
     PACKED_COLOR,
+    crate::buildings::PACKED_UV_0,
+    crate::buildings::PACKED_UV_1,
 ];
 
 /// A chunk mesh's normals and colours as `pack` makes them: bevy's own attributes (the
@@ -302,6 +304,11 @@ pub(super) fn write_mesh(out: &mut Writer, mesh: &Mesh) {
                 out.u32(v.len() as u32);
                 out.0.extend(v.iter().flatten());
             }
+            VertexAttributeValues::Snorm16x2(v) => {
+                out.u8(7);
+                out.u32(v.len() as u32);
+                (out.0).extend(v.iter().flatten().flat_map(|c| c.to_le_bytes()));
+            }
             other => panic!(
                 "a chunk's mesh's {} as {:?}",
                 attribute.name,
@@ -348,6 +355,11 @@ pub(super) fn read_mesh(r: &mut Reader) -> Result<Mesh, String> {
                     .collect(),
             ),
             6 => VertexAttributeValues::Unorm8x4(r.bytes4()?),
+            7 => VertexAttributeValues::Snorm16x2(
+                (r.bytes4()?.into_iter())
+                    .map(|[a, b, c, d]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])])
+                    .collect(),
+            ),
             n => return Err(format!("vertices of kind {n}")),
         };
         if *vertices.get_or_insert(values.len()) != values.len() {

@@ -6,8 +6,8 @@
 use super::write::{GROUP_MAGIC, LAYER_MAGIC, VERSION};
 use super::*;
 use crate::terrain::file::{
-    Bytes, CUT_SHORT, MOST_AREA, MOST_CELLS, MOST_CHUNK, MOST_HEIGHT, lots, patches, power_lines,
-    predicted_heights, rail_lines, road_section,
+    Bytes, CUT_SHORT, MOST_AREA, MOST_CELLS, MOST_CHUNK, MOST_HEIGHT, boards, lots, patches,
+    power_lines, predicted_heights, rail_lines, road_section,
 };
 
 /// The most a layer inflates to (bytes; Gerach's about 20 MB).
@@ -133,6 +133,7 @@ impl Terrain {
         let lots = lots(&mut r, &layout)?;
         let rail_lines = rail_lines(&mut r, &layout)?;
         let power = power_lines(&mut r, &layout)?;
+        let boards = boards(&mut r, &layout)?;
         let patches = patches(&mut r, &layout)?;
         let overview = Overview::read(&mut r, &layout, totals[List::Things as usize], roads.len())?;
         r.finish()?;
@@ -183,6 +184,7 @@ impl Terrain {
             things: Default::default(),
             lanterns: Default::default(),
             power: power.into(),
+            boards: boards.into(),
             rail_lines: rail_lines.into(),
             plants: Default::default(),
             junction_lines: junction_lines.into(),
@@ -355,6 +357,15 @@ fn read_group(
             }
             _ => return Err(format!("a coarse chunk {index} with a village layer")),
         };
+        let borders = {
+            use crate::terrain::village::Border;
+            let bytes = r.count(Border::BYTES)? * Border::BYTES;
+            let borders = crate::terrain::format::village::unpacked(r.take(bytes)?);
+            Border::checked(&borders, 2 * village.len())?
+        };
+        let edgings = (0..r.count(1 + 4 + 2 * 8)?)
+            .map(|_| r.edging(&terrain.layout))
+            .collect::<Result<_, _>>()?;
         let splits = match r.u8()? {
             0 => Vec::new(),
             _ if step == 1 => {
@@ -374,6 +385,8 @@ fn read_group(
             splits,
             tint,
             village,
+            borders,
+            edgings,
         }));
         let side = (n + 1) * (n + 1);
         let levels: Vec<f32> = match r.u8()? {
@@ -466,7 +479,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
         (0..count).map(|_| r.point(layout)).collect()
     };
     let mut items = Items::default();
-    for _ in 0..r.count(4 + 4 + 4 + 1 + 8 + 2 + 3 + 1 + 4 + 4)? {
+    for _ in 0..r.count(4 + 4 + 4 + 1 + 8 + 2 + 3 + 1 + 1 + 4 + 4)? {
         let k = place(r, List::Buildings, totals, &mut last)?;
         let levels = r.f32()?;
         let outline = points(r, 3)?;
@@ -490,6 +503,12 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
             _ => Some(Vec2::new(r.f32()?, r.f32()?)),
         };
         let core = r.u8()? != 0;
+        let tone = crate::terrain::file::tone(r)?;
+        let age = crate::terrain::file::age(r)?;
+        let survey = match r.u8()? {
+            0 => None,
+            _ => Some(crate::terrain::file::survey_roof(r)?),
+        };
         let solar = r.f32()?;
         let shape = match r.u32()? {
             u32::MAX => None,
@@ -509,6 +528,9 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                 wall_colour,
                 front,
                 core,
+                tone,
+                age,
+                survey,
                 solar,
                 shape,
             },
@@ -533,6 +555,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                 if ground.abs() > MOST_HEIGHT {
                     return Err(format!("a shape's ground {ground} m up"));
                 }
+                let (kind, tone, way) = crate::terrain::file::part_looks(r)?;
                 let faces = (0..r.count(1 + 4 + 3 * 12 + 4 + 6)?)
                     .map(|_| {
                         let roof = r.u8()? != 0;
@@ -570,6 +593,9 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                     footprint,
                     ground,
                     faces,
+                    kind,
+                    tone,
+                    way,
                 })
             })
             .collect::<Result<Vec<ShapePart>, String>>()?;
@@ -595,6 +621,11 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
             return Err(format!("a fence {height} m tall, {width} m wide"));
         }
         let points = points(r, 0)?;
+        let home = if kind.owned() {
+            Some(super::super::file::home(r)?)
+        } else {
+            None
+        };
         items.fences.push((
             k,
             Fence {
@@ -603,6 +634,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                 height,
                 width,
                 points,
+                home,
             },
         ));
     }

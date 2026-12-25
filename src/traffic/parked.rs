@@ -26,13 +26,14 @@ use crate::catalogue::{Current, Shared};
 use crate::looks::{Looks, Motion};
 use crate::physics::collision::{Obstacles, Upright};
 use crate::terrain::format::class;
+pub use crate::terrain::format::parked::FARM_SHARE;
+use crate::terrain::format::parked::{hash, mix, share};
 use crate::terrain::stream::{ByGroup, Following, to_redo};
 use crate::terrain::{Drive, Terrain};
 
-/// The share of houses with a drive that have a car on it, and of farm buildings with
-/// room in their yard (guesses, to confirm with the user).
+/// The share of houses with a drive that have a car on it (a guess, to confirm with the
+/// user; farm buildings: `FARM_SHARE`).
 pub const HOUSE_SHARE: f32 = 0.5;
-pub const FARM_SHARE: f32 = 0.5;
 /// The room a spot keeps for a car (m): any parked car fits in it.
 pub const SLOT_LENGTH: f32 = 5.0;
 pub const SLOT_WIDTH: f32 = 2.1;
@@ -207,19 +208,6 @@ fn map_obstacles(terrain: &Terrain) -> std::borrow::Cow<'_, Obstacles> {
     }
 }
 
-/// A hash of `n` (splitmix64).
-fn mix(n: u64) -> u64 {
-    let mut z = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
-}
-
-/// A share in [0, 1) from bits 40 and up of `hash`.
-fn share(hash: u64) -> f32 {
-    (hash >> 40) as f32 / (1u64 << 24) as f32
-}
-
 /// Where cars are parked on `terrain`, whose map obstacles are `obstacles`: at most one
 /// per house, on its drive (`HOUSE_SHARE` of the houses with a drive), or per farm
 /// building, in its yard (`FARM_SHARE` of those with room), in the order of the map's
@@ -230,6 +218,7 @@ pub fn spots(terrain: &Terrain, obstacles: &Obstacles) -> Vec<Spot> {
     for drive in terrain.drives.iter().filter(|d| d.for_cars()) {
         drives.entry(drive.house).or_default().push(drive);
     }
+    let gates = crate::fences::gates(&terrain.fences);
     let mut taken: Vec<Spot> = Vec::new();
     let mut near_taken = Grid::new(std::iter::empty());
     for (index, building) in terrain.buildings.iter().enumerate() {
@@ -238,7 +227,7 @@ pub fn spots(terrain: &Terrain, obstacles: &Obstacles) -> Vec<Spot> {
             _ if drives.contains_key(&index) => false,
             _ => continue,
         };
-        let hash = mix(building.id ^ 0x70a6_4ed0_c0ff_ee00);
+        let hash = hash(building.id);
         if share(hash) >= if farm { FARM_SHARE } else { HOUSE_SHARE } {
             continue;
         }
@@ -258,6 +247,7 @@ pub fn spots(terrain: &Terrain, obstacles: &Obstacles) -> Vec<Spot> {
         for (at, forward) in places {
             let spot = Spot { at, forward, hash };
             if fits(terrain, obstacles, &plants, spot, farm)
+                && !gates.iter().any(|gate| in_gate(gate, spot))
                 && !(near_taken.near(at, SLOT_LENGTH + 1.0))
                     .any(|p| p.distance(at) < SLOT_LENGTH + 1.0)
             {
@@ -268,6 +258,20 @@ pub fn spots(terrain: &Terrain, obstacles: &Obstacles) -> Vec<Spot> {
         }
     }
     taken
+}
+
+/// Whether a car there would stand in the way in through a farmyard's open gate.
+fn in_gate(gate: &crate::fences::Gate, spot: Spot) -> bool {
+    let side = Vec2::new(-spot.forward.y, spot.forward.x);
+    (-2..=2).any(|i| {
+        (-1..=1).any(|j| {
+            gate.way_in(
+                spot.at
+                    + spot.forward * (i as f32 * SLOT_LENGTH / 4.0)
+                    + side * (j as f32 * SLOT_WIDTH / 2.0),
+            )
+        })
+    })
 }
 
 /// Places on a house's drives: at a drive's end (before the garage, beside or in front

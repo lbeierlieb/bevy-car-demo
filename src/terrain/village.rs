@@ -12,6 +12,45 @@
 use super::*;
 use format::village::{self, NONE, SUB};
 
+/// The line a border between two classes takes through a cell of a layer (`village::RIM`),
+/// only drawn: the wheels go by the cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Border {
+    /// The cell in its chunk's layer.
+    pub cell: u16,
+    /// The class beyond the line.
+    pub other: u8,
+    pub from: u8,
+    pub to: u8,
+}
+
+impl Border {
+    pub const BYTES: usize = village::BORDER;
+
+    pub fn bytes(self) -> [u8; Self::BYTES] {
+        let [a, b] = self.cell.to_le_bytes();
+        [a, b, self.other, self.from, self.to]
+    }
+
+    /// The borders of a layer of `cells` cells as read (`village::unpacked`).
+    pub fn checked(borders: &[[u8; Self::BYTES]], cells: usize) -> Result<Vec<Self>, String> {
+        (borders.iter())
+            .map(|&[a, b, other, from, to]| {
+                let cell = u16::from_le_bytes([a, b]);
+                if usize::from(cell) >= cells || other >= village::COUNT {
+                    return Err(format!("a border of cell {cell} to class {other}"));
+                }
+                Ok(Self {
+                    cell,
+                    other,
+                    from,
+                    to,
+                })
+            })
+            .collect()
+    }
+}
+
 /// A chunk's layer's bytes (`chunk_cells` cells a side).
 pub(super) fn layer_bytes(chunk_cells: usize) -> usize {
     (chunk_cells * SUB).pow(2) / 2
@@ -98,11 +137,55 @@ impl Terrain {
         village_surface(class).unwrap_or_else(|| land_surface(self.class_in(chunk, gx, gz)))
     }
 
-    /// Chunk `index`'s layer as the file has it (`village_side` cells a side, two a byte),
-    /// if it has one and is here.
-    pub fn village_layer(&self, index: usize) -> Option<&[u8]> {
-        let chunk = self.chunk_here(index)?;
-        (!chunk.village.is_empty()).then_some(&chunk.village[..])
+    /// Chunk `index`'s layer as it's drawn (`shaders/ground.wesl`), if it has one and is
+    /// here: per cell, 4 bytes added to `out`, its class (low 4 bits), the class beyond the
+    /// line through it (the next 3), whether it has neither a line nor all its neighbours'
+    /// class (the 8th; only where lines are), the line's two ends.
+    pub fn village_texels(&self, index: usize, out: &mut Vec<u8>) -> bool {
+        let Some(chunk) = (self.chunk_here(index)).filter(|c| !c.village.is_empty()) else {
+            return false;
+        };
+        let start = out.len();
+        out.extend((chunk.village.iter()).flat_map(|b| [b & 15, 0, 0, 0, b >> 4, 0, 0, 0]));
+        if chunk.borders.is_empty() {
+            return true;
+        }
+        let texels = &mut out[start..];
+        for b in &chunk.borders {
+            let texel = &mut texels[4 * usize::from(b.cell)..][..4];
+            texel[0] |= b.other << 4;
+            (texel[1], texel[2]) = (b.from, b.to);
+        }
+        let side = self.village_side();
+        let plain = |t: &[u8], k: usize| (t[4 * k + 1] == t[4 * k + 2]).then_some(t[4 * k] & 15);
+        for k in 0..side * side {
+            let Some(own) = plain(texels, k) else {
+                continue;
+            };
+            let near = [
+                (k % side > 0).then(|| k - 1),
+                (k % side + 1 < side).then_some(k + 1),
+                k.checked_sub(side),
+                (k + side < side * side).then_some(k + side),
+            ];
+            let other = |k| plain(texels, k).is_some_and(|c| c != own);
+            if near.into_iter().flatten().any(other) {
+                texels[4 * k] |= 128;
+            }
+        }
+        true
+    }
+
+    /// Whether chunk `index` has a layer and is here.
+    pub fn has_village_layer(&self, index: usize) -> bool {
+        self.chunk_here(index)
+            .is_some_and(|c| !c.village.is_empty())
+    }
+
+    /// Whether chunk `index` has lines for its layer's borders: the parcel map is traced.
+    pub fn has_village_borders(&self, index: usize) -> bool {
+        self.chunk_here(index)
+            .is_some_and(|c| !c.borders.is_empty())
     }
 
     /// A layer's cells a chunk's side.
@@ -147,7 +230,23 @@ mod tests {
             }
         }
         println!("Baunach's cells by class: {count:?}");
-        assert!(count[1..].iter().all(|&c| c > 100), "{count:?}");
+        // (Bare soil only somewhere on the map: an old town's yards may have none.)
+        let soil = usize::from(village::SOIL);
+        assert!(
+            (1..count.len()).all(|k| k == soil || count[k] > 100),
+            "{count:?}"
+        );
+        let bare = (0..terrain.chunk_count())
+            .filter(|&c| terrain.chunk(c).is_some_and(|c| !c.village.is_empty()))
+            .any(|c| {
+                let (lo, hi) = terrain.chunk_bounds(c);
+                let side = (hi.x - lo.x) as usize;
+                (0..side * side).any(|k| {
+                    let p = lo + Vec2::new((k % side) as f32 + 0.5, (k / side) as f32 + 0.5);
+                    terrain.village_class(p.x, p.y) == village::SOIL
+                })
+            });
+        assert!(bare, "no bare soil in any village");
         let paved = count[usize::from(village::ASPHALT)] + count[usize::from(village::PAVERS)];
         assert!(paved > count[usize::from(village::GRAVEL)], "{count:?}");
     }
@@ -230,5 +329,81 @@ mod tests {
                 assert_eq!(whole.village_class(x, z), packed, "({u}, {v})");
             }
         }
+    }
+
+    #[test]
+    fn borders_pack_and_unpack() {
+        let borders = [[3, 0, 4, 9, 200], [4, 0, 2, 72, 137], [1, 7, 4, 0, 128]];
+        let packed = village::packed(&borders);
+        assert_eq!(packed[..6], [3, 1, 253, 0, 0, 6]);
+        assert_eq!(village::unpacked(&packed), borders);
+        assert!(village::unpacked(&village::packed(&[])).is_empty());
+    }
+
+    /// A point of a cell's rim (`village::RIM`), as the shader has it.
+    fn on_rim(at: u8) -> (f32, f32) {
+        let t = f32::from(at & 63) / village::RIM as f32;
+        match at >> 6 {
+            0 => (t, 0.0),
+            1 => (1.0, t),
+            2 => (1.0 - t, 1.0),
+            _ => (0.0, 1.0 - t),
+        }
+    }
+
+    /// Where the parcel map is traced, a border's line through a cell has the cell's own
+    /// class where its middle is, goes on in the next cell, and is drawn (a texel's ends);
+    /// a chunk without lines is drawn from its classes alone.
+    #[test]
+    fn the_traced_grounds_borders_run_on_from_cell_to_cell() {
+        let terrain = Terrain::baked_whole();
+        let side = terrain.village_side();
+        let mut texels = Vec::new();
+        let (mut ends, mut joined, mut bordered) = (0, 0, 0);
+        for index in 0..terrain.chunk_count() {
+            texels.clear();
+            if !terrain.village_texels(index, &mut texels) {
+                continue;
+            }
+            assert_eq!(texels.len(), 4 * side * side);
+            if !terrain.has_village_borders(index) {
+                assert!((texels.as_chunks::<4>().0.iter()).all(|t| t[0] < village::COUNT));
+                continue;
+            }
+            bordered += 1;
+            let mut count = std::collections::HashMap::new();
+            for border in &terrain.chunk(index).unwrap().borders {
+                let k = usize::from(border.cell);
+                let texel = &texels[4 * k..][..4];
+                let own = texel[0] & 15;
+                assert!(own != border.other && own != NONE && border.other != NONE);
+                assert_eq!(
+                    [texel[0] >> 4, texel[1], texel[2]],
+                    [border.other, border.from, border.to]
+                );
+                let (a, b) = (on_rim(border.from), on_rim(border.to));
+                let middle = (b.0 - a.0) * (0.5 - a.1) - (b.1 - a.1) * (0.5 - a.0);
+                assert!(middle >= -1e-3, "{border:?}: its middle is beyond it");
+                for p in [a, b] {
+                    let whole = |v: f32| (v * village::RIM as f32).round() as i32;
+                    let at = (
+                        whole((k % side) as f32 + p.0),
+                        whole((k / side) as f32 + p.1),
+                    );
+                    // (At the chunk's rim the next is another chunk's.)
+                    if [at.0, at.1]
+                        .iter()
+                        .all(|&v| v > 0 && v < whole(side as f32))
+                    {
+                        *count.entry(at).or_insert(0) += 1;
+                    }
+                }
+            }
+            ends += count.len();
+            joined += count.values().filter(|&&c| c > 1).count();
+        }
+        println!("{bordered} chunks with borders, {joined} of {ends} ends go on");
+        assert!(bordered > 50, "{bordered} chunks");
+        assert!(10 * joined > 9 * ends, "{joined} of {ends} ends go on");
     }
 }

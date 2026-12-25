@@ -97,8 +97,11 @@ impl Terrain {
         let version = r.u32()?;
         // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
         // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
-        // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground.)
-        if !(40..=47).contains(&version) {
+        // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
+        // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
+        // borders' lines, one of 50 no homes' ages, one of 51 no place-name signs, one of 53
+        // the borders one after the other.)
+        if !(40..=55).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -183,6 +186,8 @@ impl Terrain {
                 splits: Vec::new(),
                 tint: Vec::new(),
                 village: Vec::new(),
+                borders: Vec::new(),
+                edgings: Vec::new(),
             });
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
@@ -233,6 +238,9 @@ impl Terrain {
                 wall_colour,
                 front,
                 core,
+                tone: None,
+                age: None,
+                survey: None,
                 solar: 0.0,
                 shape: None,
             });
@@ -253,6 +261,7 @@ impl Terrain {
                 height,
                 width: 0.0,
                 points,
+                home: None,
             });
         }
         // A corner: its kind, then its points (the first where its roads meet, at least
@@ -397,7 +406,7 @@ impl Terrain {
         if version >= 44 {
             widths(&mut r, &mut plants, &mut fences)?;
         }
-        let shapes = if version >= 45 {
+        let mut shapes = if version >= 45 {
             shapes(&mut r, &layout, &mut buildings)?
         } else {
             Vec::new()
@@ -427,6 +436,61 @@ impl Terrain {
                     super::village::checked(r.take(super::village::layer_bytes(chunk_cells))?)?;
             }
         }
+        if version >= 48 {
+            looks(&mut r, &mut buildings, &mut shapes)?;
+        }
+        if version >= 49 {
+            // (Each with the chunk it's on, by its place in the file.)
+            for _ in 0..r.count(4 + 1 + 4 + 2 * 8)? {
+                let k = r.u32()? as usize;
+                let edging = r.edging(&layout)?;
+                (chunks.get_mut(k))
+                    .ok_or_else(|| format!("an edging on chunk {k}"))?
+                    .edgings
+                    .push(edging);
+            }
+        }
+        if version >= 50 {
+            // The borders' lines of the villages' layers, by the chunk as the edgings.
+            for _ in 0..r.count(4 + 4)? {
+                let k = r.u32()? as usize;
+                let count = r.count(super::village::Border::BYTES)?;
+                let bytes = r.take(count * super::village::Border::BYTES)?;
+                let borders = if version >= 54 {
+                    super::format::village::unpacked(bytes)
+                } else {
+                    bytes.as_chunks().0.to_vec()
+                };
+                let chunk = (chunks.get_mut(k))
+                    .filter(|c| !c.village.is_empty())
+                    .ok_or_else(|| format!("borders on chunk {k} without a village layer"))?;
+                chunk.borders = super::village::Border::checked(&borders, 2 * chunk.village.len())?;
+            }
+        }
+        if version >= 51 {
+            for building in &mut buildings {
+                building.age = age(&mut r)?;
+            }
+        }
+        let boards = if version >= 52 {
+            boards(&mut r, &layout)?
+        } else {
+            Vec::new()
+        };
+        if version >= 53 {
+            for _ in 0..r.count(4 + 2 + 2 * 2 + 2)? {
+                let index = r.u32()? as usize;
+                let roof = survey_roof(&mut r)?;
+                (buildings.get_mut(index))
+                    .ok_or_else(|| format!("no building {index} for a roof"))?
+                    .survey = Some(roof);
+            }
+        }
+        if version >= 55 {
+            for fence in fences.iter_mut().filter(|f| f.kind.owned()) {
+                fence.home = Some(home(&mut r)?);
+            }
+        }
         // (What follows is never read, but a file damaged there is damaged.)
         r.finish()?;
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
@@ -453,6 +517,7 @@ impl Terrain {
             things: things.into(),
             lanterns: lanterns.into(),
             power: power.into(),
+            boards: boards.into(),
             rail_lines: rail_lines.into(),
             plants: plants.into(),
             junction_lines: junction_lines.into(),
@@ -781,6 +846,33 @@ pub(super) fn power_lines(
     Ok(Lines { supports, spans })
 }
 
+/// What stands on the place-name signs: per sign its place, then its name, municipality,
+/// district and next place (each its length in bytes and its UTF-8), and how far that is.
+pub(super) fn boards(
+    r: &mut Bytes,
+    layout: &Layout,
+) -> Result<Vec<crate::things::signs::Board>, String> {
+    (0..r.count(8 + 4 + 1)?)
+        .map(|_| {
+            let at = r.point(layout)?;
+            let mut text = || -> Result<String, String> {
+                let length = usize::from(r.u8()?);
+                let bytes = r.take(length)?.to_vec();
+                String::from_utf8(bytes).map_err(|_| "a sign's text isn't UTF-8".to_string())
+            };
+            let (name, municipality, district, next) = (text()?, text()?, text()?, text()?);
+            Ok(crate::things::signs::Board {
+                at,
+                name,
+                municipality,
+                district,
+                next,
+                km: r.u8()?,
+            })
+        })
+        .collect()
+}
+
 /// The patches (sport pitches, running tracks, cemeteries' paths): what for, the
 /// surface, a running track's lanes; the fitted rectangle's middle, angle, length and
 /// width; a running track's line; the outline's rings.
@@ -924,6 +1016,9 @@ fn shapes(
                     footprint,
                     ground,
                     faces,
+                    kind: buildings[building].kind,
+                    tone: None,
+                    way: None,
                 })
             })
             .collect::<Result<Vec<ShapePart>, String>>()?;
@@ -933,6 +1028,81 @@ fn shapes(
         out.push(Shape { building, parts });
     }
     Ok(out)
+}
+
+/// A roof's tone as a file's byte has it.
+pub(super) fn tone(r: &mut Bytes) -> Result<Option<RoofTone>, String> {
+    let byte = r.u8()?;
+    RoofTone::from_byte(byte).ok_or_else(|| format!("no roof is of tone {byte}"))
+}
+
+/// Whose a fence is.
+pub(super) fn home(r: &mut Bytes) -> Result<crate::fences::Home, String> {
+    use crate::fences::Home;
+    Home::from_bytes(r.take(Home::BYTES)?).ok_or_else(|| "a fence of no home".into())
+}
+
+/// A home's age as a file's byte has it.
+pub(super) fn age(r: &mut Bytes) -> Result<Option<Age>, String> {
+    let byte = r.u8()?;
+    Age::from_byte(byte).ok_or_else(|| format!("no home is of age {byte}"))
+}
+
+/// A fitted box's roof by the survey: its shape (as `roof:shape`'s), the way of its ridge
+/// or the way it falls (as a gate's), its eaves' height and its ridge's over them (cm), how
+/// far up its gables reach at either end (of 255).
+pub(super) fn survey_roof(r: &mut Bytes) -> Result<SurveyRoof, String> {
+    use crate::buildings::RoofShape;
+    let byte = r.u8()?;
+    let shape = match RoofShape::from_byte(byte).flatten() {
+        Some(RoofShape::Mansard | RoofShape::Pyramidal) | None => {
+            return Err(format!("no roof of the survey is of shape {byte}"));
+        }
+        Some(shape) => shape,
+    };
+    let way = way(r)?.unwrap_or(Vec2::X);
+    let mut metres = || r.u16().map(|v| f32::from(v) / 100.0);
+    let (eave, rise) = (metres()?, metres()?);
+    if eave > MOST_HEIGHT || rise > MOST_HEIGHT {
+        return Err(format!("a roof {eave} m up and {rise} m high"));
+    }
+    let mut knee = || r.u8().map(|v| f32::from(v) / 255.0);
+    Ok(SurveyRoof {
+        shape,
+        way,
+        eave,
+        rise,
+        knees: [knee()?, knee()?],
+    })
+}
+
+/// A way from its byte (`format::looks::way_of_byte`), if it says one.
+fn way(r: &mut Bytes) -> Result<Option<Vec2>, String> {
+    Ok(super::format::looks::way_of_byte(r.u8()?)
+        .map(|a| Vec2::new(maths::cos(a as f32), maths::sin(a as f32))))
+}
+
+/// What a shape's part is: its kind, its roof's tone, the way its door or gate faces.
+#[allow(clippy::type_complexity)]
+pub(super) fn part_looks(
+    r: &mut Bytes,
+) -> Result<(BuildingKind, Option<RoofTone>, Option<Vec2>), String> {
+    let byte = r.u8()?;
+    let kind =
+        BuildingKind::from_byte(byte).ok_or_else(|| format!("no building is of kind {byte}"))?;
+    let tone = tone(r)?;
+    Ok((kind, tone, way(r)?))
+}
+
+/// Per building its roof's tone; per shape, per part its looks (`part_looks`).
+fn looks(r: &mut Bytes, buildings: &mut [Building], shapes: &mut [Shape]) -> Result<(), String> {
+    for building in buildings {
+        building.tone = tone(r)?;
+    }
+    for part in shapes.iter_mut().flat_map(|s| &mut s.parts) {
+        (part.kind, part.tone, part.way) = part_looks(r)?;
+    }
+    Ok(())
 }
 
 /// Per plant its crown's radius, per fence its thickness (m, f32; 0: its kind's).
@@ -1145,6 +1315,15 @@ impl<'a> Bytes<'a> {
     }
 
     /// A point in the plane, which must lie on the map's rectangle or near it.
+    /// An edging (`edging`): its kind and points.
+    pub(super) fn edging(&mut self, layout: &Layout) -> Result<super::edging::Edging, String> {
+        let kind = self.u8()?;
+        let points = (0..self.count(8)?)
+            .map(|_| self.point(layout))
+            .collect::<Result<_, _>>()?;
+        super::edging::Edging::checked(kind, points)
+    }
+
     pub(super) fn point(&mut self, layout: &Layout) -> Result<Vec2, String> {
         on_map(Vec2::new(self.f32()?, self.f32()?), layout)
     }
@@ -1431,7 +1610,159 @@ pub(super) mod tests {
         for [l, g] in [[-3i8, 5], [127, -128], [0, 0], [1, -1]] {
             out.extend_from_slice(&[l as u8, g as u8]);
         }
+        // No chunk has a layer of the villages' ground; the house's roof is brown, its part
+        // a barn's under a grey one, its gate towards z.
+        out.extend_from_slice(&[0; 4]);
+        out.push(format::looks::BROWN);
+        let way = format::looks::byte_of_way(std::f64::consts::FRAC_PI_2);
+        out.extend_from_slice(&[2, format::looks::GREY, way]);
+        // An edging of setts on the first chunk.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.push(format::edging::SETTS);
+        u32s(&mut out, 2);
+        floats(&mut out, &[-20.0, -20.0, -10.0, -20.0]);
+        // No borders' lines; the house is an old one.
+        u32s(&mut out, 0);
+        out.push(format::looks::OLD);
+        // What stands on a place-name sign (the sign itself isn't there).
+        u32s(&mut out, 1);
+        floats(&mut out, &[8.0, -40.0]);
+        for text in ["Weiler", "Gemeinde Dorf", "Landkreis Tal", "Dorf"] {
+            out.push(text.len() as u8);
+            out.extend_from_slice(text.as_bytes());
+        }
+        out.push(3);
+        // The house's roof by the survey: gabled at one end, hipped at the other.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.push(3);
+        out.push(format::looks::byte_of_way(std::f64::consts::FRAC_PI_2));
+        for cm in [520u16, 340] {
+            out.extend_from_slice(&cm.to_le_bytes());
+        }
+        out.extend_from_slice(&[255, 0]);
+        out[4..8].copy_from_slice(&54u32.to_le_bytes());
         out
+    }
+
+    /// The roofs' tones, the homes' ages, the survey's roofs and the parts' kinds and gates
+    /// read as written, by a player given the map in pieces too, and a file of version 52 (no
+    /// roofs of the survey), 50 (no ages) or 47 (none) still reads: the part is what its
+    /// building is.
+    #[test]
+    fn a_buildings_looks_are_read() {
+        let content = tiny_map_with_everything();
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
+        let whole = Terrain::parse_whole(&file).unwrap();
+        let split = whole.split().unwrap();
+        let mut streamed = Terrain::from_layer(&split.layer).unwrap();
+        streamed.add_group(&split.groups[0].1).unwrap();
+        for terrain in [&whole, &streamed] {
+            assert_eq!(terrain.buildings[0].tone, Some(RoofTone::Brown));
+            assert_eq!(terrain.buildings[0].age, Some(Age::Old));
+            let roof = terrain.buildings[0].survey.as_ref().unwrap();
+            assert_eq!(roof.shape, RoofShape::Hipped);
+            assert!(roof.way.distance(Vec2::Y) < 0.02, "{:?}", roof.way);
+            assert_eq!((roof.eave, roof.rise, roof.knees), (5.2, 3.4, [1.0, 0.0]));
+            let part = &terrain.shapes[0].parts[0];
+            assert_eq!(part.kind, BuildingKind::Barn);
+            assert_eq!(part.tone, Some(RoofTone::Grey));
+            assert!(part.way.unwrap().distance(Vec2::Y) < 0.02, "{:?}", part.way);
+        }
+        assert_eq!(
+            whole.shapes[0].parts[0].way,
+            streamed.shapes[0].parts[0].way
+        );
+        let mut old = content;
+        old[4..8].copy_from_slice(&52u32.to_le_bytes());
+        let before = miniz_oxide::deflate::compress_to_vec_zlib(&old, 1);
+        assert_eq!(Terrain::parse(&before).unwrap().buildings[0].survey, None);
+        old.pop();
+        old[4..8].copy_from_slice(&50u32.to_le_bytes());
+        let before = miniz_oxide::deflate::compress_to_vec_zlib(&old, 1);
+        assert_eq!(Terrain::parse(&before).unwrap().buildings[0].age, None);
+        old[4..8].copy_from_slice(&47u32.to_le_bytes());
+        old.truncate(old.len() - 4 - 29 - 4);
+        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
+        assert_eq!(old.buildings[0].tone, None);
+        assert_eq!(old.shapes[0].parts[0].kind, BuildingKind::House);
+    }
+
+    /// Whose an old yard's wall is, read as written, by a player given the map in pieces too.
+    #[test]
+    fn a_yards_walls_know_their_home() {
+        use crate::fences::{FenceKind, Home};
+        let mut content = tiny_map_with_everything();
+        // The map's one fence made a yard's wall.
+        let fence: Vec<u8> = ([1u32.to_le_bytes(), [0; 4]].concat()[..5].iter().copied())
+            .chain(1.2f32.to_le_bytes())
+            .chain(2u32.to_le_bytes())
+            .collect();
+        let at = (content.windows(fence.len()))
+            .position(|w| w == fence)
+            .unwrap();
+        content[at + 4] = 0x80 | 6;
+        content.extend_from_slice(&77u64.to_le_bytes());
+        content.extend_from_slice(&78u64.to_le_bytes());
+        content.push(0x80 | format::looks::TIMBERED);
+        content[4..8].copy_from_slice(&55u32.to_le_bytes());
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
+        let whole = Terrain::parse_whole(&file).unwrap();
+        let split = whole.split().unwrap();
+        let mut streamed = Terrain::from_layer(&split.layer).unwrap();
+        for (_, group) in &split.groups {
+            streamed.add_group(group).unwrap();
+        }
+        for terrain in [&whole, &streamed] {
+            let fence = &terrain.fences[0];
+            assert_eq!((fence.kind, fence.generated), (FenceKind::YardWall, true));
+            let home = Home {
+                house: 77,
+                barn: 78,
+                age: Some(Age::Timbered),
+                core: true,
+            };
+            assert_eq!(fence.home, Some(home));
+        }
+    }
+
+    /// The edgings read as written, by a player given the map in pieces too, and are laid
+    /// on the ground of their chunk; a file of version 48 has none.
+    #[test]
+    fn the_edgings_are_read() {
+        let content = tiny_map_with_everything();
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
+        let whole = Terrain::parse_whole(&file).unwrap();
+        let split = whole.split().unwrap();
+        let mut streamed = Terrain::from_layer(&split.layer).unwrap();
+        streamed.add_group(&split.groups[0].1).unwrap();
+        for terrain in [&whole, &streamed] {
+            let edgings = &terrain.chunk(0).unwrap().edgings;
+            assert_eq!(edgings.len(), 1);
+            assert_eq!(edgings[0].kind, format::edging::SETTS);
+            assert_eq!(
+                edgings[0].points,
+                [Vec2::new(-20.0, -20.0), Vec2::new(-10.0, -20.0)]
+            );
+            assert!(terrain.chunk(1).unwrap().edgings.is_empty());
+        }
+        let (mut ground, mut paint) = <(FlatMesh, FlatMesh)>::default();
+        whole.ground_mesh(0, false, &mut ground);
+        crate::terrain::edging::paint(&whole, 0, &ground, &mut paint);
+        let area: f32 = (paint.positions.as_chunks::<3>().0.iter())
+            .map(|t| {
+                let [a, b, c] = t.map(|p| Vec3::from_array(p).xz());
+                (b - a).perp_dot(c - a).abs() / 2.0
+            })
+            .sum();
+        let wide = format::edging::WIDTH[usize::from(format::edging::SETTS)] as f32;
+        assert!((area - 10.0 * wide).abs() < 1e-3, "{area}");
+        let mut old = content;
+        old[4..8].copy_from_slice(&48u32.to_le_bytes());
+        old.truncate(old.len() - 29 - 4 - 1);
+        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
+        assert!(old.chunk(0).unwrap().edgings.is_empty());
     }
 
     /// A building's survey shape reads as written: the building takes it, its part's

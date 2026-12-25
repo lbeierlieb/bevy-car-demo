@@ -19,6 +19,36 @@ pub enum FenceKind {
     Wall = 3,
     Hedge = 4,
     GuardRail = 5,
+    /// A yard's masonry wall towards the street, a post beside its gate, the gate's leaves
+    /// and the door beside it (`closed_yards.rs`).
+    YardWall = 6,
+    Post = 7,
+    Leaf = 8,
+    /// A low wall with a fence on it, before an old home's front garden.
+    LowWall = 9,
+}
+
+impl FenceKind {
+    /// Whether it's of a closed yard's front, which is whole or not there.
+    pub fn yard(self) -> bool {
+        matches!(self, Self::YardWall | Self::Post | Self::Leaf)
+    }
+
+    /// Whether the map file says whose it is (`Fence::home`).
+    pub fn owned(self) -> bool {
+        self.yard() || self == Self::LowWall
+    }
+}
+
+/// The house and the barn a wall belongs to (their OSM ids: it takes their colours) and the
+/// house's age (`format::looks`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Home {
+    pub house: u64,
+    pub barn: u64,
+    pub age: u8,
+    /// In an old core.
+    pub core: bool,
 }
 
 #[derive(Clone)]
@@ -30,6 +60,8 @@ pub struct Fence {
     /// How thick it is (m; 0: its kind's, as the game draws it): the survey's hedges'.
     pub width: f64,
     pub points: Vec<Point>,
+    /// Whose it is, for the kinds that take its colours (`FenceKind::owned`).
+    pub home: Option<Home>,
 }
 
 /// An untagged `barrier=fence`'s height (m): wooden posts and rails.
@@ -431,6 +463,7 @@ mod tests {
         ];
         let fence = |way, points| Fence {
             way,
+            home: None,
             kind: FenceKind::GuardRail,
             height: 0.75,
             width: 0.0,
@@ -497,6 +530,7 @@ mod tests {
         )];
         let fence = |points| Fence {
             way: 1,
+            home: None,
             kind: FenceKind::GuardRail,
             height: 0.75,
             width: 0.0,
@@ -525,6 +559,7 @@ mod tests {
         )];
         let fence = |points| Fence {
             way: 1,
+            home: None,
             kind: FenceKind::GuardRail,
             height: 0.75,
             width: 0.0,

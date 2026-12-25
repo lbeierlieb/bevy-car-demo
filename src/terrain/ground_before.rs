@@ -177,8 +177,8 @@ impl Terrain {
                 Surface::Water
             } else if let Some(lot) = self.lot_at(p) {
                 lot.kind.surface()
-            } else if let Some(drive) = self.drive_at(p) {
-                drive.kind.surface()
+            } else if let Some(paving) = self.drive_paving(p) {
+                paving
             } else if let Some(patch) = self.patch_at(p) {
                 patch.drives_as()
             } else {

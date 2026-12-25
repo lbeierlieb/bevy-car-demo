@@ -394,7 +394,7 @@ pub struct Placed {
 }
 
 fn is_solar(kind: u8) -> bool {
-    usize::from(kind) >= thing::SOLAR
+    (thing::SOLAR..thing::VILLAGE).contains(&usize::from(kind))
 }
 
 /// A table's look in a park: its kind and tilt (radians).
@@ -628,6 +628,7 @@ fn fence(id: i64, ring: &[Point], g: Point, placer: &Placer) -> Vec<Fence> {
         .filter(|r| r.len() >= 3)
         .map(|r| Fence {
             way: id.abs(),
+            home: None,
             kind: FenceKind::Metal,
             height: FENCE,
             width: 0.0,

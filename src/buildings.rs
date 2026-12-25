@@ -1,14 +1,17 @@
 //! Houses from the OSM building outlines (visual; collisions are a box per outline,
 //! `obstacles.rs`). Each outline is fitted with a rectangle aligned to its longest edge.
 //! What a house looks like follows from its tags (`building`, `roof:shape`, colours,
-//! `building:levels`) and, where they say nothing, from rules hashed from its OSM id, so
-//! it looks the same every time and on every machine: roof shape and pitch, colours,
-//! half-timbering in a village's old core, shutters and window boxes.
+//! `building:levels`), its age as the bake tells it (`Age`: `style.rs` has what each looks
+//! like) and, where they say nothing, from rules hashed from its OSM id, so it looks the
+//! same every time and on every machine. What's on the walls is `facade.rs`'s. A barn or a hall has
+//! a gate and few windows or none, a garage its doors, a carport stands open on posts
+//! (solid as its posts and its roof). A roof's colour and what it's covered with follow the
+//! tone the bake measured in the aerial photo (`RoofTone`, `Look::cover`).
 //!
 //! Two levels of detail (`Buildings` in the graphics settings): simple (the walls, the
 //! roof's shape, the kinds' shapes: a church's tower, a barn's height) and detailed
-//! (adds window frames and sills, doors, shutters, window boxes, chimneys, dormers,
-//! half-timbering beams and gutters). The glass is the same in both (shared, so the lit
+//! (adds window frames and sills, doors, shutters, window boxes, chimneys, most of the
+//! timber framing and gutters). The glass is the same in both (shared, so the lit
 //! windows at night don't depend on it), and so are the solar panels on the roofs the map
 //! lists (`Building::solar`, `House::solar`: laid on the roof's sun side as `House::roof`
 //! builds it; rows tilted south on a flat roof).
@@ -20,19 +23,28 @@ use bevy::prelude::*;
 
 use crate::terrain::{Building, FlatMesh, Terrain, hash};
 
+mod facade;
 mod shaped;
+mod style;
+mod surface;
+pub mod yard;
+use facade::{Facades, Part, Site, Wall};
 pub use shaped::{COVER, cover, solids};
+pub use style::Age;
+use style::Look;
+use surface::{Eaves, FAR, place_wall};
+pub use surface::{HouseLook, HouseMaterial, HouseMesh};
+pub(crate) use surface::{PACKED_UV_0, PACKED_UV_1};
 
 const STOREY: f32 = 2.8;
 /// Footprints smaller than this (m²) get a flat roof (sheds, garages).
 const SHED_AREA: f32 = 20.0;
 /// Glass, unlit by day.
 const GLASS: [f32; 4] = [0.05, 0.06, 0.08, 1.0];
-/// Windows: width and height, sill above the storey's floor, spacing along a wall (m),
-/// and how many in a hundred are lit at night.
-const WINDOW: Vec2 = Vec2::new(1.0, 1.2);
+/// Windows' sills above the storey's floor (m), and how many in a hundred are lit at night.
 const SILL: f32 = 0.9;
-const WINDOW_SPACING: f32 = 3.2;
+/// The share of barns without a window.
+const BARE_BARNS: f32 = 0.5;
 const LIT: u32 = 40;
 /// A door: width and height (m).
 const DOOR: Vec2 = Vec2::new(1.0, 2.1);
@@ -43,7 +55,7 @@ const PROUD: f32 = 0.03;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildingKind {
     House,
-    /// Garages and carports: low, flat, wide doors.
+    /// Garages: low, wide doors.
     Garage,
     /// Barns, stables and farm buildings: tall, boarded, big doors.
     Barn,
@@ -59,6 +71,13 @@ pub enum BuildingKind {
     /// A transformer station's or substation's building (`power=substation`): low, plain,
     /// no windows, steel doors.
     Station,
+    /// Workshops', works' and farms' halls: sheet metal walls, roller doors.
+    Hall,
+    /// A roof on posts: carports, wood stores.
+    Carport,
+    /// A fire station (`amenity=fire_station`): plain, its bays' red doors to the road,
+    /// "FEUERWEHR" over them.
+    FireStation,
 }
 
 impl BuildingKind {
@@ -73,6 +92,9 @@ impl BuildingKind {
             Self::Plain,
             Self::TransformerTower,
             Self::Station,
+            Self::Hall,
+            Self::Carport,
+            Self::FireStation,
         ]
         .get(usize::from(byte))
         .copied()
@@ -110,6 +132,54 @@ impl RoofShape {
     }
 }
 
+/// The roof the survey tells of a building drawn as its outline's fitted box (the bake's
+/// `boxes.rs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurveyRoof {
+    /// Flat, gabled, hipped, half-hipped or a skillion.
+    pub shape: RoofShape,
+    /// The way its ridge runs; the way a skillion falls.
+    pub way: Vec2,
+    /// Its eaves over the mean ground at the outline's points, its ridge over the eaves (m).
+    pub eave: f32,
+    pub rise: f32,
+    /// How far up the gable walls reach at the ridge's far end and its near one (1: to the
+    /// ridge, 0: hipped from the eaves up).
+    pub knees: [f32; 2],
+}
+
+/// A roof's tone, as the bake measured it in the aerial photo (`format::looks`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoofTone {
+    /// Clay tiles: red, weathered to a dull red, brown.
+    Red,
+    Weathered,
+    Brown,
+    /// Grey concrete tiles or fibre cement.
+    Grey,
+    /// Slate, anthracite.
+    Dark,
+    /// Bare or light sheet metal.
+    Metal,
+}
+
+impl RoofTone {
+    /// The tone a baked file's byte stands for (0: not told).
+    pub fn from_byte(byte: u8) -> Option<Option<Self>> {
+        use crate::terrain::format::looks;
+        Some(match byte {
+            looks::NO_TONE => None,
+            looks::RED => Some(Self::Red),
+            looks::WEATHERED => Some(Self::Weathered),
+            looks::BROWN => Some(Self::Brown),
+            looks::GREY => Some(Self::Grey),
+            looks::DARK => Some(Self::Dark),
+            looks::METAL => Some(Self::Metal),
+            _ => return None,
+        })
+    }
+}
+
 /// A house's own random number for `salt`, 0 to 1 (from its OSM id: the same everywhere).
 fn roll(building: &Building, salt: u32) -> f32 {
     let id = building.id;
@@ -130,19 +200,11 @@ fn shade(c: [f32; 4], f: f32) -> [f32; 4] {
     ]
 }
 
-/// Render: whites, creams, pastels (ochre, pale yellow, light green, salmon), sandstone
-/// and grey (linear).
-const RENDER: [[f32; 4]; 10] = [
+/// Churches' and transformer towers' render: whites and a cream (linear; homes': `style.rs`).
+const RENDER: [[f32; 4]; 3] = [
     [0.92, 0.89, 0.82, 1.0],
     [0.96, 0.95, 0.92, 1.0],
     [0.90, 0.84, 0.68, 1.0],
-    [0.82, 0.62, 0.32, 1.0],
-    [0.93, 0.85, 0.55, 1.0],
-    [0.70, 0.80, 0.62, 1.0],
-    [0.92, 0.66, 0.55, 1.0],
-    [0.80, 0.68, 0.50, 1.0],
-    [0.75, 0.75, 0.72, 1.0],
-    [0.88, 0.86, 0.80, 1.0],
 ];
 /// Old transformer towers' bricks.
 const BRICK: [[f32; 4]; 3] = [
@@ -159,25 +221,78 @@ const PLAIN: [[f32; 4]; 4] = [
     [0.82, 0.78, 0.70, 1.0],
     [0.62, 0.63, 0.64, 1.0],
 ];
-/// Boards: barn red, weathered grey, brown.
-const BOARDS: [[f32; 4]; 4] = [
-    [0.42, 0.10, 0.07, 1.0],
-    [0.40, 0.38, 0.35, 1.0],
-    [0.32, 0.20, 0.12, 1.0],
-    [0.45, 0.30, 0.18, 1.0],
+/// Boards: weathered browns and greys.
+const BOARDS: [[f32; 4]; 5] = [
+    [0.20, 0.125, 0.075, 1.0],
+    [0.30, 0.27, 0.235, 1.0],
+    [0.27, 0.17, 0.10, 1.0],
+    [0.14, 0.085, 0.055, 1.0],
+    [0.34, 0.23, 0.14, 1.0],
 ];
-/// Roofs: clay reds, browns, anthracite (the dark green is rarer, below).
-const TILES: [[f32; 4]; 7] = [
-    [0.62, 0.22, 0.16, 1.0],
-    [0.50, 0.17, 0.13, 1.0],
-    [0.55, 0.26, 0.17, 1.0],
-    [0.45, 0.30, 0.22, 1.0],
-    [0.36, 0.22, 0.16, 1.0],
-    [0.22, 0.22, 0.24, 1.0],
-    [0.16, 0.16, 0.18, 1.0],
+/// A barn's old plaster, and its sandstone.
+const BARN_PLASTER: [[f32; 4]; 4] = [
+    [0.62, 0.57, 0.47, 1.0],
+    [0.70, 0.66, 0.58, 1.0],
+    [0.55, 0.51, 0.45, 1.0],
+    [0.64, 0.53, 0.38, 1.0],
 ];
-const GREEN_ROOF: [f32; 4] = [0.14, 0.26, 0.18, 1.0];
-const FLAT_ROOF: [f32; 4] = [0.42, 0.42, 0.44, 1.0];
+const SANDSTONE: [[f32; 4]; 3] = [
+    [0.47, 0.36, 0.24, 1.0],
+    [0.52, 0.42, 0.30, 1.0],
+    [0.43, 0.31, 0.21, 1.0],
+];
+/// Halls' sheet metal: light greys, beige, a dull green, a dull blue.
+const SIDING: [[f32; 4]; 6] = [
+    [0.55, 0.56, 0.56, 1.0],
+    [0.66, 0.66, 0.63, 1.0],
+    [0.40, 0.42, 0.43, 1.0],
+    [0.55, 0.50, 0.40, 1.0],
+    [0.26, 0.32, 0.25, 1.0],
+    [0.27, 0.33, 0.40, 1.0],
+];
+/// A barn's gates; garages' and halls' doors.
+const GATES: [[f32; 4]; 4] = [
+    [0.17, 0.095, 0.05, 1.0],
+    [0.24, 0.14, 0.075, 1.0],
+    [0.13, 0.10, 0.08, 1.0],
+    [0.10, 0.15, 0.09, 1.0],
+];
+const GARAGE_DOORS: [[f32; 4]; 5] = [
+    [0.78, 0.78, 0.76, 1.0],
+    [0.62, 0.62, 0.61, 1.0],
+    [0.28, 0.17, 0.10, 1.0],
+    [0.34, 0.35, 0.36, 1.0],
+    [0.70, 0.66, 0.57, 1.0],
+];
+const ROLLER_DOORS: [[f32; 4]; 3] = [
+    [0.44, 0.46, 0.47, 1.0],
+    [0.30, 0.32, 0.34, 1.0],
+    [0.62, 0.62, 0.60, 1.0],
+];
+/// Carports' posts and boards.
+const TIMBER: [f32; 4] = [0.24, 0.15, 0.09, 1.0];
+/// The roofs' colours by their tone (`RoofTone`), and a flat roof's felt and gravel.
+const ROOFS: [[f32; 4]; 6] = [
+    [0.46, 0.145, 0.065, 1.0],
+    [0.33, 0.145, 0.095, 1.0],
+    [0.175, 0.09, 0.06, 1.0],
+    [0.21, 0.207, 0.2, 1.0],
+    [0.082, 0.084, 0.092, 1.0],
+    [0.42, 0.435, 0.44, 1.0],
+];
+/// What a roof the map tells no tone of has (as often as listed).
+const TONES: [RoofTone; 7] = [
+    RoofTone::Red,
+    RoofTone::Red,
+    RoofTone::Weathered,
+    RoofTone::Weathered,
+    RoofTone::Brown,
+    RoofTone::Grey,
+    RoofTone::Dark,
+];
+/// And a new home's.
+const NEW_TONES: [RoofTone; 3] = [RoofTone::Dark, RoofTone::Dark, RoofTone::Grey];
+const FLAT_ROOF: [f32; 4] = [0.33, 0.33, 0.335, 1.0];
 /// A spire's slate and an onion dome's copper.
 const SLATE: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const COPPER: [f32; 4] = [0.25, 0.48, 0.40, 1.0];
@@ -186,12 +301,6 @@ const FRAME: [f32; 4] = [0.93, 0.93, 0.90, 1.0];
 const SILL_STONE: [f32; 4] = [0.70, 0.67, 0.62, 1.0];
 const GUTTER: [f32; 4] = [0.45, 0.45, 0.46, 1.0];
 const CHIMNEY: [f32; 4] = [0.48, 0.24, 0.18, 1.0];
-const SHUTTERS: [[f32; 4]; 4] = [
-    [0.10, 0.25, 0.14, 1.0],
-    [0.35, 0.12, 0.08, 1.0],
-    [0.55, 0.55, 0.55, 1.0],
-    [0.12, 0.18, 0.30, 1.0],
-];
 const DOORS: [[f32; 4]; 4] = [
     [0.28, 0.16, 0.08, 1.0],
     [0.40, 0.24, 0.12, 1.0],
@@ -204,6 +313,13 @@ const FLOWERS: [[f32; 4]; 3] = [
     [0.90, 0.75, 0.20, 1.0],
 ];
 const BOX: [f32; 4] = [0.30, 0.18, 0.10, 1.0];
+/// The boards along a roof's edges and the soffits: white, brown, grey.
+const TRIM: [[f32; 4]; 4] = [
+    [0.72, 0.71, 0.67, 1.0],
+    [0.33, 0.21, 0.13, 1.0],
+    [0.24, 0.16, 0.11, 1.0],
+    [0.48, 0.48, 0.46, 1.0],
+];
 
 /// The OSM buildings, indexed by the chunk their outline starts in.
 pub struct Buildings {
@@ -220,9 +336,9 @@ pub struct Buildings {
 pub struct HouseMeshes<'a> {
     pub glass: &'a mut FlatMesh,
     pub lit: &'a mut FlatMesh,
-    pub simple: &'a mut FlatMesh,
-    pub detailed: Option<&'a mut FlatMesh>,
-    pub caster: Option<&'a mut FlatMesh>,
+    pub simple: &'a mut HouseMesh,
+    pub detailed: Option<&'a mut HouseMesh>,
+    pub caster: Option<&'a mut HouseMesh>,
     pub panels: &'a mut FlatMesh,
 }
 
@@ -256,13 +372,13 @@ impl Buildings {
                 }
                 let house = shaped::Shaped::of(terrain, building, shape, &self.neighbours);
                 house.glass(out.glass, out.lit);
-                house.shell(out.simple);
+                house.shell(out.simple, false);
                 if let Some(detailed) = out.detailed.as_deref_mut() {
-                    house.shell(detailed);
+                    house.shell(detailed, true);
                     house.details(detailed);
                 }
                 if let Some(caster) = out.caster.as_deref_mut() {
-                    house.shell(caster);
+                    house.shell(caster, false);
                     house.roof_details(caster);
                 }
                 if building.solar > 0.0 {
@@ -274,25 +390,27 @@ impl Buildings {
                         flat.as_ref().map(|(f, top)| (f, *top)),
                         south,
                         out.panels,
-                        out.detailed.as_deref_mut(),
+                        out.detailed.as_deref_mut().map(|mesh| &mut **mesh),
                     );
                 }
                 continue;
             }
-            if let Some(house) = House::of(terrain, building) {
+            let near = |p| self.neighbours.height(terrain, p);
+            if let Some(house) = House::of(terrain, building, &near) {
                 house.glass(out.glass, out.lit);
-                house.shell(out.simple);
+                house.shell(out.simple, false);
                 if let Some(detailed) = out.detailed.as_deref_mut() {
-                    house.shell(detailed);
+                    house.shell(detailed, true);
                     house.details(detailed);
                 }
                 if let Some(caster) = out.caster.as_deref_mut() {
-                    house.shell(caster);
+                    house.shell(caster, false);
                     house.roof_details(caster);
                 }
                 if building.solar > 0.0 {
                     let south = crate::things::solar::south(terrain, house.shell.footprint.center);
-                    house.solar(south, out.panels, out.detailed.as_deref_mut());
+                    let lines = out.detailed.as_deref_mut().map(|mesh| &mut **mesh);
+                    house.solar(south, out.panels, lines);
                 }
             }
         }
@@ -339,6 +457,18 @@ impl Footprint {
         self.length * self.width
     }
 
+    /// The same rectangle with its `axis` as near `way` as its sides go.
+    fn turned(mut self, way: Vec2) -> Self {
+        for _ in 0..3 {
+            if self.axis.dot(way) >= self.axis.perp().dot(way).abs() {
+                break;
+            }
+            self.axis = self.axis.perp();
+            (self.length, self.width) = (self.width, self.length);
+        }
+        self
+    }
+
     /// The four corners, going round.
     pub fn corners(&self) -> [Vec2; 4] {
         [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, p)| {
@@ -354,11 +484,16 @@ pub struct Shell {
     pub footprint: Footprint,
     pub bottom: f32,
     pub top: f32,
-    pub storeys: f32,
+    /// The ground floor's level (y), and a storey's height.
+    pub floor: f32,
+    pub storey: f32,
     pub kind: BuildingKind,
     pub roof: RoofShape,
     /// Rise of the ridge over the half width (tan of the pitch).
     pub pitch: f32,
+    /// How far up the roof the gable walls reach at the axis' far end and its near one (1:
+    /// to the ridge, 0: the roof hipped from the eaves up).
+    pub knees: [f32; 2],
 }
 
 impl Shell {
@@ -376,6 +511,9 @@ impl Shell {
             BuildingKind::Church => 3.0 + roll(building, 1),
             BuildingKind::TransformerTower => 2.9 + 0.6 * roll(building, 1),
             BuildingKind::Station => 0.95,
+            BuildingKind::Hall => 1.6 + 0.4 * roll(building, 1),
+            BuildingKind::Carport => 0.85,
+            BuildingKind::FireStation => 1.7,
             BuildingKind::Plain if area > 400.0 => 3.0,
             BuildingKind::Plain => 2.0,
             // Town blocks (pieces of split outlines) have three.
@@ -386,27 +524,50 @@ impl Shell {
         let grounds = footprint.corners().map(|c| terrain.sample(c.x, c.y).0);
         // Sink into the lowest corner; full wall height above the highest one.
         let bottom = grounds.iter().copied().fold(f32::MAX, f32::min) - 0.3;
-        let top = grounds.iter().copied().fold(f32::MIN, f32::max) + storeys * STOREY + 0.3;
+        let highest = grounds.iter().copied().fold(f32::MIN, f32::max);
+        if let Some(survey) = &building.survey {
+            let grounds = (bottom, highest);
+            return Some(Self::told(terrain, building, survey, footprint, grounds));
+        }
+        let top = highest + storeys * STOREY + 0.3;
         let r = roll(building, 2);
+        let age = building.age;
         let squarish = footprint.length < footprint.width * 1.4;
         let roof = match building.roof {
             // A split outline's pieces stay flat whatever the whole is tagged.
             _ if building.flat => RoofShape::Flat,
             Some(shape) => shape,
             None => match kind {
-                BuildingKind::Garage => RoofShape::Flat,
+                BuildingKind::Garage | BuildingKind::Carport => RoofShape::Flat,
+                BuildingKind::Hall => RoofShape::Gabled,
                 BuildingKind::TransformerTower if r < 0.6 => RoofShape::Pyramidal,
                 BuildingKind::TransformerTower => RoofShape::Hipped,
                 BuildingKind::Station if r < 0.6 => RoofShape::Flat,
                 BuildingKind::Station => RoofShape::Gabled,
                 BuildingKind::Shed if area < 12.0 || r < 0.5 => RoofShape::Flat,
                 BuildingKind::Shed => RoofShape::Gabled,
+                BuildingKind::FireStation => RoofShape::Gabled,
                 BuildingKind::Plain if r < 0.7 => RoofShape::Flat,
                 BuildingKind::Plain => RoofShape::Hipped,
                 BuildingKind::Church => RoofShape::Gabled,
                 BuildingKind::Barn if r < 0.2 => RoofShape::HalfHipped,
                 BuildingKind::Barn => RoofShape::Gabled,
                 BuildingKind::House if area < SHED_AREA => RoofShape::Flat,
+                // (Homes' roofs in the shares the survey has them at that age.)
+                BuildingKind::House if let Some(age) = age => {
+                    let (hipped, half_hipped) = match age {
+                        Age::Old | Age::Timbered => (0.03, 0.09),
+                        Age::Postwar => (0.07, 0.02),
+                        Age::Eighties => (0.03, 0.08),
+                        Age::Recent => (0.25, 0.0),
+                        Age::Block => (0.05, 0.05),
+                    };
+                    match r {
+                        r if r < hipped => RoofShape::Hipped,
+                        r if r < hipped + half_hipped => RoofShape::HalfHipped,
+                        _ => RoofShape::Gabled,
+                    }
+                }
                 BuildingKind::House if area > 180.0 && r < 0.08 => RoofShape::Mansard,
                 BuildingKind::House if squarish && r < 0.65 => RoofShape::Hipped,
                 BuildingKind::House if roll(building, 3) < 0.15 => RoofShape::HalfHipped,
@@ -416,24 +577,101 @@ impl Shell {
         let degrees = match kind {
             BuildingKind::Church => 52.0 + 4.0 * roll(building, 4),
             BuildingKind::Barn => 40.0 + 10.0 * roll(building, 4),
-            BuildingKind::Shed | BuildingKind::Plain | BuildingKind::Station => {
-                25.0 + 10.0 * roll(building, 4)
-            }
-            _ => 35.0 + 15.0 * roll(building, 4),
+            BuildingKind::Hall => 12.0 + 6.0 * roll(building, 4),
+            BuildingKind::Shed
+            | BuildingKind::Plain
+            | BuildingKind::FireStation
+            | BuildingKind::Station => 25.0 + 10.0 * roll(building, 4),
+            _ => match age {
+                Some(Age::Old | Age::Timbered) => 45.0 + 7.0 * roll(building, 4),
+                Some(Age::Postwar) => 28.0 + 8.0 * roll(building, 4),
+                Some(Age::Eighties) => 38.0 + 7.0 * roll(building, 4),
+                Some(Age::Recent) if roof == RoofShape::Hipped => 24.0,
+                Some(Age::Recent) => 35.0 + 8.0 * roll(building, 4),
+                Some(Age::Block) => 25.0,
+                None => 35.0 + 15.0 * roll(building, 4),
+            },
         };
         let pitch = match roof {
             RoofShape::Skillion => 0.25,
             _ => maths::tan(degrees * PI / 180.0),
         };
+        let knees = match roof {
+            RoofShape::HalfHipped => [0.6; 2],
+            RoofShape::Hipped | RoofShape::Pyramidal => [0.0; 2],
+            _ => [1.0; 2],
+        };
         Some(Self {
             footprint,
             bottom,
             top,
-            storeys,
+            floor: top - 0.3 - storeys * STOREY,
+            storey: STOREY,
             kind,
             roof,
             pitch,
+            knees,
         })
+    }
+
+    /// The walls with the roof the survey tells: its eaves over the mean ground, as the
+    /// survey's shapes stand; as many storeys (tagged, else of about `STOREY`) as fit under
+    /// them, the lowest over the highest corner's ground (as the guessed walls'; else a slope
+    /// buries its windows) as far as that leaves each `LOW_STOREY`. `grounds`: the walls'
+    /// feet and the highest corner's ground (y).
+    fn told(
+        terrain: &Terrain,
+        building: &Building,
+        survey: &SurveyRoof,
+        footprint: Footprint,
+        (bottom, highest): (f32, f32),
+    ) -> Self {
+        const LOW_STOREY: f32 = 2.4;
+        let ground = |p: &Vec2| terrain.sample(p.x, p.y).0;
+        let mean = building.outline.iter().map(ground).sum::<f32>() / building.outline.len() as f32;
+        let height = (survey.eave - 0.3).max(STOREY);
+        let storeys = if building.levels > 0.0 {
+            building.levels.round().max(1.0)
+        } else {
+            (height / STOREY).round().max(1.0)
+        };
+        // (A skillion is high towards its `axis.perp()`, against the way it falls.)
+        let (footprint, run) = match survey.shape {
+            RoofShape::Skillion => {
+                let footprint = footprint.turned(survey.way.perp());
+                let run = footprint.width;
+                (footprint, run)
+            }
+            _ => {
+                let footprint = footprint.turned(survey.way);
+                let run = footprint.width / 2.0;
+                (footprint, run)
+            }
+        };
+        let floor = highest.min(mean + height - storeys * LOW_STOREY).max(mean);
+        Self {
+            footprint,
+            bottom,
+            top: (mean + survey.eave).max(bottom + 1.0),
+            floor,
+            storey: ((mean + height - floor) / storeys).clamp(2.0, 4.0),
+            kind: building.kind,
+            roof: survey.shape,
+            // (No steeper than about 63°, on a box much narrower than the house.)
+            pitch: (survey.rise / run).min(2.0),
+            knees: survey.knees,
+        }
+    }
+
+    /// Where the ridge ends towards the axis' far end and its near one (along the axis from
+    /// the middle): each hip reaches in as far as its knee is wide, less where the two would
+    /// meet (they share what there is).
+    fn ridge(&self) -> [f32; 2] {
+        let half = self.footprint.length / 2.0;
+        ridge(
+            half,
+            self.knees.map(|f| self.footprint.width / 2.0 * (1.0 - f)),
+        )
     }
 
     /// Height of the roof's top above the walls (none on a flat roof).
@@ -448,346 +686,333 @@ impl Shell {
     }
 }
 
-/// A building's wall and roof colours (tagged, else from palettes by its kind) and
-/// whether it is half-timbered (some houses in an old core).
-fn looks(building: &Building) -> ([f32; 4], [f32; 4], bool) {
-    let kind = building.kind;
-    let timbered = kind == BuildingKind::House && building.core && roll(building, 5) < 0.15;
-    let wall = match (building.wall_colour, kind) {
-        (Some(c), _) => c,
-        (None, BuildingKind::Barn | BuildingKind::Shed) => pick(&BOARDS, roll(building, 6)),
-        (None, BuildingKind::Plain | BuildingKind::Garage | BuildingKind::Station) => {
-            pick(&PLAIN, roll(building, 6))
+impl Shell {
+    /// A wall side's start, direction along it, and outward normal (in the xz plane).
+    fn side(&self, k: usize) -> (Vec2, Vec2, Vec2) {
+        let corners = self.footprint.corners();
+        let (c0, c1) = (corners[k], corners[(k + 1) % 4]);
+        let along = (c1 - c0).normalize_or_zero();
+        let out = ((c0 + c1) / 2.0 - self.footprint.center).normalize_or_zero();
+        (c0, along, out)
+    }
+
+    /// The roof's faces (each one's points round) and the walls it needs over the four
+    /// sides' tops, each with its side.
+    #[allow(clippy::type_complexity)]
+    fn roof_faces(&self) -> (Vec<Vec<Vec3>>, Vec<(usize, Vec<Vec3>)>) {
+        let shell = self;
+        let f = &shell.footprint;
+        let half_w = f.width / 2.0;
+        let half_l = f.length / 2.0;
+        // A point in the house's frame: `a` along its length, `p` across, `y` up from the
+        // top of the walls.
+        let pt =
+            |a: f32, p: f32, y: f32| at(f.center + f.axis * a + f.axis.perp() * p, shell.top + y);
+        let ring =
+            |a: f32, p: f32, y: f32| [pt(-a, -p, y), pt(a, -p, y), pt(a, p, y), pt(-a, p, y)];
+        let mut faces = Vec::new();
+        let mut gables = Vec::new();
+        let rise = half_w * shell.pitch;
+        match shell.roof {
+            RoofShape::Flat => faces.push(ring(half_l, half_w, 0.0).to_vec()),
+            RoofShape::Skillion => {
+                let rise = shell.roof_rise();
+                faces.push(vec![
+                    pt(-half_l, -half_w, 0.0),
+                    pt(half_l, -half_w, 0.0),
+                    pt(half_l, half_w, rise),
+                    pt(-half_l, half_w, rise),
+                ]);
+                // The high side's wall and the two wedges.
+                gables.push((
+                    2,
+                    vec![
+                        pt(-half_l, half_w, 0.0),
+                        pt(half_l, half_w, 0.0),
+                        pt(half_l, half_w, rise),
+                        pt(-half_l, half_w, rise),
+                    ],
+                ));
+                for (k, a) in [(1, half_l), (3, -half_l)] {
+                    gables.push((
+                        k,
+                        vec![pt(a, -half_w, 0.0), pt(a, half_w, 0.0), pt(a, half_w, rise)],
+                    ));
+                }
+            }
+            RoofShape::Mansard => {
+                // A steep lower roof round all four sides, a low hipped one on top.
+                let (inset, lower) = (half_w * 0.3, half_w * 0.3 * 2.5);
+                let base = ring(half_l, half_w, 0.0);
+                let upper = ring(half_l - inset, half_w - inset, lower);
+                for k in 0..4 {
+                    let j = (k + 1) % 4;
+                    faces.push(vec![base[k], base[j], upper[j], upper[k]]);
+                }
+                let w = half_w - inset;
+                hip(
+                    &mut faces,
+                    &mut gables,
+                    &pt,
+                    half_l - inset,
+                    w,
+                    lower,
+                    w * 0.35,
+                    [0.0; 2],
+                );
+            }
+            RoofShape::Gabled
+            | RoofShape::HalfHipped
+            | RoofShape::Hipped
+            | RoofShape::Pyramidal => {
+                let knees = shell.knees;
+                hip(
+                    &mut faces,
+                    &mut gables,
+                    &pt,
+                    half_l,
+                    half_w,
+                    0.0,
+                    rise,
+                    knees,
+                );
+            }
         }
-        (None, BuildingKind::TransformerTower) if roll(building, 9) < 0.6 => {
-            pick(&BRICK, roll(building, 6))
-        }
-        (None, BuildingKind::TransformerTower) => pick(&RENDER[..3], roll(building, 6)),
-        (None, BuildingKind::Church) => pick(&RENDER[..3], roll(building, 6)),
-        // A light infill between the beams.
-        (None, _) if timbered => pick(&RENDER[..3], roll(building, 6)),
-        (None, _) => pick(&RENDER, roll(building, 6)),
-    };
-    let roof = match building.roof_colour {
-        Some(c) => c,
-        None if roll(building, 7) < 0.04 => GREEN_ROOF,
-        None => pick(&TILES, roll(building, 8)),
-    };
-    (wall, roof, timbered)
+        (faces, gables)
+    }
 }
 
-/// Everything about one house that's drawn.
+/// A building on its outline's fitted box.
 struct House<'a> {
     building: &'a Building,
     shell: Shell,
-    wall: [f32; 4],
-    roof: [f32; 4],
-    /// Half-timbered (dark beams over a light infill, in the detailed level).
-    timbered: bool,
-    /// The side (0 to 3, `Footprint::corners` k to k + 1) facing the road, if any.
-    front: Option<usize>,
-    /// The windows: per wall side, their centres along the side (m from its start) and
-    /// sills (y), each with its seed.
-    windows: Vec<Window>,
-    /// The ground at the door (y).
-    door_ground: f32,
-}
-
-struct Window {
-    side: usize,
-    along: f32,
-    sill: f32,
-    size: Vec2,
-    seed: u32,
+    /// The four sides (0 to 3, `Footprint::corners` k to k + 1), each with the gable over
+    /// it, and what's on them.
+    facades: Facades<'a>,
+    /// The ground at each corner (y).
+    grounds: [f32; 4],
+    /// Whether another building stands against each side.
+    close: [bool; 4],
+    /// The roof's faces as drawn (over the walls' edges), and their normals.
+    faces: Vec<(Eaves, Vec3)>,
+    /// The walls over the four sides' tops (gables): each one's side and points.
+    gables: Vec<(usize, Vec<Vec3>)>,
 }
 
 impl<'a> House<'a> {
-    fn of(terrain: &Terrain, building: &'a Building) -> Option<Self> {
+    /// The house on a building's outline; `near` says where other buildings stand and how
+    /// high their roofs are there.
+    fn of(
+        terrain: &Terrain,
+        building: &'a Building,
+        near: &dyn Fn(Vec2) -> Option<f32>,
+    ) -> Option<Self> {
         let shell = Shell::of(terrain, building)?;
-        let (wall, roof, timbered) = looks(building);
+        let look = Look::of(building, building.kind, building.tone, 0);
         let corners = shell.footprint.corners();
-        let front = building.front.map(|dir| {
-            (0..4)
-                .max_by(|&a, &b| {
-                    let out = |k: usize| {
-                        ((corners[k] + corners[(k + 1) % 4]) / 2.0 - shell.footprint.center)
-                            .normalize_or_zero()
-                            .dot(dir)
-                    };
-                    out(a).total_cmp(&out(b))
-                })
-                .unwrap()
+        let sides: [(Vec2, Vec2, Vec2); 4] = std::array::from_fn(|k| shell.side(k));
+        let close = std::array::from_fn(|k| {
+            let (c0, along, out) = sides[k];
+            let length = corners[k].distance(corners[(k + 1) % 4]);
+            near(c0 + along * length / 2.0 + out * 0.45).is_some()
         });
-        let mut house = Self {
-            building,
-            shell,
-            wall,
-            roof,
-            timbered,
-            front,
-            windows: Vec::new(),
-            door_ground: 0.0,
+        let (faces, gables) = shell.roof_faces();
+        let f = &shell.footprint;
+        let built = |p: Vec2| {
+            let d = p - f.center;
+            let own =
+                d.dot(f.axis).abs() < f.length / 2.0 && d.dot(f.axis.perp()).abs() < f.width / 2.0;
+            if own { Some(f32::INFINITY) } else { near(p) }
         };
-        let (c0, along, _) = house.side(front.unwrap_or(0));
-        let k = front.unwrap_or(0);
-        let length = corners[k].distance(corners[(k + 1) % 4]);
-        let door = c0 + along * length / 2.0;
-        house.door_ground = terrain
-            .sample(door.x, door.y)
-            .0
-            .max(house.shell.bottom + 0.3);
-        house.place_windows();
-        Some(house)
+        let faces = (faces.iter())
+            .map(|points| {
+                let normal = shaped::newell(points).normalize_or_zero();
+                let normal = if normal.y < 0.0 { -normal } else { normal };
+                let eaves = Eaves::of(points, normal, look.style.reach, &built);
+                (eaves, normal)
+            })
+            .collect();
+        // The sides with their gables, but those against another building.
+        let open = shell.kind == BuildingKind::Carport;
+        let walls = (0..4)
+            .filter(|&k| !close[k] && !open)
+            .map(|k| {
+                let (start, along, out) = sides[k];
+                let length = start.distance(corners[(k + 1) % 4]);
+                let (low, top) = (shell.bottom, shell.top);
+                let mut poly = vec![Vec2::new(0.0, low), Vec2::new(length, low)];
+                poly.push(Vec2::new(length, top));
+                let mut over: Vec<Vec2> = (gables.iter().filter(|g| g.0 == k))
+                    .flat_map(|g| &g.1)
+                    .map(|p| Vec2::new((p.xz() - start).dot(along), p.y))
+                    .filter(|p| p.y > top + 0.01)
+                    .collect();
+                over.sort_by(|a, b| b.x.total_cmp(&a.x));
+                poly.extend(over);
+                poly.push(Vec2::new(0.0, top));
+                Wall {
+                    part: 0,
+                    start,
+                    along,
+                    out,
+                    length,
+                    poly,
+                    footed: true,
+                }
+            })
+            .collect();
+        // A barn's gate, a garage's, a hall's or a fire station's doors are on the side facing the road.
+        let gated = matches!(
+            shell.kind,
+            BuildingKind::Barn
+                | BuildingKind::Garage
+                | BuildingKind::Hall
+                | BuildingKind::FireStation
+        );
+        let way = building.front.filter(|_| gated).and_then(|dir| {
+            let out = |k: usize| sides[k].2.dot(dir);
+            let k = (0..4).max_by(|&a, &b| out(a).total_cmp(&out(b)))?;
+            Some(sides[k].2)
+        });
+        let part = Part {
+            look,
+            kind: shell.kind,
+            floor: shell.floor + 0.1,
+            storey: shell.storey,
+            low: shell.bottom,
+            eave: shell.top,
+            area: shell.footprint.area(),
+            way,
+        };
+        let site = Site {
+            terrain,
+            built: &|p| near(p).is_some(),
+        };
+        let facades = Facades::new(building, vec![part], walls, &site);
+        Some(Self {
+            building,
+            grounds: corners.map(|c| terrain.sample(c.x, c.y).0),
+            shell,
+            facades,
+            close,
+            faces,
+            gables,
+        })
+    }
+
+    fn look(&self) -> &Look {
+        &self.facades.parts[0].look
     }
 
     fn corners(&self) -> [Vec2; 4] {
         self.shell.footprint.corners()
     }
 
-    /// The floor of the ground storey (y).
-    fn floor(&self) -> f32 {
-        self.shell.top - 0.3 - self.shell.storeys * STOREY
-    }
-
-    /// Windows in rows per storey along every wall long enough (barns and garages few or
-    /// none), leaving room for the door; attic windows in the gables.
-    fn place_windows(&mut self) {
-        let kind = self.shell.kind;
-        if self.shell.footprint.area() < SHED_AREA
-            || matches!(
-                kind,
-                BuildingKind::Garage
-                    | BuildingKind::Shed
-                    | BuildingKind::TransformerTower
-                    | BuildingKind::Station
-            )
-        {
-            return;
-        }
-        let corners = self.corners();
-        let (spacing, size, storeys) = match kind {
-            BuildingKind::Barn => (8.0, Vec2::new(0.8, 0.6), 1),
-            BuildingKind::Church => (4.5, Vec2::new(1.4, 3.2), 1),
-            BuildingKind::Plain => (2.6, Vec2::new(1.4, 1.4), self.shell.storeys as u32),
-            _ => (WINDOW_SPACING, WINDOW, self.shell.storeys as u32),
-        };
-        let floor = self.floor();
-        let id = self.building.id as u32;
-        for k in 0..4 {
-            let length = corners[k].distance(corners[(k + 1) % 4]);
-            let count = ((length - 1.0) / spacing).floor().max(0.0) as u32;
-            for storey in 0..storeys {
-                let sill = match kind {
-                    BuildingKind::Church => floor + 2.5,
-                    BuildingKind::Barn => floor + STOREY * 1.4,
-                    _ => floor + storey as f32 * STOREY + SILL,
-                };
-                for i in 0..count {
-                    let along = length * (i as f32 + 0.5) / count as f32;
-                    // The door's place stays free.
-                    if storey == 0
-                        && self.front == Some(k)
-                        && (along - length / 2.0).abs() < (DOOR.x + size.x) / 2.0 + 0.3
-                    {
-                        continue;
-                    }
-                    let seed = id
-                        .wrapping_mul(2_654_435_761)
-                        .wrapping_add(k as u32 * 97 + storey * 31 + i)
-                        .wrapping_mul(2_246_822_519);
-                    self.windows.push(Window {
-                        side: k,
-                        along,
-                        sill,
-                        size,
-                        seed,
-                    });
-                }
-            }
-        }
-    }
-
-    /// A wall side's start, direction along it, and outward normal (in the xz plane).
-    fn side(&self, k: usize) -> (Vec2, Vec2, Vec2) {
-        let corners = self.corners();
-        let (c0, c1) = (corners[k], corners[(k + 1) % 4]);
-        let along = (c1 - c0).normalize_or_zero();
-        let out = ((c0 + c1) / 2.0 - self.shell.footprint.center).normalize_or_zero();
-        (c0, along, out)
-    }
-
-    /// The glass of every window (and the attic windows in gables), some lit at night (by
-    /// a hash, so the same ones every time).
+    /// The glass of every window, some lit at night.
     fn glass(&self, glass: &mut FlatMesh, lit: &mut FlatMesh) {
-        for w in &self.windows {
-            let (c0, along, out) = self.side(w.side);
-            let c = c0 + along * w.along + out * PROUD;
-            let half = along * w.size.x / 2.0;
-            let target = if (w.seed >> 7) % 100 < LIT {
-                &mut *lit
-            } else {
-                &mut *glass
-            };
-            quad(
-                target,
-                [
-                    at(c - half, w.sill),
-                    at(c + half, w.sill),
-                    at(c + half, w.sill + w.size.y),
-                    at(c - half, w.sill + w.size.y),
-                ],
-                GLASS,
-                out.extend(0.0).xzy(),
+        self.facades.glass(glass, lit);
+    }
+
+    /// Walls, roof and the kinds' shapes: the simple level, or (`detailed`) the base of the
+    /// detailed one.
+    fn shell(&self, mesh: &mut HouseMesh, detailed: bool) {
+        let shell = &self.shell;
+        let corners = self.corners();
+        let (bottom, top) = (shell.bottom, shell.top);
+        let open = shell.kind == BuildingKind::Carport;
+        if open {
+            let ring: Vec<Vec2> = corners.to_vec();
+            let posts = posts(&[ring], |_, p| !self.close_at(p));
+            carport(
+                mesh,
+                &posts.iter().map(|&p| (p, bottom, top)).collect::<Vec<_>>(),
+                self.faces.iter().map(|(f, _)| {
+                    let fan = (1..f.points.len() - 1).map(|i| [0, i, i + 1]).collect();
+                    (f.points.as_slice(), fan)
+                }),
             );
         }
-        // Attic windows in the gable ends, where there's room under the ridge.
-        let shell = &self.shell;
-        let gabled = matches!(shell.roof, RoofShape::Gabled | RoofShape::HalfHipped);
-        if gabled && shell.kind == BuildingKind::House && shell.roof_rise() > 2.4 {
-            let f = &shell.footprint;
-            for end in [-1.0, 1.0] {
-                let c = f.center + f.axis * end * (f.length / 2.0 + PROUD);
-                let half = f.axis.perp() * 0.4;
-                let y = shell.top + 0.5;
-                quad(
-                    glass,
-                    [
-                        at(c - half, y),
-                        at(c + half, y),
-                        at(c + half, y + 0.9),
-                        at(c - half, y + 0.9),
-                    ],
-                    GLASS,
-                    (f.axis * end).extend(0.0).xzy(),
+        for k in (0..4).filter(|_| !open) {
+            let (c0, c1) = (corners[k], corners[(k + 1) % 4]);
+            let q = [at(c0, bottom), at(c1, bottom), at(c1, top), at(c0, top)];
+            self.wall_face(mesh, k, &q, detailed);
+        }
+        for (k, points) in &self.gables {
+            self.wall_face(mesh, *k, points, detailed);
+        }
+        for (face, normal) in &self.faces {
+            let (color, skin) = self.look().cover(normal.y);
+            for i in 1..face.points.len() - 1 {
+                let tri = [0, i, i + 1];
+                mesh.surface(
+                    tri.map(|i| face.points[i]),
+                    tri.map(|i| face.places[i]),
+                    color,
+                    skin,
+                    *normal,
                 );
             }
         }
-    }
-
-    /// Walls, roof and the kinds' shapes: the simple level (and the base of the detailed).
-    fn shell(&self, mesh: &mut FlatMesh) {
-        let shell = &self.shell;
-        let f = &shell.footprint;
-        let corners = self.corners();
-        let (bottom, top) = (shell.bottom, shell.top);
-        let middle = at(f.center, (bottom + top) / 2.0);
-        for k in 0..4 {
-            let (c0, c1) = (corners[k], corners[(k + 1) % 4]);
-            let q = [at(c0, bottom), at(c1, bottom), at(c1, top), at(c0, top)];
-            quad(mesh, q, self.wall, centroid(&q) - middle);
-        }
-        self.roof(mesh);
         if shell.kind == BuildingKind::Church {
             self.tower(mesh, false);
         }
+        if self.pitched_house() {
+            self.dormers(mesh);
+        }
+        self.facades.shell(mesh, detailed);
     }
 
-    /// The roof on the walls (and the gable walls under it).
-    fn roof(&self, mesh: &mut FlatMesh) {
+    /// Whether a point of the outline is on a side another building stands against.
+    fn close_at(&self, p: Vec2) -> bool {
+        (0..4).any(|k| {
+            let (c0, _, out) = self.shell.side(k);
+            self.close[k] && (p - c0).dot(out).abs() < 0.3
+        })
+    }
+
+    /// A wall's face on side `k` (convex, its points round).
+    fn wall_face(&self, mesh: &mut HouseMesh, k: usize, points: &[Vec3], detailed: bool) {
+        let (c0, along, out) = self.shell.side(k);
+        let length = c0.distance(self.corners()[(k + 1) % 4]).max(1e-3);
+        let floor = self.shell.floor + 0.3;
+        let places: Vec<Vec4> = (points.iter())
+            .map(|&p| {
+                let t = (p.xz() - c0).dot(along) / length;
+                let ground = self.grounds[k].lerp(self.grounds[(k + 1) % 4], t);
+                place_wall(p.y, floor, ground, self.under(k, p))
+            })
+            .collect();
+        for i in 1..points.len() - 1 {
+            let tri = [0, i, i + 1];
+            self.facades.parts[0].wall(
+                mesh,
+                tri.map(|i| points[i]),
+                tri.map(|i| places[i]),
+                out.extend(0.0).xzy(),
+                detailed,
+            );
+        }
+    }
+
+    /// How far a point of side `k`'s wall is under the roof's edges over it (`FAR` where
+    /// none hangs over).
+    fn under(&self, k: usize, p: Vec3) -> [f32; 2] {
         let shell = &self.shell;
         let f = &shell.footprint;
-        let (top, roof, wall) = (shell.top, self.roof, self.wall);
-        let half_w = f.width / 2.0;
-        let half_l = f.length / 2.0;
-        // A point in the house's frame: `a` along its length, `p` across, `y` up from the
-        // top of the walls.
-        let pt = |a: f32, p: f32, y: f32| at(f.center + f.axis * a + f.axis.perp() * p, top + y);
-        let up = Vec3::Y;
+        let across = (p.xz() - f.center).dot(f.axis.perp());
+        let (half, y) = (f.width / 2.0, p.y - shell.top);
+        // To a slope rising from the walls' top `s` along `across`.
+        let slope =
+            |s: f32| ((half + s) * shell.pitch - y) / (shell.pitch * shell.pitch + 1.0).sqrt();
+        // (Side 1 is at the axis' far end, 3 at its near one.)
+        let gable = k % 2 == 1 && shell.knees[k / 2] > 0.0;
         match shell.roof {
-            RoofShape::Flat => {
-                let q = [
-                    pt(-half_l, -half_w, 0.0),
-                    pt(half_l, -half_w, 0.0),
-                    pt(half_l, half_w, 0.0),
-                    pt(-half_l, half_w, 0.0),
-                ];
-                quad(mesh, q, FLAT_ROOF, up);
-            }
-            RoofShape::Skillion => {
-                let rise = shell.roof_rise();
-                let q = [
-                    pt(-half_l, -half_w, 0.0),
-                    pt(half_l, -half_w, 0.0),
-                    pt(half_l, half_w, rise),
-                    pt(-half_l, half_w, rise),
-                ];
-                quad(mesh, q, roof, up);
-                // The high side's wall and the two wedges.
-                let high = [
-                    pt(-half_l, half_w, 0.0),
-                    pt(half_l, half_w, 0.0),
-                    pt(half_l, half_w, rise),
-                    pt(-half_l, half_w, rise),
-                ];
-                quad(mesh, high, wall, (f.axis.perp()).extend(0.0).xzy());
-                for end in [-1.0, 1.0] {
-                    let a = end * half_l;
-                    mesh.facing(
-                        [pt(a, -half_w, 0.0), pt(a, half_w, 0.0), pt(a, half_w, rise)],
-                        wall,
-                        (f.axis * end).extend(0.0).xzy(),
-                    );
-                }
-            }
-            RoofShape::Mansard => {
-                // A steep lower roof round all four sides, a low hipped one on top.
-                let (inset, lower) = (half_w * 0.3, half_w * 0.3 * 2.5);
-                let ring = |a: f32, p: f32, y: f32| {
-                    [pt(-a, -p, y), pt(a, -p, y), pt(a, p, y), pt(-a, p, y)]
-                };
-                let (base, upper) = (
-                    ring(half_l, half_w, 0.0),
-                    ring(half_l - inset, half_w - inset, lower),
-                );
-                for k in 0..4 {
-                    let q = [base[k], base[(k + 1) % 4], upper[(k + 1) % 4], upper[k]];
-                    quad(mesh, q, roof, centroid(&q) - pt(0.0, 0.0, 0.0));
-                }
-                hip(
-                    mesh,
-                    &pt,
-                    half_l - inset,
-                    half_w - inset,
-                    lower,
-                    (half_w - inset) * 0.35,
-                    0.0,
-                    roof,
-                    wall,
-                );
-            }
-            RoofShape::Gabled => hip(
-                mesh,
-                &pt,
-                half_l,
-                half_w,
-                0.0,
-                half_w * shell.pitch,
-                1.0,
-                roof,
-                wall,
-            ),
-            RoofShape::HalfHipped => hip(
-                mesh,
-                &pt,
-                half_l,
-                half_w,
-                0.0,
-                half_w * shell.pitch,
-                0.6,
-                roof,
-                wall,
-            ),
-            RoofShape::Hipped | RoofShape::Pyramidal => hip(
-                mesh,
-                &pt,
-                half_l,
-                half_w,
-                0.0,
-                half_w * shell.pitch,
-                0.0,
-                roof,
-                wall,
-            ),
+            _ if self.close[k] => [FAR; 2],
+            RoofShape::Flat => [FAR; 2],
+            RoofShape::Gabled | RoofShape::HalfHipped if gable => [slope(across), slope(-across)],
+            RoofShape::Skillion if gable => [slope(across); 2],
+            RoofShape::Skillion if k == 2 => [shell.roof_rise() - y; 2],
+            _ => [-y; 2],
         }
     }
 
@@ -811,7 +1036,7 @@ impl<'a> House<'a> {
             )
         };
         let middle = at(c, (shell.bottom + top) / 2.0);
-        let tower_wall = shade(self.wall, 0.97);
+        let tower_wall = shade(self.look().wall, 0.97);
         for k in 0..4 {
             let q = [
                 corner(k, shell.bottom),
@@ -918,10 +1143,14 @@ impl<'a> House<'a> {
                 let w = half_w - inset;
                 (s, s * w, 0.0, lower, w * 0.35, w)
             }
-            RoofShape::Gabled => (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, 0.0),
-            RoofShape::HalfHipped => (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, 0.4),
-            RoofShape::Hipped | RoofShape::Pyramidal => {
-                (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, half_w)
+            // (The hips take this much of the length at the top, none at the eave: a
+            // half-hipped roof's from its knee up, taken over the whole slope.)
+            RoofShape::Gabled
+            | RoofShape::HalfHipped
+            | RoofShape::Hipped
+            | RoofShape::Pyramidal => {
+                let hip = half_w * (1.0 - shell.knees[0].min(shell.knees[1]));
+                (s, s * half_w, 0.0, 0.0, half_w * shell.pitch, hip)
             }
         };
         let half_l = match shell.roof {
@@ -938,14 +1167,7 @@ impl<'a> House<'a> {
             y0: shell.top + y0,
             rise,
             half_l,
-            // The hips take this much of the length at the top, none at the eave (for a
-            // half-hipped roof from its knee up: approximated over the whole slope).
-            hip: hip
-                * if shell.roof == RoofShape::HalfHipped {
-                    0.4
-                } else {
-                    1.0
-                },
+            hip,
         })
     }
 
@@ -1103,173 +1325,17 @@ impl<'a> House<'a> {
     }
 
     /// What the detailed level adds.
-    fn details(&self, mesh: &mut FlatMesh) {
-        let b = self.building;
-        let kind = self.shell.kind;
-        let shutters = kind == BuildingKind::House && roll(b, 13) < 0.3;
-        let boxes = kind == BuildingKind::House && roll(b, 14) < 0.25;
-        let shutter = pick(&SHUTTERS, roll(b, 15));
-        let flowers = pick(&FLOWERS, roll(b, 16));
-        // Frames, sills, shutters and window boxes round each window.
-        for w in &self.windows {
-            let (c0, along, out) = self.side(w.side);
-            let c = c0 + along * w.along;
-            let (half, size) = (w.size.x / 2.0, w.size);
-            frame(
-                mesh,
-                c,
-                along,
-                out,
-                w.sill,
-                size,
-                if kind == BuildingKind::Barn {
-                    BEAM
-                } else {
-                    FRAME
-                },
-            );
-            if kind != BuildingKind::Barn {
-                slab(
-                    mesh,
-                    c,
-                    along,
-                    out,
-                    w.sill - 0.06,
-                    half + 0.08,
-                    0.12,
-                    0.06,
-                    SILL_STONE,
-                );
-            }
-            if shutters && kind == BuildingKind::House {
-                for s in [-1.0, 1.0] {
-                    let m = c + along * s * (half + 0.1 + size.x / 4.0) + out * 0.05;
-                    let h = along * size.x / 4.0;
-                    quad(
-                        mesh,
-                        [
-                            at(m - h, w.sill),
-                            at(m + h, w.sill),
-                            at(m + h, w.sill + size.y),
-                            at(m - h, w.sill + size.y),
-                        ],
-                        shutter,
-                        out.extend(0.0).xzy(),
-                    );
-                }
-            }
-            if boxes && w.sill < self.floor() + STOREY + SILL + 0.1 && w.seed % 3 != 0 {
-                slab(mesh, c, along, out, w.sill - 0.25, half, 0.22, 0.2, BOX);
-                slab(
-                    mesh,
-                    c,
-                    along,
-                    out,
-                    w.sill - 0.03,
-                    half - 0.05,
-                    0.18,
-                    0.12,
-                    flowers,
-                );
-            }
-        }
-        // The door, on the side facing the road (else the first long side).
-        let corners = self.corners();
-        let power = matches!(kind, BuildingKind::TransformerTower | BuildingKind::Station);
-        if !matches!(kind, BuildingKind::Shed) && (self.shell.footprint.area() >= 12.0 || power) {
-            let k = self.front.unwrap_or(0);
-            let (c0, along, out) = self.side(k);
-            let length = corners[k].distance(corners[(k + 1) % 4]);
-            let c = c0 + along * length / 2.0;
-            let (size, color) = match kind {
-                BuildingKind::Garage => (
-                    Vec2::new((length - 1.0).clamp(2.4, 5.0), 2.1),
-                    shade(PLAIN[1], 0.9),
-                ),
-                BuildingKind::Barn => (
-                    Vec2::new((length * 0.35).clamp(3.0, 4.5), 3.8),
-                    shade(self.wall, 0.7),
-                ),
-                BuildingKind::Church => (Vec2::new(1.8, 3.2), DOORS[0]),
-                BuildingKind::TransformerTower => (Vec2::new(1.0, 2.0), STEEL_DOOR),
-                BuildingKind::Station => {
-                    (Vec2::new((length - 0.8).clamp(0.9, 1.8), 2.0), STEEL_DOOR)
-                }
-                _ => (DOOR, pick(&DOORS, roll(b, 17))),
-            };
-            let sill = self.door_ground;
-            let h = along * size.x / 2.0;
-            let p = c + out * PROUD;
-            quad(
-                mesh,
-                [
-                    at(p - h, sill),
-                    at(p + h, sill),
-                    at(p + h, sill + size.y),
-                    at(p - h, sill + size.y),
-                ],
-                color,
-                out.extend(0.0).xzy(),
-            );
-            frame(
-                mesh,
-                c,
-                along,
-                out,
-                sill,
-                size,
-                if kind == BuildingKind::House {
-                    FRAME
-                } else {
-                    BEAM
-                },
-            );
-            if kind == BuildingKind::House {
-                // A step before it.
-                slab(
-                    mesh,
-                    c,
-                    along,
-                    out,
-                    sill - 0.2,
-                    size.x / 2.0 + 0.2,
-                    0.5,
-                    0.2,
-                    SILL_STONE,
-                );
-            }
-        }
-        if self.timbered {
-            self.beams(mesh);
-        }
-        if kind == BuildingKind::Barn {
-            // Boards: battens a metre apart.
-            for k in 0..4 {
-                let (c0, along, out) = self.side(k);
-                let length = corners[k].distance(corners[(k + 1) % 4]);
-                let n = (length / 1.0) as usize;
-                for i in 1..n {
-                    let m = c0 + along * i as f32 + out * 0.02;
-                    let h = along * 0.05;
-                    quad(
-                        mesh,
-                        [
-                            at(m - h, self.shell.bottom),
-                            at(m + h, self.shell.bottom),
-                            at(m + h, self.shell.top),
-                            at(m - h, self.shell.top),
-                        ],
-                        shade(self.wall, 0.75),
-                        out.extend(0.0).xzy(),
-                    );
-                }
-            }
-        }
-        if kind == BuildingKind::Church {
+    fn details(&self, mesh: &mut HouseMesh) {
+        self.facades.details(mesh);
+        if self.shell.kind == BuildingKind::Church {
             self.tower(mesh, true);
         }
-        if self.pitched_house() {
-            self.gutters(mesh);
+        let trim = self.look().trim(roll(self.building, 25));
+        for (face, normal) in &self.faces {
+            face.edges(mesh, *normal, trim);
+            if self.pitched_house() {
+                gutters(mesh, face);
+            }
         }
         self.roof_details(mesh);
     }
@@ -1278,184 +1344,145 @@ impl<'a> House<'a> {
     /// chimney and dormers.
     fn pitched_house(&self) -> bool {
         let pitched = !matches!(self.shell.roof, RoofShape::Flat | RoofShape::Skillion);
-        pitched && matches!(self.shell.kind, BuildingKind::House | BuildingKind::Plain)
+        pitched && self.look().lived_in()
     }
 
-    /// The chimney and dormers, the details whose shadows show (on the roof): with the
-    /// shell, what casts a detailed house's shadow (the frames, sills, beams and the rest
-    /// are too small to; see "Shadows" in the `visuals` skill).
-    fn roof_details(&self, mesh: &mut FlatMesh) {
+    /// The chimney: with the shell, what casts a detailed house's shadow (the frames,
+    /// sills, beams and the rest are too small to; see "Shadows" in the `visuals` skill).
+    fn roof_details(&self, mesh: &mut HouseMesh) {
         if !self.pitched_house() {
             return;
         }
-        let b = self.building;
-        if roll(b, 18) < 0.8 {
-            self.chimney(mesh);
-        }
-        if self.shell.footprint.length > 10.0
-            && matches!(self.shell.roof, RoofShape::Gabled | RoofShape::Hipped)
-            && roll(b, 19) < 0.4
-        {
-            self.dormers(mesh);
+        if let Some(colour) = self.look().style.chimney {
+            self.chimney(mesh, colour);
         }
     }
 
-    /// Dark beams over the walls: sills and plates at each floor, posts about a metre
-    /// apart (between the windows), braces at the corners.
-    fn beams(&self, mesh: &mut FlatMesh) {
-        let corners = self.corners();
-        let floor = self.floor();
-        let storeys = self.shell.storeys.max(1.0) as u32;
-        const T: f32 = 0.18;
-        for k in 0..4 {
-            let (c0, along, out) = self.side(k);
-            let length = corners[k].distance(corners[(k + 1) % 4]);
-            let o = out * 0.04;
-            let n3 = out.extend(0.0).xzy();
-            let bar = |mesh: &mut FlatMesh, a: Vec3, b: Vec3| {
-                let d = (b - a).normalize_or_zero();
-                let across = n3.cross(d).normalize_or_zero() * T / 2.0;
-                quad(
-                    mesh,
-                    [a - across, b - across, b + across, a + across],
-                    BEAM,
-                    n3,
-                );
-            };
-            for s in 0..=storeys {
-                let y = floor + s as f32 * STOREY + if s == 0 { 0.2 } else { 0.0 };
-                bar(mesh, at(c0 + o, y), at(c0 + along * length + o, y));
-            }
-            let posts = (length / 1.3).round().max(2.0) as usize;
-            for s in 0..storeys {
-                let (y0, y1) = (floor + s as f32 * STOREY, floor + (s + 1) as f32 * STOREY);
-                for i in 0..=posts {
-                    let a = length * i as f32 / posts as f32;
-                    // Not across a window.
-                    let blocked = self.windows.iter().any(|w| {
-                        w.side == k
-                            && (w.along - a).abs() < w.size.x / 2.0 + T
-                            && w.sill < y1
-                            && w.sill + w.size.y > y0
-                    });
-                    if !blocked {
-                        let p = c0 + along * a + o;
-                        bar(mesh, at(p, y0), at(p, y1));
-                    }
-                }
-                // Braces from the corners' posts.
-                for (a, dir) in [(0.0, 1.0), (length, -1.0)] {
-                    let p = c0 + along * a + o;
-                    let q = p + along * dir * 1.0;
-                    bar(mesh, at(p, y0 + 0.2), at(q, y1 - 0.2));
-                }
-            }
-        }
-    }
-
-    /// Gutters along the eaves of the long sides.
-    fn gutters(&self, mesh: &mut FlatMesh) {
-        let f = &self.shell.footprint;
-        for s in [-1.0, 1.0] {
-            let c = f.center + f.axis.perp() * s * (f.width / 2.0 + 0.08);
-            slab(
-                mesh,
-                c,
-                f.axis,
-                f.axis.perp() * s,
-                self.shell.top - 0.12,
-                f.length / 2.0,
-                0.14,
-                0.12,
-                GUTTER,
-            );
-        }
-    }
-
-    /// A brick chimney through the roof, off the ridge.
-    fn chimney(&self, mesh: &mut FlatMesh) {
+    /// A chimney through the roof, off the ridge (never out on a hip, where it would stand
+    /// tall over it).
+    fn chimney(&self, mesh: &mut FlatMesh, colour: [f32; 4]) {
         let f = &self.shell.footprint;
         let b = self.building;
-        let a = (roll(b, 20) - 0.5) * f.length * 0.6;
+        let [far, near] = self.shell.ridge();
+        let a = ((roll(b, 20) - 0.5) * f.length * 0.6).clamp(near, far.max(near));
         let p = f.width * 0.15 * if roll(b, 21) < 0.5 { -1.0 } else { 1.0 };
         let c = f.center + f.axis * a + f.axis.perp() * p;
         let rise = self.shell.roof_rise();
         let y0 = self.shell.top + rise * 0.4;
         let y1 = self.shell.top + rise + 0.8;
-        cuboid(mesh, c, f.axis, Vec2::splat(0.25), y0, y1, CHIMNEY);
+        cuboid(mesh, c, f.axis, Vec2::splat(0.25), y0, y1, colour);
     }
 
-    /// Two or three dormers on one long side of the roof.
-    fn dormers(&self, mesh: &mut FlatMesh) {
-        let f = &self.shell.footprint;
-        let b = self.building;
-        let s = if roll(b, 22) < 0.5 { -1.0 } else { 1.0 };
-        let count = if f.length > 16.0 { 3 } else { 2 };
-        let half_w = f.width / 2.0;
-        let rise = half_w * self.shell.pitch;
-        let base = self.shell.top;
-        let out = f.axis.perp() * s;
-        let n3 = out.extend(0.0).xzy();
-        for i in 0..count {
-            let a = f.length * ((i as f32 + 0.5) / count as f32 - 0.5) * 0.7;
-            // The dormer's front stands a third of the way up the roof.
-            let p_front = half_w * 0.62;
-            let y0 = base + (1.0 - p_front / half_w) * rise;
-            let (w, h) = (1.4, 1.3);
-            let y1 = y0 + h;
-            // Back where the roof reaches its top.
-            let p_back = half_w * (1.0 - (y1 + 0.5 - base) / rise).max(0.05);
-            let c = |along: f32, p: f32, y: f32| at(f.center + f.axis * (a + along) + out * p, y);
-            // Front wall with its window, cheeks, a little gable roof.
-            quad(
-                mesh,
-                [
-                    c(-w / 2.0, p_front, y0),
-                    c(w / 2.0, p_front, y0),
-                    c(w / 2.0, p_front, y1),
-                    c(-w / 2.0, p_front, y1),
-                ],
-                self.wall,
-                n3,
-            );
-            let glass = [
-                c(-0.4, p_front + PROUD, y0 + 0.3),
-                c(0.4, p_front + PROUD, y0 + 0.3),
-                c(0.4, p_front + PROUD, y1 - 0.15),
-                c(-0.4, p_front + PROUD, y1 - 0.15),
+    /// Dormers on one long side of the roof (none beside solar panels).
+    fn dormers(&self, mesh: &mut HouseMesh) {
+        let Some(shape) = self.look().style.dormers else {
+            return;
+        };
+        let gabled = matches!(self.shell.roof, RoofShape::Gabled | RoofShape::Hipped);
+        if !gabled || self.building.solar > 0.0 {
+            return;
+        }
+        let s = if roll(self.building, 22) < 0.5 {
+            -1.0
+        } else {
+            1.0
+        };
+        if let Some(face) = self.sun_face(self.shell.footprint.axis.perp() * s) {
+            dormers(mesh, &face, self.look(), shape);
+        }
+    }
+}
+
+/// Dormers in a row on a roof's face, each `width` wide with a little gable, or (`flat`) a
+/// roof running back level: as many as fit, up to three, a metre in from the eave.
+fn dormers(mesh: &mut HouseMesh, face: &RoofFace, look: &Look, (width, flat): (f32, bool)) {
+    let run = (face.eave - face.top).abs();
+    let slope = face.rise / run.max(1e-3);
+    let (high, over) = (1.25, if flat { 0.12 } else { width * 0.36 });
+    let front = 0.95;
+    // How far in the walls' tops and the ridge meet the roof.
+    let (back, ridge_back) = (front + high / slope, front + (high + over) / slope);
+    // (The hips narrow the face going up.)
+    let half_l = face.half_l - face.hip * (ridge_back / run).min(1.0);
+    let count = ((2.0 * half_l - 1.2) / (width + 1.7)).floor().min(3.0);
+    if !(0.4..1.5).contains(&slope) || ridge_back > run - 0.5 || count < 1.0 {
+        return;
+    }
+    let way = (face.eave - face.top).signum();
+    let out = face.across * way;
+    let n3 = out.extend(0.0).xzy();
+    let y0 = face.y0 + front * slope;
+    let y1 = y0 + high;
+    let (roof, skin) = look.cover(0.8);
+    for i in 0..count as usize {
+        let a = 2.0 * half_l * ((i as f32 + 0.5) / count - 0.5);
+        let p = |along: f32, inwards: f32, y: f32| {
+            let across = face.eave - way * inwards;
+            at(
+                face.centre + face.axis * (a + along) + face.across * across,
+                y,
+            )
+        };
+        let h = width / 2.0;
+        let front_wall = |mesh: &mut FlatMesh, u: f32, y: [f32; 2], lift: f32, colour| {
+            let q = [
+                p(-u, front - lift, y[0]),
+                p(u, front - lift, y[0]),
+                p(u, front - lift, y[1]),
+                p(-u, front - lift, y[1]),
             ];
-            quad(mesh, glass, GLASS, n3);
-            for e in [-1.0, 1.0] {
-                mesh.facing(
-                    [
-                        c(e * w / 2.0, p_front, y0),
-                        c(e * w / 2.0, p_front, y1),
-                        c(e * w / 2.0, p_back, y1 + 0.5),
-                    ],
-                    self.wall,
-                    (f.axis * e).extend(0.0).xzy(),
-                );
-            }
-            let ridge_y = y1 + 0.5;
-            for e in [-1.0, 1.0] {
-                let q = [
-                    c(e * (w / 2.0 + 0.1), p_front + 0.1, y1 - 0.05),
-                    c(0.0, p_front + 0.1, ridge_y),
-                    c(0.0, p_back, ridge_y),
-                    c(e * (w / 2.0 + 0.1), p_back, y1 - 0.05),
-                ];
-                quad(mesh, q, self.roof, Vec3::Y + (f.axis * e).extend(0.0).xzy());
-            }
+            quad(mesh, q, colour, n3);
+        };
+        front_wall(mesh, h, [y0, y1], 0.0, look.wall);
+        let wide = h - 0.24;
+        let frame = look.style.frame;
+        front_wall(mesh, wide + 0.06, [y0 + 0.19, y1 - 0.1], 0.015, frame);
+        front_wall(mesh, wide, [y0 + 0.25, y1 - 0.16], PROUD, GLASS);
+        for e in [-1.0, 1.0] {
+            let side = (face.axis * e).extend(0.0).xzy();
             mesh.facing(
-                [
-                    c(-w / 2.0, p_front, y1),
-                    c(w / 2.0, p_front, y1),
-                    c(0.0, p_front, ridge_y),
-                ],
-                self.wall,
-                n3,
+                [p(e * h, front, y0), p(e * h, front, y1), p(e * h, back, y1)],
+                look.wall,
+                side,
             );
         }
+        let (rim, top) = (h + 0.12, y1 + over);
+        let mut cover = |q: [Vec3; 4], way: Vec3| {
+            let (run, up) = (q[0].distance(q[3]), q[0].distance(q[1]));
+            let places = [(0.0, 0.0), (0.0, up), (run, up), (run, 0.0)]
+                .map(|(a, t)| Vec4::new(a, t, up - t, 0.0));
+            for tri in [[0, 1, 2], [0, 2, 3]] {
+                mesh.surface(tri.map(|i| q[i]), tri.map(|i| places[i]), roof, skin, way);
+            }
+        };
+        if flat {
+            cover(
+                [
+                    p(-rim, front - 0.15, y1),
+                    p(-rim, ridge_back, top),
+                    p(rim, ridge_back, top),
+                    p(rim, front - 0.15, y1),
+                ],
+                Vec3::Y,
+            );
+            continue;
+        }
+        for e in [-1.0, 1.0] {
+            cover(
+                [
+                    p(e * rim, front - 0.12, y1 - 0.05),
+                    p(0.0, front - 0.12, top),
+                    p(0.0, ridge_back, top),
+                    p(e * rim, back, y1 - 0.05),
+                ],
+                Vec3::Y + (face.axis * e).extend(0.0).xzy(),
+            );
+        }
+        mesh.facing(
+            [p(-h, front, y1), p(h, front, y1), p(0.0, front, top - 0.05)],
+            look.wall,
+            n3,
+        );
     }
 }
 
@@ -1504,75 +1531,105 @@ fn quad(mesh: &mut FlatMesh, q: [Vec3; 4], color: [f32; 4], outward: Vec3) {
     mesh.facing([q[0], q[2], q[3]], color, outward);
 }
 
-/// A roof between gabled (`f` 1), half-hipped and hipped (`f` 0) on a rectangle `half_l`
-/// by `half_w` at `y0` over the walls' top, rising `rise`: the long sides' planes up to
-/// the ridge, the ends' hips from `f` of the way up, gable walls under them.
+/// A roof between gabled (`knees` 1), half-hipped and hipped (0) on a rectangle `half_l`
+/// by `half_w` at `y0` over the walls' top, rising `rise`: the long sides' faces up to
+/// the ridge, each end's hip from its knee's share of the way up (the far end's, side 1's,
+/// then the near one's, side 3's), gable walls under them.
 #[allow(clippy::too_many_arguments)]
 fn hip(
-    mesh: &mut FlatMesh,
+    faces: &mut Vec<Vec<Vec3>>,
+    gables: &mut Vec<(usize, Vec<Vec3>)>,
     pt: &impl Fn(f32, f32, f32) -> Vec3,
     half_l: f32,
     half_w: f32,
     y0: f32,
     rise: f32,
-    f: f32,
-    roof: [f32; 4],
-    wall: [f32; 4],
+    knees: [f32; 2],
 ) {
-    // The hip reaches in `d` along the ridge; the knee is `f` of the way up the end.
-    let d = (half_w * (1.0 - f)).min(half_l);
-    let (kp, ky) = (half_w * (1.0 - f), y0 + rise * f);
-    let ridge = half_l - d;
+    // How wide half a knee is and how high.
+    let knee = knees.map(|f| (half_w * (1.0 - f), y0 + rise * f));
+    let ridge = ridge(half_l, knee.map(|k| k.0));
     let top = y0 + rise;
-    let up = Vec3::Y;
+    // (Without the points that fall together, for a gable or a full hip.)
+    let distinct = |points: &[Vec3]| {
+        let mut points = points.to_vec();
+        points.dedup_by(|a, b| a.distance_squared(*b) < 1e-6);
+        while points.len() > 1 && points[0].distance_squared(points[points.len() - 1]) < 1e-6 {
+            points.pop();
+        }
+        points
+    };
     for s in [-1.0, 1.0] {
         // The long side: eave, knee at each end, ridge.
-        let poly = [
+        faces.push(distinct(&[
             pt(-half_l, s * half_w, y0),
             pt(half_l, s * half_w, y0),
-            pt(half_l, s * kp, ky),
-            pt(ridge, 0.0, top),
-            pt(-ridge, 0.0, top),
-            pt(-half_l, s * kp, ky),
-        ];
-        let out = up + (pt(0.0, s, 0.0) - pt(0.0, 0.0, 0.0)).with_y(0.0);
-        for i in 1..poly.len() - 1 {
-            if (poly[i] - poly[i + 1]).length_squared() > 1e-8
-                && (poly[0] - poly[i]).length_squared() > 1e-8
-            {
-                mesh.facing([poly[0], poly[i], poly[i + 1]], roof, out);
-            }
-        }
+            pt(half_l, s * knee[0].0, knee[0].1),
+            pt(ridge[0], 0.0, top),
+            pt(ridge[1], 0.0, top),
+            pt(-half_l, s * knee[1].0, knee[1].1),
+        ]));
     }
-    for e in [-1.0, 1.0] {
-        let a = e * half_l;
-        let out = (pt(e, 0.0, 0.0) - pt(0.0, 0.0, 0.0)).with_y(0.0);
+    for (side, end) in [(3, 1), (1, 0)] {
+        let a = [half_l, -half_l][end];
+        let (f, (kp, ky)) = (knees[end], knee[end]);
         // The gable wall up to the knee (a triangle for a gable roof).
         if f > 0.0 {
-            let q = [
-                pt(a, -half_w, y0),
-                pt(a, half_w, y0),
-                pt(a, kp, ky),
-                pt(a, -kp, ky),
-            ];
-            if kp > 1e-3 {
-                quad(mesh, q, wall, out);
-            } else {
-                mesh.facing([q[0], q[1], q[2]], wall, out);
-            }
+            gables.push((
+                side,
+                distinct(&[
+                    pt(a, -half_w, y0),
+                    pt(a, half_w, y0),
+                    pt(a, kp, ky),
+                    pt(a, -kp, ky),
+                ]),
+            ));
         }
         // The hip from the knee to the ridge's end.
         if f < 1.0 {
-            mesh.facing(
-                [pt(a, -kp, ky), pt(a, kp, ky), pt(e * ridge, 0.0, top)],
-                roof,
-                out + up,
-            );
+            faces.push(vec![
+                pt(a, -kp, ky),
+                pt(a, kp, ky),
+                pt(ridge[end], 0.0, top),
+            ]);
         }
     }
 }
 
-/// A frame round an opening on a wall (in the frame's colour): four bars 8 cm wide.
+/// See `Shell::ridge`: of a roof `half` as long as that, its hips reaching in by `hips`.
+fn ridge(half: f32, hips: [f32; 2]) -> [f32; 2] {
+    let share = (2.0 * half / (hips[0] + hips[1]).max(1e-3)).min(1.0);
+    [half - hips[0] * share, hips[1] * share - half]
+}
+
+/// Gutters along a roof face's eaves.
+fn gutters(mesh: &mut FlatMesh, face: &Eaves) {
+    for (a, b) in face.eaves() {
+        let length = a.xz().distance(b.xz());
+        let along = (b.xz() - a.xz()) / length.max(1e-3);
+        // (Away from the face.)
+        let inwards = (face.points.iter().map(|p| p.xz()).sum::<Vec2>() / face.points.len() as f32
+            - a.xz())
+        .dot(along.perp());
+        let out = -along.perp() * inwards.signum();
+        let c = (a.xz() + b.xz()) / 2.0;
+        slab(
+            mesh,
+            c,
+            along,
+            out,
+            a.y - 0.13,
+            length / 2.0,
+            0.13,
+            0.11,
+            GUTTER,
+        );
+    }
+}
+
+/// A frame round an opening on a wall (in the frame's colour): four bars 8 cm wide, and
+/// one down its middle if `cross`.
+#[allow(clippy::too_many_arguments)]
 fn frame(
     mesh: &mut FlatMesh,
     c: Vec2,
@@ -1581,6 +1638,7 @@ fn frame(
     sill: f32,
     size: Vec2,
     color: [f32; 4],
+    cross: bool,
 ) {
     let n = out.extend(0.0).xzy();
     let p = c + out * (PROUD + 0.01);
@@ -1602,8 +1660,143 @@ fn frame(
     rect(mesh, -h - b, -h, sill, sill + size.y);
     rect(mesh, h, h + b, sill, sill + size.y);
     rect(mesh, -h - b, h + b, sill - b, sill);
-    // A cross bar.
-    rect(mesh, -b / 4.0, b / 4.0, sill, sill + size.y);
+    if cross {
+        rect(mesh, -b / 4.0, b / 4.0, sill, sill + size.y);
+    }
+}
+
+/// The doors in a wall `length` long with `room` over the ground (m): a barn's one gate,
+/// garage doors side by side, a hall's roller doors: where along it each is, its size.
+fn gates(kind: BuildingKind, length: f32, room: f32) -> Vec<(f32, Vec2)> {
+    // (The most of them, how far apart, their widths' least and most, their height.)
+    let (most, apart, least, widest, height) = match kind {
+        BuildingKind::Barn => (1, 9.0, 2.2, 3.8, 3.6),
+        BuildingKind::Garage => (4, 2.9, 2.0, 2.5, 2.1),
+        BuildingKind::Hall => (3, 6.5, 2.6, 4.0, 3.8),
+        BuildingKind::FireStation => (4, 4.6, 2.4, 3.5, 3.4),
+        _ => return Vec::new(),
+    };
+    let height = f32::min(height, room);
+    let count = (length / apart).floor().clamp(1.0, most as f32);
+    let width = (length / count - 0.5).min(widest);
+    if width < least || height < 1.8 {
+        return Vec::new();
+    }
+    let step = f32::min(length / count, widest + 1.2);
+    (0..count as usize)
+        .map(|k| {
+            let along = length / 2.0 + (k as f32 - (count - 1.0) / 2.0) * step;
+            (along, Vec2::new(width, height))
+        })
+        .collect()
+}
+
+/// What the detailed level adds to a gate: its frame; a barn's two leaves with a brace
+/// each, a garage's or roller door's lines across.
+#[allow(clippy::too_many_arguments)]
+fn gate_lines(
+    mesh: &mut FlatMesh,
+    kind: BuildingKind,
+    c: Vec2,
+    along: Vec2,
+    out: Vec2,
+    sill: f32,
+    size: Vec2,
+    color: [f32; 4],
+) {
+    let barn = kind == BuildingKind::Barn;
+    let rim = if barn { BEAM } else { shade(color, 0.6) };
+    frame(mesh, c, along, out, sill, size, rim, barn);
+    let n = out.extend(0.0).xzy();
+    let p = c + out * (PROUD + 0.008);
+    let mut bar = |a: Vec2, b: Vec2, t: f32| {
+        let (a, b) = (
+            at(p + along * a.x, sill + a.y),
+            at(p + along * b.x, sill + b.y),
+        );
+        let across = n.cross((b - a).normalize_or_zero()) * t / 2.0;
+        quad(
+            mesh,
+            [a - across, b - across, b + across, a + across],
+            shade(color, 0.62),
+            n,
+        );
+    };
+    let half = size.x / 2.0;
+    if barn {
+        for s in [-1.0, 1.0] {
+            bar(
+                Vec2::new(s * (half - 0.1), 0.25),
+                Vec2::new(s * 0.1, size.y - 0.25),
+                0.14,
+            );
+        }
+        return;
+    }
+    let lines = if matches!(kind, BuildingKind::Hall | BuildingKind::FireStation) {
+        5
+    } else {
+        3
+    };
+    for k in 1..=lines {
+        let y = size.y * k as f32 / (lines + 1) as f32;
+        bar(Vec2::new(-half, y), Vec2::new(half, y), 0.035);
+    }
+}
+
+/// Where a carport's posts stand: at its corners (a little in) and every few metres
+/// between, where `free` says so (the ring, the point on it).
+fn posts(rings: &[Vec<Vec2>], free: impl Fn(usize, Vec2) -> bool) -> Vec<Vec2> {
+    const APART: f32 = 4.5;
+    let mut out: Vec<Vec2> = Vec::new();
+    for (r, ring) in rings.iter().enumerate() {
+        let middle = ring.iter().copied().sum::<Vec2>() / ring.len() as f32;
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let n = (a.distance(b) / APART).round().max(1.0) as usize;
+            for k in 0..n {
+                let p = a.lerp(b, k as f32 / n as f32);
+                let q = p + (middle - p).clamp_length_max(0.2);
+                if free(r, p) && out.iter().all(|o| o.distance(q) > 1.2) {
+                    out.push(q);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Half a carport's post's side, and how thick its roof is (m).
+const POST: f32 = 0.07;
+const ROOF_BOARD: f32 = 0.2;
+
+/// A carport under its roof `faces`: its `posts` (each its place, foot and head), the
+/// boards round each face and its underside (its points and triangles).
+fn carport<'p>(
+    mesh: &mut FlatMesh,
+    posts: &[(Vec2, f32, f32)],
+    faces: impl Iterator<Item = (&'p [Vec3], Vec<[usize; 3]>)>,
+) {
+    for &(p, foot, head) in posts {
+        cuboid(mesh, p, Vec2::X, Vec2::splat(POST), foot, head, TIMBER);
+    }
+    let down = Vec3::Y * -ROOF_BOARD;
+    for (face, triangles) in faces {
+        let n = face.len();
+        let middle = face.iter().copied().sum::<Vec3>() / n as f32;
+        for i in 0..n {
+            let (a, b) = (face[i], face[(i + 1) % n]);
+            quad(
+                mesh,
+                [a, b, b + down, a + down],
+                TIMBER,
+                ((a + b) / 2.0 - middle).with_y(0.0),
+            );
+        }
+        for t in triangles {
+            mesh.facing(t.map(|i| face[i] + down), shade(TIMBER, 1.3), Vec3::NEG_Y);
+        }
+    }
 }
 
 /// A box against a wall: `half` along it, `depth` out from it, `height` up from `y`.
@@ -1667,6 +1860,7 @@ fn disc(mesh: &mut FlatMesh, c: Vec3, along: Vec3, r: f32, n: usize, color: [f32
 
 #[cfg(test)]
 mod tests {
+    use super::surface::Skin;
     use super::*;
 
     fn building(kind: BuildingKind, outline: &[Vec2], id: u64) -> Building {
@@ -1681,6 +1875,9 @@ mod tests {
             wall_colour: None,
             front: Some(Vec2::Y),
             core: true,
+            age: None,
+            tone: None,
+            survey: None,
             solar: 0.0,
             shape: None,
         }
@@ -1709,11 +1906,11 @@ mod tests {
                 _ => (BuildingKind::House, rect(9.0 + 6.0 * r, 8.0 + 3.0 * r)),
             };
             let b = building(kind, &outline, id);
-            let house = House::of(&terrain, &b).unwrap();
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
             let (mut glass, mut lit, mut s, mut d) = Default::default();
             house.glass(&mut glass, &mut lit);
-            house.shell(&mut s);
-            house.shell(&mut d);
+            house.shell(&mut s, false);
+            house.shell(&mut d, true);
             house.details(&mut d);
             let windows = FlatMesh::triangles(&glass) + FlatMesh::triangles(&lit);
             simple += s.triangles() + windows;
@@ -1726,9 +1923,59 @@ mod tests {
         assert!((250..=900).contains(&detailed), "detailed {detailed}");
     }
 
-    /// The densest chunk of Gerach and the one with the most survey faces: how long their
-    /// houses take to build and how many triangles they are, simple and detailed. `cargo test --profile release-dev
-    /// densest_chunk -- --ignored --nocapture`.
+    /// Homes of each age by a box the map has no shape for: what each costs, so that one
+    /// age's features don't grow past the others' unseen.
+    #[test]
+    fn homes_of_every_age_stay_within_their_triangle_budgets() {
+        let terrain = Terrain::flat();
+        let mut costs = Vec::new();
+        for (age, most_simple, most) in [
+            (Age::Old, 110, 900),
+            (Age::Timbered, 190, 1100),
+            (Age::Postwar, 80, 400),
+            (Age::Eighties, 110, 600),
+            (Age::Recent, 85, 400),
+            (Age::Block, 290, 1350),
+        ] {
+            let (mut simple, mut detailed) = (0, 0);
+            for id in 0..100u64 {
+                let r = hash(id as u32 * 7 + 1);
+                let block = age == Age::Block;
+                let outline = match block {
+                    true => rect(26.0, 11.0),
+                    false => rect(10.0 + 4.0 * r, 8.0 + 3.0 * r),
+                };
+                let mut b = building(BuildingKind::House, &outline, id);
+                b.age = Some(age);
+                if block {
+                    b.levels = 4.0;
+                }
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
+                let (mut glass, mut lit, mut s, mut d) = Default::default();
+                house.glass(&mut glass, &mut lit);
+                house.shell(&mut s, false);
+                house.shell(&mut d, true);
+                house.details(&mut d);
+                let windows = FlatMesh::triangles(&glass) + FlatMesh::triangles(&lit);
+                simple += s.triangles() + windows;
+                detailed += d.triangles() + windows;
+            }
+            let cost = [simple / 100, detailed / 100];
+            println!("{age:?}: {cost:?} triangles (simple, detailed)");
+            costs.push((age, cost, [most_simple, most]));
+        }
+        for (age, cost, most) in costs {
+            assert!(
+                cost[0] <= most[0] && cost[1] <= most[1],
+                "{age:?}: {cost:?}"
+            );
+        }
+    }
+
+    /// The densest chunk of Gerach, the one with the most survey faces and the one with the
+    /// most detailed triangles: how long their houses take to build and how many triangles
+    /// they are, simple and detailed. `cargo test --profile release-dev densest_chunk --
+    /// --ignored --nocapture`.
     #[test]
     #[ignore]
     fn densest_chunk() {
@@ -1755,7 +2002,10 @@ mod tests {
         let busiest = (0..terrain.chunk_count())
             .max_by_key(|&c| faces(c))
             .unwrap();
-        for chunk in [densest, busiest] {
+        let heaviest = (0..terrain.chunk_count())
+            .max_by_key(|&c| chunk_meshes(&terrain, &buildings, c).3.triangles())
+            .unwrap();
+        for chunk in [densest, busiest, heaviest] {
             let build = |detailed: bool| {
                 let start = std::time::Instant::now();
                 let (mut glass, mut lit, mut simple, mut detail) = Default::default();
@@ -1813,7 +2063,7 @@ mod tests {
             for (length, width) in [(14.0, 9.0), (9.0, 14.0)] {
                 let mut b = building(BuildingKind::House, &rect(length, width), 7);
                 (b.roof, b.solar) = (Some(shape), 0.5);
-                let house = House::of(&terrain, &b).unwrap();
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
                 let south = Vec2::Y;
                 let (mut panels, mut lines) = Default::default();
                 house.solar(south, &mut panels, Some(&mut lines));
@@ -1841,12 +2091,90 @@ mod tests {
         }
     }
 
+    /// A box takes the survey's roof: its ridge along the side the survey says (a long house's
+    /// across it too), its eaves and ridge as high, each end hipped or gabled, a skillion
+    /// falling the right way, the storeys filling the walls and no window through the eaves.
+    #[test]
+    fn a_box_takes_the_surveys_roof() {
+        let terrain = Terrain::flat();
+        let shapes = [
+            (RoofShape::Flat, [1.0, 1.0]),
+            (RoofShape::Gabled, [1.0, 1.0]),
+            (RoofShape::HalfHipped, [0.5, 0.7]),
+            (RoofShape::Hipped, [0.0, 0.0]),
+            (RoofShape::Hipped, [1.0, 0.0]),
+            (RoofShape::Skillion, [1.0, 1.0]),
+        ];
+        for (shape, knees) in shapes {
+            for way in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+                let mut b = building(BuildingKind::House, &rect(12.0, 8.0), 7);
+                let rise = if shape == RoofShape::Flat { 0.0 } else { 3.0 };
+                b.survey = Some(SurveyRoof {
+                    shape,
+                    way,
+                    eave: 5.6,
+                    rise,
+                    knees,
+                });
+                let what = format!("{shape:?} {knees:?} {way}");
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
+                let shell = &house.shell;
+                let ground = terrain.sample(0.0, 0.0).0;
+                assert!((shell.top - ground - 5.6).abs() < 1e-3, "{what}");
+                assert!((shell.roof_rise() - rise).abs() < 1e-3, "{what}");
+                assert!((shell.floor + 0.3 + 2.0 * shell.storey - shell.top).abs() < 1e-3);
+                let f = &shell.footprint;
+                assert!((f.length * f.width - 96.0).abs() < 1e-3, "{what}");
+                let (faces, gables) = shell.roof_faces();
+                let highest = faces.iter().flatten().map(|p| p.y).fold(f32::MIN, f32::max);
+                assert!((highest - ground - 5.6 - rise).abs() < 1e-3, "{what}");
+                let middle = |points: &[Vec3]| {
+                    points.iter().map(|p| p.xz()).sum::<Vec2>() / points.len() as f32 - f.center
+                };
+                match shape {
+                    RoofShape::Flat => {}
+                    RoofShape::Skillion => {
+                        let mut normal = shaped::newell(&faces[0]);
+                        normal *= normal.y.signum();
+                        assert!(normal.xz().normalize().dot(way) > 0.999, "{what}");
+                    }
+                    _ => {
+                        assert!(f.axis.dot(way) > 0.999, "{what}");
+                        // The gables' walls stand at the ends that have any, as high.
+                        for (end, knee) in [way, -way].into_iter().zip(knees) {
+                            let top = (gables.iter().filter(|g| middle(&g.1).dot(end) > 1.0))
+                                .flat_map(|g| &g.1)
+                                .map(|p| p.y - shell.top)
+                                .fold(0.0, f32::max);
+                            assert!((top - 3.0 * knee).abs() < 1e-3, "{what}: {top}");
+                        }
+                    }
+                }
+                let (mut glass, mut lit) = Default::default();
+                house.glass(&mut glass, &mut lit);
+                assert!(glass.triangles() + lit.triangles() > 8, "{what}");
+                for p in glass.positions.iter().chain(&lit.positions) {
+                    let d = (Vec2::new(p[0], p[2]) - f.center).dot(f.axis.perp()).abs();
+                    let roof = match shape {
+                        RoofShape::Flat => shell.top,
+                        RoofShape::Skillion => shell.top + rise,
+                        _ => shell.top + (f.width / 2.0 - d).max(0.0) * shell.pitch,
+                    };
+                    assert!(
+                        p[1] < roof,
+                        "{what}: glass at {p:?} over the roof at {roof}"
+                    );
+                }
+            }
+        }
+    }
+
     /// A chunk's houses on both levels: (glass, lit, simple, detailed, panels).
     fn chunk_meshes(
         terrain: &Terrain,
         buildings: &Buildings,
         chunk: usize,
-    ) -> (FlatMesh, FlatMesh, FlatMesh, FlatMesh, FlatMesh) {
+    ) -> (FlatMesh, FlatMesh, HouseMesh, HouseMesh, FlatMesh) {
         let (mut glass, mut lit, mut simple, mut detail, mut panels) = Default::default();
         buildings.mesh(
             terrain,
@@ -1928,15 +2256,71 @@ mod tests {
         let terrain = Terrain::flat();
         let mesh = |id| {
             let b = building(BuildingKind::House, &rect(12.0, 9.0), id);
-            let house = House::of(&terrain, &b).unwrap();
-            let mut m = FlatMesh::default();
-            house.shell(&mut m);
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
+            let mut m = HouseMesh::default();
+            house.shell(&mut m, true);
             house.details(&mut m);
-            m.positions
+            m.positions.clone()
         };
         assert_eq!(mesh(42), mesh(42));
         let looks: std::collections::HashSet<usize> = (0..50).map(|id| mesh(id).len()).collect();
         assert!(looks.len() > 5, "{looks:?}");
+    }
+
+    /// A barn has its gate and no door; a hall its
+    /// roller doors; a carport stands on posts, open under its roof.
+    #[test]
+    fn farm_buildings_look_like_farm_buildings() {
+        let terrain = Terrain::flat();
+        let build = |kind| {
+            let b = building(kind, &rect(16.0, 9.0), 11);
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
+            let mut m = HouseMesh::default();
+            house.shell(&mut m, true);
+            (
+                house.facades.gates.len(),
+                house.look().skin,
+                m,
+                house.shell.top,
+            )
+        };
+        let (gates, skin, ..) = build(BuildingKind::Barn);
+        assert_eq!(gates, 1);
+        assert!(matches!(skin, Skin::Boards | Skin::Stone | Skin::Ashlar));
+        assert!(build(BuildingKind::Hall).0 >= 2);
+        assert_eq!(build(BuildingKind::House).0, 0);
+        // Between its posts nothing of a carport reaches down.
+        let (gates, _, carport, top) = build(BuildingKind::Carport);
+        assert_eq!(gates, 0);
+        let low = |m: &HouseMesh| {
+            (m.positions.chunks(3))
+                .filter(|t| t.iter().map(|p| p[1]).fold(f32::MAX, f32::min) < top - 1.0)
+                .map(|t| {
+                    let (a, b, c) = (Vec3::from(t[0]), Vec3::from(t[1]), Vec3::from(t[2]));
+                    (b - a).cross(c - a).length() / 2.0
+                })
+                .sum::<f32>()
+        };
+        let barn = build(BuildingKind::Barn).2;
+        assert!(
+            low(&carport) < 0.1 * low(&barn),
+            "{} {}",
+            low(&carport),
+            low(&barn)
+        );
+    }
+
+    /// No roof the game picks or the map tells of is green, and no red one is pink: clay
+    /// is much redder than blue.
+    #[test]
+    fn roofs_are_clay_grey_or_metal() {
+        for c in ROOFS {
+            assert!(c[1] <= c[0] * 1.05, "{c:?}");
+        }
+        for tone in [RoofTone::Red, RoofTone::Weathered, RoofTone::Brown] {
+            let c = ROOFS[tone as usize];
+            assert!(c[0] > 1.8 * c[1] && c[0] > 2.5 * c[2], "{c:?}");
+        }
     }
 
     /// A church has a tower well above its nave's roof.
@@ -1944,9 +2328,9 @@ mod tests {
     fn a_church_has_a_tower() {
         let terrain = Terrain::flat();
         let b = building(BuildingKind::Church, &rect(30.0, 12.0), 7);
-        let house = House::of(&terrain, &b).unwrap();
-        let mut m = FlatMesh::default();
-        house.shell(&mut m);
+        let house = House::of(&terrain, &b, &|_| None).unwrap();
+        let mut m = HouseMesh::default();
+        house.shell(&mut m, true);
         let highest = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
         let ridge = house.shell.top + house.shell.roof_rise();
         assert!(highest > ridge + 8.0, "tower top {highest}, ridge {ridge}");

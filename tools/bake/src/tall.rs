@@ -408,6 +408,7 @@ pub fn tall(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Tall {
         }
         out.fences.push(Fence {
             way: id.abs(),
+            home: None,
             kind: FenceKind::Metal,
             height: YARD_FENCE,
             width: 0.0,

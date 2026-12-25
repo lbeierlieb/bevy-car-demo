@@ -7,16 +7,20 @@
 //! substations' yards, wind turbines; seen from afar, see its head), and power lines'
 //! supports (`power`: lattice towers, poles; their wires are `wires`'), the pitches'
 //! goals, nets, hoops and floodlights (`sport`, which paints their lines too), the
-//! cemeteries' graves (`graves`) and the solar parks' tables (`solar`). Simple
+//! cemeteries' graves (`graves`), the solar parks' tables (`solar`), signs (`signs`) and
+//! what stands about a village (`village`: fountains, notice boards …). Simple
 //! meshes built here, drawn with the other objects of their chunk (`Things::mesh`), and
 //! solid: a box each in the obstacle grid (`solid`, `format::thing::BOX` with the thing's
 //! height), the same on the server and in the game, as the map is.
 
 pub mod graves;
+pub mod letters;
 pub mod power;
+pub mod signs;
 pub mod solar;
 pub mod sport;
 pub mod tall;
+mod village;
 mod wayside;
 pub mod wires;
 
@@ -76,12 +80,14 @@ pub fn solid(terrain: &Terrain, thing: &Thing) -> Upright {
 
 /// Where a chunk's things go: the bulky ones, which cast shadows (`casts`), the graves
 /// (the scenery's `Small` layer: no shadows, seen from afar), the others (the `Fine`
-/// layer: drawn only near) and the solar tables' panels (the `Panels` layer).
+/// layer: drawn only near), the solar tables' panels (the `Panels` layer) and the
+/// place-name signs' letters (the `Letters` layer).
 pub struct ThingMeshes<'a> {
     pub casting: &'a mut FlatMesh,
     pub low: &'a mut FlatMesh,
     pub fine: &'a mut FlatMesh,
     pub panels: &'a mut FlatMesh,
+    pub letters: &'a mut FlatMesh,
 }
 
 /// The things, by the chunk each one's middle is in.
@@ -105,6 +111,10 @@ impl Things {
             let thing = &terrain.things[i];
             if solar::is_solar(thing.kind) {
                 solar::draw(terrain, thing, out.panels, out.fine, detailed);
+                continue;
+            }
+            if signs::is_sign(thing.kind) {
+                signs::draw(terrain, thing, out.fine, out.letters, detailed);
                 continue;
             }
             let mesh = if casts(thing.kind) {
@@ -149,6 +159,7 @@ pub fn casts(kind: u8) -> bool {
             | thing::HOOP
             | thing::FLOODLIGHT
     ) || tall::is_tall(kind)
+        || village::casts(kind)
 }
 
 const WOOD: [f32; 4] = [0.45, 0.32, 0.20, 1.0];
@@ -182,6 +193,16 @@ const LIDS: [[f32; 4]; 4] = [
 fn draw(terrain: &Terrain, thing: &Thing, n: u32, mesh: &mut FlatMesh, detailed: bool) {
     if wayside::is_wayside(thing.kind) {
         wayside::draw(terrain, thing, mesh, detailed);
+        return;
+    }
+    if village::is_village(thing.kind) {
+        village::draw(terrain, thing, mesh, detailed);
+        return;
+    }
+    if signs::is_sign(thing.kind) {
+        let mut letters = FlatMesh::default();
+        signs::draw(terrain, thing, mesh, &mut letters, detailed);
+        mesh.append(letters);
         return;
     }
     if tall::is_tall(thing.kind) {
@@ -738,7 +759,7 @@ mod tests {
         let things = Things::new(&terrain);
         // A chunk's meshes' triangles (all, and the panels'), simple or detailed.
         let build = |c: usize, detailed: bool| {
-            let (mut casting, mut low, mut fine, mut panels) = Default::default();
+            let (mut casting, mut low, mut fine, mut panels, mut letters) = Default::default();
             things.mesh(
                 &terrain,
                 c,
@@ -747,10 +768,11 @@ mod tests {
                     low: &mut low,
                     fine: &mut fine,
                     panels: &mut panels,
+                    letters: &mut letters,
                 },
                 detailed,
             );
-            let all = [&casting, &low, &fine, &panels].map(FlatMesh::triangles);
+            let all = [&casting, &low, &fine, &panels, &letters].map(FlatMesh::triangles);
             (all.iter().sum::<usize>(), panels.triangles())
         };
         let columns = |c: usize| -> usize {

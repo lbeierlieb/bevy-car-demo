@@ -130,13 +130,15 @@ pub struct Things {
 }
 
 /// The things in `plots`' gardens, with `fences` (the map's and the bake's), `plants`
-/// (the gardens' and the survey's trees) and `objects` (`wayside.rs`) on the map.
+/// (the gardens' and the survey's trees) and `objects` (`wayside.rs`) on the map, clear of
+/// the ground before the `gates` (`purpose::gates`).
 pub fn things(
     map: &Map,
     plots: &Plots,
     fences: &[Fence],
     plants: &[Plant],
     objects: &[Thing],
+    gates: &[Point],
 ) -> Things {
     let all: Vec<Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
     let drives = DriveIndex::new(&all);
@@ -152,6 +154,9 @@ pub fn things(
     }
     for t in objects {
         placed.remember(t.at, thing::REACH[t.kind as usize]);
+    }
+    for &at in gates {
+        placed.remember(at, crate::purpose::APPROACH);
     }
     let mut drives_of: HashMap<usize, Vec<&Drive>> = HashMap::new();
     for d in &all {
@@ -379,7 +384,17 @@ pub fn things(
                     let mut any = false;
                     for (k, t) in [0.2, 0.45, 0.7].iter().enumerate() {
                         let s = s_lo + (s_hi - s_lo) * (t + 0.1 * (roll(id, 350 + k as u64) - 0.5));
-                        any |= try_place(&mut placed, thing::BUSH, &[(s, d)], &[along], CLEAR);
+                        // (A parcel's rear border may lie anywhere: from where it begins.)
+                        let begins = match plot.yard_id() {
+                            None => Some(d),
+                            Some(_) => (0..)
+                                .map(|k| d - 0.5 * f64::from(k))
+                                .take_while(|&d| d > hd1)
+                                .find(|&d| plot.holds(frame.at(s, d + w), OFF_BORDER + 0.5)),
+                        };
+                        let spots = begins.map(|d| (s, d));
+                        any |=
+                            try_place(&mut placed, thing::BUSH, spots.as_slice(), &[along], CLEAR);
                     }
                     any
                 }
@@ -500,6 +515,7 @@ mod tests {
         let houses: Vec<House> = (outlines.iter().enumerate())
             .map(|(k, o)| House {
                 id: 300 + k as u64,
+                age: 0,
                 outline: o,
                 kind: 0,
                 may: true,
@@ -515,7 +531,7 @@ mod tests {
         let land = |_: Point| class::RESIDENTIAL;
         let map = Map::new(&houses, &roads, &[false], &[], &[], &land);
         let plots = plots(&map);
-        let made = things(&map, &plots, &plots.fences, &[], &[]);
+        let made = things(&map, &plots, &plots.fences, &[], &[], &[]);
         assert!(made.things.len() >= 8, "{} things", made.things.len());
         let drives: Vec<Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
         for (i, t) in made.things.iter().enumerate() {
@@ -549,7 +565,7 @@ mod tests {
                 assert!(apart >= reach, "{t:?} and {u:?} overlap");
             }
         }
-        let again = things(&map, &plots, &plots.fences, &[], &[]);
+        let again = things(&map, &plots, &plots.fences, &[], &[], &[]);
         assert_eq!(again.things.len(), made.things.len());
     }
 }

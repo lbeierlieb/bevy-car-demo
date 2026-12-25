@@ -26,7 +26,7 @@ pub const RIM: f32 = 0.025;
 
 /// Whether a kind is a solar table.
 pub fn is_solar(kind: u8) -> bool {
-    usize::from(kind) >= thing::SOLAR
+    (thing::SOLAR..thing::VILLAGE).contains(&usize::from(kind))
 }
 
 /// Draws one table: the panels into `panels`, the frame under them into `fine`.
