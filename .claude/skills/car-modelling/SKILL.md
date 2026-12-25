@@ -121,7 +121,7 @@ Each must be right before the next begins. Commit each.
 ## Bringing a draft into the game
 
 A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
+Corwin, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit did.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
@@ -143,10 +143,11 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
 3. **What the parts need of the model**, changed in the script, before measuring anything:
    - no tailpipe (the game draws the exhaust's), no mechanicals;
    - the floor flat at the chassis' `floor` (`PAN`), wells as `Dark` boxes no larger than the old
-     ones unless the car is meant to take larger tires (`ARCH_R`: old `space.ron`'s well over two);
+     ones unless the car is meant to take larger tires (`ARCH_R`: old `space.ron`'s well over two), and `PAN` rising
+     behind no later than the old floor did, or the pipes come too near the road;
      nothing else `Dark` in the nose but the openings (a black chin is `Trim`);
    - nothing of the shell (a lamp's leg) under the bonnet behind the radiator: `space.py` takes the first
-     thing over the bay for the bonnet, and the airbox "hits the bonnet";
+     thing over the bay for the bonnet, and the airbox "hits the bonnet" (a leg as a thin upright slab is safe);
    - a lamp whose glass is `Glass` wants a dark bowl behind it: the game's glass is half transparent, and one
      sees the wing's inside through it (the sheets draw it opaque);
    - the engine room's and boot's sides as `carving.inner_skin` and the floor between the wheels by `underneath`'s
@@ -157,7 +158,9 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
    - a widebody's flares as skins of their own over the plain sheet (`flared` in `harlow.py`): a second sheet for
      the wide body is not needed;
    - a thin line of paint seen from the seat along the window's foot: the skin's corner there pokes through the
-     lining, which has fewer corners. Find what a line is by casting rays from the eye at the model before mending;
+     lining, which has fewer corners. Find what a line is by casting rays from the eye at the model before mending
+     (a slit with its lining a few mm behind is a back face, which `look.py` draws and the game doesn't);
+   - `way` in `pieces.face` is in Blender's frame (forward is +y): a panel seen from the seat faces (0, -1, 0);
    - with the engine behind: the bulkhead where the old model had it, walls beside it over the wells in
      `Carpet` (`space.py` minds `Inside` and `Trim`), one hanging from the rear glass's foot, something
      behind the light bar; the tail's skin clear of the charge pipes. `space.py` lays one plane under each
@@ -171,7 +174,8 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
      the interior mirror in the driver's picture;
    - few corners on one-sided details (a fuel flap): the model's mean across has to stay at 0;
    - what is seen with panels off: head lamps held by the shell (`lamp_carriers`), insides behind the
-     tail lamps, the door's rear edge cut as a line through the pillar. Look at `sheet --without
+     tail lamps, the door's rear edge cut as a line along the pillar (a piece's
+     border where no line of the mesh runs leaves teeth). Look at `sheet --without
      Bonnet,Fender,FrontBumper,Door` and `--without Hatch,RearBumper`.
 4. **The chassis' figures** (`chassis.ron`): the script's `FRONT_OVERHANG` and `EYE` first (if they are the
    chassis' already, nothing of the rest of this paragraph is needed). The eye
@@ -181,7 +185,10 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
    keeps the old one. Then `look.sh measure
    <car> --outlines` into `deck`, `cabin` and `plan` (smooth out what a rub strip or a wiper does to
    them, keep the cabin's top at its old height, both glass slopes steeper than 0.2 to their very ends or
-   the roof lining follows them), and `hold`'s `from`.
+   the roof lining follows them), and `hold`'s `from`. Pipes held under a nose that moved further than
+   the box: `hung_overhang` keeps them where they hung.
+   A wider track on the chassis: take the same off the wide subframes, spelt so that the hot version's
+   fingerprint stays to the last digit, and give the drive shafts' `reach` the new length.
 5. **Build, then measure**: `build.sh <car>`, `space.py <car>`, in this order after every change of the
    script. Read the diff of `space.ron`: wells, lips, openings, firewall and wing feet should have
    moved by what the shape did. `space.ron` holds the model's hash: a server built with another model refuses
@@ -190,6 +197,9 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
    adjust:: cargo:: items:: sim:: wire_bytes`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
    a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
    mirrors, widebody pieces, plan outlines), where the car joins.
+   A part that goes away because another took its place: `REPLACED` in `src/saved.rs`, and the trim's old saved
+   car stays as it is, the proof that old cars load. Print the driving figures of the old car before the
+   first change (`balance_by_speed`, `road_car_balance`, `coast_turn_ins`, `pedal_steps`).
    Anything else is the model's fault: mend the script. What it was the last times: details on one side only
    move the model's middle (a round fuel flap with many corners: balance it with a towing eye's cover);
    a sliver by an arch counted as the shell's; the floor rising ahead of where the exhaust does (`PAN`);
@@ -200,7 +210,8 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)
    finds other bores too, and the engine's figures change with them. Only if one hits.
    - The game's own things under a lower skin (`mechanicals.rs`: the front strut towers' lids, the rear bench's
-     back, the dash) come through as dark specks or wedges: no sheet and no test shows them, the first shots do.
+     back, the dash) come through as dark specks or wedges (the dash at the windscreen's
+     lower corners: `measure`'s "dash block"; begin `cabin` some cm further back): no sheet and no test shows them, the first shots do.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
    game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
    than the sources): copy them away (new ones too, by `mv` over the old: a running server's file is busy), and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
