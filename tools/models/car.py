@@ -543,6 +543,8 @@ def door_mirror(pieces, P, side, eye, at, glass, convex, flank_at, pod, foot, po
     solid(mesh, [[P(*p) for p in oval(m + ahead * d, v, w, hw * sw, hh * sh, count, power)] for d, sw, sh in pod], tone)
     glass_face(P, mesh, oval(m + n * 0.002, v, w, hw * 1.04, hh * 1.05, count, power), n, "Dark")
     glass_face(P, mesh, oval(m + n * 0.004, v, w, hw, hh, count, power), n, "Mirror")
+    if not foot:  # (the car makes one of its own)
+        return
     rings = []
     for x, a, z, long, thick in foot:
         rings.append([P(x + long * dx, side * a, z + thick * dz + long * dx * 0.10) for dx, dz in ((1, 0), (0.55, -0.8), (-0.5, -1), (-1, -0.2), (-0.6, 0.8), (0.4, 1))])

@@ -227,6 +227,20 @@ class Work:
         self.face(mesh, rings[-1], tone_in, f)
 
 
+def lens(w, mesh, view, columns, near, way, back, tones, facing):
+    """A lens lying in a pressed housing: upright columns (across, low, high), `back` behind the
+    skin, the bands between them in `tones`, a little fuller in the middle."""
+    rows = []
+    for a, low, high in columns:
+        p = w.at(view, [(a, low), (a, low + (high - low) * 0.3), (a, low + (high - low) * 0.7), (a, high)], near, way, back)
+        p[1:3] -= np.array(way) * 0.003
+        rows.append(p)
+    for p, q, tone in zip(rows, rows[1:], tones):
+        for i in range(3):
+            w.face(mesh, [p[i], q[i], q[i + 1], p[i + 1]], tone, facing)
+    return rows
+
+
 def across_car(mesh, rings, tone):
     """A closed strip across the whole car through `rings` from the middle out, mirrored. (It
     bends, so which way its faces point is told in its middle, by the ring there alone:

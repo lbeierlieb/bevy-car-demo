@@ -38,7 +38,8 @@ ACROSS = dict(engine="front", rack=(0.17, 0.2), crossmember=(0.16, 0.28, 0.06), 
 ALONG = dict(engine="front", rack=(-0.15, 0.13), crossmember=(-0.1, 0.04, 0.08),
              tunnel=[(0.5, 0.14, 0.42), (9.0, 0.09, 0.27)])
 # (tips: where the tailpipes come out through a rear apron made for them, across and up; else they
-# come out under the rear bumper's lower edge. loose: tones of the shell that are no wall of the bay:
+# come out under the rear bumper's lower edge. sides: where a car's side pipes come out of the right
+# sill, and which way they point. loose: tones of the shell that are no wall of the bay:
 # the Skerry's suspension; stands: the tone of the wing's stands, if not dark; heads: how far back
 # from the bulkhead and how high up a formula car's flanks and pods' tops are left out: a flat six's
 # heads and turbos, which goes in too, stand out through them. 0 measures all of it, for laying the
@@ -49,7 +50,7 @@ CARS = {
     "aldine": ACROSS,
     "bothy": dict(ACROSS, tunnel=[(9.0, 0.08, 0.21)]),
     "pipit": dict(ACROSS, tips=(0.495, 0.278)),
-    "merrow": ALONG,
+    "merrow": dict(ALONG, sides=((0.912, 0.188, 0.711), (0.936, 0.0, 0.351))),
     "harlow": dict(ALONG, tips=(0.59, 0.305)),
     "corwin": ALONG,
     "linnet": ALONG,
@@ -306,7 +307,8 @@ def measure(car):
     # further out the widebody's and the flares'.
     tracks = [number(text, "track"), float(re.search(r"track: \([\d.]+, ([\d.]+)\)", text).group(1))]
     arches = {}
-    for part, pieces, which in ((f"{car}.fender", {"Fender.R"}, 0), (car, {"Shell"}, 1),
+    # (A clamshell's lid carries the wing over the wheel: that lip counts as the fender's.)
+    for part, pieces, which in ((f"{car}.fender", {"Fender.R", "Bonnet"}, 0), (car, {"Shell"}, 1),
                                 (f"{car}.fender.wide", {"WideFender.R"}, 0),
                                 (f"{car}.flares.rear", {"RearFlare.R"}, 1)):
         made = f"{CATALOGUE}/{part.replace('.', '/')}.ron"
@@ -477,7 +479,11 @@ def measure(car):
                 shell.append(tile("floor", -reach, reach, z0, z1, y0, y1, -1))
 
     # Where the exhaust hangs: ahead of the rear axle, behind it, and by the silencer.
-    if bay == "front":
+    # (A car with side pipes: along the sills.)
+    if "sides" in stated:
+        for n, (x, z) in enumerate((x, z) for z in (-0.25, 0.25) for x in (-0.66, 0.66)):
+            points.append(point(f"exhaust hanger {n + 1}", (x, model.ray(1, 1, 0.0, (x, z))[0], z)))
+    elif bay == "front":
         for n, (x, z) in enumerate(((0.1, 0.0), (0.3, rear - 0.45), (0.3, rear + 0.4),
                                     (0.3, tail - 0.12))):
             hit = model.ray(1, 1, 0.0, (x, z))
@@ -547,7 +553,8 @@ def measure(car):
     edges = {}
     if side_pipes:
         for side, x in (("left", -1), ("right", 1)):
-            points.append(point(f"exhaust {side}", (x * outside, floor + 0.05, 0.0), (x, 0, 0),
+            (across, up, along), (out, over, back) = stated.get("sides", ((outside, floor + 0.05, 0.0), (1, 0, 0)))
+            points.append(point(f"exhaust {side}", (x * across, up, along), (x * out, over, back),
                                 (0.3, 0.12)))
     ends_of = {"": bumper_places(model, "")}
     if model.sport:
