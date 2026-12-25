@@ -651,7 +651,9 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
     // A battery in the bay's front left corner, its terminals under the bonnet.
     if !body.open_wheels {
         let y = (body.floor + 0.42).min(body.deck_height(nose + 0.2) - 0.14);
-        let battery = frame.at(nose + 0.2, y, -0.36 * body.width);
+        // (Further in where a nose round in plan, the Linnet's, has its wings slope down over it.)
+        let room = body.half_width(nose + 0.13) - 0.178;
+        let battery = frame.at(nose + 0.2, y, -(0.36 * body.width).min(room));
         b.cuboid(battery, Vec3::new(0.18, 0.17, 0.14), BLACK);
         b.cuboid(
             battery + Vec3::new(0.05, 0.09, 0.0),
