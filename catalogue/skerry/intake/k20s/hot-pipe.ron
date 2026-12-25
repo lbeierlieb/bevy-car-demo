@@ -2,7 +2,7 @@
 Intake(
     maker: "exhausts",
     name: "Skerry K20S hot charge pipe",
-    packed: (0.32, 0.22, 0.14),
+    packed: (0.35, 0.28, 0.16),
     mass: 0.8,
     interfaces: ["skerry.intake"],
     data: (
@@ -10,25 +10,25 @@ Intake(
         pipes: [
             (
                 path: [(-220, 488, 408.67993), (-220, 523, 408.67993)],
-                bore: (48.0, 42.0), ends: (Coupler, Weld),
+                bore: (48.0, 38.0), ends: (Coupler, Weld),
             ),
             (
-                path: [(-220, 523, 408.67993), (-238, 522, 353), (-260, 277, 353), (-260, 277, 358)],
-                bore: (42.0, 42.0), ends: (Weld, Weld),
+                path: [(-220, 523, 408.67993), (-187, 530, 329), (-185, 524, 326)],
+                bore: (38.0, 38.0), ends: (Weld, Weld),
                 bosses: [(Boost, 0.15)],
             ),
             (
-                path: [(-260, 277, 358), (-268, 273, 505)],
-                bore: (42.0, 42.0), ends: (Weld, Weld),
-                shell: (is: Resonator, size: (78.0, 78.0), flow: 1385.4, holds: Some(0.709297)),
+                path: [(-185, 524, 326), (-134, 382, 271)],
+                bore: (38.0, 38.0), ends: (Weld, Weld),
+                shell: (is: Resonator, size: (86.0, 86.0), flow: 1134.1, holds: Some(0.9334999)),
             ),
             (
-                path: [(-268, 273, 505), (-268, 272.49997, 510)],
-                bore: (42.0, 42.0), ends: (Weld, Weld),
+                path: [(-134, 382, 271), (-132, 376, 268), (-153.19464, 242.96689, 472)],
+                bore: (38.0, 38.0), ends: (Weld, Weld),
             ),
             (
-                path: [(-268, 272.49997, 510), (-303, 272.49997, 510)],
-                bore: (42.0, 60.0), ends: (Weld, Coupler),
+                path: [(-153.19464, 242.96689, 472), (-187.42981, 235.68997, 472)],
+                bore: (38.0, 60.0), ends: (Weld, Coupler),
             ),
         ],
     ),

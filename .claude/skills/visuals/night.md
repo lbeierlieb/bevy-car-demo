@@ -14,7 +14,7 @@ the emissive of `scenery::WindowGlow`.
   child of each car's body with `night::Lenses`. None until the car's model has come
   (`visuals` and `night::lights` draw again then).
 - Which lens is which: a model marking each lamp's job (the lamp tones, "Lamps" in
-  `tools/models/CLAUDE.md`; the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit so far) has a lens on each such face
+  `tools/models/CLAUDE.md`; the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry so far) has a lens on each such face
   (`Model::marked_lamps`); an older one has its `Lamp` and `TailLamp` faces cut
   (`Model::cut_lamps`, below), pinned to the bit by
   `old_models_lamps_are_cut_as_they_always_were` until every model is remade.
@@ -41,8 +41,7 @@ the emissive of `scenery::WindowGlow`.
   `REVERSE_GLOW`).
 - Indicators on the older models (no amber lenses or side repeaters of their own): the
   outer part of each head lamp and tail lamp is cut off the same way (`INDICATOR_SHARE`, `split_heads`,
-  `split_tail`, all cuts by `cuts`), a lens per corner (`Lamps::indicators`; the Skerry
-  has no head lamps, so its front ones are empty). Each is amber while lit in the
+  `split_tail`, all cuts by `cuts`), a lens per corner (`Lamps::indicators`). Each is amber while lit in the
   blink, else looks as the lamp it's part of. The blink
   is each game's own (`blink_lit`, a phase per car from its entity, so a queue doesn't
   blink in step); only on/off comes with `Motion`.

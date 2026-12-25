@@ -52,6 +52,8 @@ const MODES: [(f32, f32); 3] = [(5.0, 0.8), (6.0, 0.5), (6.0, 0.35)];
 const CABIN_RUN: f32 = 0.8;
 const CABIN_WIDTH: f32 = 0.85;
 const CABIN_FLOOR: f32 = 0.15;
+/// How wide a formula car's body counts here: its pods are no part of what's round the driver (m).
+const TUB_WIDTH: f32 = 0.92;
 /// How much of the cabin's sound an open car has.
 const OPEN: f32 = 0.35;
 /// Early reflections off the glass and panels: when (s) and how strong, per ear.
@@ -121,8 +123,13 @@ impl CabinShape {
             _ => (CABIN_RUN * chassis.wheelbase, chassis.eye[1] + 0.2),
         };
         let height = (roof - body.floor - CABIN_FLOOR).max(0.6);
-        let mut modes =
-            [run.max(1.0), CABIN_WIDTH * body.width, height].map(|size| SOUND_SPEED / (2.0 * size));
+        let width = CABIN_WIDTH
+            * if body.open_wheels {
+                TUB_WIDTH
+            } else {
+                body.width
+            };
+        let mut modes = [run.max(1.0), width, height].map(|size| SOUND_SPEED / (2.0 * size));
         modes.sort_by(f32::total_cmp);
         let engine = body.front_overhang + bay.engine_at;
         let distance = (engine - chassis.eye[0]).abs().max(0.3);

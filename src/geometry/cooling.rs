@@ -150,7 +150,14 @@ pub fn cooler_at(made: &CoolingPlaces, wheelbase: f32, layout: Layout) -> Option
             Some(radiator.then(&Pose::shifted(Vec3::NEG_Z * AHEAD)))
         }
         Layout::Top => Pose::new(at(made.top?, wheelbase), Vec3::X, Vec3::NEG_Z),
-        Layout::Side => Some(Pose::shifted(at(made.side?, wheelbase))),
+        Layout::Side => {
+            let at = at(made.side?, wheelbase);
+            let lean = made.side_leans.to_radians();
+            let (sin, cos) = (crate::maths::sin(lean), crate::maths::cos(lean));
+            let inwards = -at.x.signum() * sin;
+            let (right, up) = (Vec3::new(cos, -inwards, 0.0), Vec3::new(inwards, cos, 0.0));
+            Pose::new(at, right, up)
+        }
     }
 }
 

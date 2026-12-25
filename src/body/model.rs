@@ -1270,9 +1270,8 @@ mod tests {
         }
     }
 
-    /// Every older model's head lamps (but the Skerry's: it has none) and tail lamps have
-    /// an indicator at the outer edge on both sides, a third of the lamp seen from the
-    /// front or behind.
+    /// Every older model's head lamps and tail lamps have an indicator at the outer edge on
+    /// both sides, a third of the lamp seen from the front or behind.
     #[test]
     fn every_models_lamps_have_indicators_at_the_outer_edges() {
         for (name, text) in crate::catalogue::models::all() {
@@ -1285,10 +1284,6 @@ mod tests {
             let indicators = &lamps.lenses[3..7];
             for (i, (_, indicator)) in indicators.iter().enumerate() {
                 let (front, side) = (i < 2, i % 2);
-                if front && name == "skerry" {
-                    assert_eq!(triangles(indicator), 0, "{name}: no head lamps");
-                    continue;
-                }
                 assert!(triangles(indicator) > 0, "{name}: indicator {i}");
                 let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
                     indicator.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -1516,7 +1511,6 @@ mod tests {
             ("merrow", 0x363e1f6357d37d09),
             ("bothy", 0x8fdea3174e7bad69),
             ("linnet", 0xf0b6bf8e7621712a),
-            ("skerry", 0xf4e3bacb41191dff),
             ("lorry", 0x0ea769e1025c554c),
             ("tractor", 0xfc72558dcf3c2ba0),
             ("tractor_cultivator", 0xe2607c5b85386276),
@@ -1704,7 +1698,7 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit) have a flat glass per mirror, facing the
+    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry) have a flat glass per mirror, facing the
     /// driver's eye: a door mirror each side and the interior one; the others none.
     #[test]
     fn remade_models_mirrors_face_their_drivers() {
@@ -1720,17 +1714,20 @@ mod tests {
                 "Tessel" => [0.25, 0.5],
                 "Harlow" => [0.25, 0.5],
                 "Pipit" => [0.25, 0.5],
+                "Skerry" => [0.45, 0.45],
                 _ => {
                     assert!(mirrors.is_empty() && !model.has_interior_mirror());
                     assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);
                     continue;
                 }
             };
-            assert!(model.has_interior_mirror());
+            // (An open car has no interior mirror.)
+            let open = chassis.body.open_wheels;
+            assert_eq!(model.has_interior_mirror(), !open);
             assert_eq!(model.convex, convex);
             let kinds: Vec<MirrorKind> = mirrors.iter().map(|m| m.0).collect();
             use MirrorKind::*;
-            assert_eq!(kinds, [Left, Right, Interior]);
+            assert_eq!(kinds, [Left, Right, Interior][..if open { 2 } else { 3 }]);
             // The driver's eye in the design frame.
             let [x, height, left] = chassis.eye;
             let eye = Vec3::new(-left, height, chassis.body.z(x, &chassis.wheels()));
@@ -1746,10 +1743,12 @@ mod tests {
                 let to_eye = eye - glass.centre;
                 assert!(to_eye.normalize().dot(glass.normal) > 0.3, "{kind:?}");
                 assert!(glass.half.max_element() > 0.05, "{kind:?}");
-                // Each on its side, the interior one in the middle ahead of the eye.
+                // Each on its side (a formula car's beside its narrow tub), the interior one in the
+                // middle ahead of the eye.
+                let out = if open { 0.3 } else { 0.8 };
                 match kind {
-                    Left => assert!(glass.centre.x < -0.8),
-                    Right => assert!(glass.centre.x > 0.8),
+                    Left => assert!(glass.centre.x < -out),
+                    Right => assert!(glass.centre.x > out),
                     Interior => assert!(glass.centre.x.abs() < 0.05 && glass.centre.z < eye.z),
                 }
             }
@@ -1759,7 +1758,7 @@ mod tests {
                 .pieces
                 .retain(|&(panel, side, _)| (panel, side) != (Panel::Mirror, Side::Left));
             let kinds: Vec<MirrorKind> = model.mirrors(&dress).iter().map(|m| m.0).collect();
-            assert_eq!(kinds, [Right, Interior]);
+            assert_eq!(kinds, [Right, Interior][..if open { 1 } else { 2 }]);
         }
     }
 

@@ -165,12 +165,16 @@ pub struct CoolingPlaces {
     pub top: Option<[f32; 3]>,
     #[cfg_attr(any(test, server), serde(default))]
     pub side: Option<[f32; 3]>,
+    /// How far a side-mount intercooler's top leans in, towards the car's middle (degrees).
+    #[cfg_attr(any(test, server), serde(default))]
+    pub side_leans: f32,
 }
 
 impl CoolingPlaces {
     pub fn fine(&self) -> bool {
         self.openings.iter().all(|x| (0.0..=2.0).contains(x))
             && (-80.0..=80.0).contains(&self.leans)
+            && (0.0..=80.0).contains(&self.side_leans)
             && (self.support.iter().flatten()).all(|x| (0.0..=3.0).contains(x))
     }
 

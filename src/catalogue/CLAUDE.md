@@ -1036,6 +1036,12 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
     wheels, then meets the road as the car rolls and pumps energy into it.
   - Its body's roll inertia is a box as wide as the track (`CarSetup::new`): as wide
     as the tub, the car shook itself up standing still.
+  - Its outline's `plan` and `width` are the sidepods' floor's: what wants the tub's
+    width (the gas filler, the cabin's sound) has its own number.
+  - Its radiators lie back under the pods' tops at the end of their ducts, the 2.0S's
+    intercooler on its side in the left pod behind one (`CoolingPlaces::leans`,
+    `side_leans`), the battery in the right one; the exhaust comes out of the engine
+    cover's open end.
   - The rear wing's angle is `CarBuild::wing`; the front wing's lives only in the tree.
   - **Its aero balance sits behind its weight balance** (the rule for any winged car, see
     "Aero balance" in `src/sim/CLAUDE.md`): most of the downforce is the rear wing's and

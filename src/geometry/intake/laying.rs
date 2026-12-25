@@ -131,7 +131,7 @@ fn tube(path: &[Vec3], bore: f32, from: &Opening, to: &Opening) -> Vec<Pipe> {
 }
 
 /// A way from one end to another, and how far it's into anything.
-fn way(solids: &Solids, from: Opening, to: Opening, bore: f32) -> (Vec<Vec3>, f32) {
+fn way(solids: &Solids, from: Opening, to: Opening, bore: f32, luck: u64) -> (Vec<Vec3>, f32) {
     let around = Around {
         solids: (solids.iter())
             .map(|(_, pieces, margin)| (pieces.clone(), *margin))
@@ -157,9 +157,30 @@ fn way(solids: &Solids, from: Opening, to: Opening, bore: f32) -> (Vec<Vec3>, f3
             return (path, bad);
         }
     }
-    let mut bends = search.found();
-    // (Longer than a player's, where it's tight.)
-    let mut dice = Dice(29);
+    // (Longer than a player's, and again by other dice, where it's tight.)
+    let mut found = search.found();
+    if luck > 0 {
+        let mut dice = Dice(luck);
+        for bend in &mut found {
+            *bend += Vec3::new(dice.even(), dice.even(), dice.even()) * 120.0;
+        }
+    }
+    let mut best: Option<(f32, Vec<Vec3>)> = None;
+    for seed in [29, 31, 37, 41, 43, 47] {
+        let (path, bad) = settled(&search, found.clone(), Dice(seed + 100 * luck));
+        if best.as_ref().is_none_or(|(least, _)| bad < *least) {
+            best = Some((bad, path));
+        }
+        if bad <= 0.0 {
+            break;
+        }
+    }
+    let (bad, path) = best.unwrap();
+    (path, bad)
+}
+
+/// The way over `bends`, bettered by `dice`, and how far it's into anything.
+fn settled(search: &Search, mut bends: Vec<Vec3>, mut dice: Dice) -> (Vec<Vec3>, f32) {
     let mut cost = search.cost(&bends);
     for step in 0..24_000 {
         if step % 400 == 0 && search.in_the_way(&search.path(&bends)) <= 0.0 {
@@ -232,22 +253,19 @@ fn bay(catalogue: &Shared, car: &Item) -> Bay {
             solids.push((name.into(), Pieces::of(&housing), 0.0));
         }
     }
-    // Beside and before a formula car's engine cover, over its pods (but for the elbows out of a cooler's
-    // tanks) and past their flanks it's outside; before the engine sits the driver.
+    // Beside a formula car's engine cover, over its pods, it's outside.
     if chassis.body.open_wheels {
         for (low, high) in [
-            ([0.31, 0.53, -0.4], [1.0, 1.2, 1.2]),
-            ([-1.0, 0.53, -0.4], [-0.31, 1.2, 1.2]),
-            ([0.452, 0.0, -0.6], [1.0, 1.2, 1.2]),
-            ([-1.0, 0.0, -0.6], [-0.452, 1.2, 1.2]),
-            ([-0.3, 0.1, -1.0], [0.3, 1.2, 0.2]),
-            ([0.28, 0.62, -0.3], [1.0, 1.2, 1.2]),
-            ([-1.0, 0.62, -0.3], [-0.28, 1.2, 1.2]),
-            ([-1.0, 0.7, -0.6], [1.0, 1.2, -0.06]),
+            ([0.335, 0.36, -0.4], [1.0, 1.2, 1.2]),
+            ([0.28, 0.63, -0.4], [1.0, 1.2, 1.2]),
+            ([0.2, 0.72, -0.4], [1.0, 1.2, 1.2]),
         ] {
             let (low, high) = (v(low), v(high));
-            let air = Solid::cuboid((low + high) / 2.0, high - low);
-            solids.push(("open air".into(), Pieces::of(&air), 0.0));
+            for side in [-1.0, 1.0] {
+                let middle = (low + high) / 2.0 * Vec3::new(side, 1.0, 1.0);
+                let air = Solid::cuboid(middle, high - low);
+                solids.push(("open air".into(), Pieces::of(&air), 0.0));
+            }
         }
     }
     // The battery, in the bay's front left corner (`mechanicals`).
@@ -335,13 +353,13 @@ fn draws(solids: &Solids, chassis: &Chassis, inlet: &Opening, bore: f32, most: f
     for n in 0..40_000 {
         let size = BOXES[n % BOXES.len()];
         let way = ways[(n / BOXES.len()) % if open { 5 } else { 4 }];
-        // (A formula car's also under its scoop.)
+        // (A formula car's also under its scoop, before the engine.)
         let middle = if open && n % 3 > 0 {
             spots[0].0
                 + Vec3::new(
                     150.0 * dice.even(),
                     150.0 * dice.even() - 120.0,
-                    200.0 * dice.even() + 140.0,
+                    150.0 * dice.even() - 40.0,
                 )
         } else {
             there
@@ -411,7 +429,7 @@ fn draws(solids: &Solids, chassis: &Chassis, inlet: &Opening, bore: f32, most: f
         let less = boxed.way * (bore / 2.0 + 14.0);
         thin.path = [from + less, to - less].map(|at| at.to_array()).to_vec();
         round.push(("airbox".into(), Pieces::of(&solid(&thin)), 0.0));
-        let (path, bad) = way(&round, *inlet, end, bore);
+        let (path, bad) = way(&round, *inlet, end, bore, 0);
         wrong += bad;
         let mut path: Vec<Vec3> = path;
         path.reverse();
@@ -439,7 +457,13 @@ fn draws(solids: &Solids, chassis: &Chassis, inlet: &Opening, bore: f32, most: f
             let mut found: Option<(f32, Vec<Vec3>, f32)> = None;
             for (_, at) in mouths.iter().take(200).step_by(40) {
                 let start = opening(from, out, bore, End::Coupler);
-                let (path, bad) = way(&round, start, opening(*at, -face, bore, End::Mouth), bore);
+                let (path, bad) = way(
+                    &round,
+                    start,
+                    opening(*at, -face, bore, End::Mouth),
+                    bore,
+                    0,
+                );
                 let cost = 40.0 * bad + length(&path);
                 if found.as_ref().is_none_or(|(least, ..)| cost < *least) {
                     found = Some((cost, path, bad));
@@ -553,7 +577,30 @@ fn with_body(mut side: Vec<Pipe>, more: f32, share: f32, solids: &Solids) -> (f3
 }
 
 /// The parts of the intake of `trim`'s car, and what's wrong with them.
+/// An intake's parts, what there is to say about it, how much its charge pipes are in (mm).
+type Made = (Vec<(Stage, Piping)>, String, usize);
+
+/// (In a formula car's pod it's tight: by one luck after another until all of it fits.)
 fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
+    let mut best: Option<Made> = None;
+    for luck in 0..60 {
+        let (all, says, mut wrong) = laid_by(catalogue, trim, luck);
+        if all.iter().any(|(_, part)| !part.fine()) {
+            wrong += 1000;
+        }
+        if best.as_ref().is_none_or(|(.., least)| wrong < *least) {
+            best = Some((all, says, wrong));
+        }
+        if wrong == 0 || !trim.starts_with("skerry") {
+            break;
+        }
+    }
+    let (all, says, _) = best.unwrap();
+    (all, says)
+}
+
+/// The intake of `trim`, by `luck`.
+fn laid_by(catalogue: &Shared, trim: &str, luck: u64) -> Made {
     let car = &crate::catalogue::trim(catalogue, trim).car;
     let setup = CarSetup::looked_at(catalogue, car, &[]).unwrap();
     let chassis = setup.build.chassis();
@@ -563,6 +610,7 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
     let throttle = bay.mouths.throttle.unwrap();
     let mut solids = bay.solids.clone();
     let mut says = String::new();
+    let mut in_the_way = 0;
     let (mut hot, mut cold) = (Vec::new(), Vec::new());
     let mm2 = 1e6 * f64::from(own.intake.filter_area);
     let litres = 1e3 * own.intake.tract_volume;
@@ -633,10 +681,14 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
     let mut air = None;
     if !bay.mouths.compressors.is_empty() {
         // (There's hardly room in a formula car.)
-        let wider = if chassis.body.open_wheels { -6.0 } else { 8.0 };
+        let wider = if chassis.body.open_wheels {
+            [-10.0, 0.0]
+        } else {
+            [8.0, 2.0]
+        };
         let mut bores = [
-            bay.mouths.compressors[0].outlet.bore + wider,
-            (throttle.bore + (0.25 * wider)) / if sides > 1 { 1.25 } else { 1.0 },
+            bay.mouths.compressors[0].outlet.bore + wider[0],
+            (throttle.bore + wider[1]) / if sides > 1 { 1.25 } else { 1.0 },
         ]
         .map(f32::round);
         // Two pipes go together a little ahead of the throttle.
@@ -654,17 +706,11 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
             } else {
                 [ends[1], ends[0]]
             };
-            // (Beside a formula car's engine there's room for a cone on a bend, no more.)
+            // (In a formula car there's room for a cone, no more: behind the head, over its gearbox.)
             if chassis.body.open_wheels {
-                let start = v(inlets[0].at);
-                let [bend, turn, on, tip] = [
-                    start + Vec3::new(0.0, 0.0, 50.0),
-                    start + Vec3::new(-20.0, -2.0, 92.0),
-                    v([-300.0, 362.0, 593.0]),
-                    v([-400.0, 360.0, 593.0]),
-                ];
-                let end = opening(start, Vec3::Z, inlets[0].bore, End::Coupler);
-                let bore = inlets[0].bore;
+                let inlet = &inlets[0];
+                let bore = inlet.bore;
+                let [on, tip] = [v([-120.0, 505.0, 860.0]), v([-120.0, 505.0, 960.0])];
                 let cone = Pipe {
                     shell: Some(Shell {
                         is: Inside::Filter,
@@ -674,14 +720,21 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
                     }),
                     ..pipe(&[tip, on], [bore; 2], [End::Mouth, End::Coupler])
                 };
-                let to = opening(on, Vec3::X, bore, End::Coupler);
-                let bent = tube(&[on, turn, bend, start], bore, &to, &end);
+                let to = opening(on, Vec3::NEG_Z, bore, End::Coupler);
+                let (mut path, bad) = way(&solids, *inlet, to, bore, 0);
+                path.reverse();
+                let bent = tube(&path, bore, &to, inlet);
                 let all = [vec![cone.clone()], bent.clone()].concat();
-                write!(says, " cone {:?}", wrong(&all, &solids)).unwrap();
+                write!(
+                    says,
+                    " inlet into {bad:.0}, cone {:?}",
+                    wrong(&all, &solids)
+                )
+                .unwrap();
                 add(&mut solids, &all);
                 air = Some((vec![cone], bent, bore));
             }
-            let (path, bad) = way(&solids, compressor.outlet, near, bores[0]);
+            let (path, bad) = way(&solids, compressor.outlet, near, bores[0], luck);
             write!(says, " hot {:.0} mm into {bad:.0}", length(&path)).unwrap();
             add(
                 &mut solids,
@@ -694,7 +747,13 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
             } else {
                 throttle
             };
-            let (path, bad) = way(&solids, other, to, bores[1]);
+            // (With room for its resonator where it's tight.)
+            let room = if chassis.body.open_wheels {
+                [14.0, 8.0, 20.0][luck as usize % 3]
+            } else {
+                0.0
+            };
+            let (path, bad) = way(&solids, other, to, bores[1] + room, luck);
             write!(says, " cold {:.0} mm into {bad:.0}", length(&path)).unwrap();
             // (Two of them meet.)
             if sides == 1 {
@@ -751,17 +810,32 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
         let cores: f32 = bay.cores.iter().map(Pipe::volume).sum();
         let per = hot.len() / sides;
         let rest: f32 = hot.iter().chain(&cold).map(Pipe::volume).sum();
-        // (Short pipes in a pod: one on each, the hot one's the smaller, by the compressor.)
+        // (Short pipes in a pod: one on each, shared as there's room.)
         let both = chassis.body.open_wheels;
         let (bodies, share) = if both { (2, 0.47) } else { (sides, 0.4) };
         let more = (whole - rest - cores) / bodies as f32;
+        let split = |on_hot: f32| {
+            let hots = with_body(hot.clone(), 2.0 * on_hot * more, share, &bay.solids);
+            let colds = with_body(
+                cold.clone(),
+                2.0 * (1.0 - on_hot) * more,
+                share,
+                &bay.solids,
+            );
+            hots.0.max(0.0).powi(2) + colds.0.max(0.0).powi(2)
+        };
+        let on_hot_one = (1..=9)
+            .map(|tenths| tenths as f32 / 10.0)
+            .min_by(|a, b| split(*a).total_cmp(&split(*b)))
+            .unwrap();
         // (One pipe's may be on the cold one.)
         let on_cold = with_body(cold.clone(), more, share, &bay.solids);
         let on_hot: Vec<(f32, Vec<Pipe>)> = (hot.chunks(per))
             .map(|side| with_body(side.to_vec(), more, share, &bay.solids))
             .collect();
         if both {
-            (hot, cold) = (on_hot[0].1.clone(), on_cold.1);
+            hot = with_body(hot, 2.0 * on_hot_one * more, share, &bay.solids).1;
+            cold = with_body(cold, 2.0 * (1.0 - on_hot_one) * more, share, &bay.solids).1;
         } else if sides == 1 && on_cold.0 < on_hot[0].0 {
             cold = on_cold.1;
         } else {
@@ -777,8 +851,8 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
         for (n, pipe) in hot.iter_mut().chain(&mut cold).enumerate() {
             if let Some(shell) = &mut pipe.shell {
                 let each = match both {
-                    true if n < hots => 0.6 * each,
-                    true => 1.4 * each,
+                    true if n < hots => 2.0 * on_hot_one * each,
+                    true => 2.0 * (1.0 - on_hot_one) * each,
                     false => each,
                 };
                 shell.holds = Some(each);
@@ -834,8 +908,12 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
             f64::from(came.pipes) * 1e6,
         )
         .unwrap();
-        write!(says, " hot {:?}", wrong(&hot, &bay.solids)).unwrap();
-        write!(says, " cold {:?}", wrong(&cold, &bay.solids)).unwrap();
+        let [hots, colds] = [&hot, &cold].map(|pipes| wrong(pipes, &bay.solids));
+        write!(says, " hot {hots:?} cold {colds:?}").unwrap();
+        for what in hots.iter().chain(&colds) {
+            let into = what.split(' ').rev().nth(1).unwrap();
+            in_the_way += into.parse::<usize>().unwrap().max(1);
+        }
     }
     let (filter, inlet, bore) = match air {
         Some(air) => air,
@@ -915,7 +993,7 @@ fn laid(catalogue: &Shared, trim: &str) -> (Vec<(Stage, Piping)>, String) {
         all.push((Stage::Hot, Piping { pipes: hot }));
         all.push((Stage::Cold, Piping { pipes: cold }));
     }
-    (all, says)
+    (all, says, in_the_way)
 }
 
 /// How many times the duct's volume the bench reckons an engine's charge pipes hold, if it has any.

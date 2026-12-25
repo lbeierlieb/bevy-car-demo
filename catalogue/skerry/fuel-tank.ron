@@ -10,7 +10,7 @@ FuelTank(
         at: 1.62, // m behind the front axle: its fuel's weight
         height: 0.25, // m above the ground
         slosh: 0.12, // of the tank a g of cornering keeps from the pickup
-        middle: (0.0, 0.295, 0.07), // m: right, up, back from the middle between the axles
-        size: (0.423, 0.35, 0.27), // m across, high, along
+        middle: (0.0, 0.295, 0.0585), // m: right, up, back from the middle between the axles
+        size: (0.47, 0.35, 0.243), // m across, high, along
     ),
 )

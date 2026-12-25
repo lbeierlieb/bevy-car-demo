@@ -2,14 +2,14 @@
 Intake(
     maker: "exhausts",
     name: "Skerry K20S inlet pipe",
-    packed: (0.18, 0.15, 0.07),
+    packed: (0.44, 0.21, 0.17),
     mass: 0.6,
     interfaces: ["skerry.intake"],
     data: (
         place: Inlet,
         pipes: [
             (
-                path: [(-300, 362, 593), (-240, 366, 575.67993), (-220, 368, 533.67993), (-220, 368, 483.67993)],
+                path: [(-120, 505, 860), (-120, 505, 825), (-156, 480, 795), (-195, 429, 711), (-220, 368, 518.67993), (-220, 368, 483.67993)],
                 bore: (60.0, 60.0), ends: (Coupler, Coupler),
             ),
         ],

@@ -159,7 +159,7 @@ impl Judge<'_> {
     /// (The tip stays in its opening.)
     fn at_the_tip(&self, way: &Way) -> f32 {
         let off = (Vec3::from(way.tip) - Vec3::from(self.rough.tip)).abs();
-        20.0 * (off.max_element() - 25.0).max(0.0)
+        400.0 * (off.max_element() - 25.0).max(0.0)
     }
 
     fn wrong(&self, way: &Way) -> Vec<String> {
@@ -209,8 +209,22 @@ fn settle(judge: &Judge, steps: usize, those: std::ops::Range<usize>) -> Way {
     best
 }
 
-fn low(catalogue: &Shared, car: &Item) -> Low {
-    (low_down(catalogue, car, 0.6).into_iter())
+fn low(catalogue: &Shared, car: &Item, open_wheels: bool) -> Low {
+    // (A formula car's line goes over the gearbox: a flat six's, which goes in too, stands higher. And
+    // beside a charged engine's cone, which `intake/laying.rs` puts there.)
+    let higher = [
+        ([0.0, 0.33, 0.76], [0.34, 0.34, 0.14]),
+        ([0.0, 0.31, 1.05], [0.23, 0.24, 0.44]),
+        ([-0.12, 0.505, 0.91], [0.12, 0.12, 0.1]),
+    ];
+    let higher = higher
+        .into_iter()
+        .filter(|_| open_wheels)
+        .map(|(at, size)| {
+            let solid = Solid::cuboid(at.into(), size.into());
+            ("another engine's gearbox or cone".into(), solid, 0.01)
+        });
+    (low_down(catalogue, car, 0.6).into_iter().chain(higher))
         .map(|(name, solid, margin)| (name, Pieces::of(&solid), margin))
         .collect()
 }
@@ -378,7 +392,7 @@ fn parts_of(
         let even = (2000..15_000).find(|n| held(way, [*n as f32 / 100.0; 4]) <= wanted);
         let even = even.unwrap() as f32 / 100.0;
         let (mut best, mut least) = ([even; 4], f32::INFINITY);
-        for _ in 0..40_000 {
+        for _ in 0..400_000 {
             let mut tried = [0; 4].map(|_| ((even + 1.5 * dice.even()) * 100.0).round() / 100.0);
             match bores.first() {
                 Some([front, middle, ..]) if crossover => {
@@ -566,7 +580,7 @@ fn lay_the_factory_exhausts() {
             let setup = CarSetup::looked_at(&catalogue, car, &[]).unwrap();
             let chassis = setup.build.chassis();
             let found = outlets(&catalogue, chassis, car, &setup.engine.parts.hardware());
-            let low = low(&catalogue, car);
+            let low = low(&catalogue, car, chassis.body.open_wheels);
             let rough = last.clone().unwrap_or_else(|| lay.ways.clone());
             let mut ways: Vec<(Way, Opening)> = Vec::new();
             for (n, way) in rough.iter().enumerate() {

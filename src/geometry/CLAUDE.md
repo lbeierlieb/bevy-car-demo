@@ -127,8 +127,14 @@ takes, as simple solids. What a car is like to drive never depends on it.
   ways: `intake::mouths` says where the throttle's mouth and the compressors' inlets and outlets are,
   `intake::cores` the intercooler's ports, of the engine's and the cooler's figures; what's drawn, checked
   and reduced goes by them.
-  - A corner cooler's pipes go on top of its tanks; a formula car's, in its pod, towards the engine
-    (over them they'd stand out of the bodywork, which the check doesn't know there).
+  - A corner cooler's pipes go on top of its tanks; a formula car's lies in its pod on its side
+    (`CoolingPlaces::side_leans`), so there they go towards the engine.
+  - A formula car's room is its pods' walls and tops (the shell's) and the engine cover over them;
+    the cover's sides inside the pods aren't there, the bay goes on into them. Its skin fits the
+    engines closely (the manifold's plenum on the left, the K20S's compressor): a slimmer cover needs a look at both.
+    Beside the engine the cover's flanks and the pods' tops are left out of it below `heads` (`CARS` in
+    `tools/models/space.py`): the heads and turbos of a flat six, which goes in too, stand out through them. The
+    car's own pipes are laid with all of it: `heads=(0, 0)`, `space.py skerry`, lay, then back.
   - Throttle bodies and compressors' housings are checked with the engine (`intake::housings`). A
     compressor's housing goes by the turbine's radius, not its own wheel's.
   - An intake pipe isn't checked against what it goes onto (the throttle, the manifold, the turbo, the

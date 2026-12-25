@@ -406,6 +406,8 @@ settled with the user.
   Merrow), not in Blender's renders (`tools/models/CLAUDE.md`).
 - The Skerry is dark at night (no head lamps) and scrapes on Gerach's village roads
   ("The cars and engines", Skerry).
+- A flat six in the Skerry stands out through its pods' tops and the engine cover's foot, and no check
+  says so (`heads` in `tools/models/space.py`; "Geometry and fit").
 
 ## Not done yet, limitations
 
@@ -548,7 +550,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit have them (others keep the cockpit's grey block, no view) until
+- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry have them (others keep the cockpit's grey block, no view) until
   each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
@@ -632,8 +634,7 @@ Engines and parts:
   gearbox comes to). Not modelled: how steep a joint may stand, a bearing halfway along a long prop
   shaft, a shaft's intermediate one, the engine rocking its shafts, clutches inside their bellhousing but for the diameter.
 - The factory exhausts' layouts are Claude's guesses (one line or two, where they run, the crossovers, the
-  silencers' places: `src/geometry/exhaust/cars.rs`), and so are the parts' masses, the same for every car. The
-  Skerry's tip comes out under its wing: its model has no opening for one. The Shrike's silencers still show
+  silencers' places: `src/geometry/exhaust/cars.rs`), and so are the parts' masses, the same for every car. The Shrike's silencers still show
   below its bumper: its model's underside is flat there, so they can't go higher without hitting it
   (a new body comes later).
 - Exhausts: how a crossover sounds, a leak at a joint, heat on what a pipe goes by, pipes swinging on
@@ -654,7 +655,7 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit have mirror glass to
+  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry have mirror glass to
   aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
@@ -663,8 +664,6 @@ Engines and parts:
 - Never built of the plan (`docs/parts.md`): parts inserted into a pipe at the fabrication shop (a cat or
   a resonator between two cut ends), drive and prop shafts made to measure there, models made in Blender for single parts
   (wheels, seats, superchargers: all are drawn by code), the sound of gaps in the exhaust and intake where they are.
-- The formula car's pods and flanks aren't in its room (`catalogue/skerry/space.ron`), so pipes made for it may show
-  through them.
 - Intakes: unfiltered air wears nothing; a pipe near the exhaust isn't warmed by it; heat soak of the charge pipes;
   a hiss from a gap or a pipe come off, a cone's or an open inlet's louder roar; a coupler lets go all at once,
   never by age.
@@ -900,7 +899,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit mark them; the other models still have their lamps cut by the game
+  Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry mark them; the other models still have their lamps cut by the game
   (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a

@@ -92,7 +92,7 @@ fields!(Sizes {
 });
 fields!(Tank { litres, at, height, slosh, middle, size } check |made| made.fine());
 fields!(Pump { flow, at, most } check |made| made.fine());
-fields!(CoolingPlaces { openings, radiator, leans, support, top, side } check |made| made.fine());
+fields!(CoolingPlaces { openings, radiator, leans, support, top, side, side_leans } check |made| made.fine());
 listed!(CoolerLayout, CoolerLayout::ALL);
 listed!(CoreOf, [CoreOf::Aluminium, CoreOf::CopperBrass]);
 fields!(Core { width, height, thickness, apart, turned } check |made| made.fine());

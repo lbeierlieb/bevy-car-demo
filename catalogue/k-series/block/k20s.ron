@@ -18,7 +18,7 @@ Block(
         // How much the factory's exhaust flows (mm²).
         exhaust: (pipe: 1900.0, catalyst: 2000.0, silencer: 1600.0),
         // How much its intake flows with its filter (mm²), and what the duct past that holds (l).
-        intake: (filter: 2500.0, duct: 2.0, charge: Some(1993.9267076551914)),
+        intake: (filter: 2500.0, duct: 2.0, charge: Some(1708.9067259803414)),
         parts: (
             // In the block.
             crankshaft: "k-series.crankshaft.k20",

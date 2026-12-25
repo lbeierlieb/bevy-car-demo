@@ -243,6 +243,9 @@ enum Shows {
     Grip,
 }
 
+/// How far a formula car's tub goes out past its cockpit's opening (m).
+const TUB_WALL: f32 = 0.04;
+
 /// Where the filler is, on the car's right (in the forecourt's frame, the car's body frame
 /// at its origin, facing -z): over the rear wheel, or over the front one when the tank is
 /// up front; on a formula car's tub over its tank, behind the cockpit.
@@ -252,7 +255,9 @@ fn filler(setup: &CarSetup) -> Vec3 {
     if body.open_wheels {
         let x = body.front_overhang + chassis.tank.at;
         let top = body.deck_height(x);
-        return Vec3::new(body.half_width(x), top - 0.05, body.z(x, &wheels));
+        // (The body's outline there is its pods'.)
+        let half = body.openings.iter().map(|o| o[2]).fold(0.0, f32::max) + TUB_WALL;
+        return Vec3::new(half, top - 0.05, body.z(x, &wheels));
     }
     let front = setup.tank_at.z < (setup.front_z + setup.rear_z) / 2.0;
     let half = wheels.wheelbase / 2.0;

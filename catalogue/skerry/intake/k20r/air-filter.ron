@@ -2,20 +2,20 @@
 Intake(
     maker: "exhausts",
     name: "Skerry K20R air filter",
-    packed: (0.26, 0.2, 0.12),
+    packed: (0.27, 0.21, 0.16),
     mass: 1.8,
     interfaces: ["skerry.intake"],
     data: (
         place: Filter,
         pipes: [
             (
-                path: [(-287, 398, 571), (-287, 398, 531)],
+                path: [(13, 636, 325), (13, 601, 325), (43, 534, 299), (11, 518, 281), (-24, 518, 281)],
                 bore: (64.0, 64.0), ends: (Mouth, Weld),
             ),
             (
-                path: [(-287, 398, 531), (-287, 398, 351)],
+                path: [(-24, 518, 281), (-184, 518, 281)],
                 bore: (64.0, 64.0), ends: (Weld, Coupler),
-                shell: (is: Filter, size: (200.0, 120.0), flow: 3311.4561, holds: Some(1.3136052)),
+                shell: (is: Filter, size: (150.0, 110.0), flow: 4343.864, holds: Some(1.3823987)),
             ),
         ],
     ),

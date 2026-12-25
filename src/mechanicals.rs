@@ -637,13 +637,13 @@ fn engine_bay(b: &mut Builder, frame: &Frame, catalogue: &Shared, chassis: &Chas
         _ => None,
     });
     let nose = body.bumpers[0] + 0.03;
-    let pods = body.front_overhang + chassis.bay.engine_at - 0.45;
     cooling(b, catalogue, chassis, car);
     if body.open_wheels {
-        // The battery at the front of the left sidepod.
-        let across = body.half_width(pods) - 0.1;
+        // The battery in the right sidepod, behind its radiator.
+        let along = body.front_overhang + chassis.bay.engine_at - 0.2;
+        let across = 0.65 * body.half_width(along);
         b.cuboid(
-            frame.at(pods - 0.2, body.floor + 0.12, -across),
+            frame.at(along, body.floor + 0.12, across),
             Vec3::new(0.14, 0.15, 0.17),
             BLACK,
         );

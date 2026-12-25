@@ -859,7 +859,7 @@ mod tests {
         says(
             "bothy.2-4-awd",
             "skerry.2-0",
-            "The middle pipe hits the rear right drive shaft by 5 cm",
+            "The axle drive hits the silencer by 2 cm",
         );
     }
 }

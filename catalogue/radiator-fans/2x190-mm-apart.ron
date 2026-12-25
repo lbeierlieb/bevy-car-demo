@@ -5,8 +5,7 @@ Fans(
     mass: 3.4,
     data: (
         diameter: 190.0, deep: 55.0, // mm
-        apart: 662.0, // mm
-        turned: 60.0, // °, as the radiators
+        apart: 940.0, // mm
         flow: 0.6, // m³/s
         on: 100.0, off: 95.0, // °C
     ),

@@ -284,19 +284,15 @@ pub fn cores(catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Vec<Pipe> 
     let Some(pose) = cooling::cooler_at(&chassis.cooling, chassis.wheelbase, made.layout) else {
         return Vec::new();
     };
-    let pod = chassis.body.open_wheels;
-    ports(&made, &pose, pod)
+    ports(&made)
         .into_iter()
         .map(|ends| {
             let [a, b] = ends.map(|end| (pose.point(end) * 1000.0).to_array());
             // (A pipe's ways at its ends are its path's: out of a tank's top it turns down into it.)
             let path = match made.layout {
-                CoolerLayout::Side if pod => {
-                    let into = |[x, y, z]: [f32; 3]| [x + 50.0 * x.signum(), y, z];
-                    vec![a, into(a), into(b), b]
-                }
                 CoolerLayout::Side => {
-                    let down = |[x, y, z]: [f32; 3]| [x, y - 50.0, z];
+                    let into = pose.axes.y_axis * 50.0;
+                    let down = |at: [f32; 3]| (Vec3::from(at) - into).to_array();
                     vec![a, down(a), down(b), b]
                 }
                 _ => vec![a, b],
@@ -324,9 +320,8 @@ pub fn cores(catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Vec<Pipe> 
 }
 
 /// The outsides of `made`'s two tanks, of each core, in its own frame: where its pipes go on. (In a
-/// corner, on top of them; in a formula car's `pod`, where there's no room over them, towards the
-/// engine.)
-fn ports(made: &Cooler, pose: &Pose, pod: bool) -> Vec<[Vec3; 2]> {
+/// corner, on top of them.)
+fn ports(made: &Cooler) -> Vec<[Vec3; 2]> {
     (cooling::core(&made.core).into_iter())
         .map(|[core, one, other]| {
             let middle = |solid: &Solid| {
@@ -335,12 +330,7 @@ fn ports(made: &Cooler, pose: &Pose, pod: bool) -> Vec<[Vec3; 2]> {
             };
             let (at, [one, other]) = (middle(&core), [&one, &other].map(middle));
             let up = made.core.height / 2000.0;
-            let deep = made.core.thickness / 2000.0;
             let out = |tank: Vec3| match made.layout {
-                CoolerLayout::Side if pod => {
-                    let engine = -pose.point(at).x.signum();
-                    tank + pose.axes.transpose() * (Vec3::X * engine * (deep + SPIGOT / 2.0))
-                }
                 CoolerLayout::Side => tank + Vec3::Y * (up + SPIGOT / 2.0),
                 _ => tank + (tank - at).normalize_or(Vec3::X) * (0.015 + SPIGOT / 2.0),
             };

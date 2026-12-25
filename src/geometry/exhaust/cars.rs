@@ -294,16 +294,19 @@ fn cars() -> Vec<Lay> {
         },
         Lay {
             car: "skerry",
-            about: "One line: back beside the gearbox, up over the drive shaft, out under the wing.",
+            about: "One line: up beside the head, back over the gearbox and out of the engine cover's end.",
             engines: &[("k20r", "skerry.2-0"), ("k20s", "skerry.2-0s")],
             ways: vec![way(
                 0,
-                &[[205.0, 190.0, 800.0]],
-                body([210.0, 210.0, 930.0], 130.0, [90.0, 90.0]),
-                &[[210.0, 400.0, 1330.0]],
-                body([120.0, 430.0, 1560.0], 240.0, [170.0, 130.0]),
+                &[[193.0, 185.0, 614.0], [167.0, 520.0, 546.0]],
+                body([166.0, 566.0, 625.0], 130.0, [90.0, 90.0]),
                 &[],
-                [80.0, 430.0, 1950.0],
+                Body {
+                    along: [0.0, -0.174, 0.985],
+                    ..body([4.0, 523.0, 1077.0], 340.0, [168.0, 92.0])
+                },
+                &[[42.0, 408.0, 1577.0]],
+                [112.0, 425.0, 1700.0],
             )],
             bore: 60.0,
             crossover: false,
