@@ -802,7 +802,9 @@ mod tests {
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            let remade = ["Pipit", "Shrike", "Corwin", "Vireo", "Aldine", "Tessel"];
+            let remade = [
+                "Pipit", "Shrike", "Corwin", "Vireo", "Aldine", "Tessel", "Harlow",
+            ];
             if !remade.contains(&chassis.name.as_str()) {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),

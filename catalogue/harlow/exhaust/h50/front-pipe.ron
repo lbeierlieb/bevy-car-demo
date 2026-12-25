@@ -3,7 +3,7 @@
 Exhaust(
     maker: "exhausts",
     name: "Harlow H50 front pipe",
-    packed: (0.79, 0.28, 0.28),
+    packed: (0.78, 0.28, 0.28),
     mass: 3.0,
     interfaces: ["harlow.exhaust"],
     data: (
@@ -11,20 +11,20 @@ Exhaust(
         pipes: [
             (
                 path: [(355, 290, -893), (355, 250, -893)],
-                bore: (60.0, 67.02), ends: (Flange, Weld),
+                bore: (60.0, 66.25), ends: (Flange, Weld),
             ),
             (
-                path: [(355, 250, -893), (326, 150, -832), (300, 86, -746), (300, 86, -686)],
-                bore: (67.02, 67.02), ends: (Weld, Flange),
+                path: [(355, 250, -893), (325, 150, -832), (297, 86, -746), (297, 86, -686)],
+                bore: (66.25, 66.25), ends: (Weld, Flange),
                 bosses: [(Lambda, 0.5)],
             ),
             (
                 path: [(-355, 290, -893), (-355, 250, -893)],
-                bore: (60.0, 67.02), ends: (Flange, Weld),
+                bore: (60.0, 66.25), ends: (Flange, Weld),
             ),
             (
-                path: [(-355, 250, -893), (-326, 150, -832), (-300, 86, -746), (-300, 86, -686)],
-                bore: (67.02, 67.02), ends: (Weld, Flange),
+                path: [(-355, 250, -893), (-325, 150, -832), (-297, 86, -746), (-297, 86, -686)],
+                bore: (66.25, 66.25), ends: (Weld, Flange),
                 bosses: [(Lambda, 0.5)],
             ),
         ],

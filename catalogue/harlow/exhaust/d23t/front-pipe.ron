@@ -11,11 +11,11 @@ Exhaust(
         pipes: [
             (
                 path: [(234, 441, -979), (234, 401, -979)],
-                bore: (72.0, 62.47), ends: (VBand, Weld),
+                bore: (72.0, 62.64), ends: (VBand, Weld),
             ),
             (
                 path: [(234, 401, -979), (252, 211, -925), (242, 87, -766), (242, 87, -706)],
-                bore: (62.47, 62.47), ends: (Weld, Flange),
+                bore: (62.64, 62.64), ends: (Weld, Flange),
                 bosses: [(Lambda, 0.5)],
             ),
         ],

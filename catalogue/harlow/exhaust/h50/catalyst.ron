@@ -3,20 +3,20 @@
 Exhaust(
     maker: "exhausts",
     name: "Harlow H50 catalyst",
-    packed: (0.78, 0.24, 0.09),
+    packed: (0.77, 0.24, 0.09),
     mass: 5.0,
     interfaces: ["harlow.exhaust"],
     data: (
         place: Catalyst,
         pipes: [
             (
-                path: [(300, 86, -686), (300, 86, -446)],
-                bore: (67.02, 64.94), ends: (Flange, Flange),
+                path: [(297, 86, -686), (297, 86, -446)],
+                bore: (66.25, 66.94), ends: (Flange, Flange),
                 shell: (is: Catalyst, size: (170.0, 85.0), flow: 2521.0434),
             ),
             (
-                path: [(-300, 86, -686), (-300, 86, -446)],
-                bore: (67.02, 64.94), ends: (Flange, Flange),
+                path: [(-297, 86, -686), (-297, 86, -446)],
+                bore: (66.25, 66.94), ends: (Flange, Flange),
                 shell: (is: Catalyst, size: (170.0, 85.0), flow: 2521.0434),
             ),
         ],

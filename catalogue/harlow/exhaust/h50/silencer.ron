@@ -3,20 +3,20 @@
 Exhaust(
     maker: "exhausts",
     name: "Harlow H50 silencer",
-    packed: (0.92, 0.37, 0.17),
+    packed: (0.95, 0.37, 0.17),
     mass: 7.0,
     interfaces: ["harlow.exhaust"],
     data: (
         place: Silencer,
         pipes: [
             (
-                path: [(357, 171, 1702), (357, 171, 2062)],
-                bore: (66.43, 65.44), ends: (Slip, Slip),
+                path: [(380, 172, 1692), (380, 172, 2052)],
+                bore: (65.94, 64.98), ends: (Slip, Slip),
                 shell: (is: Silencer, size: (230.0, 150.0), flow: 2016.8347),
             ),
             (
                 path: [(-330, 190, 1800), (-330, 190, 2060)],
-                bore: (67.13, 65.6), ends: (Slip, Slip),
+                bore: (66.53, 66.06), ends: (Slip, Slip),
                 shell: (is: Silencer, size: (230.0, 150.0), flow: 2016.8347),
             ),
         ],

@@ -3,15 +3,15 @@
 Exhaust(
     maker: "exhausts",
     name: "Harlow D23T middle pipe",
-    packed: (1.5, 0.2, 0.16),
+    packed: (1.5, 0.22, 0.16),
     mass: 2.0,
     interfaces: ["harlow.exhaust"],
     data: (
         place: Middle,
         pipes: [
             (
-                path: [(242, 87, -446), (242, 87, -386), (152, 77, 300), (167, 77, 1197), (280, 170, 1616), (280, 170, 1676)],
-                bore: (62.44, 62.44), ends: (Flange, Slip),
+                path: [(242, 87, -446), (242, 87, -386), (152, 77, 300), (161, 89, 1200), (298, 162, 1593), (298, 162, 1653)],
+                bore: (64.15, 64.15), ends: (Flange, Slip),
             ),
         ],
     ),

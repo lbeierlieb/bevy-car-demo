@@ -1515,7 +1515,6 @@ mod tests {
         const DIGESTS: &[(&str, u64)] = &[
             ("merrow", 0x363e1f6357d37d09),
             ("bothy", 0x8fdea3174e7bad69),
-            ("harlow", 0x0e7516361150ea23),
             ("linnet", 0xf0b6bf8e7621712a),
             ("skerry", 0xf4e3bacb41191dff),
             ("pipit", 0xf4e6b48ad6e47eba),
@@ -1706,7 +1705,7 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel) have a flat glass per mirror, facing the
+    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow) have a flat glass per mirror, facing the
     /// driver's eye: a door mirror each side and the interior one; the others none.
     #[test]
     fn remade_models_mirrors_face_their_drivers() {
@@ -1720,6 +1719,7 @@ mod tests {
                 "Aldine" => [0.25, 0.5],
                 "Shrike" => [0.25, 0.5],
                 "Tessel" => [0.25, 0.5],
+                "Harlow" => [0.25, 0.5],
                 _ => {
                     assert!(mirrors.is_empty() && !model.has_interior_mirror());
                     assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);

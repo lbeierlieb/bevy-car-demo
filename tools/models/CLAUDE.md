@@ -39,7 +39,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   for rallying, the Shrike the rear-engined 2+2 sports coupé of 2020), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike and the Tessel) resemble their real models
+  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike, the Tessel and the Harlow, the 2015–17 car) resemble their real models
     closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
     copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -72,7 +72,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   after `export`, so the file stays the same. The rigs' way to be seen; for cars
   `look.sh sheet --fine` is the better picture.
 - **Smooth shading** (user's decision): a model made for it (the Corwin, the
-  Vireo, the Aldine, the Shrike and the Tessel: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+  Vireo, the Aldine, the Shrike, the Tessel and the Harlow: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
   (still "carmodel 1"; without the line the file is byte for byte as before and the
   model flat). The game works the normals out as it reads the model
@@ -123,7 +123,7 @@ per part). What they don't say, or what is easy to get wrong:
   close points). Pieces are cut along bands and stations (`classify`), so put a station
   on every cut line.
 - **A body of one sheet** (`surface.py`, its header first; the Vireo, its shape in
-  `vireo_form.py`, the Aldine in `aldine_form.py`; the Shrike's is typed row by row, `ROWS`, its ripples taken out by `surface.fair`; the Tessel's both, its rows laid onto `tessel_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
+  `vireo_form.py`, the Aldine in `aldine_form.py`; the Shrike's is typed row by row, `ROWS`, its ripples taken out by `surface.fair`; the Tessel's both, its rows laid onto `tessel_form.py`; the Harlow's rows are worked out from `harlow_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
   by formulas (`form`: an upright section carried along the car's plan, a top, a cabin, joined
   with rounded corners; `curves.py` has the curves they are made of). Glass, shut lines,
   arches and lamps are 2D outlines in a view, traced onto it (`Sheet.trace`) and cut into the
@@ -138,6 +138,10 @@ per part). What they don't say, or what is easy to get wrong:
   - `Skin.fit` finishes it by the game's shading rule and moves corners a little along the
     normal; slivers along a line are what usually spoils the highlights. `Skin.polish` is for a
     sheet without folds (it averages normals over them, which the game doesn't).
+  - Drawn edges (the Harlow's crease, its bonnet's ridges) are folds laid on after the net
+    (`Form.folded`, functions of the distance from a line), with lines of the mesh at a few distances from
+    each (`Body.level`): sharp whatever the net does. A shut line crossing one needs a corner exactly on
+    it (`folded_line`, `followed`), or its strip sinks into the paint.
   - Where a line crosses rows of the net that lie unevenly (the bonnet's rear corner), type its
     points close together: between two of them it runs straight on the net, not in the view.
     Where two outlines of different views meet round a curve (the A pillar), check the distance
@@ -150,7 +154,10 @@ per part). What they don't say, or what is easy to get wrong:
     no inside faces, which pays for the lamps.
   - `surface.underneath` closes it below: the wells (`Dark` boxes for `space.py`), the flat floor
     the game hangs pipes and engines by (`pan`, the chassis' `floor`), and the front fenders' own
-    lips (`lips`), without which the bare shell reaches as far out as the wing.
+    lips (`lips`), without which the bare shell reaches as far out as the wing. Always pass `keep`: the
+    floor between the wheels stays the shell's, not the front bumper's.
+  - `carving.inner_skin` lays a painted panel's inside with a coarse mesh of its own, off the skin, in
+    place of the outside's turned copy: a third of the triangles, and nobody sees it but with panels off.
 - **Strips bent across the whole car** (a splitter, a deck blade) go through
   `carving.across_car`, not `car.solid`: that one tells which way the faces point from one end
   and the whole part's middle, and turns a bent strip inside out. The quick sheet hardly shows it
@@ -161,7 +168,7 @@ per part). What they don't say, or what is easy to get wrong:
   copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (the Corwin, the Vireo, the Aldine, the Shrike and the Tessel so far, part of the blueprint; a sheet's is
+- **A welded skin** (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow so far, part of the blueprint; a sheet's is
   "A body of one sheet", a loft's `car.loft`'s `weld`, no car's any more): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
@@ -266,7 +273,8 @@ part. It needs:
   arch" edges (bolt-on flares; a formula car has none);
 - a front bumper whose lower edge runs from the middle to the front wells, and with a side round the
   corner (the splitter's "lower edge", the canards' "corner 1" and "corner 2"), and a rear one with a
-  lower edge (the diffuser, the tail pipes' openings);
+  lower edge (the diffuser, the tail pipes' openings; pipes that come out through the apron, as the
+  Harlow's, are stated in `CARS`' `tips`, and in `geometry/exhaust/cars.rs`);
 - the bumper's openings for air as recesses, the firewall as a flat wall across, the bonnet's inside;
 - `Mirror` faces aimed from the chassis' `eye`, and that `eye` where the car's own seat has the driver.
 
@@ -287,7 +295,7 @@ catalogue's files stay.
   only on a four-door. Mounted parts disappear with what they're on (mirror with its
   door, lip with the front bumper, spoiler with the hatch, diffuser with the rear
   bumper).
-- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's, the Corwin's, the Vireo's, the Aldine's and the Tessel's; every
+- **Widebody pieces** (`car.WIDE`; the Pipit's, the Shrike's, the Corwin's, the Vireo's, the Aldine's, the Tessel's and the Harlow's; every
   car's catalogue sells widebody fenders and rear flares, the wide trims come with them):
   `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
   one, and `RearFlare.L`/`.R`, drawn over the shell when flares are welded on. Without
@@ -303,6 +311,10 @@ catalogue's files stay.
     rivets); the others' are the factory's (`rivets` None): no flange, the section
     rising gently from far out on the body, fading into the sill below the axle
     (`ends`).
+  - The Harlow's (`harlow.py`'s `wide_body`) are skins, not solids: the plain sheet drawn out sideways
+    round the arch (`flared`), from under the plain lip to where that is gone, its last ring 3 mm proud of
+    the plain skin all the way (a ring that dives into the skin cuts it in scallops). They end before the
+    doors, lamps and lids. Lip and skirts are laid by `flared` too, their backs on the plain sheet.
   - The Pipit's (not welded): the arches lofted again standing out, the
     rear flare a skin over the shell's arch (no inside; a few mm off the shell, or the
     two flicker).
@@ -340,7 +352,7 @@ catalogue's files stay.
   mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
   (`car.left_only`): the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
-  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine, the Shrike and the Tessel, until remade) mark only `Lamp`
+  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;

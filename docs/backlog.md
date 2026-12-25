@@ -182,10 +182,16 @@ settled with the user.
   limit; never seen in traffic from near.
 - The Tessel's collision box, too, stands where its old body did, 6 cm ahead of the drawn nose and 4.5 cm short
   of the drawn tail (`hull_overhang` in `catalogue/tessel/chassis.ron`): whether it can move wasn't tried.
+- The Harlow's new body, still weak: the bumpers' corners are a little ragged against low light; with the
+  rear bumper off the silencers hang in the open. The low blade on the boot lid it was drawn with
+  (`RearSpoiler` in `tools/models/harlow.py`) is no product, as no trim has one: does the 5.0 get it?
+- With the front bumper off, the other remade cars (all but the Harlow) also lack the floor between the
+  wheels: `surface.underneath` counts it to the bumper there. Its `keep` leaves it to the shell; turning it
+  on changes their models, so it waits for the next change to them.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
-- Car models: only the Corwin's, the Vireo's, the Aldine's, the Shrike's and the Tessel's skins are welded; the others' insides crack
+- Car models: only the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's and the Harlow's skins are welded; the others' insides crack
   along bent quads (thin lines of light seen from the cabin) and their pieces meet with
   T-junctions: remake them as one sheet ("A body of one sheet" in `tools/models/CLAUDE.md`).
 - The Tessel, still weak: the front bumper's crease is a little ragged at its corners; the fuel flap has eight
@@ -494,7 +500,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike and the Tessel have them (others keep the cockpit's grey block, no view) until
+- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow have them (others keep the cockpit's grey block, no view) until
   each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
@@ -514,7 +520,7 @@ Map, water, scenery:
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
 - Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike, the Vireo, the
-  Aldine, the Corwin and the Tessel; the other models draw a widebody fender as the stock one and no flares ("Car
+  Aldine, the Corwin, the Tessel and the Harlow; the other models draw a widebody fender as the stock one and no flares ("Car
   models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
   `tools/models/CLAUDE.md`).
 
@@ -602,7 +608,7 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike and the Tessel have mirror glass to
+  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow have mirror glass to
   aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
@@ -848,7 +854,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin, the Vireo, the Aldine, the Shrike and the Tessel mark them; the other models still have their lamps cut by the game
+  Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow mark them; the other models still have their lamps cut by the game
   (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a

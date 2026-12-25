@@ -854,7 +854,7 @@ mod tests {
         says(
             "harlow.5-0",
             "corwin.4-7",
-            "The left tailpipe is 9 cm beside the opening for it",
+            "The left tailpipe is 14 cm beside the opening for it",
         );
         says(
             "bothy.2-4-awd",
