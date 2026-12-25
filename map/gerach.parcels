@@ -1,8 +1,7 @@
 # Where the parcel map is traced (tools/bake/src/parcels.rs): a 500 m tile a line, the
 # UTM east and north (m) of its south-west corner. Every village and hamlet with streets
 # of its own; a tile is listed under the place most of its buildings are in.
-# Baunach (its south, 632500 5538000, isn't: traced, its old town has no soil left, which
-# a test of the villages' ground wants there)
+# Baunach
 631500 5538000
 631500 5538500
 632000 5537500
@@ -11,6 +10,7 @@
 632000 5539000
 632000 5539500
 632500 5537500
+632500 5538000
 632500 5538500
 632500 5539000
 632500 5539500

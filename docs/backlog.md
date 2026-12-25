@@ -85,10 +85,8 @@ settled with the user.
   `BLOCKS` in `tire_marks.rs`; "Tire marks" in the `visuals` skill).
 - Street space and yards by the parcel map (`map/gerach.parcels`, `tools/bake/src/yards.rs`):
   a woodpile or the like on a lawn becomes an oval of paving (the photo's classes),
-  and dried-up beds count as lawn (or gravel), so gardens have hardly any soil. For that
-  the south of Baunach (tile 632500 5538000) goes by the plots' rules still:
-  `gerachs_villages_have_their_ground_at_half_a_metre` wants soil in its old town. Listed
-  again once beds are told from sandpits, sheds and tracks, or the test asks for less.
+  and dried-up beds count as lawn (or gravel), so gardens have hardly any soil (beds
+  aren't told from sandpits, sheds and tracks).
 - The villages' ground at half a metre (`tools/bake/src/surfaces.rs`): asphalt against
   pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
   cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's

@@ -230,7 +230,23 @@ mod tests {
             }
         }
         println!("Baunach's cells by class: {count:?}");
-        assert!(count[1..].iter().all(|&c| c > 100), "{count:?}");
+        // (Bare soil only somewhere on the map: an old town's yards may have none.)
+        let soil = usize::from(village::SOIL);
+        assert!(
+            (1..count.len()).all(|k| k == soil || count[k] > 100),
+            "{count:?}"
+        );
+        let bare = (0..terrain.chunk_count())
+            .filter(|&c| terrain.chunk(c).is_some_and(|c| !c.village.is_empty()))
+            .any(|c| {
+                let (lo, hi) = terrain.chunk_bounds(c);
+                let side = (hi.x - lo.x) as usize;
+                (0..side * side).any(|k| {
+                    let p = lo + Vec2::new((k % side) as f32 + 0.5, (k / side) as f32 + 0.5);
+                    terrain.village_class(p.x, p.y) == village::SOIL
+                })
+            });
+        assert!(bare, "no bare soil in any village");
         let paved = count[usize::from(village::ASPHALT)] + count[usize::from(village::PAVERS)];
         assert!(paved > count[usize::from(village::GRAVEL)], "{count:?}");
     }
