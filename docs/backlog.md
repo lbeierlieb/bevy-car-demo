@@ -319,6 +319,8 @@ settled with the user.
   stands clear of the ground or sinks into it (Gerach by -2655, -2235; Baunach by 715, 3090).
 - Villages: the narrow strip between a sidewalk and a wall on the property line changes
   between lawn and paving every few metres (Reckendorf's cemetery wall).
+- Villages: where the ground at half a metre ends, a big paved yard's edge runs in steps of
+  the cells (the south of Baunach, right of the lane up to the hill).
 - Villages: sidewalks run round curbed corners without a crossing; a long path bridge is
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has

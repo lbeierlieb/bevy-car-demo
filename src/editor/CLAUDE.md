@@ -269,7 +269,7 @@ streets of its own; lone farms go by the plots' rules below):
   whatever is under the house shows along it.
 - A bank (`yards::bank`, by the relief) is never paved in the street space, nor in a yard
   where the photo doesn't tell: trees stand on it, and their shade looks like paving. A
-  retaining wall's step isn't a bank.
+  retaining wall's step isn't a bank, nor a slope right beside a house.
 - A village green (a parcel with no home, mapped as grass; mapped grass in the street
   space; built-up land round it; `GREEN_MOST`) is lawn wherever the photo doesn't clearly
   show paving: its trees' shade looks like asphalt. It's traced like the yards, however
