@@ -3,15 +3,15 @@
 Exhaust(
     maker: "exhausts",
     name: "Linnet N16 tailpipe",
-    packed: (0.38, 0.27, 0.18),
+    packed: (0.37, 0.26, 0.19),
     mass: 1.0,
     interfaces: ["linnet.exhaust"],
     data: (
         place: Tail,
         pipes: [
             (
-                path: [(252, 100, 1669), (252, 100, 1729), (375, 309, 1923), (375, 309, 1983)],
-                bore: (53.77, 53.77), ends: (Slip, Tip),
+                path: [(271, 115, 1652), (271, 115, 1712), (475, 243, 1900), (475, 243, 1960)],
+                bore: (52.33, 52.33), ends: (Slip, Tip),
             ),
         ],
     ),

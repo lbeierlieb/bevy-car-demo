@@ -10,8 +10,8 @@ Exhaust(
         place: Catalyst,
         pipes: [
             (
-                path: [(44, 80, -471), (44, 80, -231)],
-                bore: (54.14, 52.25), ends: (Flange, Flange),
+                path: [(112, 80, -582), (112, 80, -342)],
+                bore: (54.43, 54.32), ends: (Flange, Flange),
                 shell: (is: Catalyst, size: (160.0, 80.0), flow: 1599.3007),
             ),
         ],

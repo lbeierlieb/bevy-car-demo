@@ -1509,7 +1509,6 @@ mod tests {
     fn old_models_lamps_are_cut_as_they_always_were() {
         const DIGESTS: &[(&str, u64)] = &[
             ("bothy", 0x8fdea3174e7bad69),
-            ("linnet", 0xf0b6bf8e7621712a),
             ("lorry", 0x0ea769e1025c554c),
             ("tractor", 0xfc72558dcf3c2ba0),
             ("tractor_cultivator", 0xe2607c5b85386276),
@@ -1697,7 +1696,7 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry, the Merrow) have a flat glass per mirror, facing the
+    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry, the Merrow, the Linnet: all but the Bothy) have a flat glass per mirror, facing the
     /// driver's eye: a door mirror each side and the interior one; the others none.
     #[test]
     fn remade_models_mirrors_face_their_drivers() {
@@ -1715,6 +1714,7 @@ mod tests {
                 "Pipit" => [0.25, 0.5],
                 "Skerry" => [0.45, 0.45],
                 "Merrow" => [0.25, 0.5],
+                "Linnet" => [0.25, 0.5],
                 _ => {
                     assert!(mirrors.is_empty() && !model.has_interior_mirror());
                     assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);

@@ -10,8 +10,8 @@ Exhaust(
         place: Silencer,
         pipes: [
             (
-                path: [(252, 100, 1389), (252, 100, 1669)],
-                bore: (52.25, 53.77), ends: (Slip, Slip),
+                path: [(271, 115, 1372), (271, 115, 1652)],
+                bore: (54.32, 52.33), ends: (Slip, Slip),
                 shell: (is: Silencer, size: (250.0, 120.0), flow: 1279.4405),
             ),
         ],

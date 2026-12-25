@@ -3,7 +3,7 @@
 Exhaust(
     maker: "exhausts",
     name: "Linnet N16 front pipe",
-    packed: (0.4, 0.3, 0.24),
+    packed: (0.3, 0.29, 0.17),
     mass: 3.0,
     interfaces: ["linnet.exhaust"],
     data: (
@@ -11,11 +11,11 @@ Exhaust(
         pipes: [
             (
                 path: [(218, 320, -808), (218, 280, -808)],
-                bore: (45.0, 54.14), ends: (Flange, Weld),
+                bore: (45.0, 54.43), ends: (Flange, Weld),
             ),
             (
-                path: [(218, 280, -808), (194, 170, -767), (44, 80, -531), (44, 80, -471)],
-                bore: (54.14, 54.14), ends: (Weld, Flange),
+                path: [(218, 280, -808), (199, 207, -787), (112, 80, -642), (112, 80, -582)],
+                bore: (54.43, 54.43), ends: (Weld, Flange),
                 bosses: [(Lambda, 0.5)],
             ),
         ],

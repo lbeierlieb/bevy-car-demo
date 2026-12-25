@@ -3,15 +3,15 @@
 Exhaust(
     maker: "exhausts",
     name: "Linnet N16 middle pipe",
-    packed: (1.5, 0.27, 0.09),
+    packed: (1.5, 0.26, 0.11),
     mass: 2.0,
     interfaces: ["linnet.exhaust"],
     data: (
         place: Middle,
         pipes: [
             (
-                path: [(44, 80, -231), (44, 80, -171), (141, 73, 300), (52, 71, 988), (252, 100, 1329), (252, 100, 1389)],
-                bore: (52.25, 52.25), ends: (Flange, Slip),
+                path: [(112, 80, -342), (112, 80, -282), (142, 71, 300), (72, 71, 1023), (271, 115, 1312), (271, 115, 1372)],
+                bore: (54.32, 54.32), ends: (Flange, Slip),
             ),
         ],
     ),

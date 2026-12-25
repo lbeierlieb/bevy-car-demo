@@ -53,7 +53,7 @@ CARS = {
     "merrow": dict(ALONG, sides=((0.912, 0.188, 0.711), (0.936, 0.0, 0.351))),
     "harlow": dict(ALONG, tips=(0.59, 0.305)),
     "corwin": ALONG,
-    "linnet": ALONG,
+    "linnet": dict(ALONG, tips=(0.475, 0.245)),
     "shrike": dict(engine="rear", rack=(-0.12, 0.12), crossmember=(-0.08, 0.08, 0.07),
                    tunnel=[(9.0, 0.17, 0.42)]),
     "skerry": dict(engine="middle", rack=(-0.08, 0.2), crossmember=None, tunnel=[],
