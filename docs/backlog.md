@@ -148,9 +148,7 @@ settled with the user.
 - The Pipit: the 1.6 R4 weighs about 70 kg less than the 1,280 kg planned (only its
   parts' weights set it apart, as the Harlow's trims); its rear linkages (trailing
   arms, wishbones under the wide subframe), the wide subframes' and its gearboxes'
-  figures, its traffic share and the dealers selling it are Claude's picks; its model
-  waits for the user's review (`catalogue/pipit/chassis.ron`,
-  `tools/models/pipit.py`).
+  figures, its traffic share and the dealers selling it are Claude's picks (`catalogue/pipit/chassis.ron`).
 - The Shrike: the targets it was built to (3.6 about 260 kW and 390 N·m, the R about
   385 kW at 8500 and 465 N·m, the TT about 470 kW and 800 N·m), the 8- and 7-speed
   dual-clutches and the 6-speed manual, the 3.6 on sport tires with a limited slip (its
@@ -185,13 +183,22 @@ settled with the user.
 - The Harlow's new body, still weak: the bumpers' corners are a little ragged against low light; with the
   rear bumper off the silencers hang in the open. The low blade on the boot lid it was drawn with
   (`RearSpoiler` in `tools/models/harlow.py`) is no product, as no trim has one: does the 5.0 get it?
-- With the front bumper off, the other remade cars (all but the Harlow) also lack the floor between the
+- The Pipit's collision box, too, stands where its old body did, 5 cm short of the drawn nose and 4.5 cm
+  past the drawn tail (`hull_overhang` in `catalogue/pipit/chassis.ron`), and what hangs at its ends counts
+  its mass there (`hung_overhang`), so that the 1.6 R4 drives to the bit as it did.
+- The Pipit's tailpipe is one, on the right; the car it resembles has one a side: twin ends of one silencer
+  aren't laid by `lay_the_factory_exhausts` yet.
+- The Pipit's new body, still weak: the A pillar hides more from the driver's seat than its old body's
+  did (`SCREEN`, `DAYLIGHT` in `tools/models/pipit.py`; as the Vireo's), and the light over the rear bumper's
+  corner is a little blotchy.
+- Pipits 1.5 kept from before the wide body came have no roof spoiler (they can be bought one).
+- With the front bumper off, the other remade cars (all but the Harlow and the Pipit) also lack the floor between the
   wheels: `surface.underneath` counts it to the bumper there. Its `keep` leaves it to the shell; turning it
   on changes their models, so it waits for the next change to them.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
-- Car models: only the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's and the Harlow's skins are welded; the others' insides crack
+- Car models: only the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's, the Harlow's and the Pipit's skins are welded; the others' insides crack
   along bent quads (thin lines of light seen from the cabin) and their pieces meet with
   T-junctions: remake them as one sheet ("A body of one sheet" in `tools/models/CLAUDE.md`).
 - The Tessel, still weak: the front bumper's crease is a little ragged at its corners; the fuel flap has eight
@@ -505,7 +512,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow have them (others keep the cockpit's grey block, no view) until
+- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit have them (others keep the cockpit's grey block, no view) until
   each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
@@ -524,7 +531,7 @@ Map, water, scenery:
   and dirt").
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
-- Widebody fenders and rear flares have model pieces only on the Pipit, the Shrike, the Vireo, the
+- Widebody fenders and rear flares have model pieces only on the Shrike, the Vireo, the
   Aldine, the Corwin, the Tessel and the Harlow; the other models draw a widebody fender as the stock one and no flares ("Car
   models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
   `tools/models/CLAUDE.md`).
@@ -613,7 +620,7 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow have mirror glass to
+  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit have mirror glass to
   aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
@@ -859,7 +866,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin, the Vireo, the Aldine, the Shrike, the Tessel and the Harlow mark them; the other models still have their lamps cut by the game
+  Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit mark them; the other models still have their lamps cut by the game
   (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a

@@ -114,6 +114,7 @@ fields!(Body {
     width,
     front_overhang,
     hull_overhang,
+    hung_overhang,
     floor,
     deck,
     cabin,

@@ -3,15 +3,15 @@
 Exhaust(
     maker: "exhausts",
     name: "Pipit T16T tailpipe",
-    packed: (0.36, 0.17, 0.14),
+    packed: (0.38, 0.27, 0.21),
     mass: 1.0,
     interfaces: ["pipit.exhaust"],
     data: (
         place: Tail,
         pipes: [
             (
-                path: [(298, 121, 1638), (298, 121, 1698), (375, 230, 1875), (375, 230, 1935)],
-                bore: (53.65, 53.65), ends: (Slip, Tip),
+                path: [(259, 105, 1523), (259, 105, 1583), (470, 253, 1780), (470, 253, 1840)],
+                bore: (55.5, 55.5), ends: (Slip, Tip),
             ),
         ],
     ),

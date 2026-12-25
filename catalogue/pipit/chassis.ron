@@ -7,14 +7,13 @@ Chassis(
     // The shell: its length, width and height (m).
     packed: (4.0, 1.75, 1.4),
     // The bare shell: without the seats and the parts on it.
-    mass: 459.30002, // kg
+    mass: 457.30002, // kg
     data: (
         class: "Hatchback",
         about: "A small three-door hatch of the twenty-twenties: short and tall, a steep
                 tailgate under a falling roof, a thrifty 1.5 triple and front-wheel drive;
                 the 1.6 R4 is the one built for rallying, with a turbo triple, all four
-                wheels driven, a wider track under flared arches, 18-inch wheels and bigger
-                brakes",
+                wheels driven, a still wider track, 18-inch wheels and bigger brakes",
         // Its place in the showrooms, and how often it turns up in traffic, relative to the
         // others.
         shown: 10,
@@ -31,17 +30,17 @@ Chassis(
         // `space.ron`), and what a corner weighs without its wheel, brake, hub and knuckle.
         axles: (
             wheelbase: 2.56, // m
-            track: (1.49, 1.49), // m
+            track: (1.525, 1.555), // m
             // The 1.5's wheels (the model is built round them); the 1.6 R4 has its own.
             wheels: (
                 (rim: ("pipit.rim.steel", "15×6.0 ET45 4×100"), tire: ("tire.street", "185/60 R15")),
                 (rim: ("pipit.rim.steel", "15×6.0 ET45 4×100"), tire: ("tire.street", "185/60 R15")),
             ),
-            // The wide-track subframes move the wheels out: with them, tires this wide need
-            // the widebody arches.
+            // Every one has the wide body; the wide-track subframes move the wheels out and
+            // take some of its arches' room.
             room: (
-                (diameter: 0.66, width: 245),
-                (diameter: 0.66, width: 245),
+                (diameter: 0.66, width: 290),
+                (diameter: 0.66, width: 260),
             ),
             // What the arms and shafts add to a corner's hub, knuckle, brake and wheel.
             arms: (2.0, 1.5), // kg a corner
@@ -132,7 +131,7 @@ Chassis(
 
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
-            eye: (2.0, 1.14, 0.36), // m behind the nose, above the ground, left of the middle
+            eye: (2.05, 1.14, 0.36), // m behind the nose, above the ground, left of the middle
             insulation: 0.45,
         ),
 
@@ -141,7 +140,7 @@ Chassis(
         hold: (
             // From the passenger's footwell to the hatch: the short trunk behind the rear
             // bench, the bench's place and the passenger seat's while they're out.
-            from: 1.6,
+            from: 1.65,
             left: -0.6,
             base: 0.2,
             areas: [
@@ -186,7 +185,6 @@ Chassis(
             PropShaft: (mount: "pipit.prop-shaft"),
             // Welded in or on.
             FloorTunnel: (mount: "pipit.tunnel"),
-            RearFlares: (mount: "pipit.flares.rear"),
             // Bolted on.
             BoltOnRearFlares: (mount: "pipit.arch-flare.rear"),
             // The exhaust after the engine.
@@ -217,34 +215,43 @@ Chassis(
         body: (
             length: 4.0,
             width: 1.75,
-            front_overhang: 0.8,
+            front_overhang: 0.84999996, // (the eye less this is the same number as ever)
+            // The box it collides with, and where the parts at its ends hang, stay where the old
+            // body's nose was, 5 cm further back: the 1.6 R4 drives as it did.
+            hull_overhang: 0.8,
+            hung_overhang: 0.8,
             floor: 0.15,
-            // As its model (`tools/models/pipit.py`, sampled from its curves): a rounded
-            // bumper under slim lamps, a short, high bonnet rising to the cowl, the belt
-            // rising along the greenhouse and dipping into the tail; the tailgate leans
-            // down from the rear glass's foot to the bumper standing out under it.
+            // As its model (`look.sh measure pipit --outlines`): a tall blunt nose, a short, high
+            // bonnet, the belt rising along the greenhouse to the haunches, the tail falling
+            // steeply under the black band.
             deck: [
-                (0.0, 0.3), (0.005, 0.4), (0.016, 0.48), (0.04, 0.535), (0.07, 0.57),
-                (0.1, 0.615), (0.14, 0.668), (0.18, 0.705), (0.22, 0.732), (0.35, 0.79),
-                (0.55, 0.85), (0.75, 0.9), (0.93, 0.935), (0.98, 0.925), (1.3, 0.943),
-                (1.7, 0.968), (2.1, 0.995), (2.5, 1.025), (2.9, 1.056), (3.2, 1.065),
-                (3.45, 1.054), (3.64, 1.005), (3.67, 1.0), (3.74, 0.93), (3.82, 0.83),
-                (3.89, 0.725), (3.93, 0.665), (3.96, 0.648), (3.985, 0.627), (3.996, 0.575),
-                (3.999, 0.465), (4.0, 0.34),
+                (0.0, 0.562), (0.015, 0.566), (0.025, 0.629), (0.06, 0.706), (0.1, 0.77),
+                (0.13, 0.797), (0.32, 0.888), (0.7, 0.992), (0.88, 1.014), (0.98, 1.01),
+                (1.02, 1.003), (1.71, 1.0), (2.19, 1.016), (2.47, 1.041), (2.79, 1.09),
+                (3.0, 1.12), (3.1, 1.125), (3.4, 1.108), (3.785, 1.086), (3.86, 1.052),
+                (3.9, 1.047), (3.915, 1.006), (3.935, 0.69), (3.955, 0.643), (3.97, 0.613),
+                (3.987, 0.598), (3.995, 0.58), (4.0, 0.54),
             ],
-            // A windscreen set well back, the roof highest over the front seats and falling
-            // to the rear, long door glass and a quarter window kicking up to a raked rear
-            // edge, then a painted C pillar beside the steep rear glass.
+            // A windscreen well forward, the roof highest over the front seats and falling to
+            // the rear, then the raked glass of the tailgate. (From where the game's dash, which starts with
+            // it, is under the glass to its corners.)
             cabin: [
-                (0.98, 0.95), (1.08, 1.012), (1.18, 1.079), (1.28, 1.141), (1.38, 1.201),
-                (1.48, 1.26), (1.58, 1.317), (1.68, 1.37), (1.75, 1.403), (1.8, 1.42),
-                (1.95, 1.448), (2.2, 1.46), (2.5, 1.456), (2.8, 1.44), (3.1, 1.415),
-                (3.34, 1.385), (3.38, 1.34), (3.42, 1.293), (3.46, 1.245), (3.5, 1.196),
-                (3.55, 1.135), (3.6, 1.075), (3.64, 1.03),
+                (1.12, 1.07), (1.26, 1.146), (1.5, 1.276), (1.74, 1.38), (1.84, 1.412),
+                (1.98, 1.436), (2.2, 1.46), (2.4, 1.459), (2.58, 1.45), (2.8, 1.428),
+                (3.02, 1.395), (3.22, 1.366), (3.36, 1.34), (3.52, 1.29), (3.6, 1.234),
+                (3.64, 1.203), (3.78, 1.094),
             ],
             nose: 0.8,
             tail: 0.88,
-            plan: [],
+            // The model's half-width under the deck: a waist between the arches.
+            plan: [
+                (0.0, 0.26), (0.025, 0.28), (0.04, 0.301), (0.08, 0.476), (0.1, 0.629),
+                (0.18, 0.715), (0.26, 0.788), (0.3, 0.818), (0.36, 0.85), (0.5, 0.899),
+                (1.2, 0.899), (1.24, 0.89), (1.26, 0.88), (1.52, 0.863), (2.22, 0.856),
+                (2.48, 0.861), (2.84, 0.872), (2.96, 0.899), (3.08, 0.905), (3.76, 0.904),
+                (3.88, 0.844), (3.915, 0.775), (3.955, 0.667), (3.97, 0.61), (3.98, 0.556),
+                (3.991, 0.47), (4.0, 0.44),
+            ],
             tumblehome: 0.766,
             openings: [],
             // Bumpers wrapping round the ends, their tops along the side's crease.

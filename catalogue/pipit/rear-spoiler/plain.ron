@@ -1,0 +1,9 @@
+// The 1.5's, of the same shape: what it does to the air is in the car's own figures.
+Panel(
+    maker: "cars-hatch-small",
+    name: "Roof spoiler",
+    packed: (1.1, 0.3, 0.1),
+    mass: 2.0,
+    interfaces: ["pipit.rear-spoiler"],
+    data: (panel: RearSpoiler, made: Plastic),
+)

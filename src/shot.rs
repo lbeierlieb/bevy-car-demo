@@ -898,7 +898,7 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
     // kind in the tree, taking over what was on the part it replaces (WING="angle" sets a
     // wing's); a turbo onto every mount of the first manifold with mounts (so the manifold
     // goes first: FITIDS="t.manifold.turbo,turbocharger.45-mm"); "harlow.knuckle.front-modified"
-    // into both front corners; a fender into both sides ("pipit.fender.wide").
+    // into both front corners; a fender into both sides ("shrike.fender.wide").
     fn put(catalogue: &crate::catalogue::Catalogue, item: &mut Item, part: &Item) -> bool {
         let kind = part.def(catalogue).kind;
         let slots = item.def(catalogue).slots.clone();

@@ -1,8 +1,9 @@
+// The 1.6 R4's, stiff and heavier than the plain one: it works at speed.
 Panel(
     maker: "cars-hatch-small",
-    name: "Roof spoiler",
+    name: "Roof spoiler, 1.6 R4",
     packed: (1.1, 0.3, 0.1),
-    mass: 2.0,
+    mass: 4.0,
     interfaces: ["pipit.rear-spoiler"],
     data: (
         panel: RearSpoiler,

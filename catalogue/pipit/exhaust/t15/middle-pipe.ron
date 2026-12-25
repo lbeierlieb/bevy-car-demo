@@ -3,15 +3,15 @@
 Exhaust(
     maker: "exhausts",
     name: "Pipit T15 middle pipe",
-    packed: (1.5, 0.19, 0.1),
+    packed: (1.5, 0.16, 0.08),
     mass: 2.0,
     interfaces: ["pipit.exhaust"],
     data: (
         place: Middle,
         pipes: [
             (
-                path: [(163, 81, -540), (163, 81, -480), (170, 102, 500), (242, 99, 1128), (298, 121, 1308), (298, 121, 1368)],
-                bore: (50.99, 50.99), ends: (Flange, Slip),
+                path: [(162, 83, -540), (162, 83, -480), (170, 103, 500), (249, 100, 1132), (259, 105, 1193), (259, 105, 1253)],
+                bore: (52.15, 52.15), ends: (Flange, Slip),
             ),
         ],
     ),

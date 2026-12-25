@@ -768,7 +768,9 @@ mod harlow {
             .collect();
         assert_eq!(
             planned,
-            ["Vireo", "Tessel", "Aldine", "Harlow", "Skerry", "Shrike"]
+            [
+                "Vireo", "Tessel", "Aldine", "Harlow", "Skerry", "Pipit", "Shrike"
+            ]
         );
         assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
         let plans = [
@@ -991,8 +993,8 @@ mod pipit {
     /// about 1,210 kg (lighter than the 1,280 kg planned: it weighs more only by what its
     /// parts do), nose-heavy as the real cars; the front-drive six-speed and
     /// the all-wheel-drive one with its centre coupling, a prop shaft and a rear
-    /// differential; the R4's track wider by its subframes under widebody fenders and
-    /// welded flares, with the tunnel welded in, where the 1.5's shell has both slots
+    /// differential; one wide body for both, the R4's track wider still by its subframes, with
+    /// the tunnel welded in, where the 1.5's shell has its slot
     /// empty; both triples with their long tubes fitting the bay.
     #[test]
     fn the_pipit_is_what_the_plan_says() {
@@ -1029,11 +1031,10 @@ mod pipit {
         assert_eq!(base.engine.drive, Drive::Front);
         assert_eq!(base.engine.differentials[0], Differential::OPEN);
         assert_eq!(base.track, made.track);
-        assert_eq!(base.track, [1.49, 1.49]);
+        assert_eq!(base.track, [1.525, 1.555]);
         assert_eq!(base.build.wheels[0].tire.label(), "185/60 R15");
-        // Its shell's slots for the floor tunnel and the rear flares are empty, and it
-        // has no prop shaft.
-        for kind in [Kind::Tunnel, Kind::Flares, Kind::PropShaft] {
+        // Its shell's slot for the floor tunnel is empty, and it has no prop shaft.
+        for kind in [Kind::Tunnel, Kind::PropShaft] {
             let slot = (base.car.def(&catalogue).slots.iter())
                 .position(|slot| slot.kind == kind)
                 .unwrap_or_else(|| panic!("no slot for {kind:?}"));
@@ -1062,15 +1063,19 @@ mod pipit {
         for axle in 0..2 {
             let room = crate::items::wheel_room(&catalogue, &hot.car, axle);
             assert_eq!(room.misfit(&hot.build.wheels[axle]), None);
-            // Without the widebody arches they'd stand out of the shell's.
-            assert!(made.room[axle].width - 1000 * [5, 8][axle] / 100 < 225);
         }
         let fenders = (hot
             .car
             .fitted(&catalogue, Kind::Body(crate::items::Panel::Fender)))
         .filter(|fender| matches!(fender.def(&catalogue).does, Does::Arch { .. }))
         .count();
-        assert_eq!(fenders, 2);
+        // One wide body for both: no widebody fenders, and no place to weld flares on.
+        assert_eq!(fenders, 0);
+        for setup in [&base, &hot] {
+            assert_eq!(setup.car.fitted(&catalogue, Kind::Flares).count(), 0);
+        }
+        let slots = &base.car.def(&catalogue).slots;
+        assert!((slots.iter()).all(|slot| slot.kind != Kind::Flares || !slot.welded()));
         // Bigger brakes than the 1.5's.
         assert!(hot.brake_torque > 1.1 * base.brake_torque);
         for (setup, code) in [(&base, "T15"), (&hot, "T16T")] {

@@ -11,6 +11,7 @@ part	2	Mirror	pipit.mirror	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	pipit.door	mushroom	0
 part	2	Mirror	pipit.mirror	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Hatch	pipit.hatch	mushroom	0
+part	2	Roof spoiler	pipit.rear-spoiler.plain	mushroom	0
 part	1	Rear bumper	pipit.rear-bumper	mushroom	0
 part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0

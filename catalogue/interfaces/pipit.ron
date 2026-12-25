@@ -22,7 +22,6 @@
     (name: "pipit.engine-mounts", is: Pattern),
     (name: "pipit.exhaust", is: Pattern),
     (name: "pipit.fender", is: Pattern),
-    (name: "pipit.flares.rear", is: Pattern),
     (name: "pipit.front-bumper", is: Pattern),
     (name: "pipit.front-lip", is: Pattern),
     (name: "pipit.front-subframe", is: Pattern),

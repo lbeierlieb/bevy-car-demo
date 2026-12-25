@@ -1,13 +1,13 @@
-// The 1.6 R4's, 5 cm wider; braced, heavier than the plain one.
+// The 1.6 R4's, 15 mm wider; braced, heavier than the plain one.
 FrontSubframe(
     maker: "cars-hatch-small",
     name: "Wide-track front subframe",
     packed: (1.2, 0.9, 0.3),
-    mass: 32.0,
+    mass: 34.0,
     interfaces: ["pipit.front-subframe"],
     data: (
         linkage: Strut,
-        wider: 0.05,
+        wider: 0.015,
         slots: {EngineMounts: (mount: "pipit.engine-mounts")},
     ),
 )

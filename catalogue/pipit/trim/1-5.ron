@@ -17,6 +17,7 @@ Trim(
         Doors: "pipit.door",
         Mirrors: "pipit.mirror",
         Hatch: "pipit.hatch",
+        RearSpoiler: "pipit.rear-spoiler.plain",
         RearBumper: "pipit.rear-bumper",
         DriverSeat: "seat.stock",
         PassengerSeat: "seat.stock",

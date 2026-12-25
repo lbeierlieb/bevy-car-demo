@@ -977,14 +977,18 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   end of that, for a touch more understeer (user's decision). Its rear brake is held
   light so track springs and race tires don't lock it.
 - **Pipit** (name, trims and the T family are the user's decisions): one three-door
-  shell for both trims (user's decision). The 1.5's has its floor tunnel's and rear
-  flares' slots empty; the 1.6 R4 comes with both welded in, widebody fenders and the
-  wide-track subframes (`fender/wide.ron` and the rest), the rear one on wishbones where
-  the plain one has trailing arms. Its centre coupling is the reactive one, as the
+  shell for both trims, the wide one (user's decision: no widebody fenders or welded flares to buy; the
+  1.5 stands wider under it than it was planned, on the chassis' own `track`). The 1.5's has
+  its floor tunnel's slot empty; the 1.6 R4 comes with it welded in and the
+  wide-track subframes (`front-subframe/wide.ron`, `rear-subframe/wide.ron`), 15 mm wider still, the rear
+  one on wishbones where the plain one has trailing arms. Its centre coupling is the reactive one, as the
   Bothy's.
-  - Its arches make more room than the other cars' (their files' `arch`), as the wide track
-    takes it away again: the wide rear subframe under a shell without the flares fits
-    no tire, so the flares go on first.
+  - Both trims have a roof spoiler: the 1.5's (`rear-spoiler/plain.ron`) does nothing to the air that
+    isn't in the car's own figures, the R4's works.
+  - The R4 drives to the bit as it did with the kit: its subframes weigh what fenders and flares did too,
+    their `wider` makes the old track, `front_overhang`, `hull_overhang` and `hung_overhang` in its chassis keep where
+    things are. Old cars' widebody fenders come back as the one fender (`REPLACED` in `saved.rs`); their
+    flares go, the shell has them.
   - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
     by what its parts do (as the Harlow's trims). Accepted as it is unless the user
     says otherwise (the backlog).
@@ -992,7 +996,7 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   own name, its body and lamps closely like the real one's, without its badges; the 3.6, the 4.0 R and the 3.7 TT;
   dual-clutch gearboxes, a manual only on the 3.6; the R and the TT wide, the TT
   all-wheel drive; no rear-wheel steering for now): one shell for
-  every trim, as the Pipit's; the R and the TT come wide. Each trim
+  every trim; the R and the TT come wide. Each trim
   weighs what its parts make it (as the Harlow's), so the R isn't the lightest. The 3.6
   is on sport tires with a limited slip (Claude's: without, it swung its tail far out
   lifting off), the hot trims also on the sport suspension. Its bay is the chassis' own, behind the rear axle
@@ -1043,8 +1047,8 @@ Shop kind `chassis` (`shops/chassis.ron`): welds parts into the shell for good, 
 like any part and fitted only there. A welded slot (`SlotDef::welded`) takes a part
 once: it's never taken off, swapped, sold or carried again, and takes the car's paint
 (user's decision: no shell variants, so welded parts combine). Welded now: the floor
-tunnel and rear flares, made where a trim has them (the Pipit 1.6 R4's, the wide
-Shrikes' flares).
+tunnel (the Pipit 1.6 R4's) and rear flares, made where a trim has them (the wide
+Shrikes').
 - **Arches** (user's wish: fenders limit the wheels): `items::wheel_room` is the
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.
@@ -1053,7 +1057,7 @@ Shrikes' flares).
   really goes on which wheel is measured by the server ("A wheel's room" in
   `src/geometry/CLAUDE.md`).
 - They are drawn where the car's model has the pieces (`body::Dress`'s `wide` and
-  `flares`; the Pipit's has): elsewhere a widebody fender is drawn as the stock one and
+  `flares`; the Shrike's has): elsewhere a widebody fender is drawn as the stock one and
   flares not at all.
 
 ## Drivetrains made of parts

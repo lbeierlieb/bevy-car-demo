@@ -1,7 +1,7 @@
 // The rally car for the road: the turbo triple, its six-speed with the centre coupling, a
 // prop shaft along the tunnel to the wide rear subframe's differential, a limited slip in
-// front, the wide front subframe, widebody fenders and rear flares, 18s, the large front
-// discs, rear discs and the roof spoiler.
+// front, the wide front subframe, 18s, the large front discs, rear discs and a roof spoiler
+// that works.
 Trim(
     id: "pipit.1-6-r4",
     chassis: "pipit",
@@ -16,8 +16,7 @@ Trim(
         // The body and seats.
         FrontBumper: "pipit.front-bumper",
         Bonnet: "pipit.bonnet",
-        Fenders: "pipit.fender.wide",
-        RearFlares: "pipit.flares.rear",
+        Fenders: "pipit.fender",
         Doors: "pipit.door",
         Mirrors: "pipit.mirror",
         Hatch: "pipit.hatch",

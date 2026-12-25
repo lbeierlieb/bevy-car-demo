@@ -237,7 +237,8 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
 fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> f32 {
     let made = build.chassis();
     let body = &made.body;
-    let tail = body.length - body.front_overhang;
+    let ahead = body.hung_overhang.unwrap_or(body.front_overhang);
+    let tail = body.length - ahead;
     match group {
         Hung::RearSubframe => made.wheelbase,
         Hung::FrontShafts | Hung::FrontSubframe => 0.0,
@@ -267,14 +268,14 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                 // Cooling (in the car).
                 Kind::EnginePart(s) => {
                     match catalogue.slots.get(s).map(|slot| slot.name.as_str()) {
-                        Some("Radiator" | "Intercooler" | "Diverter valve") => -body.front_overhang,
+                        Some("Radiator" | "Intercooler" | "Diverter valve") => -ahead,
                         _ => made.wheelbase / 2.0,
                     }
                 }
                 Kind::Ecu | Kind::Gadget(_) | Kind::Cluster => seat_at(made, Seat::Front),
-                Kind::Horn => -body.front_overhang,
+                Kind::Horn => -ahead,
                 Kind::Body(panel) => match panel {
-                    Panel::FrontBumper | Panel::FrontLip => -body.front_overhang,
+                    Panel::FrontBumper | Panel::FrontLip => -ahead,
                     // A rear-engined car's front lid is over its front trunk, about the
                     // front axle.
                     Panel::Bonnet if made.bay.engine_at > made.wheelbase => 0.0,
@@ -285,7 +286,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                     Panel::SideSkirt => made.wheelbase / 2.0,
                     Panel::Hatch | Panel::RearSpoiler => (made.wheelbase + tail) / 2.0,
                     Panel::RearBumper | Panel::Diffuser => tail,
-                    Panel::Canards => -body.front_overhang,
+                    Panel::Canards => -ahead,
                     // (On the shell: a rear one.)
                     Panel::Flare => made.wheelbase,
                 },

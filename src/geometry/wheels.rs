@@ -554,12 +554,13 @@ mod tests {
         );
     }
 
-    /// The catalogue with the tests' plain rim 15 by 6 inches and offset by `et` mm, and which it is.
-    fn plain_rims_out(et: i16) -> (Shared, usize) {
+    /// The catalogue with the tests' plain rim `size` (inches across, tenths of one wide) and
+    /// offset by `et` mm, and which it is.
+    fn plain_rims_out(size: (u8, u8), et: i16) -> (Shared, usize) {
         let every = crate::catalogue::with_every_variant();
         let out = crate::wheels::Rim {
             et,
-            ..crate::wheels::Rim::plain(15, 60)
+            ..crate::wheels::Rim::plain(size.0, size.1)
         };
         let mut catalogue = Catalogue::clone(&every);
         let plain = crate::items::by_id(&catalogue, "rim.alloy").unwrap();
@@ -568,7 +569,7 @@ mod tests {
         let was = catalogue.geometry.1[&(plain, 0)].clone();
         let mut geometry = (*was).clone();
         geometry.points[0].pose.at.x = -f32::from(et) / 1000.0;
-        geometry.points[0].interface = Some("bead.15".into());
+        geometry.points[0].interface = Some(format!("bead.{}", size.0));
         geometry.shapes[1].solid = own;
         catalogue
             .geometry
@@ -577,39 +578,41 @@ mod tests {
         (Shared::new(catalogue), plain)
     }
 
-    /// Less offset brings the Pipit's front wheels out of its wings; the R4's widebody fenders go
+    /// Less offset brings the Shrike's front wheels out of its wings; the R's widebody fenders go
     /// over them. Without fenders there's nothing to stand out of.
     #[test]
     fn offset_brings_a_wheel_out_and_wide_wings_go_over_it() {
-        let (catalogue, plain) = plain_rims_out(-15);
-        let mut pipit = car(&catalogue, "pipit.1-5");
-        for path in crate::fitting::tire_paths(&catalogue, &pipit) {
+        let (catalogue, plain) = plain_rims_out((19, 85), 5);
+        let mut shrike = car(&catalogue, "shrike.3-6");
+        for path in crate::fitting::tire_paths(&catalogue, &shrike) {
             let mut rim = path.clone();
             *rim.last_mut().unwrap() = 0;
-            let rim = crate::fitting::item_mut(&mut pipit, &rim).unwrap();
+            let rim = crate::fitting::item_mut(&mut shrike, &rim).unwrap();
             (rim.def, rim.variant) = (plain, 0);
         }
-        let why = says(&catalogue, &pipit).expect("it stands out");
+        let why = says(&catalogue, &shrike).expect("it stands out");
         assert!(why.contains(" tire stands "), "{why}");
         assert!(why.contains(" out of the front wing"), "{why}");
-        let slots = pipit.def(&catalogue).slots.clone();
-        let wide = crate::items::by_id(&catalogue, "pipit.fender.wide");
+        let slots = shrike.def(&catalogue).slots.clone();
+        let wide = crate::items::by_id(&catalogue, "shrike.fender.wide");
         for fenders in [wide, None] {
-            let mut car = pipit.clone();
+            let mut car = shrike.clone();
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 if slot.kind == Kind::Body(crate::items::Panel::Fender) {
                     *item = fenders.map(|def| Item::new(&catalogue, def, 0));
                 }
             }
-            let left = says(&catalogue, &car).unwrap_or_default();
-            assert!(!left.contains("front wing"), "{left}");
+            // (Every one of them, not only the first: these rims are on its brakes too.)
+            for hit in fit::check(&catalogue, &car) {
+                assert!(!hit.says().contains("front wing"), "{}", hit.says());
+            }
         }
     }
 
     /// Rear wheels that stand out of the Vireo's wings go under flares bolted onto them.
     #[test]
     fn a_wheel_that_stands_out_goes_under_a_bolt_on_flare() {
-        let (catalogue, plain) = plain_rims_out(-13);
+        let (catalogue, plain) = plain_rims_out((15, 60), -13);
         let mut vireo = car(&catalogue, "vireo.2-0");
         for path in &crate::fitting::tire_paths(&catalogue, &vireo)[2..] {
             let mut rim = path.clone();

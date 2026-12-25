@@ -65,6 +65,11 @@ pub struct Body {
     /// the nose: a body redrawn a little further back keeps the box it had.
     #[cfg_attr(any(test, server), serde(default))]
     pub hull_overhang: Option<f32>,
+    /// How far ahead of the front axle what hangs at the nose counts its mass (and what hangs at the
+    /// tail the rest of the length behind it), if not the front overhang: a redrawn body whose cars
+    /// keep driving as they did.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub hung_overhang: Option<f32>,
     /// Height of the floor above the ground.
     pub floor: f32,
     /// The top of the lower body from nose to tail, as (x, y) points.
@@ -781,7 +786,7 @@ mod tests {
     }
 
     /// Widebody fenders and welded rear flares are drawn where the model has the pieces
-    /// (the Pipit's, the Shrike's, the Corwin's): each side's arch stands further out, the fender's only while a
+    /// (the Shrike's, the Corwin's, the Vireo's): each side's arch stands further out, the fender's only while a
     /// fender is fitted there. The other models draw the car as it was.
     #[test]
     fn widebody_pieces_are_drawn_where_a_model_has_them() {
@@ -802,9 +807,7 @@ mod tests {
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            let remade = [
-                "Pipit", "Shrike", "Corwin", "Vireo", "Aldine", "Tessel", "Harlow",
-            ];
+            let remade = ["Shrike", "Corwin", "Vireo", "Aldine", "Tessel", "Harlow"];
             if !remade.contains(&chassis.name.as_str()) {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),

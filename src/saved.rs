@@ -19,7 +19,7 @@
 //! ```
 //!
 //! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
-//! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
+//! item and what's in it are dropped, unless `REPLACED` names the part that took its place), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
 //! engine part, horn, sound deadening or bushings slot new (`fill_new_slots`: an engine
 //! part slot filled with the engine version's factory part where it's in a long block,
@@ -54,6 +54,12 @@ const EMPTY: &str = "empty";
 
 /// A made part's own shape is a field `shape=…` after its knobs (`tubes::Shape::text`).
 const SHAPE: &str = "shape";
+
+/// Parts another one took the place of (the old id, the new one): saved, they come back as that.
+const REPLACED: &[(&str, &str)] = &[
+    // Every Pipit has the wide body, its one fender drawn for it.
+    ("pipit.fender.wide", "pipit.fender"),
+];
 
 /// Where the loose parts carried begin.
 const CARGO: &str = "cargo";
@@ -415,7 +421,8 @@ impl Parts {
             item: None,
             empty: Vec::new(),
         };
-        let Some(def) = catalogue.defs.iter().position(|def| def.id == *id) else {
+        let id = (REPLACED.iter().find(|(old, _)| old == id)).map_or(*id, |(_, new)| *new);
+        let Some(def) = catalogue.defs.iter().position(|def| def.id == id) else {
             bevy::log::warn!("A saved part {id} isn't in the catalogue any more");
             self.stack.push(read);
             return Ok(());
@@ -1154,6 +1161,27 @@ mod tests {
         let text = write(&catalogue, &bare, &Condition::of(&car));
         let (read_back, _) = read(&catalogue, &text).expect("a car");
         assert!(Cluster::of(&catalogue, &read_back.car).is_none());
+    }
+
+    /// The fenders of the Pipit's old widebody kit come back as its one fender, on a car and loose;
+    /// the flares that were welded on are part of its shell now.
+    #[test]
+    fn an_old_widebody_pipit_has_the_wide_body_everyone_has() {
+        let catalogue = crate::catalogue::builtin();
+        let old = include_str!("catalogue/testdata/saved/pipit.1-6-r4.car");
+        assert_eq!(old.matches("\tpipit.fender.wide\t").count(), 2);
+        assert_eq!(old.matches("\tpipit.flares.rear\t").count(), 1);
+        let (spec, _) = read(&catalogue, old).expect("a car");
+        assert_eq!(
+            spec.car,
+            crate::catalogue::trim(&catalogue, "pipit.1-6-r4").car
+        );
+        let fender = Kind::Body(crate::items::Panel::Fender);
+        let fender = spec.car.find(&catalogue, fender).unwrap();
+        let text = write_items(&catalogue, std::slice::from_ref(fender));
+        let loose = text.replace("\tpipit.fender\t", "\tpipit.fender.wide\t");
+        assert_ne!(loose, text);
+        assert_eq!(read_items(&catalogue, &loose), std::slice::from_ref(fender));
     }
 
     /// What's in a part gone from the catalogue goes with it.

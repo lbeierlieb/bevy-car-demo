@@ -36,7 +36,7 @@ must bake maps for a few seconds later).
   `XDG_CACHE_HOME` (see `tools/models/CLAUDE.md`).
 - Any stock car side on in the village: `PARKED=1 TRIM="chassis,option"
   CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
-- The Pipit, both trims (the 1.6 R4 with its widebody pieces on the wide track):
+- The Pipit, both trims (the 1.6 R4 on its wider track):
   `PARKED=1 TRIM=9,0` and `TRIM=9,1`, `CARCAM="-4.2,1.6,3.2"` (front three-quarter),
   `"-4.2,1.6,-3.6"` (rear), `"-6,1.3,0"` (side), `"-0.3,0.9,6"` (head on: the wheels
   under the arches), 90 frames.
