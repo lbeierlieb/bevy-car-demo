@@ -42,6 +42,8 @@ pub mod stream;
 mod tests;
 mod village;
 pub mod water;
+#[cfg(test)]
+mod yard_tests;
 
 pub use bridges::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, PIER_SPAN, PIER_THICKNESS, Pier};
 pub use corners::Corner;
