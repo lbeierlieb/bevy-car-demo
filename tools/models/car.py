@@ -8,6 +8,7 @@ Objects named after a body piece are written to the file; others (names starting
 """
 
 import bisect
+import copy
 import math
 import os
 import sys
@@ -69,6 +70,8 @@ PIECES = (
     # The widebody pieces, where a model has them: the fender as a widebody one, the rear
     # flares welded onto the shell.
     + [f"{panel}.{side}" for panel in ["WideFender", "RearFlare"] for side in "LR"]
+    # Another make of the bumpers, where a model has them (a hot version's own).
+    + ["SportFrontBumper", "SportRearBumper"]
 )
 
 HEADER = "carmodel 1"
@@ -320,6 +323,7 @@ class Pieces:
         self.halves = {}
         self.wholes = {}
         self.stand_ins = {}
+        self.others = {}
         self.flat = math.radians(0.5)  # `weld` merges the skin's faces flatter than this
 
     def mesh(self, name):
@@ -347,6 +351,23 @@ class Pieces:
         self.stand_ins[name] = of
         return self.mesh(name)
 
+    def other_make(self, name, of):
+        """`name` is another make of `of` (the 2.0R's bumper): drawn in its place (see
+        `REPLACES`), with a skin of its own that closes the welded one along `of`'s edges, corner
+        on corner."""
+        self.others[name] = of
+        return self.mesh(name)
+
+    def _weld_others(self, others, before):
+        """Welds the other makes: in their pieces' places in the skin as it was `before` the
+        weld. Along the edges their insides lie where the welded skin's do."""
+        weld({**{name: half for name, half in before.items() if name not in self.others.values()}, **others}, self.flat)
+        key = lambda p: tuple(round(c * 1000) for c in p)  # noqa: E731
+        fixed = {key(p): n for name, half in self.halves.items() if name not in self.others.values() for p, n in half.offsets}
+        for name, half in others.items():
+            half.offsets = [(p, fixed.get(key(p), n)) for p, n in half.offsets]
+            self.halves[name] = half
+
     def bvh(self, names=None):
         """A BVH tree of the right halves (of `names`, else all), for `decal`."""
         verts, polys = [], []
@@ -360,8 +381,12 @@ class Pieces:
 
     def objects(self):
         stand_ins = {name: self.halves.pop(name) for name in self.stand_ins}
+        others = {name: self.halves.pop(name) for name in self.others}
+        before = copy.deepcopy(self.halves) if others else {}
         if any(any(half.skins) for half in self.halves.values()):
             weld(self.halves, self.flat)
+        if others:
+            self._weld_others(others, before)
         for name, own in stand_ins.items():
             of = self.halves[self.stand_ins[name]]
             half = Mesh()
@@ -1164,7 +1189,12 @@ def check_skin():
 
 # The pieces drawn in another's place (the game's `Part`): with a welded skin, the skin is
 # checked with each.
-REPLACES = {"WideFender.L": "Fender.L", "WideFender.R": "Fender.R"}
+REPLACES = {
+    "WideFender.L": "Fender.L",
+    "WideFender.R": "Fender.R",
+    "SportFrontBumper": "FrontBumper",
+    "SportRearBumper": "RearBumper",
+}
 
 
 def _check_skin(leave_out, variant):
@@ -1517,6 +1547,8 @@ ADD_ONS = ["FrontLip", "SideSkirt.L", "SideSkirt.R", "RearSpoiler", "RearWing", 
 # The widebody pieces: shown instead of the stock fenders, and over the shell, with
 # `render`'s `wide`.
 WIDE = ["WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"]
+# Another make of a piece, drawn in its place (hidden in renders; `look.py`'s `--sport`).
+SPORT = ["SportFrontBumper", "SportRearBumper"]
 
 
 # Smooth renders' default: sharp where faces meet at more than this (degrees).
@@ -1562,6 +1594,9 @@ def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale
     for name in ADD_ONS:
         if name in bpy.data.objects:
             bpy.data.objects[name].hide_render = not add_ons
+    for name in SPORT:
+        if name in bpy.data.objects:
+            bpy.data.objects[name].hide_render = True
     for name in WIDE + ["Fender.L", "Fender.R"]:
         if name in bpy.data.objects and "WideFender.R" in bpy.data.objects:
             bpy.data.objects[name].hide_render = (name in WIDE) != wide

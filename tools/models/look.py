@@ -96,14 +96,19 @@ class Model:
         self.areas = np.linalg.norm(self.faces, axis=1) / 2
         self.faces /= np.maximum(2 * self.areas, 1e-12)[:, None]
 
-    def picked(self, add_ons=False, wide=False, without=()):
+    def picked(self, add_ons=False, wide=False, without=(), sport=False):
         """Which triangles a dress shows: the stock pieces, the add-ons or the widebody
-        pieces with them."""
+        pieces with them; `sport`: as the hot version leaves the factory, with its own make of
+        the bumpers, the skirts and the roof spoiler."""
         out = np.zeros(len(self.tones), bool)
         for i, piece in enumerate(self.pieces):
             show = True
             if piece in car.ADD_ONS:
-                show = add_ons
+                show = add_ons or (sport and piece.split(".")[0] in ("SideSkirt", "RearSpoiler"))
+            elif piece in car.SPORT:
+                show = sport
+            elif sport and "Sport" + piece in self.pieces:
+                show = False
             elif piece in car.WIDE:
                 show = wide
             elif piece in car.REPLACES.values() and wide and "Wide" + piece in self.pieces:
@@ -299,9 +304,9 @@ def sky(z):
 class Scene:
     """What is drawn: a model in a dress, its wheels, stand-ins and marks."""
 
-    def __init__(self, model, how="paint", paint=None, add_ons=False, wide=False, inside=False, without=(), marks=(), boxes=()):
+    def __init__(self, model, how="paint", paint=None, add_ons=False, wide=False, inside=False, without=(), marks=(), boxes=(), sport=False):
         self.model, self.how = model, how
-        pick = model.picked(add_ons, wide, without)
+        pick = model.picked(add_ons, wide, without, sport)
         if inside:
             pick &= model.tones != TONES.index("Glass")
         w, t = wheels(model.dims, wide)
@@ -566,7 +571,7 @@ def draw_sheet(model, args, how=None):
 
     boxes = measure.stand_ins(model) if getattr(args, "inside", False) else ()
     marks = measure.worst(model) if getattr(args, "marks", False) else ()
-    scene = Scene(model, how or args.how, args.paint, args.add_ons, args.wide, getattr(args, "inside", False), args.without.split(",") if args.without else (), marks, boxes)
+    scene = Scene(model, how or args.how, args.paint, args.add_ons, args.wide, getattr(args, "inside", False), args.without.split(",") if args.without else (), marks, boxes, args.sport)
     views = args.views.split(",") if args.views else SHEET
     with ThreadPoolExecutor(4) as pool:  # (numpy works beside itself in threads)
         return views, list(pool.map(lambda v: scene.draw(view(v, model, cell(v, args.size), args.close)), views))
@@ -585,7 +590,7 @@ def fine(model, args):
     d = model.dims
     middle = d["FRONT_OVERHANG"] + d["WHEELBASE"] / 2
     to = lambda c: np.stack([c[..., 1], middle - c[..., 0], c[..., 2]], axis=-1)  # noqa: E731
-    pick = model.picked(args.add_ons, args.wide, args.without.split(",") if args.without else ())
+    pick = model.picked(args.add_ons, args.wide, args.without.split(",") if args.without else (), args.sport)
     for i, piece in enumerate(model.pieces):
         faces = np.flatnonzero(pick & (model.owner == i))
         if len(faces):
@@ -771,7 +776,7 @@ def overlay(args):
     with open(path) as f:
         specs = json.load(f)
     chassis = measure.chassis(model.car)
-    scene = Scene(model, args.how, args.paint, args.add_ons, args.wide, without=args.without.split(",") if args.without else ())
+    scene = Scene(model, args.how, args.paint, args.add_ons, args.wide, without=args.without.split(",") if args.without else (), sport=args.sport)
     laid, beside = [], []
     for name in [v for v in ("side", "front", "top", "rear") if v in specs]:
         spec = specs[name]
@@ -851,7 +856,7 @@ def photos(args):
     path = os.path.join(os.environ.get("LOOK_FROM", "."), args.refs)
     with open(path) as f:
         specs = json.load(f)
-    scene = Scene(model, args.how, args.paint, args.add_ons, args.wide, without=args.without.split(",") if args.without else ())
+    scene = Scene(model, args.how, args.paint, args.add_ons, args.wide, without=args.without.split(",") if args.without else (), sport=args.sport)
     rows = []
     for name in args.views.split(",") if args.views else specs:
         spec = specs[name]
@@ -942,6 +947,7 @@ def main():
         p.add_argument("--paint", choices=[c for c in PAINTS if c != "grey"], help="the paint's colour")
         p.add_argument("--add-ons", action="store_true", help="with lip, skirts, spoilers and diffuser")
         p.add_argument("--wide", action="store_true", help="with the widebody pieces")
+        p.add_argument("--sport", action="store_true", help="the hot version: its own bumpers, skirts and roof spoiler")
         p.add_argument("--without", help="pieces left off, e.g. Bonnet,Hatch")
 
     def close(p):

@@ -15,6 +15,7 @@ the rails run along their inner faces. (The radiator's support and the crash bar
 file's: `src/geometry/cooling.rs`.)
 
 The frame is the model's: x right, y up, z back, the origin on the ground between the axles."""
+import copy
 import math
 import os
 import re
@@ -26,6 +27,8 @@ CATALOGUE = "catalogue"
 INSIDE, DARK, METAL, TRIM, CARPET = 1, 2, 6, 7, 8
 ADD_ONS = {"RearWing", "RearSpoiler", "FrontLip", "Diffuser", "SideSkirt.L", "SideSkirt.R",
            "WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"}
+# A hot version's bumpers, measured as the plain ones are, as parts of their own (".sport").
+SPORT = {"SportFrontBumper", "SportRearBumper"}
 
 # What the models haven't got (m).
 # engine: where the bay is. rack: the steering rack's middle behind the front axle and over the
@@ -70,9 +73,20 @@ class Model:
                 corners.append(tuple(int(w) / 1000 for w in words[1:]))
             elif words and words[0] == "t":
                 self.faces.append((piece, int(words[4]), [corners[int(w)] for w in words[1:4]]))
+        self.sport = [face for face in self.faces if face[0] in SPORT]
+        self.faces = [face for face in self.faces if face[0] not in SPORT]
         self.body = [face for face in self.faces if face[0] not in ADD_ONS]
         # The body's faces by which way a ray goes: x, y or z.
         self.sorted = {axis: self.table(axis) for axis in range(3)}
+
+    def hot(self):
+        """The model with the hot version's bumpers in the plain ones' place."""
+        out = copy.copy(self)
+        faces = [face for face in self.faces if "Sport" + face[0] not in SPORT]
+        out.faces = faces + [(piece[len("Sport"):], tone, c) for piece, tone, c in self.sport]
+        out.body = [face for face in out.faces if face[0] not in ADD_ONS]
+        out.sorted = {axis: out.table(axis) for axis in range(3)}
+        return out
 
     def table(self, axis):
         """Every face with its box across `axis`, for rays along it."""
@@ -264,7 +278,7 @@ def measure(car):
     front, rear = -wheelbase / 2, wheelbase / 2
     nose = front - overhang
     tail = nose + length
-    shell, lid, bumper, crossmember, behind, wing = [], [], [], [], [], []
+    shell, lid, crossmember, wing = [], [], [], []
     points = []
 
     # The wheel wells: their inner faces, front and back ends and tops.
@@ -450,62 +464,71 @@ def measure(car):
             hit = model.ray(1, 1, 0.0, (x, tail - 0.3))
             points.append(point(f"exhaust hanger {n + 1}", (x, hit[0], tail - 0.3)))
 
-    # The bumpers' openings: the dark faces in front that face forwards, by height; behind, the
-    # room for tips under the bumper's lower edge (side pipes come out under the sills).
-    dark = []
-    for piece, tone, c in model.faces:
-        if piece != "FrontBumper" or tone not in (DARK, INSIDE):
-            continue
-        n = normal(c)
-        if tone == DARK and n[2] < -0.5 and max(p[2] for p in c) < nose + 0.4:
-            dark.append(c)
-    for k, (low, high) in enumerate(clusters(dark)):
-        size = (high[0] - low[0], high[1] - low[1])
-        at = [(a + b) / 2 for a, b in zip(low, high)]
-        bumper.append(point(f"opening {k + 1}", at, (0, 0, -1), size))
+    def bumper_places(model, make):
+        """The openings of `model`'s front bumper (the dark faces that face forwards, by height) and
+        the room for tips under the rear one's lower edge (side pipes come out under the sills);
+        their edges go into `edges`, as the parts' that `make` says (none: the plain ones)."""
+        bumper, behind = [], []
+        dark = []
+        for piece, tone, c in model.faces:
+            if piece != "FrontBumper" or tone not in (DARK, INSIDE):
+                continue
+            n = normal(c)
+            if tone == DARK and n[2] < -0.5 and max(p[2] for p in c) < nose + 0.4:
+                dark.append(c)
+        for k, (low, high) in enumerate(clusters(dark)):
+            size = (high[0] - low[0], high[1] - low[1])
+            at = [(a + b) / 2 for a, b in zip(low, high)]
+            bumper.append(point(f"opening {k + 1}", at, (0, 0, -1), size))
+        if bay != "middle" and not side_pipes:
+            lower = min((p[1] for piece, _, c in model.faces if piece == "RearBumper" for p in c
+                         if p[2] > tail - 0.12), default=floor + 0.1)
+            for side, x in (("left", -0.4), ("right", 0.4)):
+                behind.append(point(f"exhaust {side}", (x, lower - 0.05, tail - 0.02), (0, 0, 1),
+                                    (0.24, 0.1)))
+
+        if "front" in wells and "rear" in wells:
+            for which, piece, start, sign, limit in (
+                    ("front", "FrontBumper", nose - 0.2, 1, wells["front"][1] - 0.02),
+                    ("rear", "RearBumper", tail + 0.2, -1, wells["rear"][2] + 0.02)):
+                near = [p for name, _, c in model.faces if name == piece for p in c
+                        if abs(p[2] - (nose if sign > 0 else tail)) < 0.25]
+                if not near:
+                    continue
+                lower = min(p[1] for p in near)
+                path, x = [], 0.004
+                while x < outside:
+                    hit = model.ray(2, sign, start, (x, lower + 0.02))
+                    if not hit or sign * (limit - hit[0]) < 0:
+                        break
+                    path.append((x, lower, hit[0]))
+                    x += 0.01
+                # (Six of them, evenly.)
+                path = [path[round(k * (len(path) - 1) / 5)] for k in range(6)]
+                edges.setdefault(f"{car}.{which}-bumper{make}", []).append(edge("lower edge", path))
+                if which == "front":
+                    top = number(body, "bumper_top")
+                    for k, share in enumerate((0.35, 0.7)):
+                        y, path = lower + (top - lower) * share, []
+                        for z in spread(nose + 0.16, min(nose + 0.46, limit - 0.03), 0.075):
+                            hit = model.ray(0, -1, outside + 0.4, (y, z))
+                            if hit:
+                                path.append((hit[0], y, z))
+                        edges[f"{car}.front-bumper{make}"].append(edge(f"corner {k + 1}", path))
+        return bumper, behind
+
+    # The edges other makers' parts go on, of the right side (the left one is its mirror image): along
+    # the bumpers' lower edges from the middle out to the wheel wells, round the front bumper's corner
+    # at two heights, and round the wheel arches. (A hot version's bumpers the same way.)
+    edges = {}
     if side_pipes:
         for side, x in (("left", -1), ("right", 1)):
             points.append(point(f"exhaust {side}", (x * outside, floor + 0.05, 0.0), (x, 0, 0),
                                 (0.3, 0.12)))
-    elif bay != "middle":
-        lower = min((p[1] for piece, _, c in model.faces if piece == "RearBumper" for p in c
-                     if p[2] > tail - 0.12), default=floor + 0.1)
-        for side, x in (("left", -0.4), ("right", 0.4)):
-            behind.append(point(f"exhaust {side}", (x, lower - 0.05, tail - 0.02), (0, 0, 1),
-                                (0.24, 0.1)))
-
-    # The edges other makers' parts go on, of the right side (the left one is its mirror image): along
-    # the bumpers' lower edges from the middle out to the wheel wells, round the front bumper's corner
-    # at two heights, and round the wheel arches.
-    edges = {}
+    ends_of = {"": bumper_places(model, "")}
+    if model.sport:
+        ends_of[".sport"] = bumper_places(model.hot(), ".sport")
     if "front" in wells and "rear" in wells:
-        for which, piece, start, sign, limit in (
-                ("front", "FrontBumper", nose - 0.2, 1, wells["front"][1] - 0.02),
-                ("rear", "RearBumper", tail + 0.2, -1, wells["rear"][2] + 0.02)):
-            near = [p for name, _, c in model.faces if name == piece for p in c
-                    if abs(p[2] - (nose if sign > 0 else tail)) < 0.25]
-            if not near:
-                continue
-            lower = min(p[1] for p in near)
-            path, x = [], 0.004
-            while x < outside:
-                hit = model.ray(2, sign, start, (x, lower + 0.02))
-                if not hit or sign * (limit - hit[0]) < 0:
-                    break
-                path.append((x, lower, hit[0]))
-                x += 0.01
-            # (Six of them, evenly.)
-            path = [path[round(k * (len(path) - 1) / 5)] for k in range(6)]
-            edges.setdefault(f"{car}.{which}-bumper", []).append(edge("lower edge", path))
-            if which == "front":
-                top = number(body, "bumper_top")
-                for k, share in enumerate((0.35, 0.7)):
-                    y, path = lower + (top - lower) * share, []
-                    for z in spread(nose + 0.16, min(nose + 0.46, limit - 0.03), 0.075):
-                        hit = model.ray(0, -1, outside + 0.4, (y, z))
-                        if hit:
-                            path.append((hit[0], y, z))
-                    edges[f"{car}.front-bumper"].append(edge(f"corner {k + 1}", path))
         for part, axle, track in ((f"{car}.fender", front, tracks[0]), (car, rear, tracks[1])):
             edges.setdefault(part, []).append(edge("wheel arch", model.arch(axle, track)))
 
@@ -534,16 +557,18 @@ def measure(car):
     parts = part(car, points + (wing if car == "skerry" else []), shell, rooms)
     lid_part = "hatch" if bay == "rear" else "bonnet"
     parts += part(f"{car}.{lid_part}", wing if lid_part == "hatch" else [], lid)
-    if bumper:
-        parts += part(f"{car}.front-bumper", bumper, [])
+    for make, (bumper, _) in ends_of.items():
+        if bumper:
+            parts += part(f"{car}.front-bumper{make}", bumper, [])
     if crossmember:
         for made in ("front-subframe", "front-subframe/wide"):
             if os.path.exists(f"{CATALOGUE}/{car}/{made}.ron"):
                 parts += part(f"{car}.{made.replace('/', '.')}", [], crossmember)
     if wing and lid_part != "hatch" and car != "skerry":
         parts += part(f"{car}.hatch", wing, [])
-    if behind:
-        parts += part(f"{car}.rear-bumper", behind, [])
+    for make, (_, behind) in ends_of.items():
+        if behind:
+            parts += part(f"{car}.rear-bumper{make}", behind, [])
     for rest in list(arches) + [name for name in edges if name not in arches]:
         parts += part(rest, [], [])
     with open(f"{CATALOGUE}/{car}/space.ron", "w") as out:
@@ -557,7 +582,7 @@ Space(
 )
 """)
     print(f"{car}: {bay}, wells {wells}, {name} at {fire}, {len(shell)} shapes, lid {len(lid)}, "
-          f"openings {len(bumper)}, wing {len(wing)}")
+          f"openings {len(ends_of[''][0])}, wing {len(wing)}")
 
 
 def normal(c):

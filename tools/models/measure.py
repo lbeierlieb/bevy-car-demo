@@ -490,6 +490,8 @@ def report(model, print_outlines):
     extra = f"  with add-ons {count(add_ons=True)}"
     if any(p in car.WIDE for p in model.pieces):
         extra += f", widebody {count(wide=True)}"
+    if any(p in car.SPORT for p in model.pieces):
+        extra += f", hot version {count(sport=True)}, with everything on {count(sport=True, add_ons=True, wide=True)}"
     print("      " + extra)
     per = {p: int((model.owner == i).sum()) for i, p in enumerate(model.pieces)}
     print("        " + ", ".join(f"{p} {n}" for p, n in sorted(per.items(), key=lambda e: -e[1])))
