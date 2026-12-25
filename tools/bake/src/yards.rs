@@ -81,6 +81,8 @@ const BANK: f64 = 0.2;
 const BANK_STEP: f64 = 1.0;
 /// Its foot and its top go with it, this far (cells), if it's big (`VERGE_LEAST`).
 const BANK_FOOT: i64 = 5;
+/// This near a house (m) a slope is a yard or a forecourt like any other.
+const BANK_HOUSE: f64 = 4.0;
 /// This far from the carriageway (cells), on squares, greens and the paths' own strips, it
 /// stays however narrow.
 const VERGE_FAR: u16 = 16;
@@ -942,16 +944,19 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
     }
     // The banks, in the yards where the photo doesn't tell.
     let foot = disc(BANK_FOOT);
+    let wild = |k: usize| map.house_at(middle(k), BANK_HOUSE, |_| false).is_none();
     for (_, cells) in patches(&zone, nx, &|k| {
         let off_road = zone[k] != STREET || off[k] > 0;
-        (zone[k] != NOWHERE && off_road && (map.banks)(middle(k))).then_some(1)
+        (zone[k] != NOWHERE && off_road && wild(k) && (map.banks)(middle(k))).then_some(1)
     }) {
         if cells.len() as f64 * HALF * HALF < VERGE_LEAST {
             continue;
         }
         for k in cells {
             for d in foot.iter().filter_map(|&(u, v)| shifted(k, u, v)) {
-                if (zone[d] == STREET && off[d] > 0) || (zone[d] < STREET && kinds[d] == UNSEEN) {
+                let untold =
+                    (zone[d] == STREET && off[d] > 0) || (zone[d] < STREET && kinds[d] == UNSEEN);
+                if untold && wild(d) {
                     kinds[d] = village::LAWN;
                 }
             }
