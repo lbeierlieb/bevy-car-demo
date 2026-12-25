@@ -1,21 +1,21 @@
-// Two lines, one a bank: out behind the front wheels and along the sills to their sides.
+// Two lines, one a bank: out behind the front wheels and along the sills, out ahead of the rear wheels.
 // Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
 Exhaust(
     maker: "exhausts",
     name: "Merrow R80 middle pipe",
-    packed: (1.5, 0.26, 0.09),
+    packed: (1.5, 0.6, 0.11),
     mass: 2.0,
     interfaces: ["merrow.exhaust"],
     data: (
         place: Middle,
         pipes: [
             (
-                path: [(769, 163, -508), (769, 163, -448), (775, 165, -398), (775, 165, -338)],
-                bore: (76.68, 76.68), ends: (Flange, Slip),
+                path: [(779, 164, -348), (779, 164, -288), (779, 189, 102), (779, 189, 162)],
+                bore: (77.77, 77.77), ends: (Flange, Slip),
             ),
             (
-                path: [(-766, 166, -499), (-766, 166, -439), (-771, 167, -390), (-771, 167, -330)],
-                bore: (78.26, 78.26), ends: (Flange, Slip),
+                path: [(-779, 164, -348), (-779, 164, -288), (-779, 189, 102), (-779, 189, 162)],
+                bore: (76.73, 76.73), ends: (Flange, Slip),
             ),
         ],
     ),

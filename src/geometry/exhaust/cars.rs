@@ -70,29 +70,29 @@ fn transverse(z: f32, y: f32, tank: [f32; 2], silencer: Body, tip: [f32; 3]) -> 
 }
 
 fn cars() -> Vec<Lay> {
-    let side = |x: f32| [x, 170.0, 5.0];
+    let side = |x: f32| [x, 186.0, 725.0];
     let mut merrow = vec![
         way(
             0,
             &[[560.0, 200.0, -620.0]],
             body([730.0, 170.0, -690.0], 150.0, [150.0, 110.0]),
             &[],
-            body([780.0, 170.0, -350.0], 220.0, [150.0, 130.0]),
+            body([765.0, 192.0, 150.0], 220.0, [124.0, 132.0]),
             &[],
-            side(985.0),
+            side(935.0),
         ),
         way(
             1,
             &[[-560.0, 200.0, -620.0]],
             body([-730.0, 170.0, -690.0], 150.0, [150.0, 110.0]),
             &[],
-            body([-780.0, 170.0, -350.0], 220.0, [150.0, 130.0]),
+            body([-765.0, 192.0, 150.0], 220.0, [124.0, 132.0]),
             &[],
-            side(-985.0),
+            side(-935.0),
         ),
     ];
-    merrow[0].out = [1.0, 0.0, 0.0];
-    merrow[1].out = [-1.0, 0.0, 0.0];
+    merrow[0].out = [0.936, 0.0, 0.351];
+    merrow[1].out = [-0.936, 0.0, 0.351];
     vec![
         Lay {
             car: "vireo",
@@ -262,7 +262,7 @@ fn cars() -> Vec<Lay> {
         },
         Lay {
             car: "merrow",
-            about: "Two lines, one a bank: out behind the front wheels and along the sills to their sides.",
+            about: "Two lines, one a bank: out behind the front wheels and along the sills, out ahead of the rear wheels.",
             engines: &[("r80", "merrow.r80")],
             ways: merrow,
             bore: 82.0,

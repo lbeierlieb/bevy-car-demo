@@ -1,4 +1,4 @@
-// Two lines, one a bank: out behind the front wheels and along the sills to their sides.
+// Two lines, one a bank: out behind the front wheels and along the sills, out ahead of the rear wheels.
 // Laid by the ignored test `lay_the_factory_exhausts` (in the body's design frame, mm).
 Exhaust(
     maker: "exhausts",
@@ -10,14 +10,14 @@ Exhaust(
         place: Silencer,
         pipes: [
             (
-                path: [(775, 165, -338), (775, 165, -118)],
-                bore: (76.68, 77.14), ends: (Slip, Slip),
-                shell: (is: Silencer, size: (150.0, 130.0), flow: 3200.3608),
+                path: [(779, 189, 162), (779, 189, 382)],
+                bore: (77.77, 77.72), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (124.0, 132.0), flow: 3200.3608),
             ),
             (
-                path: [(-771, 167, -330), (-771, 167, -110)],
-                bore: (78.26, 77.48), ends: (Slip, Slip),
-                shell: (is: Silencer, size: (150.0, 130.0), flow: 3200.3608),
+                path: [(-779, 189, 162), (-779, 189, 382)],
+                bore: (76.73, 77.68), ends: (Slip, Slip),
+                shell: (is: Silencer, size: (124.0, 132.0), flow: 3200.3608),
             ),
         ],
     ),
