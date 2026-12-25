@@ -14,7 +14,9 @@ pub(crate) const SOLID: f32 = 0.3;
 /// Closed fences at least this tall cast shadows (m, `FenceKind::casts`).
 const CASTS: f32 = 1.5;
 /// Walls, hedges and panels reach this far into the ground (m), so slopes show no gap.
-const FOOTING: f32 = 0.3;
+pub(crate) const FOOTING: f32 = 0.3;
+/// A low wall under its fence is this high (m).
+pub(crate) const LOW_WALL: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FenceKind {
@@ -27,6 +29,42 @@ pub enum FenceKind {
     Wall,
     Hedge,
     GuardRail,
+    /// An old farmyard's masonry wall towards the street, a post beside its gate, a leaf of
+    /// the gate or the door beside it: drawn with the houses (`buildings::yard`), in the
+    /// colours of the house and the barn they belong to (`Fence::home`).
+    YardWall,
+    Post,
+    Leaf,
+    /// A low wall with a fence on it, before an old home's front garden.
+    LowWall,
+}
+
+/// The house and the barn a wall belongs to (their ids), the house's age, whether they
+/// stand in an old core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Home {
+    pub house: u64,
+    pub barn: u64,
+    pub age: Option<crate::buildings::Age>,
+    pub core: bool,
+}
+
+impl Home {
+    /// How long one is in the files.
+    pub const BYTES: usize = 17;
+
+    /// As the files have it: the two ids, a byte of the age (`format::looks`; plus 128: in
+    /// an old core).
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let id = |k: usize| Some(u64::from_le_bytes(bytes.get(k..k + 8)?.try_into().ok()?));
+        let last = *bytes.get(16)?;
+        Some(Self {
+            house: id(0)?,
+            barn: id(8)?,
+            age: crate::buildings::Age::from_byte(last & 0x7f)?,
+            core: last & 0x80 != 0,
+        })
+    }
 }
 
 impl FenceKind {
@@ -39,6 +77,10 @@ impl FenceKind {
             Self::Wall,
             Self::Hedge,
             Self::GuardRail,
+            Self::YardWall,
+            Self::Post,
+            Self::Leaf,
+            Self::LowWall,
         ]
         .get(usize::from(byte))
         .copied()
@@ -55,7 +97,17 @@ impl FenceKind {
     /// rails are a few centimetres, below a pixel a couple of hundred metres off), drawn
     /// only near (`scenery::FINE_RANGE`). Guard rails are drawn as far as the land.
     pub fn fine(self) -> bool {
-        matches!(self, Self::Rails | Self::Metal)
+        matches!(self, Self::Rails | Self::Metal | Self::LowWall)
+    }
+
+    /// Whether the files say whose it is (`Fence::home`).
+    pub fn owned(self) -> bool {
+        self.yard() || self == Self::LowWall
+    }
+
+    /// Whether it's of a closed farmyard's front.
+    pub fn yard(self) -> bool {
+        matches!(self, Self::YardWall | Self::Post | Self::Leaf)
     }
 
     /// How thick it is (m).
@@ -67,6 +119,10 @@ impl FenceKind {
             Self::Wall => 0.3,
             Self::Hedge => 0.9,
             Self::GuardRail => 0.12,
+            Self::YardWall => 0.35,
+            Self::Post => 0.5,
+            Self::Leaf => 0.1,
+            Self::LowWall => 0.3,
         }
     }
 }
@@ -83,6 +139,48 @@ pub struct Fence {
     /// its own.
     pub width: f32,
     pub points: Vec<Vec2>,
+    /// Whose it is, for the kinds that take its colours (`FenceKind::owned`).
+    pub home: Option<Home>,
+}
+
+/// A closed farmyard's gate.
+pub struct Gate {
+    /// Its middle, the way in (unit; a shut one's either way).
+    pub at: Vec2,
+    pub inward: Vec2,
+    pub shut: bool,
+}
+
+/// The farmyards' gates: two leaves, one listed after the other (a door beside one is a
+/// single one, thinner).
+pub fn gates(fences: &[Fence]) -> Vec<Gate> {
+    let leaf = |f: &Fence| f.kind == FenceKind::Leaf && f.width > 0.09;
+    (fences.windows(2))
+        .filter(|w| leaf(&w[0]) && leaf(&w[1]))
+        .filter(|w| w[0].points[0].distance(w[1].points[0]) < 5.0)
+        .map(|w| {
+            let (a, b) = (&w[0].points, &w[1].points);
+            let way = (b[0] - a[0]).normalize().perp();
+            Gate {
+                at: (a[0] + b[0]) / 2.0,
+                inward: way
+                    * if (a[1] - a[0]).dot(way) < 0.0 {
+                        -1.0
+                    } else {
+                        1.0
+                    },
+                shut: a[1].distance(b[1]) < 0.3,
+            }
+        })
+        .collect()
+}
+
+impl Gate {
+    /// Whether `p` is on the way a car takes straight in through an open one.
+    pub fn way_in(&self, p: Vec2) -> bool {
+        let from = p - self.at;
+        !self.shut && from.dot(self.inward).abs() < 6.3 && from.dot(self.inward.perp()).abs() < 1.4
+    }
 }
 
 impl Fence {
@@ -276,6 +374,7 @@ pub(crate) fn ground(terrain: &Terrain, p: Vec2) -> f32 {
 const WOOD: [f32; 4] = [0.42, 0.31, 0.20, 1.0];
 const BOARDS: [f32; 4] = [0.50, 0.38, 0.25, 1.0];
 const METAL: [f32; 4] = [0.50, 0.52, 0.53, 1.0];
+const IRON: [f32; 4] = [0.09, 0.10, 0.10, 1.0];
 const STEEL: [f32; 4] = [0.72, 0.74, 0.76, 1.0];
 const STONE: [f32; 4] = [0.66, 0.63, 0.57, 1.0];
 const LEAVES: [f32; 4] = [0.22, 0.36, 0.17, 1.0];
@@ -330,6 +429,9 @@ impl Fences {
         let mut last: Option<(Vec2, f32)> = None;
         for piece in self.pieces(terrain, index) {
             let fence = &terrain.fences[piece.fence];
+            if fence.kind.yard() {
+                continue;
+            }
             let ya = match last {
                 Some((p, y)) if p == piece.a => y,
                 _ => ground(terrain, piece.a),
@@ -345,6 +447,21 @@ impl Fences {
                 &mut *small
             };
             draw(mesh, fence, a, b, piece.last);
+        }
+    }
+}
+
+impl Fences {
+    /// What of chunk `index`'s fences is drawn with its houses (`FenceKind::owned`).
+    pub fn yards(&self, terrain: &Terrain, index: usize, out: &mut crate::buildings::HouseMeshes) {
+        for piece in self.pieces(terrain, index) {
+            let fence = &terrain.fences[piece.fence];
+            if let Some(home) = fence.home.filter(|_| fence.kind.owned()) {
+                let on = |p: Vec2| Vec3::new(p.x, ground(terrain, p), p.y);
+                let first = piece.a == fence.points[0];
+                let ends = [first, piece.last];
+                crate::buildings::yard::draw(out, fence, home, on(piece.a), on(piece.b), ends);
+            }
         }
     }
 }
@@ -381,6 +498,21 @@ fn draw(mesh: &mut FlatMesh, fence: &Fence, a: Vec3, b: Vec3, last: bool) {
             posts(mesh, 0.1, h - 0.05, STEEL);
             slab(mesh, a, b, h - 0.33, h, 0.06, STEEL);
         }
+        // (The wall under it: `yards`.)
+        FenceKind::LowWall => {
+            let up = Vec3::Y * LOW_WALL;
+            let (a, b, h) = (a + up, b + up, h - LOW_WALL);
+            let metal = fence.home.is_some_and(|home| home.house % 5 < 2);
+            let (side, color) = if metal { (0.05, IRON) } else { (0.09, WOOD) };
+            post(mesh, a, side, h, color);
+            if last {
+                post(mesh, b, side, h, color);
+            }
+            for low in [0.18 * h, 0.78 * h] {
+                slab(mesh, a, b, low, low + 0.07, 0.6 * side, color);
+            }
+        }
+        FenceKind::YardWall | FenceKind::Post | FenceKind::Leaf => {}
     }
 }
 
@@ -517,6 +649,7 @@ mod tests {
             height: 1.2,
             width: 0.0,
             points: vec![Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(10.0, 1.0)],
+            home: None,
         };
         let pieces = pieces(&fence, 0);
         assert_eq!(pieces.len(), 5);
@@ -533,6 +666,7 @@ mod tests {
             height: 0.75,
             width: 0.0,
             points,
+            home: None,
         };
         let pieces = pieces(&fence, 0);
         let mut boxes = Vec::new();
@@ -590,6 +724,7 @@ mod tests {
             height: 1.2,
             width: 0.0,
             points: vec![Vec2::new(-50.0, 3.0), Vec2::new(50.0, 3.0)],
+            home: None,
         };
         let cut = super::pieces(&fence, 0);
         let mut boxes = Vec::new();

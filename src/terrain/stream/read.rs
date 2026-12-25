@@ -621,6 +621,11 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
             return Err(format!("a fence {height} m tall, {width} m wide"));
         }
         let points = points(r, 0)?;
+        let home = if kind.owned() {
+            Some(super::super::file::home(r)?)
+        } else {
+            None
+        };
         items.fences.push((
             k,
             Fence {
@@ -629,6 +634,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                 height,
                 width,
                 points,
+                home,
             },
         ));
     }

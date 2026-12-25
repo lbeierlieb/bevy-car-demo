@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 11;
+pub(super) const VERSION: u32 = 12;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -696,6 +696,13 @@ impl Terrain {
             out.f32(fence.height);
             out.f32(fence.width);
             out.points(&fence.points);
+            if fence.kind.owned() {
+                let home = (fence.home).ok_or("a wall without its home")?;
+                out.u64(home.house);
+                out.u64(home.barn);
+                out.u8(byte_of(&home.age, crate::buildings::Age::from_byte)?
+                    | u8::from(home.core) << 7);
+            }
         }
         out.len(list(List::Plants).len());
         for &k in list(List::Plants) {

@@ -858,3 +858,34 @@ pub mod power {
         }
     }
 }
+
+/// Which farm buildings have a parked car in their yard (`traffic::parked`): the bake shuts
+/// no gate on one.
+pub mod parked {
+    /// The share of farm buildings with room in their yard that have one (a guess, to
+    /// confirm with the user).
+    pub const FARM_SHARE: f32 = 0.5;
+
+    /// A hash of `n` (splitmix64).
+    pub fn mix(n: u64) -> u64 {
+        let mut z = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// A share in [0, 1) from bits 40 and up of `hash`.
+    pub fn share(hash: u64) -> f32 {
+        (hash >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// A building's hash, from its id.
+    pub fn hash(id: u64) -> u64 {
+        mix(id ^ 0x70a6_4ed0_c0ff_ee00)
+    }
+
+    /// Whether a barn of this id has one, given room.
+    pub fn farm(id: u64) -> bool {
+        share(hash(id)) < FARM_SHARE
+    }
+}

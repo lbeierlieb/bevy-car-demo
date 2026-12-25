@@ -101,7 +101,7 @@ impl Terrain {
         // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
         // borders' lines, one of 50 no homes' ages, one of 51 no place-name signs, one of 53
         // the borders one after the other.)
-        if !(40..=54).contains(&version) {
+        if !(40..=55).contains(&version) {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -261,6 +261,7 @@ impl Terrain {
                 height,
                 width: 0.0,
                 points,
+                home: None,
             });
         }
         // A corner: its kind, then its points (the first where its roads meet, at least
@@ -483,6 +484,11 @@ impl Terrain {
                 (buildings.get_mut(index))
                     .ok_or_else(|| format!("no building {index} for a roof"))?
                     .survey = Some(roof);
+            }
+        }
+        if version >= 55 {
+            for fence in fences.iter_mut().filter(|f| f.kind.owned()) {
+                fence.home = Some(home(&mut r)?);
             }
         }
         // (What follows is never read, but a file damaged there is damaged.)
@@ -1028,6 +1034,12 @@ fn shapes(
 pub(super) fn tone(r: &mut Bytes) -> Result<Option<RoofTone>, String> {
     let byte = r.u8()?;
     RoofTone::from_byte(byte).ok_or_else(|| format!("no roof is of tone {byte}"))
+}
+
+/// Whose a fence is.
+pub(super) fn home(r: &mut Bytes) -> Result<crate::fences::Home, String> {
+    use crate::fences::Home;
+    Home::from_bytes(r.take(Home::BYTES)?).ok_or_else(|| "a fence of no home".into())
 }
 
 /// A home's age as a file's byte has it.
@@ -1675,6 +1687,44 @@ pub(super) mod tests {
         let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
         assert_eq!(old.buildings[0].tone, None);
         assert_eq!(old.shapes[0].parts[0].kind, BuildingKind::House);
+    }
+
+    /// Whose an old yard's wall is, read as written, by a player given the map in pieces too.
+    #[test]
+    fn a_yards_walls_know_their_home() {
+        use crate::fences::{FenceKind, Home};
+        let mut content = tiny_map_with_everything();
+        // The map's one fence made a yard's wall.
+        let fence: Vec<u8> = ([1u32.to_le_bytes(), [0; 4]].concat()[..5].iter().copied())
+            .chain(1.2f32.to_le_bytes())
+            .chain(2u32.to_le_bytes())
+            .collect();
+        let at = (content.windows(fence.len()))
+            .position(|w| w == fence)
+            .unwrap();
+        content[at + 4] = 0x80 | 6;
+        content.extend_from_slice(&77u64.to_le_bytes());
+        content.extend_from_slice(&78u64.to_le_bytes());
+        content.push(0x80 | format::looks::TIMBERED);
+        content[4..8].copy_from_slice(&55u32.to_le_bytes());
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
+        let whole = Terrain::parse_whole(&file).unwrap();
+        let split = whole.split().unwrap();
+        let mut streamed = Terrain::from_layer(&split.layer).unwrap();
+        for (_, group) in &split.groups {
+            streamed.add_group(group).unwrap();
+        }
+        for terrain in [&whole, &streamed] {
+            let fence = &terrain.fences[0];
+            assert_eq!((fence.kind, fence.generated), (FenceKind::YardWall, true));
+            let home = Home {
+                house: 77,
+                barn: 78,
+                age: Some(Age::Timbered),
+                core: true,
+            };
+            assert_eq!(fence.home, Some(home));
+        }
     }
 
     /// The edgings read as written, by a player given the map in pieces too, and are laid

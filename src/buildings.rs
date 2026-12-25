@@ -27,6 +27,7 @@ mod facade;
 mod shaped;
 mod style;
 mod surface;
+pub mod yard;
 use facade::{Facades, Part, Site, Wall};
 pub use shaped::{COVER, cover, solids};
 pub use style::Age;

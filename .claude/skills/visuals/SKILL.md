@@ -298,7 +298,8 @@ its early and late halves (occlusion culling), the late one empty.
   costs about the casters' triangles near the camera times the cascades.
 - What casts: houses, trees, cars (not a rim or its spokes inside a tire: the tire's
   shadow covers theirs), bridges and piers, closed fences, walls and hedges from
-  `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
+  `fences::CASTS` up (`FenceKind::casts`), closed farmyards' walls and gates (part of the
+  houses' meshes, `src/buildings/yard.rs`), the bulky things in the gardens
   and the objects and tall things (`things::casts`, power lines' supports too; a
   turbine's rotor too, not the far copies nor the wires), solar panels (the `Panels`
   layer). Nothing else: ground, roads, markings, kerbs, glass, open and low

@@ -1022,18 +1022,16 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     );
     drop(roads_span);
     let houses_span = crate::profile_span!("chunk houses");
-    parts.buildings.mesh(
-        terrain,
-        index,
-        &mut HouseMeshes {
-            glass: &mut small,
-            lit: &mut windows,
-            simple: &mut simple,
-            detailed: options.detailed.then_some(&mut detailed),
-            caster: options.detailed.then_some(&mut casters),
-            panels: &mut panels,
-        },
-    );
+    let mut houses = HouseMeshes {
+        glass: &mut small,
+        lit: &mut windows,
+        simple: &mut simple,
+        detailed: options.detailed.then_some(&mut detailed),
+        caster: options.detailed.then_some(&mut casters),
+        panels: &mut panels,
+    };
+    parts.buildings.mesh(terrain, index, &mut houses);
+    parts.fences.yards(terrain, index, &mut houses);
     drop(houses_span);
     let objects_span = crate::profile_span!("chunk fences, things, lanterns, track");
     parts
