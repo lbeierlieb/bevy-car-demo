@@ -183,6 +183,26 @@ impl Yards {
             .filter(|(_, sides)| sides[0].is_none() || sides[0] != sides[1])
     }
 
+    /// Per yard its property lines along streets, those running on into each other joined.
+    pub fn fronts(&self) -> BTreeMap<u32, Vec<Vec<Point>>> {
+        let mut out: BTreeMap<u32, Vec<Vec<Point>>> = BTreeMap::new();
+        for l in &self.parcels.lines {
+            let street = l.sides.map(|s| self.parcels.street[s as usize]);
+            let yard = match street {
+                [true, false] => self.of[l.sides[1] as usize],
+                [false, true] => self.of[l.sides[0] as usize],
+                _ => None,
+            };
+            if let Some(y) = yard {
+                out.entry(y).or_default().push(l.points.clone());
+            }
+        }
+        for lines in out.values_mut() {
+            *lines = joined(std::mem::take(lines));
+        }
+        out
+    }
+
     /// Per yard its property lines' points.
     pub fn rims(&self) -> HashMap<u32, Vec<Point>> {
         let mut out: HashMap<u32, Vec<Point>> = HashMap::new();
@@ -193,6 +213,42 @@ impl Yards {
         }
         out
     }
+}
+
+/// Lines joined end to end where they meet.
+fn joined(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
+    let meet = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1) < 0.05;
+    let mut out: Vec<Vec<Point>> = Vec::new();
+    while !lines.is_empty() {
+        let mut line = lines.remove(0);
+        while let Some((k, at_end, turned)) = (lines.iter().enumerate()).find_map(|(k, l)| {
+            let (a, b) = (l[0], l[l.len() - 1]);
+            let (start, end) = (line[0], line[line.len() - 1]);
+            if meet(end, a) {
+                Some((k, true, false))
+            } else if meet(end, b) {
+                Some((k, true, true))
+            } else if meet(start, b) {
+                Some((k, false, false))
+            } else {
+                meet(start, a).then_some((k, false, true))
+            }
+        }) {
+            let mut other = lines.remove(k);
+            if turned {
+                other.reverse();
+            }
+            if at_end {
+                line.extend(&other[1..]);
+            } else {
+                other.pop();
+                other.extend(line);
+                line = other;
+            }
+        }
+        out.push(line);
+    }
+    out
 }
 
 /// What `of` says on most of an outline's inside (a lattice of half metres; some may say
@@ -239,7 +295,7 @@ fn length(points: &[Point]) -> f64 {
 }
 
 /// Points about `step` apart along a line, its corners kept.
-fn along(points: &[Point], step: f64) -> Vec<Point> {
+pub fn along(points: &[Point], step: f64) -> Vec<Point> {
     let mut out = vec![points[0]];
     for s in points.windows(2) {
         let (a, b) = (s[0], s[1]);
@@ -327,6 +383,12 @@ pub fn borders(
         }
     }
     let id_of = |y: u32| (homes[&y].iter()).map(|p| map.houses[p.house].id).min();
+    let age_of = |y: u32| {
+        (homes[&y].iter())
+            .map(|p| &map.houses[p.house])
+            .min_by_key(|h| h.id)
+            .map_or(0, |h| h.age)
+    };
     let farm = |y: u32| homes[&y].iter().any(|p| p.farm);
     // The gates by squares.
     let square = |p: Point| ((p.0 / GATE).floor() as i64, (p.1 / GATE).floor() as i64);
@@ -358,7 +420,7 @@ pub fn borders(
             let n = points.len();
             let middle = points[n / 2];
             let (kind, height) = if front {
-                plots::front_style(id)
+                plots::front_style(id, age_of(first))
             } else if lived.len() == 2 {
                 let other = id_of(if lived[0] == first {
                     lived[1]
@@ -470,6 +532,7 @@ pub fn borders(
                         out.push((
                             Fence {
                                 way: 0,
+                                home: None,
                                 kind,
                                 height,
                                 width: 0.0,
@@ -497,6 +560,7 @@ pub fn walls(yards: &Yards, clear: &dyn Fn(Point, f64) -> bool) -> Vec<Fence> {
         })
         .map(|points| Fence {
             way: 0,
+            home: None,
             kind: FenceKind::Wall,
             height: WALL,
             width: 0.0,
@@ -1373,6 +1437,7 @@ mod tests {
         let houses: Vec<House> = (HOUSES.iter().zip(1..))
             .map(|(outline, id)| House {
                 id,
+                age: 0,
                 outline,
                 kind: 0,
                 may: true,

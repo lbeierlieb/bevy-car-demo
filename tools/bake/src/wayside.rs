@@ -1017,6 +1017,7 @@ mod tests {
         let outline = [(30.0, 20.0), (40.0, 20.0), (40.0, 30.0), (30.0, 30.0)];
         let houses = [House {
             id: 7,
+            age: 0,
             outline: &outline,
             kind: 0,
             may: true,

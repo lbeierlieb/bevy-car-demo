@@ -628,6 +628,7 @@ fn fence(id: i64, ring: &[Point], g: Point, placer: &Placer) -> Vec<Fence> {
         .filter(|r| r.len() >= 3)
         .map(|r| Fence {
             way: id.abs(),
+            home: None,
             kind: FenceKind::Metal,
             height: FENCE,
             width: 0.0,

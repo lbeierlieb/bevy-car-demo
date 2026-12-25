@@ -68,7 +68,7 @@ use std::sync::Arc;
 
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
-use crate::format::{class, village};
+use crate::format::{class, looks, village};
 use crate::gardens::{House, Index, add, dot, fit, roll, scale, to_segment};
 use crate::roads::{Road, RoadKind};
 use crate::yards::Yards;
@@ -129,6 +129,8 @@ const ALONGSIDE: f64 = 0.94;
 /// A border's end this near another border, a barrier, a building, a drive or a road
 /// (beyond `OFF_ROAD`) meets it (m).
 const ATTACHED: f64 = 2.0;
+/// The share of old homes whose front garden has a low wall with a fence on it.
+const LOW_WALLS: f64 = 0.6;
 /// Side borders in front of the house are this high at most (m).
 pub const FRONT_HIGHEST: f64 = 1.2;
 /// A drive's width (m), the room it keeps off the house's wall and off the plot's side
@@ -678,7 +680,10 @@ fn middle(outline: &[Point]) -> Point {
 
 /// The front garden's border along the road for a house: kind and height (`gardens.rs`
 /// draws it; a corner plot's side along its side road is the same).
-pub fn front_style(id: u64) -> (FenceKind, f64) {
+pub fn front_style(id: u64, age: u8) -> (FenceKind, f64) {
+    if matches!(age, looks::OLD | looks::TIMBERED) && roll(id, 9) < LOW_WALLS {
+        return (FenceKind::LowWall, 1.05 + 0.15 * roll(id, 2));
+    }
     let kind_roll = roll(id, 1);
     if kind_roll < 0.3 {
         (FenceKind::Hedge, 1.0 + 0.4 * roll(id, 2))
@@ -695,7 +700,9 @@ pub fn front_style(id: u64) -> (FenceKind, f64) {
 pub fn thickness(kind: FenceKind) -> f64 {
     match kind {
         FenceKind::Hedge => 0.9,
-        FenceKind::Wall => 0.3,
+        FenceKind::Wall | FenceKind::LowWall => 0.3,
+        FenceKind::YardWall => 0.35,
+        FenceKind::Post => 0.5,
         _ => 0.12,
     }
 }
@@ -1301,7 +1308,7 @@ pub fn plots(map: &Map) -> Plots {
                 }
                 Edge::Cut(_) | Edge::Open => border_style(id ^ 0x5bd1_e995),
                 Edge::Field => field_style(id),
-                Edge::Road => front_style(id),
+                Edge::Road => front_style(id, houses[plot.house].age),
             };
             // (Between plots and towards open land the border follows what the photo
             // shows: `follow_ground`.)
@@ -1318,6 +1325,7 @@ pub fn plots(map: &Map) -> Plots {
                 if run.len() >= 2 {
                     stretch.push(Fence {
                         way: 0,
+                        home: None,
                         kind,
                         height: h,
                         width: 0.0,
@@ -1658,6 +1666,7 @@ fn border_run(points: Vec<Point>, kind: FenceKind, height: f64, width: f64) -> O
         .sum();
     (points.len() >= 2 && length >= SHORTEST).then_some(Fence {
         way: 0,
+        home: None,
         kind,
         height,
         width,
@@ -1921,7 +1930,7 @@ fn door_path(map: &Map, plot: &Plot, drives: &[Drive], index: &DriveIndex) -> Op
         return None;
     }
     let (gs, gd) = frame.local(add(centre, scale(out, wall)));
-    let thick = thickness(front_style(house.id).0);
+    let thick = thickness(front_style(house.id, house.age).0);
     let (e, r) = map.edge(frame, gs, hd0, DEEPEST + 2.0)?;
     if !(r == plot.road || map.roads[r].raised) || hd0 - e < SHALLOWEST {
         return None;
@@ -2257,6 +2266,7 @@ mod tests {
     fn house<'a>(id: u64, outline: &'a [Point]) -> House<'a> {
         House {
             id,
+            age: 0,
             outline,
             kind: 0,
             may: true,
@@ -2407,6 +2417,7 @@ mod tests {
         let roads = vec![road, path];
         let barriers = vec![Fence {
             way: 1,
+            home: None,
             kind: FenceKind::Wall,
             height: 1.5,
             width: 0.0,

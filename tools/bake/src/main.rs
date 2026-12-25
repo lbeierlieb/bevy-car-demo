@@ -22,6 +22,7 @@ mod canopy;
 mod cemetery;
 mod chunks;
 mod clearance;
+mod closed_yards;
 mod corners;
 mod country;
 mod detail;
@@ -757,7 +758,9 @@ fn lines_after(
             fences::FenceKind::Hedge => [120, 255, 0],
             fences::FenceKind::Metal => [255, 255, 255],
             fences::FenceKind::Panel => [255, 140, 0],
-            fences::FenceKind::Wall => [255, 0, 0],
+            fences::FenceKind::Wall | fences::FenceKind::LowWall => [255, 0, 0],
+            fences::FenceKind::YardWall | fences::FenceKind::Post => [255, 0, 255],
+            fences::FenceKind::Leaf => [0, 255, 120],
             fences::FenceKind::Rails => [255, 230, 0],
             fences::FenceKind::GuardRail => [150, 150, 150],
         };
@@ -1592,6 +1595,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 for points in fences::cut(&run) {
                     fence_list.push(fences::Fence {
                         way: id,
+                        home: None,
                         kind,
                         height,
                         width: 0.0,
@@ -2604,8 +2608,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Plots, their borders and drives, and their front gardens (after the mapped barriers
     // are settled: they keep off them); lawns and farms' yards on the land use grid.
-    let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts).zip(&house_kinds))
-        .map(|((b, front), &kind)| gardens::House {
+    let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts))
+        .zip(house_kinds.iter().zip(&home_ages))
+        .map(|((b, front), (&kind, &age))| gardens::House {
+            age,
             id: building_id(b.source),
             outline: &b.points,
             kind: houses::for_plots(b.tagged, kind, shapes::area(&b.points)),
@@ -2653,6 +2659,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         junction_lines.len(),
         tagged.len()
     );
+    // The shops' and events' markers.
+    let mut marked = races.clone();
+    for name in ["events.cfg", "shops.cfg"] {
+        match std::fs::read_to_string(std::path::Path::new(out).with_file_name(name)) {
+            Ok(text) => marked.extend(closed_yards::markers(&text)),
+            Err(e) => eprintln!("no markers kept clear of ({name}: {e})"),
+        }
+    }
     let edge = |p: Point| chunks.inside(p, RIM + 5.0);
     let (
         plots,
@@ -2820,6 +2834,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .chain(cemeteries.outlines)
             .collect();
         patches.extend(cemeteries.paths);
+        let views = signs.views.clone();
         // The survey's hedges where they may stand (the map's barriers win, the bake's own
         // fences yield to them), and its trees (the gardens' bushes too near one go; its
         // bushes are placed once the lawns are known, below).
@@ -2827,7 +2842,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .chain(wayside.things.iter().map(things::Thing::corners))
             .chain(keep_off.iter().cloned())
             .chain(solar.grounds().map(|(_, ring)| ring.clone()))
-            .chain(signs.views)
+            .chain(signs.views.iter().cloned())
             .collect();
         let taken: Vec<&[Point]> = taken.iter().map(Vec::as_slice).collect();
         // (Those whose tops aren't green in the photo are walls and panel fences where
@@ -2929,8 +2944,76 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         );
         generated = country::yield_to(generated, &real_hedges);
         generated = country::yield_to(generated, &real_walls);
+        // The old farmyards' walls and gates towards the street.
+        let shaped: std::collections::HashSet<usize> =
+            (shapes.iter().flat_map(|s| &s.covers).copied())
+                .chain(shapes.iter().map(|s| s.building))
+                .collect();
+        let footprint = |ring, kind, building: usize| closed_yards::Built {
+            ring,
+            kind,
+            id: building_id(buildings[building].source),
+            age: home_ages[building],
+            core: cores[building],
+        };
+        let built: Vec<closed_yards::Built> = (shapes.iter().zip(&owners))
+            .flat_map(|(s, owners)| s.parts.iter().zip(owners))
+            .map(|(p, &owner)| footprint(p.footprint[0].as_slice(), p.kind, owner))
+            .chain(
+                (0..buildings.len())
+                    .filter(|b| !shaped.contains(b))
+                    .map(|b| footprint(buildings[b].points.as_slice(), house_kinds[b], b)),
+            )
+            .collect();
+        let mut standing: Vec<(Point, f64)> = (wayside.things.iter())
+            .map(|t| {
+                let [l, w, _] = format::thing::BOX[t.kind as usize];
+                (t.at, l.hypot(w))
+            })
+            .collect();
+        standing.extend(crowns.iter().map(|c| (c.at, 0.4)));
+        standing.extend(planted.iter().map(|p| (p.at, 0.4)));
+        let real: Vec<fences::Fence> = (real_walls.iter().chain(&real_hedges)).cloned().collect();
+        let closed = yards.as_deref().map(|yards| {
+            closed_yards::closed(
+                &map,
+                yards,
+                &built,
+                &closed_yards::Around {
+                    drives: &all,
+                    standing: &standing,
+                    real: &real,
+                    views: &views,
+                    places: &marked,
+                    lot: &on_lot,
+                },
+            )
+        });
+        let (closed, told) = closed.unwrap_or_default();
+        eprintln!("{}", closed_yards::summary(&closed, &told));
+        let yard_walls: Vec<fences::Fence> =
+            closed.iter().flat_map(|c| &c.fences).cloned().collect();
+        generated = country::yield_to(generated, &yard_walls);
+        let ways: Vec<fences::Fence> = (closed.iter())
+            .map(closed_yards::Closed::way_line)
+            .collect();
+        generated = country::yield_to(generated, &ways);
         generated.extend(real_walls);
         generated.extend(real_hedges);
+        generated.extend(yard_walls);
+        // (What's placed after keeps off the ways in.)
+        let ways_in: Vec<Vec<Point>> = closed.iter().map(closed_yards::Closed::way_in).collect();
+        gardens
+            .plants
+            .retain(|p| !ways_in.iter().any(|w| terrain::inside(w, p.at)));
+        let taken: Vec<&[Point]> = (taken.iter().copied())
+            .chain(ways_in.iter().map(Vec::as_slice))
+            .collect();
+        let mut before_gates = before_gates;
+        before_gates.extend(closed.iter().flat_map(|c| c.approach()));
+        let gates_kept: Vec<Point> = (plots.gates.iter().copied())
+            .chain(closed.iter().flat_map(|c| c.approach()))
+            .collect();
         let all_fences: Vec<fences::Fence> = fence_list.iter().chain(&generated).cloned().collect();
         let tall: Vec<canopy::Crown> = (crowns.iter())
             .filter(|c| c.height >= country::BUSH_TALLEST)
@@ -3030,7 +3113,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .copied()
             .collect();
         let lanterns =
-            lanterns::lanterns(&map, &all, &plots.gates, &fences, &placed, &plants, &races);
+            lanterns::lanterns(&map, &all, &gates_kept, &fences, &placed, &plants, &races);
         // (The lanterns and objects standing in a fence's line: a gap in it.)
         let mut standing = lanterns::poles(&lanterns);
         // (Not the solar tables: they keep off their park's fence.)
@@ -3627,9 +3710,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // nearest road for cars from its middle (x, z) f32 (0, 0: none near), in an old core
     // u8 (0 or 1),
     // fence count u32, then per fence (barriers: walls, hedges, guard rails too): kind u8
-    // (0 rails, 1 metal, 2 panel, 3 wall, 4 hedge, 5 guard rail; plus 128: made by the bake,
-    // a plot's border or a field's hedge, not mapped), height f32, point count
-    // u32, points (x, z) f32,
+    // (0 rails, 1 metal, 2 panel, 3 wall, 4 hedge, 5 guard rail, a closed farmyard's 6 wall,
+    // 7 gate post and 8 gate leaf or door, 9 a low wall with a fence on it; plus 128: made by
+    // the bake, a plot's border or a field's hedge, not mapped), height f32, point count u32, points (x, z) f32,
     // corner count u32, then per corner (the inside of a turn between two roads leaving a
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
     // points (x, z, height above the lowest point) f32,
@@ -3704,7 +3787,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // the way its ridge runs or a skillion falls u8 (`format::looks::byte_of_way`), its
     // eaves over the mean ground at the outline's points and its ridge over them u16 in
     // centimetres, how far up the gables reach at the ridge's far end and its near one
-    // u8 × 2 (of 255).
+    // u8 × 2 (of 255),
+    // then per fence of the kinds 6 to 9, in the fences' order, whose colours it takes: its
+    // house's and its barn's id u64 each, the house's age (`format::looks`) u8, plus 128 in
+    // an old core.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     // The lines trains run on, along the rails as they now lie.
     let lines = rails::lines(&osm, &roads, &road_ways);
@@ -3735,7 +3821,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&54u32.to_le_bytes());
+    put(&55u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -4206,6 +4292,33 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for (building, roof) in &survey_roofs {
         put(&(*building as u32).to_le_bytes());
         put(&roof.bytes());
+    }
+    // Whose each fence is that takes its house's and barn's colours.
+    for fence in fence_list.iter().filter(|f| f.kind.owned()) {
+        // (A front garden's wall: the old home's nearest.)
+        let home = fence.home.unwrap_or_else(|| {
+            let at = fence.points[fence.points.len() / 2];
+            let far = |b: usize| {
+                let r = &buildings[b].points;
+                (0..r.len())
+                    .map(|i| gardens::to_segment(at, r[i], r[(i + 1) % r.len()]))
+                    .fold(f64::MAX, f64::min)
+            };
+            let old = |a: u8| matches!(a, format::looks::OLD | format::looks::TIMBERED);
+            let nearest = (0..buildings.len())
+                .filter(|&b| old(home_ages[b]))
+                .map(|b| (far(b), b))
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            nearest.map_or_else(fences::Home::default, |(_, b)| fences::Home {
+                house: building_id(buildings[b].source),
+                barn: building_id(buildings[b].source),
+                age: home_ages[b],
+                core: cores[b],
+            })
+        });
+        put(&home.house.to_le_bytes());
+        put(&home.barn.to_le_bytes());
+        put(&[home.age | u8::from(home.core) << 7]);
     }
     eprintln!(
         "borders of the traced ground: {} KiB raw",

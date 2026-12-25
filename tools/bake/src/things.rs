@@ -515,6 +515,7 @@ mod tests {
         let houses: Vec<House> = (outlines.iter().enumerate())
             .map(|(k, o)| House {
                 id: 300 + k as u64,
+                age: 0,
                 outline: o,
                 kind: 0,
                 may: true,
