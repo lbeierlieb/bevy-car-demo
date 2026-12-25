@@ -76,6 +76,13 @@ const VERGE_LEAST: f64 = 25.0;
 /// This far from the carriageway (cells), on squares, greens and the paths' own strips, it
 /// stays however narrow.
 const VERGE_FAR: u16 = 16;
+/// Paving in such green in a patch smaller than this isn't there (m²).
+const PAVED_SCRAP: f64 = 25.0;
+/// A parcel with no home at a street, mostly mapped as grass and no bigger than this (m²), is a
+/// green: so is mapped grass in the street space. Beside it the street space belongs to its
+/// ground this far (cells).
+const GREEN_MOST: f64 = 6000.0;
+const GREEN_ROUND: usize = 8;
 /// The street space is asphalt, not pavers, where the photo shows mostly that this far round
 /// (cells) and it reaches this far from the carriageway (cells).
 const WIDE: i64 = 8;
@@ -86,6 +93,8 @@ const WIDE_ROOM: u16 = 6;
 const KERB_LEAST: f64 = 2.0;
 const SETTS_LEAST: f64 = 4.0;
 const KERB_GAP: f64 = 5.0;
+/// No setts where a green in the street space begins this near the carriageway (m).
+const BEFORE_GREEN: f64 = 6.0;
 /// The setts reach this far onto the carriageway (m), so no ground shows between.
 const LAPPED: f64 = 0.05;
 
@@ -95,6 +104,8 @@ pub struct Yards {
     /// Per parcel the one it goes with (itself, or the home's beside it); `None` for the
     /// street's and those not wholly known.
     of: Vec<Option<u32>>,
+    /// The parcels with a home on them.
+    homes: BTreeSet<u32>,
     /// The ground, once laid (`lay`).
     pub ground: Option<Ground>,
 }
@@ -130,6 +141,7 @@ impl Yards {
         Self {
             parcels,
             of,
+            homes: homes.clone(),
             ground: None,
         }
     }
@@ -509,6 +521,8 @@ struct Place {
     kinds: Runs<u8>,
     /// Per cell its zone: `STREET`, a yard or `NOWHERE`.
     zone: Runs<u32>,
+    /// Per cell whether it's a green's (1).
+    green: Runs<u8>,
     /// The lines its borders take through its cells, once outlined (`outlined`).
     borders: HashMap<u32, Border>,
 }
@@ -529,6 +543,11 @@ impl Ground {
             let kind = place.kinds.at(x, z);
             (kind != village::NONE).then(|| (kind, place.zone.at(x, z) == STREET))
         })
+    }
+
+    /// Whether a point is on a green or right beside it (`GREEN_MOST`).
+    pub fn green(&self, p: Point) -> bool {
+        (self.places.iter()).any(|q| q.cell(p).is_some_and(|(x, z)| q.green.at(x, z) == 1))
     }
 
     /// The line through the cell at a point.
@@ -597,6 +616,63 @@ fn fill(kinds: &mut [u8], zone: &[u32], nx: usize) {
     }
 }
 
+/// The cells of the greens (`GREEN_MOST`).
+fn greens(
+    map: &Map,
+    yards: &Yards,
+    zone: &[u32],
+    nx: usize,
+    middle: &dyn Fn(usize) -> Point,
+) -> Vec<bool> {
+    let grass: Vec<bool> = (0..zone.len())
+        .map(|k| zone[k] != NOWHERE && (map.land)(middle(k)) == class::MEADOW)
+        .collect();
+    // Per yard its cells, those of grass and whether it's at a street.
+    let mut told: BTreeMap<u32, (usize, usize, bool)> = BTreeMap::new();
+    for k in (0..zone.len()).filter(|&k| zone[k] < STREET) {
+        let t = told.entry(zone[k]).or_default();
+        t.0 += 1;
+        t.1 += usize::from(grass[k]);
+        t.2 |= around(k, nx, zone.len()).any(|d| zone[d] == STREET);
+    }
+    told.retain(|y, (cells, grass, street)| {
+        let area = *cells as f64 * HALF * HALF;
+        *street && 2 * *grass > *cells && area <= GREEN_MOST && !yards.homes.contains(y)
+    });
+    let mut out: Vec<bool> = zone.iter().map(|z| told.contains_key(z)).collect();
+    for (_, cells) in patches(zone, nx, &|k| {
+        (zone[k] == STREET && grass[k] && map.road_at(middle(k), 0.0, usize::MAX).is_none())
+            .then_some(1)
+    }) {
+        let area = cells.len() as f64 * HALF * HALF;
+        if (VERGE_LEAST..=GREEN_MOST).contains(&area) {
+            for k in cells {
+                out[k] = true;
+            }
+        }
+    }
+    out
+}
+
+/// The greens' cells and the street space's by them (`GREEN_ROUND`).
+fn beside_greens(greens: &[bool], zone: &[u32], nx: usize) -> Vec<u8> {
+    let mut out: Vec<u8> = greens.iter().map(|&g| u8::from(g)).collect();
+    let mut now: Vec<usize> = (0..zone.len()).filter(|&k| greens[k]).collect();
+    for _ in 0..GREEN_ROUND {
+        let mut next = Vec::new();
+        for k in now {
+            for d in around(k, nx, zone.len()) {
+                if out[d] == 0 && zone[d] == STREET {
+                    out[d] = 1;
+                    next.push(d);
+                }
+            }
+        }
+        now = next;
+    }
+    out
+}
+
 /// The offsets of a disc `reach` cells round.
 fn disc(reach: i64) -> Vec<(i64, i64)> {
     (-reach..=reach)
@@ -654,6 +730,24 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
             .any(|d| zone[d] != zone[k]);
         kinds[k] = if beside { UNSEEN } else { before[k] };
     }
+    // The greens: grass but for the paving that's really seen (the shade of their trees tells
+    // nothing).
+    let green_cells = greens(map, yards, &zone, nx, &middle);
+    let small: Vec<usize> = patches(&zone, nx, &|k| {
+        (green_cells[k] && kinds[k] != UNSEEN && hard(kinds[k])).then_some(1)
+    })
+    .into_iter()
+    .filter(|(_, cells)| cells.len() as f64 * HALF * HALF < PAVED_PATCH)
+    .flat_map(|(_, cells)| cells)
+    .collect();
+    for k in small {
+        kinds[k] = UNSEEN;
+    }
+    for k in (0..all).filter(|&k| green_cells[k]) {
+        if kinds[k] == UNSEEN {
+            kinds[k] = village::LAWN;
+        }
+    }
 
     // The street space. How far each of its cells is from a carriageway, and whether the
     // nearest is paved.
@@ -706,6 +800,52 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
     for k in 0..all {
         verge[k] |=
             beside_road(k) && off[k] >= VERGE_FAR && filled[k] != UNSEEN && green(filled[k]);
+    }
+    let before = patches(&zone, nx, &|k| verge[k].then_some(1));
+    // Its edge evened out as the yards' patches are (under trees and in their shade the photo
+    // shows it in shreds), and no scraps of paving in it.
+    let near = disc(ROUND);
+    for _ in 0..PASSES {
+        let before = verge.clone();
+        for k in (0..all).filter(|&k| beside_road(k)) {
+            let (mut told, mut grown) = (0, 0);
+            for &(u, v) in &near {
+                if let Some(d) = shifted(k, u, v).filter(|&d| beside_road(d)) {
+                    told += 1;
+                    grown += usize::from(before[d]);
+                }
+            }
+            if 2 * grown != told {
+                verge[k] = 2 * grown > told;
+            }
+        }
+    }
+    // (A strip too narrow for that stays: a path's, beside a square.)
+    for (_, cells) in before {
+        if 2 * cells.iter().filter(|&&k| verge[k]).count() < cells.len() {
+            for k in cells {
+                verge[k] = true;
+            }
+        }
+    }
+    for (_, cells) in patches(&zone, nx, &|k| (beside_road(k) && !verge[k]).then_some(1)) {
+        if cells.len() as f64 * HALF * HALF < PAVED_SCRAP {
+            let beside = (cells.iter().flat_map(|&k| around(k, nx, all)))
+                .filter(|&d| zone[d] != NOWHERE && !(beside_road(d) && !verge[d]));
+            let (mut grown, mut other) = (0, 0);
+            for d in beside {
+                if verge[d] {
+                    grown += 1;
+                } else {
+                    other += 1;
+                }
+            }
+            if grown > other {
+                for k in cells {
+                    verge[k] = true;
+                }
+            }
+        }
     }
     for (_, cells) in patches(&zone, nx, &|k| verge[k].then_some(1)) {
         if cells.len() as f64 * HALF * HALF < VERGE_LEAST {
@@ -792,7 +932,7 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
             kinds[k] = village::LAWN;
         }
     }
-    let round = disc(ROUND);
+    let round = near;
     for _ in 0..PASSES {
         let before = kinds.clone();
         for k in (0..all).filter(|&k| yard(k)) {
@@ -874,6 +1014,7 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
         size: (nx, nz),
         kinds: Runs::of(&kinds, nx),
         zone: Runs::of(&zone, nx),
+        green: Runs::of(&beside_greens(&green_cells, &zone, nx), nx),
         borders: HashMap::new(),
     }
 }
@@ -961,6 +1102,7 @@ fn outlined_place(
         size: ground.size,
         kinds: Runs::of(&out.kinds, nx),
         zone: Runs::of(&zone, nx),
+        green: Runs::of(&ground.green.cells(), nx),
         borders: out.borders,
     }
 }
@@ -1045,6 +1187,14 @@ fn edgings(
             .collect();
         add_runs(KERBSTONE, &points, &keep, KERB_LEAST);
     }
+    // Along a green in the street space the carriageway just ends.
+    let before_green = |p: Point, out: Point| {
+        let n = scale(out, 1.0 / out.0.hypot(out.1));
+        (1..=(BEFORE_GREEN / HALF) as usize)
+            .map(|k| ground.at(add(p, scale(n, k as f64 * HALF))))
+            .take_while(|c| c.is_some_and(|(_, street)| street))
+            .any(|c| c.is_some_and(|(c, _)| !hard(c)))
+    };
     for (r, road) in map.roads.iter().enumerate() {
         if road.kind != RoadKind::Asphalt || road.path || road.raised || road.bridge {
             continue;
@@ -1064,7 +1214,7 @@ fn edgings(
             let free: Vec<bool> = (points.iter())
                 .map(|&p| {
                     village(p)
-                        && map.road_at(p, 0.0, r).is_none()
+                        && map.road_at(p, half, r).is_none()
                         && !map.on_corner(p, 0.0)
                         && map.house_at(p, 0.1, |_| false).is_none()
                 })
@@ -1072,7 +1222,9 @@ fn edgings(
             let mut keep: Vec<bool> = (0..points.len())
                 .map(|i| {
                     let out = scale(across(&points, i), sign * (half + 0.35));
-                    free[i] && (ground.at(add(points[i], out))).is_some_and(|(c, _)| hard(c))
+                    free[i]
+                        && (ground.at(add(points[i], out))).is_some_and(|(c, _)| hard(c))
+                        && !before_green(points[i], out)
                 })
                 .collect();
             // (Not broken by a few metres of green.)

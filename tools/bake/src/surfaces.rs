@@ -1378,7 +1378,9 @@ fn work(map: &Map, seen: &Seen, drives: &[usize], plots: &[usize], chunk: usize)
             let ours = match c {
                 class::RESIDENTIAL | class::LAWN | class::YARD => true,
                 0 | class::MEADOW => {
-                    near_house(i, j) || plots.iter().any(|&f| map.plots[f].holds(p, 0.0))
+                    near_house(i, j)
+                        || plots.iter().any(|&f| map.plots[f].holds(p, 0.0))
+                        || map.yards.is_some_and(|y| y.green(p))
                 }
                 _ => false,
             };
