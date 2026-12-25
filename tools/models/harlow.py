@@ -804,10 +804,15 @@ def handles(w):
         rings.append([P(x, a + o, 0.812 + dz) for o, dz in ((out - 0.012, half * 0.8), (out, half), (out + 0.003, 0), (out, -half), (out - 0.012, -half * 0.8))])
     bow = car.Mesh()
     car.solid(bow, rings, "Paint")
-    for face in bow.faces:  # (not its back: it shows through the door's inside)
+    for face in bow.faces:  # (not its back)
         points = [bow.verts[i] for i in face]
         if car.normal(points).normalized().x > -0.2:
             door.face(points, "Paint")
+    # Under the glass the skin runs out over the shoulder, and the door's lining cuts that corner: a
+    # strip before it, or the driver sees a line of paint there.
+    top, low = [(2.28, 0.804, 0.963), (2.60, 0.806, 0.963), (2.82, 0.804, 0.963), (3.02, 0.798, 0.961)], (0.007, -0.026)
+    for p, q in zip(top, top[1:]):
+        w.pieces.face("Door.R", [P(*p), P(*q), P(q[0], q[1] + low[0], q[2] + low[1]), P(p[0], p[1] + low[0], p[2] + low[1])], (-1, 0, 0), "Trim")
 
 
 def bonnet_details(w):
