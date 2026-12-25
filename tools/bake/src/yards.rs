@@ -78,7 +78,9 @@ const VERGE_LEAST: f64 = 25.0;
 /// ground climbs at least this much (m per m) along all of three steps of `BANK_STEP` (m):
 /// a retaining wall is steep only once.
 const BANK: f64 = 0.2;
-const BANK_STEP: f64 = 2.0;
+const BANK_STEP: f64 = 1.0;
+/// Its foot and its top go with it, this far (cells), if it's big (`VERGE_LEAST`).
+const BANK_FOOT: i64 = 5;
 /// This far from the carriageway (cells), on squares, greens and the paths' own strips, it
 /// stays however narrow.
 const VERGE_FAR: u16 = 16;
@@ -936,9 +938,19 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
             }
         }
     }
-    for k in (0..all).filter(|&k| zone[k] == STREET && off[k] > 0) {
-        if (map.banks)(middle(k)) {
-            kinds[k] = village::LAWN;
+    let foot = disc(BANK_FOOT);
+    for (_, cells) in patches(&zone, nx, &|k| {
+        (zone[k] == STREET && off[k] > 0 && (map.banks)(middle(k))).then_some(1)
+    }) {
+        if cells.len() as f64 * HALF * HALF < VERGE_LEAST {
+            continue;
+        }
+        for k in cells {
+            for d in foot.iter().filter_map(|&(u, v)| shifted(k, u, v)) {
+                if zone[d] == STREET && off[d] > 0 {
+                    kinds[d] = village::LAWN;
+                }
+            }
         }
     }
     let green = |c: u8| matches!(c, village::LAWN | village::SOIL);
