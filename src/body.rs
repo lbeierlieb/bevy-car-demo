@@ -503,6 +503,18 @@ impl Body {
         CABIN_WIDTH * self.half_width(x)
     }
 
+    /// In an open car whose doors' tops lie lower than the dashboard would: how far out it goes (the
+    /// cockpit's sides) and how high, its rear face at `rear` and its top meant to be at `top`.
+    pub fn low_dash(&self, rear: f32, top: f32) -> Option<[f32; 2]> {
+        let deck = self.deck_height(rear);
+        let open = self.greenhouse().is_none() && !self.open_wheels;
+        let [_, _, half] = self
+            .openings
+            .first()
+            .filter(|_| open && deck + 0.01 < top)?;
+        Some([*half, deck - 0.012])
+    }
+
     /// The highest point of the roof (or of the deck, on an open car).
     pub fn height(&self) -> f32 {
         let points = self.cabin.iter().map(|p| p[1]);

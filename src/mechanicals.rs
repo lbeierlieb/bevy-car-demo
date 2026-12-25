@@ -587,7 +587,7 @@ fn drive_line(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &I
 fn cooling(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item) {
     let (made, wheelbase) = (&chassis.cooling, chassis.wheelbase);
     for shape in cooling::support(made, wheelbase) {
-        // (Ahead of a radiator lying back it would stand over the nose.)
+        // (With a radiator lying back it would float over it like a board.)
         if made.leans != 0.0 && shape.name == "crash bar" {
             continue;
         }
@@ -1181,8 +1181,13 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
         return;
     };
     let [eye, eye_height, left] = chassis.eye;
-    let deck = body.deck_height(start + 0.2);
-    let width = 2.0 * body.cabin_half_width(start + 0.3);
+    // (The block's top is 2 cm under the deck; under the cockpit's dash where an open car's is low.)
+    let mut deck = body.deck_height(start + 0.2);
+    let mut width = 2.0 * body.cabin_half_width(start + 0.3);
+    if let Some([half, top]) = body.low_dash(eye - DASH_REACH, eye_height - 0.17) {
+        deck = deck.min(top - LAYER + 0.02);
+        width = 2.0 * half;
+    }
     // No nearer the driver than the cockpit's dash (`cockpit.rs`), or it hides the gauges
     // (the Merrow's eye is close behind the cockpit's start); a `LAYER` short of its rear
     // face, or the two flicker through each other far out on the map.

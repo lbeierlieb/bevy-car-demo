@@ -223,7 +223,13 @@ fn add_interior(
             // over it (a formula car's tub is its dash: only the cluster and the wheel).
             let eye = car.setup.eye;
             let body = &chassis.body;
-            let width = 2.0 * body.cabin_half_width(chassis.eye[0]);
+            // (Its top 0.17 m under the eye, or lower where an open car's doors are.)
+            let [eye_x, eye_y, _] = chassis.eye;
+            let [half, low] = match body.low_dash(eye_x - DASH_REACH, eye_y - 0.17) {
+                Some([half, top]) => [half, eye_y - 0.17 - top],
+                None => [body.cabin_half_width(eye_x), 0.0],
+            };
+            let width = 2.0 * half;
             let mut fixed_dash =
                 |transform: Transform, mesh: &Handle<Mesh>, material: &Handle<_>| {
                     if !body.open_wheels {
@@ -232,8 +238,8 @@ fn add_interior(
                 };
             fixed_dash(
                 block(
-                    Vec3::new(0.0, eye.y - 0.22, eye.z - DASH_REACH - 0.175),
-                    Vec3::new(width, 0.1, 0.35),
+                    Vec3::new(0.0, eye.y - 0.22 - low / 2.0, eye.z - DASH_REACH - 0.175),
+                    Vec3::new(width, 0.1 - low, 0.35),
                 ),
                 &cube,
                 &plastic,
