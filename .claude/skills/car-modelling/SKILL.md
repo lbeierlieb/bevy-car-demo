@@ -8,7 +8,8 @@ description: How to make or remake a car's body model in tools/models so it look
 The process. The technical rules (names, tones, welding, limits, the two ways to make a
 skin) are in `tools/models/CLAUDE.md`: read it first, then the script nearest your car.
 Take the sheet method, laid on formulas (`surface.py`, "A body of one sheet" there;
-`vireo.py`, a hatch, `corwin.py`, a fastback with chrome, and `aldine.py`, a saloon, are the examples).
+`vireo.py`, a hatch, `corwin.py`, a fastback with chrome, and `aldine.py`, a saloon, are the examples;
+`shrike.py`, a rear-engined coupé, is a sheet typed row by row).
 
 Work by looking. Build, look at the picture, name the worst thing about it, fix that, look
 again, and compare with the picture before so nothing gets worse. Big things first: a
@@ -120,7 +121,7 @@ Each must be right before the next begins. Commit each.
 ## Bringing a draft into the game
 
 A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin and the Aldine did.
+Corwin, the Aldine and the Shrike did.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
@@ -142,6 +143,14 @@ Corwin and the Aldine did.
      nothing else `Dark` in the nose but the openings (a black chin is `Trim`);
    - nothing of the shell (a lamp's leg) under the bonnet behind the radiator: `space.py` takes the first
      thing over the bay for the bonnet, and the airbox "hits the bonnet";
+   - a lamp whose glass is `Glass` wants a dark bowl behind it: the game's glass is half transparent, and one
+     sees the wing's inside through it (the sheets draw it opaque);
+   - with the engine behind: the bulkhead where the old model had it, walls beside it over the wells in
+     `Carpet` (`space.py` minds `Inside` and `Trim`), one hanging from the rear glass's foot, something
+     behind the light bar; the tail's skin clear of the charge pipes. `space.py` lays one plane under each
+     stretch of the tail, so at a round corner a few mm of shape move its wall by cm, either way:
+     try a push of some mm there (`corners` in `shrike.py`) before touching a pipe;
+   - a flare's lip a few mm below the arch's own edge, or `space.py` takes the stock lip for it;
    - the nose's skin ahead of the crash bar the game draws (`cooling` in `chassis.ron`: its corners are
      `front_overhang` + `radiator` - `support`'s last - 0.05 behind the nose), the bumpers' lower edges down
      to the old heights: the rear one's, in the last 12 cm, says where the tailpipes may come out;
@@ -171,6 +180,8 @@ Corwin and the Aldine did.
 7. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)
    finds other bores too, and the engine's figures change with them. Only if one hits.
+   - The game's own things under a lower skin (`mechanicals.rs`: the front strut towers' lids, the rear bench's
+     back, the dash) come through as dark wedges: no sheet and no test shows them, the first shots do.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
    game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
    than the sources): copy them away, and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
