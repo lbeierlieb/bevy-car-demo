@@ -121,7 +121,7 @@ Each must be right before the next begins. Commit each.
 ## Bringing a draft into the game
 
 A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin, the Aldine, the Shrike and the Tessel did.
+Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
@@ -149,6 +149,15 @@ Corwin, the Aldine, the Shrike and the Tessel did.
      thing over the bay for the bonnet, and the airbox "hits the bonnet";
    - a lamp whose glass is `Glass` wants a dark bowl behind it: the game's glass is half transparent, and one
      sees the wing's inside through it (the sheets draw it opaque);
+   - the engine room's and boot's sides as `carving.inner_skin` and the floor between the wheels by `underneath`'s
+     `keep`: a draft's insides laid as fine as its paint cost thousands of triangles;
+   - twin tailpipes far out in the apron: `tips` of the car in `space.py`, and lay the exhausts anew
+     (`LAY=<car>`), which keeps their flow to the bit if their lengths and bends come out as before: read
+     its report;
+   - a widebody's flares as skins of their own over the plain sheet (`flared` in `harlow.py`): a second sheet for
+     the wide body is not needed;
+   - a thin line of paint seen from the seat along the window's foot: the skin's corner there pokes through the
+     lining, which has fewer corners. Find what a line is by casting rays from the eye at the model before mending;
    - with the engine behind: the bulkhead where the old model had it, walls beside it over the wells in
      `Carpet` (`space.py` minds `Inside` and `Trim`), one hanging from the rear glass's foot, something
      behind the light bar; the tail's skin clear of the charge pipes. `space.py` lays one plane under each
@@ -175,7 +184,8 @@ Corwin, the Aldine, the Shrike and the Tessel did.
    the roof lining follows them), and `hold`'s `from`.
 5. **Build, then measure**: `build.sh <car>`, `space.py <car>`, in this order after every change of the
    script. Read the diff of `space.ron`: wells, lips, openings, firewall and wing feet should have
-   moved by what the shape did.
+   moved by what the shape did. `space.ron` holds the model's hash: a server built with another model refuses
+   the catalogue ("measured off another body model"), so rebuild the binaries before the next shot.
 6. **Tests**: `cargo test --profile release-dev -- body:: geometry:: catalogue:: mechanicals:: car::
    adjust:: cargo:: items:: sim:: wire_bytes`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
    a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
@@ -184,7 +194,8 @@ Corwin, the Aldine, the Shrike and the Tessel did.
    move the model's middle (a round fuel flap with many corners: balance it with a towing eye's cover);
    a sliver by an arch counted as the shell's; the floor rising ahead of where the exhaust does (`PAN`);
    a painted piece with too few inside faces. A trim with new parts of its own needs its saved car anew:
-   empty `testdata/saved/<trim>.car`, then `write_saved_cars`.
+   empty `testdata/saved/<trim>.car`, then `write_saved_cars`. New parts that mustn't change how it drives take
+   their mass out of the panel they hang on (another `made` of it, `like`), so each place weighs what it did.
 7. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)
    finds other bores too, and the engine's figures change with them. Only if one hits.
@@ -192,7 +203,7 @@ Corwin, the Aldine, the Shrike and the Tessel did.
      back, the dash) come through as dark specks or wedges: no sheet and no test shows them, the first shots do.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
    game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
-   than the sources): copy them away, and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
+   than the sources): copy them away (new ones too, by `mv` over the old: a running server's file is busy), and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
    three-quarter, the seat) and the model mended; the whole set only once the tests pass (fifty shots take
    one to two hours: pick, don't take all), as one script in `nix develop -c` (outside it `python3` is missing and
    every shot fails). Day, dusk and night from both three-quarters, the
