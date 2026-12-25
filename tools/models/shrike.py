@@ -189,6 +189,7 @@ VALANCE = [(0, 0.420, 0), (0.520, 0.424, 0.10), (0.842, 0.440, 0.030), (0.800, 0
 # Rows of the net: the front bumper's upper edge, the engine lid's rear edge, the light
 # bar's lower edge.
 BUMPER, LIP, BAR = 7.15, 31.85, 33.05
+LIP_BEND = (30.0, 30.6, 31.1)  # (where the wing bends over into the lip)
 CHIN = 2.0  # the chin is dark below this row
 SILL = 0.192  # the sills are dark below this
 GRID = (0.165, 11.2)  # how fine the mesh is: metres and degrees from corner to corner
@@ -344,6 +345,11 @@ class Body:
             clear = lambda p: min(np.linalg.norm(edge - p, axis=1).min() for edge in edges) > 0.022  # noqa: E731
             edges = [SHEET([tuple(lerp(p, q, t) for p, q in zip(a, b)) for a, b in zip(door, door[1:]) for t in (0, 0.25, 0.5, 0.75)])]
             cut("", [q for i, (q, p) in enumerate(zip(line, at)) if i in (0, len(line) - 1) or clear(p)], closed=False)
+        # Over the light bar's ends the wing bends down into the lip: corners side by side along the
+        # bend, or its highlight is torn.
+        start = self.lid_side[-1][1]
+        for u in LIP_BEND:
+            cut("", [(u, float(v)) for v in np.arange(start + 0.35, 10.0, 0.5)], closed=False)
         # The chin and the sills: dark below.
 
         def rough(uv):
@@ -353,7 +359,7 @@ class Body:
             if 20 < uv[0] < 26 and uv[1] < 6.6:
                 return 1.45  # (the glass and the roof)
             if 26 < uv[0] < LIP and 5.5 < uv[1] < 9.3:
-                return 0.68  # (the hips' crest)
+                return 0.80  # (the hips' crest)
             return 0.8 if uv[0] > BAR else 1.0
 
         skin.rough = rough
