@@ -94,6 +94,8 @@ const GREEN_MOST: f64 = 6000.0;
 const GREEN_ROUND: usize = 8;
 /// Green along a house's wall narrower than this before paving is paved too (cells).
 const BY_WALL: i64 = 3;
+/// The ground before a house goes on this far under it (cells).
+const UNDER_WALL: usize = 2;
 /// The street space is asphalt, not pavers, where the photo shows mostly that this far round
 /// (cells) and it reaches this far from the carriageway (cells).
 const WIDE: i64 = 8;
@@ -1172,6 +1174,27 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
     for (k, class) in by_walls(map, &kinds, &zone, nx, &middle) {
         kinds[k] = class;
     }
+    // Under a house's edge the ground goes on as before its wall: a cell half under it shows.
+    let housed: Vec<bool> = (0..all)
+        .map(|k| yard(k) && map.house_at(middle(k), 0.0, |_| false).is_some())
+        .collect();
+    let mut now: Vec<usize> = (0..all)
+        .filter(|&k| zone[k] != NOWHERE && !housed[k])
+        .filter(|&k| around(k, nx, all).any(|d| housed[d]))
+        .collect();
+    let mut open = housed;
+    for _ in 0..UNDER_WALL {
+        let mut next = Vec::new();
+        for k in now {
+            for d in around(k, nx, all) {
+                if std::mem::take(&mut open[d]) {
+                    kinds[d] = kinds[k];
+                    next.push(d);
+                }
+            }
+        }
+        now = next;
+    }
     // A sliver of street space before a paved yard is paved as the yard.
     let mut reached: Vec<usize> = (0..all).filter(|&k| yard(k) && hard(kinds[k])).collect();
     let mut taken = vec![false; all];
@@ -1551,6 +1574,10 @@ mod tests {
     }
 
     fn with(test: impl Fn(&Map, &Arc<Yards>)) {
+        with_photo(&photo, test);
+    }
+
+    fn with_photo(photo: &dyn Fn(Point) -> Option<u8>, test: impl Fn(&Map, &Arc<Yards>)) {
         let way: Vec<(i64, Point)> = (0..=150)
             .map(|k| (k + 1, (50.0 + k as f64, 104.0)))
             .collect();
@@ -1566,7 +1593,7 @@ mod tests {
             })
             .collect();
         let land = |_: Point| class::RESIDENTIAL;
-        let map = Map::new(&houses, &roads, &[false], &[], &[], &land).with_ground(&photo);
+        let map = Map::new(&houses, &roads, &[false], &[], &[], &land).with_ground(photo);
         let yards = Arc::new(plots::yards(&map, place()).lay(&map, (0.0, 0.0)));
         test(&map.with_yards(Some(yards.clone())), &yards);
     }
@@ -1686,6 +1713,27 @@ mod tests {
             assert_eq!(ground.at((x, 120.25)), Some((village::LAWN, true)));
             assert_eq!(ground.at((x, 123.25)), Some((village::PAVERS, true)));
         }
+    }
+
+    /// The paving before a house goes on under its wall, whatever class is under the house:
+    /// no strip of lawn along the wall.
+    #[test]
+    fn the_ground_before_a_house_goes_on_under_it() {
+        let photo = |p: Point| {
+            let inside = (140.0..150.0).contains(&p.0) && (118.0..128.0).contains(&p.1);
+            Some(if inside {
+                village::LAWN
+            } else {
+                village::PAVERS
+            })
+        };
+        with_photo(&photo, |_, yards| {
+            let ground = yards.ground.as_ref().unwrap();
+            for p in [(140.25, 123.25), (149.75, 123.25), (145.25, 118.25)] {
+                assert_eq!(ground.at(p), Some((village::PAVERS, false)), "{p:?}");
+            }
+            assert_eq!(ground.at((145.25, 123.25)), Some((village::LAWN, false)));
+        });
     }
 
     /// A bank in the street space is green whatever the photo shows, a step in the ground
