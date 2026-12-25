@@ -39,7 +39,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   for rallying, the Shrike the rear-engined 2+2 sports coupé of 2020), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike, the Tessel, the Harlow, the 2015–17 car, the Pipit, the 2020–23 one, and the Skerry, a junior-series car of the mid nineties) resemble their real models
+  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike, the Tessel, the Harlow, the 2015–17 car, the Pipit, the 2020–23 one, the Skerry, a junior-series car of the mid nineties, and the Merrow, the 1992–95 car) resemble their real models
     closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
     copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -72,7 +72,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   after `export`, so the file stays the same. The rigs' way to be seen; for cars
   `look.sh sheet --fine` is the better picture.
 - **Smooth shading** (user's decision): a model made for it (the Corwin, the
-  Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+  Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
   (still "carmodel 1"; without the line the file is byte for byte as before and the
   model flat). The game works the normals out as it reads the model
@@ -115,7 +115,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `corwin.py` a fastback, `aldine.py` a saloon and `shrike.py` a rear-engined coupé of one smooth sheet ("A body
 of one sheet" below: the blueprint for new models), `bothy.py` cladding and a split tailgate, `harlow.py` a
-fastback, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car on
+fastback, `merrow.py` an open car with a hoop of one sheet, `linnet.py` an open car, `skerry.py` a formula car on
 regular grids). What they don't say, or what is easy to get wrong:
 
 - **One loft**: rings of the right half's cross-section at stations from nose to tail,
@@ -123,7 +123,7 @@ regular grids). What they don't say, or what is easy to get wrong:
   close points). Pieces are cut along bands and stations (`classify`), so put a station
   on every cut line.
 - **A body of one sheet** (`surface.py`, its header first; the Vireo, its shape in
-  `vireo_form.py`, the Aldine in `aldine_form.py`; the Shrike's is typed row by row, `ROWS`, its ripples taken out by `surface.fair`; the Tessel's both, its rows laid onto `tessel_form.py`; the Harlow's and the Pipit's rows are worked out from `harlow_form.py` and `pipit_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
+  `vireo_form.py`, the Aldine in `aldine_form.py`; the Shrike's is typed row by row, `ROWS`, its ripples taken out by `surface.fair`; the Tessel's both, its rows laid onto `tessel_form.py`; the Harlow's, the Pipit's and the Merrow's rows are worked out from `harlow_form.py`, `pipit_form.py` and `merrow_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
   by formulas (`form`: an upright section carried along the car's plan, a top, a cabin, joined
   with rounded corners; `curves.py` has the curves they are made of). Glass, shut lines,
   arches and lamps are 2D outlines in a view, traced onto it (`Sheet.trace`) and cut into the
@@ -157,6 +157,13 @@ regular grids). What they don't say, or what is easy to get wrong:
     bevel), or a steeper fold.
   - What nobody sees from inside (the floors of lamps and grilles, the glass's black edges) has
     no inside faces, which pays for the lamps.
+  - An open car with a fixed hoop (the Merrow): the sheet runs over the hoop too, in rows that are rays from
+    a line inside it (`RAYS`). The way through under it is two regions tagged `HOLE`, not drawn, their
+    edges joined by `through`, so the skin stays closed; `underneath` gets their triangles all the same.
+    The boot needs a front wall of its own under the hoop (`walls`), or one looks through the sheet's back
+    into the cockpit with the lid off. A trace beside the side vent's steep fold goes astray: `plain` traces
+    without the folds. A shut line that ends on a fold is drawn from just over it (`door_rear_seam`), or its
+    strip sinks into the paint.
   - `surface.underneath` closes it below: the wells (`Dark` boxes for `space.py`), the flat floor
     the game hangs pipes and engines by (`pan`, the chassis' `floor`), and the front fenders' own
     lips (`lips`), without which the bare shell reaches as far out as the wing. Always pass `keep`: the
@@ -173,7 +180,7 @@ regular grids). What they don't say, or what is easy to get wrong:
   copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
   sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit so far, part of the blueprint; a sheet's is
+- **A welded skin** (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Merrow so far, part of the blueprint; a sheet's is
   "A body of one sheet", a loft's `car.loft`'s `weld`, no car's any more): the loft's faces of every piece and tone are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
   does it (T-junctions mended, flat patches merged and their straight edges' corners
@@ -212,7 +219,7 @@ regular grids). What they don't say, or what is easy to get wrong:
   - Near a rounded corner, where the side turns away, a decal is stretched far back or
     torn: keep front and rear decals a few cm inside the corner's outline, or paint
     round the corner on the loft's own faces (`car.Wrap`, the scripts' `on_body`).
-    Lamps on a sloping nose take a tilted view (`merrow.py`'s `NOSE_VIEW`).
+    Lamps on a sloping nose take a tilted view.
   - The BVH covers the right halves only: a decal on a whole, unmirrored piece
     (`pieces.whole(name)`, the Bothy's rear wiper) is drawn on the right (+X).
   - A closed `strip`'s sharp corners leave spikes: make each edge its own strip.
@@ -246,9 +253,9 @@ regular grids). What they don't say, or what is easy to get wrong:
     lining hangs under the glass into the view.
 - **An open car**: the `cabin` outline is only the windscreen's foot and top (no
   greenhouse, no roof lining), the deck through the cockpit is the doors' tops, the
-  first opening the tub. The game's dash ends inside the doors: keep the doors' tops
-  above the eye's height − 0.17 m and the tub's front wall no more than a few cm behind
-  the dash's front. `models_follow_their_outlines` leaves out the first tenth of an
+  first opening the tub. The game's dash ends inside the doors: where the
+  doors' tops are lower than the eye's height − 0.17 m it is lower too, and as narrow as the opening
+  (`Body::low_dash`). Keep the tub's front wall no more than a few cm behind the dash's front. `models_follow_their_outlines` leaves out the first tenth of an
   open car's rear deck (a bar, a folded top). A `tube`'s ring order is `Mesh.solid`'s;
   reversed, it renders inside out.
 - **Names of pieces**: a saloon's boot lid is the `Hatch` and its rear glass the
@@ -289,7 +296,7 @@ part. It needs:
 - a front bumper whose lower edge runs from the middle to the front wells, and with a side round the
   corner (the splitter's "lower edge", the canards' "corner 1" and "corner 2"), and a rear one with a
   lower edge (the diffuser, the tail pipes' openings; pipes that come out through the apron, as the
-  Harlow's and the Pipit's, are stated in `CARS`' `tips`, and in `geometry/exhaust/cars.rs`);
+  Harlow's and the Pipit's, are stated in `CARS`' `tips`, side pipes in its `sides`, and in `geometry/exhaust/cars.rs`);
 - the bumper's openings for air as recesses, the firewall as a flat wall across, the bonnet's inside;
 - `Mirror` faces aimed from the chassis' `eye`, and that `eye` where the car's own seat has the driver.
 
@@ -365,14 +372,14 @@ catalogue's files stay.
   mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
   (`car.left_only`): the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
-  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry, until remade) mark only `Lamp`
+  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;
     `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
     model is remade, that cutting goes. In a model with the job tones, `Lamp` and
     `TailLamp` are only colours (no lens): a plate lamp, a reflector.
-- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's, the Harlow's, the Pipit's and the Skerry's so far): the reflecting glass of
+- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's, the Harlow's, the Pipit's, the Skerry's and the Merrow's so far): the reflecting glass of
   each mirror is a face in the `Mirror` tone (the last of `car.TONES`), and the game
   draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the
   door mirrors, on the `Shell` the interior one (`Model::mirrors`, by the piece; a

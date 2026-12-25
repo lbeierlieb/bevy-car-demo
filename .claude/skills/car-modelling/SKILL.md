@@ -121,7 +121,7 @@ Each must be right before the next begins. Commit each.
 ## Bringing a draft into the game
 
 A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry did. An open single-seater: read
+Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow did. An open single-seater: read
 "An open single-seater" below too.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
@@ -139,6 +139,9 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry
    And count (stock, every bolt-on, widebody and bolt-ons together, the hot version's too): the widebody
    adds some 800 to 1,000. What pays for it, unseen: rows of corners another part covers, the insides of lamps'
    and grilles' floors and of the glass's black edges, a plain lining behind the tail lamps for their insides.
+   How open the windscreen is, told exactly: cast rays from the eye at the old and the new model, up in the
+   middle and to both sides at a few heights, and compare the angles where the frame begins and ends; the
+   pictures only show that something is thick.
    When the pillar is made thinner, look at it from above too: drawn in two views, its paint can vanish
    where the outlines meet, and from the seat that shows only as a bulge.
 3. **What the parts need of the model**, changed in the script, before measuring anything:
@@ -153,6 +156,11 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry
      sees the wing's inside through it (the sheets draw it opaque);
    - the engine room's and boot's sides as `carving.inner_skin` and the floor between the wheels by `underneath`'s
      `keep`: a draft's insides laid as fine as its paint cost thousands of triangles;
+   - an open car: doors lower than the game's dash (it goes down with them, `Body::low_dash`; before that its ends
+     stood out over the sills and only the first shot showed it), and a boot closed off from the cockpit;
+   - side pipes: `sides` of the car in `space.py` and in `geometry/exhaust/cars.rs`. A silencer's corner through the
+     sill's cover is found by no test: look at the sill from the side, enlarged. A slimmer, taller one of the
+     same section goes in without a change to the engine;
    - twin tailpipes far out in the apron: `tips` of the car in `space.py`, and lay the exhausts anew
      (`LAY=<car>`), which keeps their flow to the bit if their lengths and bends come out as before: read
      its report;

@@ -224,6 +224,9 @@ settled with the user.
 - The Harlow 5.0 Drift's wide body was drawn for 285/35 and 315/35 R19 on tracks of 1.735 and 1.755 m; on its
   present wheels the tires stand 11 cm inside the front lips and 7 cm inside the rear ones. Wider wheels
   barely change how it drifts, but the front ones then touch the well at full lock: the user's decision, as are its wing's height and its black skirts.
+- The Merrow's new body, still weak: its windscreen's top edge begins 2° lower from the seat than the old one's (it is thinner),
+  the windscreen's frame and the hoop show their corners from near, the interior mirror's right end is cut off in
+  the driver's picture, and wider wheels stand out of the front wings sooner than before.
 - The Drift's wing, lip and diffuser do nothing to the air yet, and its flares and skirts weigh nothing.
 - Car models: the user's review of the Merrow and Bothy; night lamps and mechanicals
   checked on every model.
@@ -402,8 +405,8 @@ settled with the user.
   (`supercharged_cars_through_the_gears`; "Parts with physics").
 - Dyno: what's changed on the copy while a run is under way shows on the copy only; the
   server's car runs the tune the run started with (`dyno::start`, `Shadow::roll`).
-- Looks: dark wedges on a sloping nose under a low sun from behind (the Linnet, the
-  Merrow), not in Blender's renders (`tools/models/CLAUDE.md`).
+- Looks: dark wedges on a sloping nose under a low sun from behind (the Linnet),
+  not in Blender's renders (`tools/models/CLAUDE.md`).
 - The Skerry is dark at night (no head lamps) and scrapes on Gerach's village roads
   ("The cars and engines", Skerry).
 - A flat six in the Skerry stands out through its pods' tops and the engine cover's foot, and no check
@@ -550,7 +553,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry have them (others keep the cockpit's grey block, no view) until
+- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow have them (others keep the cockpit's grey block, no view) until
   each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
@@ -643,8 +646,8 @@ Engines and parts:
   car's boxes are, where outside air gets into its bay (`fresh` in its `chassis.ron`), the bores, how
   big a compressor's housing is and which way its outlet points, the parts' masses (the same for every
   car), at what boost couplers let go. The Shrike TT's intercoolers stand behind its rear wheels, the Skerry's in its left pod.
-- The Merrow's crash bar leans with its radiator and stands over the nose (`geometry::cooling::support`): it isn't
-  drawn there, but the check has it.
+- The Merrow's crash bar leans with its radiator (`geometry::cooling::support`), so it lies over it, under the
+  bonnet, like a board, instead of ahead of it: it isn't drawn there, but the check has it.
 - Aero parts and flares ("Panels and aero parts" in `src/catalogue/CLAUDE.md`): their downforce, drag and
   masses are worked out of their size by rules of thumb, never set against a real part; they're plain shapes;
   the skirts seal nothing, a wing doesn't stall however steep, a splitter doesn't care how low the car
@@ -655,7 +658,7 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry have mirror glass to
+  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow have mirror glass to
   aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
@@ -899,7 +902,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry mark them; the other models still have their lamps cut by the game
+  Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow mark them; the other models still have their lamps cut by the game
   (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a
