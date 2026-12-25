@@ -121,7 +121,8 @@ Each must be right before the next begins. Commit each.
 ## Bringing a draft into the game
 
 A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit did.
+Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry did. An open single-seater: read
+"An open single-seater" below too.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
@@ -200,6 +201,8 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit did.
    A part that goes away because another took its place: `REPLACED` in `src/saved.rs`, and the trim's old saved
    car stays as it is, the proof that old cars load. Print the driving figures of the old car before the
    first change (`balance_by_speed`, `road_car_balance`, `coast_turn_ins`, `pedal_steps`).
+   `every_swap_that_drives_goes_in` belongs to the room as much as `every_factory_car_fits`: run both right after
+   the first `space.py`, before laying a pipe, as the room must take the family's other engines too.
    Anything else is the model's fault: mend the script. What it was the last times: details on one side only
    move the model's middle (a round fuel flap with many corners: balance it with a towing eye's cover);
    a sliver by an arch counted as the shell's; the floor rising ahead of where the exhaust does (`PAN`);
@@ -224,6 +227,28 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit did.
    most, minutes each: one round, with several frames each (`ALSO`), as the other's car comes and goes when the VM is slow. Judge lamps here, not in the sheets. Blinking lamps need
    three frames 0.2 s apart: two may both fall into the dark half.
 9. Commit the tools, the model with its figures, and the refits apart; `check.sh host` at the end.
+
+### An open single-seater
+
+As the Skerry. What doesn't apply: pillars, glass, doors, wipers, wheel wells and arches, a widebody, the crash
+bar and its nose, the interior mirror, head lamps. In their place:
+
+- **The seat**: the scuttle, the mirrors, the front wheels and the hoop; nothing of the tub's rim higher than before.
+  The binnacle's back leans as the instruments do (`GAUGE_TILT` in `cockpit.rs`), or it cuts off their tops.
+- **The room** is the engine cover and the pods (`middle` in `space.py`). A slim cover is the hard part: compare
+  its half-widths with the engine's bounds (plenum, compressor, a flat engine's heads) before anything is laid, and
+  widen it there first, running out over half a metre: a bulge that ends sooner has a pale band of
+  sky down it in the game, which no sheet shows. End the cover's flanks at the pods' tops, so that the bay goes on into them. A
+  wall is 40 cm thick outwards in the check: beside the rear suspension it must be a thin box.
+- **Coolers** lie back under the pods' tops (`leans`, `side_leans` in `cooling`), the battery behind one.
+- **Pipes** can't stay where they are: nothing fits by chance in so narrow a tail. Lay the exhaust, then
+  the intake, then look at both together (each is in the other's way). A tight charge pipe is laid by one
+  luck after another (`laid` in `intake/laying.rs`), minutes long; its printed `charge` goes into the engine's
+  own block file, or it drives otherwise.
+- **The suspension's inner ends**, which the game doesn't draw, are the model's (`suspension` in `skerry.py`).
+- **`width` and `plan` grow with the pods**: look for what reads them as the tub's (`half_width(`, `body.width`).
+- **Low pods' tops count as facing inwards** in `faces_point_outwards` where they are flat: let them fall outwards
+  by some 15 degrees.
 
 ## The review
 
