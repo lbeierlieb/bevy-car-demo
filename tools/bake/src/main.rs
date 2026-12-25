@@ -2704,6 +2704,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
         };
         let ground_at = |p: Point| seen.class(p);
+        let banks = |p: Point| yards::bank(p, |(x, z)| dgm.sample(frame.east + x, frame.north - z));
         let map = plots::Map::new(
             &garden_houses,
             &roads,
@@ -2713,7 +2714,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             &land,
         )
         .with_ground(&ground_at)
-        .with_farmyards(&in_farmyard);
+        .with_farmyards(&in_farmyard)
+        .with_banks(&banks);
         let on_map = |p: Point| chunks.inside(p, RIM + 5.0);
         let standing = places::standing(
             &osm,

@@ -458,6 +458,8 @@ pub struct Map<'a> {
     pub ground: &'a dyn Fn(Point) -> Option<u8>,
     /// Whether a point is in a mapped farmyard (`landuse=farmyard`).
     pub farmyard: &'a dyn Fn(Point) -> bool,
+    /// Whether a point is on a bank (`yards::bank`).
+    pub banks: &'a dyn Fn(Point) -> bool,
     /// The parcels, where they're traced.
     pub yards: Option<Arc<Yards>>,
     /// What the map has standing there (crosses, fountains, benches ...; its middle and how
@@ -505,6 +507,7 @@ impl<'a> Map<'a> {
             land,
             ground: &|_| None,
             farmyard: &|_| false,
+            banks: &|_| false,
             yards: None,
             standing: Vec::new(),
         }
@@ -532,6 +535,11 @@ impl<'a> Map<'a> {
     /// The map, with the mapped farmyards.
     pub fn with_farmyards(self, farmyard: &'a dyn Fn(Point) -> bool) -> Self {
         Self { farmyard, ..self }
+    }
+
+    /// The map, with the banks of its relief.
+    pub fn with_banks(self, banks: &'a dyn Fn(Point) -> bool) -> Self {
+        Self { banks, ..self }
     }
 
     /// The map, with the traced parcels.

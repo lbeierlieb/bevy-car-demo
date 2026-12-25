@@ -12,8 +12,9 @@
 //!   two yards none where both are paved (`open`). The survey's walls as they stand.
 //! - **The ground** (`ground`), half a metre a cell over all the listed places at once: in the
 //!   street's parcels everything beside the carriageway is paved, but verges (`VERGE`) stay
-//!   green, and away from it (`VERGE_FAR`) any green the photo shows; in a yard what the
-//!   photo shows, smoothed inside its lines and without patches smaller than `PATCH`.
+//!   green, away from it (`VERGE_FAR`) any green the photo shows, and banks (`BANK`) always;
+//!   in a yard what the photo shows, smoothed inside its lines and without patches smaller
+//!   than `PATCH`.
 //! - **Its borders** (`outlined`, `outlines.rs`) are lines, not cells' steps.
 //! - **Edgings** (`edgings`): a row of setts along the carriageways' edges where it's paved
 //!   beside them, a narrow kerb along the property lines between paving and green (none
@@ -73,6 +74,11 @@ const PAVED_PATCH: f64 = 45.0;
 /// (m²).
 const VERGE: i64 = 2;
 const VERGE_LEAST: f64 = 25.0;
+/// The street space is a bank, never paved (its trees' shade looks like paving), where the
+/// ground climbs at least this much (m per m) along all of three steps of `BANK_STEP` (m):
+/// a retaining wall is steep only once.
+const BANK: f64 = 0.2;
+const BANK_STEP: f64 = 2.0;
 /// This far from the carriageway (cells), on squares, greens and the paths' own strips, it
 /// stays however narrow.
 const VERGE_FAR: u16 = 16;
@@ -736,6 +742,20 @@ fn by_walls(
     out
 }
 
+/// Whether `p` is on a bank (`BANK`) by the ground's `height`.
+pub fn bank(p: Point, height: impl Fn(Point) -> f64) -> bool {
+    let at = |along: f64, way: Point| height(add(p, scale(way, along * BANK_STEP)));
+    let climb = |way: Point| at(0.5, way) - at(-0.5, way);
+    let (x, z) = (climb((1.0, 0.0)), climb((0.0, 1.0)));
+    let steep = x.hypot(z);
+    if steep < BANK * BANK_STEP {
+        return false;
+    }
+    let up = (x / steep, z / steep);
+    let line = [-1.5, -0.5, 0.5, 1.5].map(|k| at(k, up));
+    line.windows(2).all(|w| w[1] - w[0] >= BANK * BANK_STEP)
+}
+
 /// The cells of the greens (`GREEN_MOST`).
 fn greens(
     map: &Map,
@@ -914,6 +934,11 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
                 paved[d] = paved[k];
                 queue.push_back(d);
             }
+        }
+    }
+    for k in (0..all).filter(|&k| zone[k] == STREET && off[k] > 0) {
+        if (map.banks)(middle(k)) {
+            kinds[k] = village::LAWN;
         }
     }
     let green = |c: u8| matches!(c, village::LAWN | village::SOIL);
@@ -1645,6 +1670,38 @@ mod tests {
         for x in [110.25, 130.25, 150.25] {
             assert_eq!(ground.at((x, 108.25)), Some((village::PAVERS, true)));
             assert_eq!(ground.at((x, 120.25)), Some((village::LAWN, true)));
+            assert_eq!(ground.at((x, 123.25)), Some((village::PAVERS, true)));
+        }
+    }
+
+    /// A bank in the street space is green whatever the photo shows, a step in the ground
+    /// (a retaining wall) isn't one.
+    #[test]
+    fn banks_are_not_paved() {
+        let slope = |p: Point| 0.3 * (p.1 - 110.0).clamp(0.0, 10.0);
+        assert!(bank((110.0, 115.0), slope));
+        assert!(!bank((110.0, 105.0), slope));
+        let wall = |p: Point| 1.5 * (p.1 - 114.0).clamp(0.0, 1.0);
+        assert!((0..40).all(|k| !bank((110.0, 105.0 + 0.5 * k as f64), wall)));
+
+        let of =
+            |p: Point| u16::from((100.0..160.0).contains(&p.0) && (100.0..125.0).contains(&p.1));
+        let way: Vec<(i64, Point)> = (0..=150)
+            .map(|k| (k + 1, (50.0 + k as f64, 104.0)))
+            .collect();
+        let roads = [Road::new(RoadKind::Asphalt, 5.0, false, &way)];
+        let photo = |_: Point| Some(village::PAVERS);
+        let land = |_: Point| class::RESIDENTIAL;
+        let banks = |p: Point| bank(p, slope);
+        let map = Map::new(&[], &roads, &[false], &[], &[], &land)
+            .with_ground(&photo)
+            .with_banks(&banks);
+        let parcels = Parcels::drawn(2, of, Vec::new(), &[1]);
+        let yards = plots::yards(&map, parcels).lay(&map, (0.0, 0.0));
+        let ground = yards.ground.as_ref().unwrap();
+        for x in [110.25, 130.25, 150.25] {
+            assert_eq!(ground.at((x, 108.25)), Some((village::PAVERS, true)));
+            assert_eq!(ground.at((x, 115.25)), Some((village::LAWN, true)));
             assert_eq!(ground.at((x, 123.25)), Some((village::PAVERS, true)));
         }
     }
