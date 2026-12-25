@@ -198,6 +198,21 @@ in the obstacle grid.
   off the ground level (`fences::layered`) near any way mapped as a bridge or tunnel.
   No hand deletions in the map file are needed.
 
+**Closed farmyards** (`tools/bake/src/closed_yards.rs`, its header has the rules; file
+version 55, stream version 12): between an old home and a barn, along the street's property
+line, a masonry wall with a wooden gate, fences of kinds of their own (`FenceKind::yard`)
+that carry their house and barn (`Fence::home`), whose colours `src/buildings/yard.rs` gives
+them, drawn into the houses' meshes (no material or mesh of their own).
+- The wall stands as a whole or not at all: borders, lanterns, trees and things yield to it
+  or keep off (`country::yield_to`, `lanterns.rs`). Something new placed by the bake keeps
+  off `Closed::approach`, the way in.
+- Most gates stand open. A shut one has no drive, garage or parked car behind it: the bake
+  knows which barns get a car (`format::parked`, shared with `src/traffic/parked.rs`).
+- `src/terrain/yard_tests.rs` checks Gerach: out of the way, a car gets through every open
+  gate, none is shut in.
+- Old homes' front gardens often have a low wall under their fence (`FenceKind::LowWall`,
+  `plots::front_style`), newer homes the fences they had.
+
 **What each building is** (`tools/bake/src/purpose.rs`, its header has the rules; kinds are
 `houses`' numbers, the game's `BuildingKind`): the map's tags where they tell something,
 else the survey's purpose (`lod2::Purpose`), part by part: a home's barn, garage or carport
@@ -227,8 +242,7 @@ home's facts and class: look at them on a map after changing a score.
 
 **Street space and yards by the parcel map** (`tools/bake/src/parcels.rs`,
 `tools/bake/src/yards.rs`, their headers have the rules; in every village and hamlet with
-streets of its own but the south of Baunach, see its list; that and lone farms go by the
-plots' rules below):
+streets of its own; lone farms go by the plots' rules below):
 - `map/gerach.parcels` lists the 500 m tiles by place; each is one picture of the state's
   Parzellarkarte (a map service, no vector data), fetched once into the folder parcels of
   the bake's cache and boiled down to lines (`parcels::VERSION`). Check a new tile with
@@ -249,6 +263,17 @@ plots' rules below):
   beside it, a narrow kerb on the property line between paving and green, none where
   paving meets paving. They are paint: flush, no kerb to climb, so traffic and AI drivers
   drive as before.
+- Green in the street space has its edge evened out as the yards' patches have, but a
+  narrow strip well away from the carriageway stays (`VERGE_FAR`).
+- Under a house's edge the ground goes on as before its wall (`UNDER_WALL`), or a strip of
+  whatever is under the house shows along it.
+- A bank (`yards::bank`, by the relief) is never paved in the street space, nor in a yard
+  where the photo doesn't tell: trees stand on it, and their shade looks like paving. A
+  retaining wall's step isn't a bank.
+- A village green (a parcel with no home, mapped as grass; mapped grass in the street
+  space; built-up land round it; `GREEN_MOST`) is lawn wherever the photo doesn't clearly
+  show paving: its trees' shade looks like asphalt. It's traced like the yards, however
+  far from a house.
 - The ground's borders there are lines, not cells' steps (`tools/bake/src/outlines.rs`; file
   version 54, stream version 11, `terrain::village::Border`): exactly the property line where
   they run along one, else straight pieces with rounded corners, up to the walls and the
@@ -262,6 +287,9 @@ plots' rules below):
 - A plot there is the house's parcel (`Plot::yard`; its ring only says how far round), with
   its homeless neighbours (`ADOPT`); barns belong to the home on their parcel; fences stand
   on the property lines (`yards::borders`), none in a yard, none before a paved one.
+- What the map has standing there (fountains, crosses, benches; `places::standing`) comes
+  before what the rules lay out: drives, paths to doors and gates keep off it
+  (`plots::Map::stands`), or the thing has no room later and is dropped.
 - A parcel reaching past the listed tiles isn't known: list a village with a margin.
 
 **Plots** (`tools/bake/src/plots.rs`, its header has the rules; after the mapped
@@ -441,8 +469,8 @@ field or green in it), a bush or two (`Terrain::plants`, drawn with the forest; 
 trees are the survey's) and a hedge, fence or low wall along
 the road from side to side of the plot, a gap at the drive, a gate before the door and a
 path of slabs from it to the door (a drive of its own kind); a farm gets a gravel yard
-and no fence; `garden=no` on a building stops one. A fence stands `OFF_ROAD` off a road's
-edge, not nearer: the AI drivers' lines keep that far off obstacles, and nearer fences
+and no fence (but maybe a wall and gate: "Closed farmyards"); `garden=no` on a building
+stops one. A fence stands `OFF_ROAD` off a road's edge, not nearer: the AI drivers' lines keep that far off obstacles, and nearer fences
 took their room to pass. Where the photo shows the front (user's decisions): no lawn or
 bush on ground seen paved or gravel, and the fence only along stretches seen as lawn
 behind it (`along_lawn`; a front unseen throughout keeps the rule).

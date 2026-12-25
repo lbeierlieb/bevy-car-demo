@@ -87,6 +87,10 @@ settled with the user.
   a woodpile or the like on a lawn becomes an oval of paving (the photo's classes),
   and dried-up beds count as lawn (or gravel), so gardens have hardly any soil (beds
   aren't told from sandpits, sheds and tracks).
+- Closed farmyards (`tools/bake/src/closed_yards.rs`): where walls stand is a guess from
+  the gaps between old homes and barns, no picture shows them from the street; how many
+  there are, the shut gates' share and the walls' looks wait for the user's judgement.
+  Gerach has none: its gaps are too narrow, too near the road, beside a shop or grass.
 - The villages' ground at half a metre (`tools/bake/src/surfaces.rs`): asphalt against
   pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
   cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's
@@ -311,6 +315,10 @@ settled with the user.
   towns without a tag are homes.
 - Roofs' tones (`roofs.rs`): one tone a part, so a roof with a red and a grey side is one
   of them; under trees or panels the neighbours decide.
+- Villages: where a side street climbs away from a junction, the sidewalk round the corner
+  stands clear of the ground or sinks into it (Gerach by -2655, -2235; Baunach by 715, 3090).
+- Villages: the narrow strip between a sidewalk and a wall on the property line changes
+  between lawn and paving every few metres (Reckendorf's cemetery wall).
 - Villages: sidewalks run round curbed corners without a crossing; a long path bridge is
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
