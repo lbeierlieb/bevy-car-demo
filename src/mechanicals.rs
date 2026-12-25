@@ -428,23 +428,27 @@ fn towers(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item)
         };
         let along = [-LONG / 2.0, LONG / 2.0];
         let inner = top.x - IN;
-        let lid = [top.y, top.y + THICK];
+        // (Under a low bonnet, the Shrike's, no higher than it is ahead of the tower.)
+        let ahead = chassis.body.front_overhang - LONG / 2.0;
+        let up = top.y.min(chassis.body.deck_height(ahead) - THICK);
+        let lid = [up, up + THICK];
         match linkage {
             Linkage::Strut => {
-                plate([inner, arms / 2.0 + 0.04], lid, along);
+                let over = if up < top.y { 0.01 } else { 0.04 };
+                plate([inner, arms / 2.0 + over], lid, along);
                 let rail = chassis.body.floor + RAIL;
-                plate([inner, inner + THICK], [rail, top.y], along);
+                plate([inner, inner + THICK], [rail, up], along);
                 // (Its ends as deep as the tire lets them be.)
-                let over = (2.0 * radius + 0.03).min(top.y - 0.05);
+                let over = (2.0 * radius + 0.03).min(up - 0.05);
                 for end in along {
-                    plate([inner, top.x + IN], [over, top.y], [end, end + THICK]);
+                    plate([inner, top.x + IN], [over, up], [end, end + THICK]);
                 }
             }
             _ => {
                 // (No further than the well's wall.)
                 let outer = top.x + 0.02;
                 plate([inner, outer], lid, along);
-                plate([outer - THICK, outer], [top.y - 0.2, top.y], along);
+                plate([outer - THICK, outer], [up - 0.2, up], along);
             }
         }
     }
@@ -1272,10 +1276,15 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
             let axes = [lean * Vec3::X, lean * Vec3::Y, lean * Vec3::Z];
             // (Under a low rear end, a fastback's, only as high as it lets it.)
             let back = frame.at(x + 0.28, cushion + 0.28, 0.0);
-            let room = body.outline_height(x + 0.36) - 0.05 - (cushion + 0.28);
+            let (roof, deck) = (body.outline_height(x + 0.36), body.deck_height(x + 0.36));
+            let room = roof - 0.05 - (cushion + 0.28);
             let high = (0.275 + room / axes[1].y).min(0.55);
+            // (Up beside a low rear glass, the hips fall away: no wider than the roof there.)
+            let top = cushion + 0.28 + (high - 0.275) * axes[1].y;
+            let beside = deck < roof && roof < deck + 0.15 && top > deck - 0.08;
+            let wide = bench * if beside { body.tumblehome } else { 1.0 };
             let back = back - axes[1] * (0.55 - high) / 2.0;
-            b.oriented_box(back, axes, Vec3::new(bench, high, 0.1), CLOTH);
+            b.oriented_box(back, axes, Vec3::new(wide, high, 0.1), CLOTH);
         }
     }
 }
