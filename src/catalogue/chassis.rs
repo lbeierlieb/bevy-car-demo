@@ -766,7 +766,10 @@ mod harlow {
             .filter(|c| !c.body.plan.is_empty())
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(planned, ["Vireo", "Aldine", "Harlow", "Skerry", "Shrike"]);
+        assert_eq!(
+            planned,
+            ["Vireo", "Tessel", "Aldine", "Harlow", "Skerry", "Shrike"]
+        );
         assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
         let plans = [
             (

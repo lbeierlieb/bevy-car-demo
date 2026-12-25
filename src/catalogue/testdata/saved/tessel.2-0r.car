@@ -2,7 +2,7 @@
 version 24
 fuel 21.5 95 0
 part	0	-	tessel	off-white	0	Mirror sideways=0	Mirror up=0
-part	1	Front bumper	tessel.front-bumper	off-white	0
+part	1	Front bumper	tessel.front-bumper.sport	off-white	0
 part	1	Bonnet	tessel.bonnet	off-white	0
 part	1	Left fender	tessel.fender	off-white	0
 part	1	Right fender	tessel.fender	off-white	0
@@ -10,9 +10,11 @@ part	1	Left door	tessel.door	off-white	0
 part	2	Mirror	tessel.mirror	off-white	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	tessel.door	off-white	0
 part	2	Mirror	tessel.mirror	off-white	0	Mirror sideways=0	Mirror up=0
+part	1	Left side skirt	tessel.side-skirt	off-white	0
+part	1	Right side skirt	tessel.side-skirt	off-white	0
 part	1	Hatch	tessel.hatch	off-white	0
 part	2	Roof spoiler	tessel.rear-spoiler	off-white	0
-part	1	Rear bumper	tessel.rear-bumper	off-white	0
+part	1	Rear bumper	tessel.rear-bumper.sport	off-white	0
 part	1	Driver's seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Passenger seat	seat.stock	-	0	Seat position=0	Seat height=0
 part	1	Rear bench	rear-bench.stock	-	0

@@ -78,6 +78,7 @@ fn show(
             pieces: Vec::new(),
             wing: false,
             wide: [false; 2],
+            sport: [false; 2],
             flares: None,
             addons: Vec::new(),
         };

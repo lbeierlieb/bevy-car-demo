@@ -126,7 +126,7 @@ Chassis(
 
         // The driver's eyes, and how well the cabin keeps out sound, 0 (nothing) to 1.
         cabin: (
-            eye: (2.12, 1.14, 0.37), // m behind the nose, above the ground, left of the middle
+            eye: (2.06, 1.14, 0.37), // m behind the nose, above the ground, left of the middle
             insulation: 0.45,
         ),
 
@@ -135,7 +135,7 @@ Chassis(
         hold: (
             // From the passenger's footwell to the hatch: the trunk behind the rear bench,
             // the bench's place and the passenger seat's while they're out.
-            from: 1.75,
+            from: 1.69,
             left: -0.6,
             base: 0.2,
             areas: [
@@ -211,35 +211,43 @@ Chassis(
         body: (
             length: 4.15,
             width: 1.7,
-            front_overhang: 0.87,
+            front_overhang: 0.81000006,
+            // The box it collides with, as it was with the body before this one.
+            hull_overhang: 0.87,
             floor: 0.15,
-            // As its model (`tools/models/tessel.py`): a rounded bumper under the lamps, a
-            // short, high bonnet rising to the cowl far forward, then the high belt along
-            // the greenhouse rising to the rear and dipping into the tail; the tailgate
-            // falls nearly upright from the rear glass's foot to the bumper.
+            // As its model (`tools/models/tessel.py`): a short nose round in plan, the bonnet rising
+            // steeply to the windscreen's foot far forward, then the high belt along the greenhouse
+            // rising to the rear; the tailgate falls nearly upright from the rear glass's foot to the
+            // bumper standing out under it.
             deck: [
-                (0.0, 0.3), (0.005, 0.4), (0.016, 0.48), (0.04, 0.54), (0.07, 0.575),
-                (0.1, 0.617), (0.14, 0.668), (0.18, 0.7), (0.24, 0.727), (0.35, 0.762),
-                (0.55, 0.811), (0.75, 0.857), (0.92, 0.896), (1.045, 0.925), (1.1, 0.915),
-                (1.4, 0.928), (1.8, 0.943), (2.2, 0.955), (2.6, 0.969), (3.0, 0.981),
-                (3.3, 0.989), (3.6, 0.996), (3.75, 0.986), (3.94, 0.965), (3.97, 0.955),
-                (4.01, 0.862), (4.045, 0.755), (4.075, 0.665), (4.11, 0.648),
-                (4.135, 0.627), (4.146, 0.575), (4.149, 0.465), (4.15, 0.34),
+                (0.0, 0.518), (0.015, 0.518), (0.025, 0.544), (0.06, 0.586), (0.08, 0.596),
+                (0.12, 0.643), (0.16, 0.693), (0.22, 0.743), (0.32, 0.802), (0.46, 0.854),
+                (0.62, 0.9), (0.76, 0.934), (0.86, 0.949), (0.94, 0.955), (1.0, 0.968),
+                (1.02, 0.914), (1.43, 0.921), (2.83, 1.001), (3.39, 1.05), (3.47, 1.072),
+                (3.94, 1.072), (3.96, 1.056), (4.0, 1.015), (4.02, 0.986), (4.04, 0.927),
+                (4.055, 0.905), (4.075, 0.653), (4.095, 0.636), (4.12, 0.62), (4.127, 0.606),
+                (4.135, 0.592), (4.15, 0.592),
             ],
-            // A long windscreen raked nearly as the bonnet from over the front wheels, a
-            // high roof falling a little to the rear, long door glass and a quarter window
-            // kicking up to a forward-raked rear edge, then a painted D pillar beside the
-            // steep rear glass in the hatch.
+            // One line with the bonnet: a long windscreen, a high roof falling a little to its edge
+            // over the steep rear glass in the hatch. (Its top is the box's the car collides with.)
             cabin: [
-                (1.1, 0.94), (1.2, 0.991), (1.3, 1.048), (1.4, 1.101), (1.5, 1.154),
-                (1.6, 1.206), (1.7, 1.255), (1.78, 1.292), (1.86, 1.326), (1.96, 1.362),
-                (2.04, 1.382), (2.2, 1.41), (2.5, 1.432), (2.85, 1.44), (3.2, 1.434),
-                (3.45, 1.42), (3.62, 1.4), (3.66, 1.352), (3.71, 1.291), (3.76, 1.228),
-                (3.81, 1.163), (3.86, 1.097), (3.9, 1.043), (3.94, 0.99),
+                (1.0, 0.968), (1.58, 1.261), (1.74, 1.333), (1.84, 1.368), (1.9, 1.385),
+                (2.06, 1.414), (2.26, 1.43), (2.5, 1.44), (2.76, 1.434), (3.0, 1.421),
+                (3.32, 1.392), (3.62, 1.356), (3.64, 1.325), (3.68, 1.292), (3.72, 1.26),
+                (3.92, 1.094), (3.96, 1.056),
             ],
             nose: 0.8,
             tail: 0.9,
-            plan: [],
+            // The model's half-width under the deck: a nose round in plan, straight sides, the tail
+            // round again.
+            plan: [
+                (0.0, 0.26), (0.015, 0.282), (0.04, 0.416), (0.08, 0.552), (0.1, 0.607),
+                (0.12, 0.653), (0.14, 0.688), (0.16, 0.715), (0.2, 0.756), (0.26, 0.789),
+                (0.44, 0.837), (0.56, 0.847), (1.0, 0.86), (1.18, 0.855), (1.3, 0.845),
+                (2.88, 0.845), (3.12, 0.859), (3.62, 0.857), (3.74, 0.844), (3.88, 0.791),
+                (3.94, 0.752), (4.0, 0.678), (4.02, 0.644), (4.04, 0.602), (4.055, 0.558),
+                (4.075, 0.485), (4.095, 0.393), (4.12, 0.245), (4.15, 0.1),
+            ],
             tumblehome: 0.83,
             openings: [],
             // Bumpers wrapping round the ends, their tops along the side's crease.

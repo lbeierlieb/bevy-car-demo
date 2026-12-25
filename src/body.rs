@@ -142,6 +142,9 @@ pub struct Dress {
     /// The fenders that are widebody ones (left, right): drawn as the model's wide ones
     /// where it has them.
     pub wide: [bool; 2],
+    /// The front and the rear bumper are the hot version's: drawn as the model's own pieces for
+    /// them where it has them.
+    pub sport: [bool; 2],
     /// Rear flares welded onto the shell, in this colour (drawn where the model has them).
     pub flares: Option<[f32; 3]>,
     /// What's drawn of its own figures, over the model.
@@ -171,6 +174,7 @@ impl Dress {
             pieces,
             wing: false,
             wide: [false; 2],
+            sport: [false; 2],
             flares: None,
             addons: Vec::new(),
         }
@@ -230,6 +234,7 @@ impl Dress {
         bits(&self.shell).hash(&mut hasher);
         self.wing.hash(&mut hasher);
         self.wide.hash(&mut hasher);
+        self.sport.hash(&mut hasher);
         self.flares.as_ref().map(bits).hash(&mut hasher);
         for (panel, side, color) in &self.pieces {
             (*panel as u8, side, bits(color)).hash(&mut hasher);
@@ -587,6 +592,7 @@ mod tests {
         assert!(half.pieces.iter().all(|piece| near(piece.2)));
         assert!(near(half.flares.unwrap()));
         assert_eq!((half.wing, half.wide), (dress.wing, dress.wide));
+        assert_eq!(half.sport, dress.sport);
         assert_ne!(half.key(), dress.key());
     }
 
@@ -796,7 +802,8 @@ mod tests {
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            if !["Pipit", "Shrike", "Corwin", "Vireo", "Aldine"].contains(&chassis.name.as_str()) {
+            let remade = ["Pipit", "Shrike", "Corwin", "Vireo", "Aldine", "Tessel"];
+            if !remade.contains(&chassis.name.as_str()) {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),
                     positions(&mesh(chassis, &plain)),
@@ -820,6 +827,29 @@ mod tests {
             let off = wide.clone().without(Panel::Fender);
             assert!(reach(&off, 0, 1.0) < reach(&plain, 0, 1.0));
             assert!(reach(&off, 1, 1.0) > reach(&plain, 1, 1.0) + 0.03);
+        }
+    }
+
+    /// A hot version's bumpers are drawn in the plain ones' place where the model has them (the
+    /// Tessel's), each on its own; the other models draw the car as it was.
+    #[test]
+    fn a_hot_versions_bumpers_are_drawn_where_a_model_has_them() {
+        for chassis in &crate::catalogue::builtin().chassis {
+            let plain = Dress::stock([0.5; 3]);
+            let shape = |dress: &Dress| positions(&mesh(chassis, dress));
+            for (at, panel) in [Panel::FrontBumper, Panel::RearBumper]
+                .into_iter()
+                .enumerate()
+            {
+                let mut sport = plain.clone();
+                sport.sport[at] = true;
+                assert_ne!(sport.key(), plain.key());
+                let own = shape(&sport) != shape(&plain);
+                assert_eq!(own, chassis.name == "Tessel", "{} {panel:?}", chassis.name);
+                // Taken off, there's nothing of either.
+                let off = |dress: Dress| shape(&dress.without(panel));
+                assert_eq!(off(sport), off(plain.clone()), "{} {panel:?}", chassis.name);
+            }
         }
     }
 

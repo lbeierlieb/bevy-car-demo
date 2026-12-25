@@ -1,0 +1,16 @@
+// The 2.0R's: a mesh in larger openings over a blade from wheel to wheel. (With its skirts and the
+// rear one it weighs what the plain bumpers do.)
+Panel(
+    maker: "cars-everyday",
+    name: "Sport front bumper",
+    packed: (1.7, 0.4, 0.4),
+    mass: 5.5,
+    interfaces: ["tessel.front-bumper"],
+    data: (
+        panel: FrontBumper,
+        made: Plastic,
+        openings: (0.07, 0.0), // m² for the air, to the radiator and to the corners: the plain one's
+        sport: true,
+        slots: {FrontLip: (mount: "tessel.front-lip.sport"), Canards: (mount: "tessel.canards.sport")},
+    ),
+)

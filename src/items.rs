@@ -1283,6 +1283,8 @@ pub struct PartDef {
     pub sheet: Option<Sheet>,
     /// What it's drawn by where it's no piece of its body's model (a wing, a splitter…).
     pub addon: Option<Box<Addon>>,
+    /// A hot version's bumper, drawn as the model's other make of it (`Dress::sport`).
+    pub sport: bool,
 }
 
 /// A size or version of a part: what makes it itself.
@@ -2961,6 +2963,9 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
         .filter(|(slot, _)| slot.kind == Kind::Body(Panel::Fender))
         .map(|(_, item)| item.as_ref().is_some_and(arch));
     let wide = [fenders.next(), fenders.next()].map(|wide| wide.unwrap_or(false));
+    let sport = [Panel::FrontBumper, Panel::RearBumper].map(|panel| {
+        (car.find(catalogue, Kind::Body(panel))).is_some_and(|bumper| bumper.def(catalogue).sport)
+    });
     let flares = (slots.iter().zip(&car.slots))
         .filter(|(slot, _)| slot.kind == Kind::Flares)
         .find_map(|(_, item)| item.as_ref())
@@ -2976,6 +2981,7 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
         pieces,
         wing,
         wide,
+        sport,
         flares,
         addons,
     }

@@ -10,7 +10,7 @@
 //! wider the door mirrors show, %: `Model::convex`), then per piece "piece <name>"
 //! ("Shell", a `Panel`'s name with ".L"/".R" for paired ones, "RearWing" for the rear
 //! spoiler as a wing, "WideFender" for a fender as a widebody one, "RearFlare" for the
-//! welded rear flares), its vertices "v x y z" (millimetres) and triangles "t a b c tone"
+//! welded rear flares, "SportFrontBumper" and "SportRearBumper" for a hot version's bumpers), its vertices "v x y z" (millimetres) and triangles "t a b c tone"
 //! (vertices of the piece, the tone as in `color`).
 
 use crate::maths;
@@ -116,9 +116,10 @@ fn mesh_color(tone: u8, paint: [f32; 3]) -> [f32; 4] {
 
 /// What a piece of a model is: the shell, or a body part on a side, in its other make if
 /// it has one (the rear spoiler as a wing, `Dress::wing`, or a lip; a fender as a widebody
-/// one, `Dress::wide`, or the stock one), or a rear flare welded onto the shell
-/// (`Dress::flares`). A model needn't have the widebody pieces: a widebody fender is then
-/// drawn as the stock one, and flares aren't drawn.
+/// one, `Dress::wide`, or the stock one; a bumper as the hot version's, `Dress::sport`, or the
+/// plain one), or a rear flare welded onto the shell (`Dress::flares`). A model needn't have the
+/// widebody pieces nor the hot version's: such a part is then drawn as the stock one, and flares
+/// aren't drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Part {
     Shell,
@@ -152,6 +153,8 @@ impl Part {
         let (base, wing) = match base {
             "RearWing" => ("RearSpoiler", true),
             "WideFender" => ("Fender", true),
+            "SportFrontBumper" => ("FrontBumper", true),
+            "SportRearBumper" => ("RearBumper", true),
             base => (base, false),
         };
         let panel = Panel::ALL.into_iter().find(|p| format!("{p:?}") == base)?;
@@ -166,15 +169,25 @@ impl Part {
     /// fitted, with what it's mounted on (a mirror on its door, the lip on the front
     /// bumper, the spoiler, as the dress's kind, on the hatch, the diffuser on the rear
     /// bumper) where the model `has` that (a formula car's mirrors, wing and diffuser
-    /// are on the shell); `wide` says whether the model has widebody fenders.
-    fn paint(self, dress: &Dress, has: impl Fn(Panel) -> bool, wide: bool) -> Option<[f32; 3]> {
+    /// are on the shell); `other` says whether the model has another make of a panel.
+    fn paint(
+        self,
+        dress: &Dress,
+        has: impl Fn(Panel) -> bool,
+        other: impl Fn(Panel) -> bool,
+    ) -> Option<[f32; 3]> {
         let (panel, side, wing) = match self {
             Part::Shell | Part::Rocket(_) => return Some(dress.shell),
             Part::Flare(_) => return dress.flares,
             Part::Panel(panel, side, other) => (panel, side, other),
         };
-        if panel == Panel::Fender && wing != (wide && dress.wide[usize::from(side == Side::Right)])
-        {
+        let make = match panel {
+            Panel::Fender => Some(dress.wide[usize::from(side == Side::Right)]),
+            Panel::FrontBumper => Some(dress.sport[0]),
+            Panel::RearBumper => Some(dress.sport[1]),
+            _ => None,
+        };
+        if make.is_some_and(|make| wing != (make && other(panel))) {
             return None;
         }
         let on = match panel {
@@ -412,10 +425,11 @@ impl Model {
         let has = |panel: Panel| {
             (self.pieces.iter()).any(|p| matches!(p.part, Part::Panel(q, _, _) if q == panel))
         };
-        let wide =
-            (self.pieces.iter()).any(|p| matches!(p.part, Part::Panel(Panel::Fender, _, true)));
+        let other = |panel: Panel| {
+            (self.pieces.iter()).any(|p| matches!(p.part, Part::Panel(q, _, true) if q == panel))
+        };
         (self.pieces.iter()).filter_map(move |piece| {
-            (piece.part.paint(dress, has, wide)).map(|paint| (piece, paint))
+            (piece.part.paint(dress, has, other)).map(|paint| (piece, paint))
         })
     }
 
@@ -1323,6 +1337,7 @@ mod tests {
         let mut other = Dress {
             wing: true,
             wide: [true; 2],
+            sport: [true; 2],
             flares: Some([0.4, 0.6, 0.2]),
             ..Dress::stock([0.7, 0.2, 0.1])
         };
@@ -1498,7 +1513,6 @@ mod tests {
     #[test]
     fn old_models_lamps_are_cut_as_they_always_were() {
         const DIGESTS: &[(&str, u64)] = &[
-            ("tessel", 0x759438d2818d06e9),
             ("merrow", 0x363e1f6357d37d09),
             ("bothy", 0x8fdea3174e7bad69),
             ("harlow", 0x0e7516361150ea23),
@@ -1692,7 +1706,7 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike) have a flat glass per mirror, facing the
+    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel) have a flat glass per mirror, facing the
     /// driver's eye: a door mirror each side and the interior one; the others none.
     #[test]
     fn remade_models_mirrors_face_their_drivers() {
@@ -1705,6 +1719,7 @@ mod tests {
                 "Vireo" => [0.2, 0.5],
                 "Aldine" => [0.25, 0.5],
                 "Shrike" => [0.25, 0.5],
+                "Tessel" => [0.25, 0.5],
                 _ => {
                     assert!(mirrors.is_empty() && !model.has_interior_mirror());
                     assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);

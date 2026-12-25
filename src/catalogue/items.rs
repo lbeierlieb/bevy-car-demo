@@ -450,6 +450,7 @@ pub(super) struct Def {
     slots: Vec<SlotDef>,
     sheet: Option<Sheet>,
     addon: Option<Box<Addon>>,
+    sport: bool,
 }
 
 impl Def {
@@ -483,11 +484,14 @@ impl Def {
             slots: Vec::new(),
             sheet: None,
             addon: None,
+            sport: false,
         }
     }
 
-    /// A panel of `sheet`, drawn by `addon` where its body's model has no piece for it.
-    pub(super) fn panel(mut self, sheet: Sheet, addon: Option<Addon>) -> Self {
+    /// A panel of `sheet`, drawn by `addon` where its body's model has no piece for it, or as the
+    /// model's `sport` make of it.
+    pub(super) fn panel(mut self, sheet: Sheet, addon: Option<Addon>, sport: bool) -> Self {
+        self.sport = sport;
         self.sheet = Some(sheet);
         self.addon = addon.map(Box::new);
         self
@@ -562,6 +566,7 @@ impl Def {
             knobs: self.knobs,
             slots: self.slots,
             sheet: self.sheet,
+            sport: self.sport,
             addon: self.addon,
         }
     }
@@ -762,6 +767,7 @@ fn shells_and_theirs(
             air,
             arch,
             openings,
+            sport,
             ..
         } = &product.data;
         let angle = (air.as_ref().and_then(|air| air.angle))
@@ -785,7 +791,7 @@ fn shells_and_theirs(
             .painted()
             .knobs(knobs.unwrap_or_default())
             .slots(own_slots(&product.data.slots))
-            .panel(*sheet, laid.addon.clone()));
+            .panel(*sheet, laid.addon.clone(), *sport));
     }
     for product in &contents.flares {
         let wider = product.data.arch;

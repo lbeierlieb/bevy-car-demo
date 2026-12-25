@@ -371,6 +371,9 @@ pub struct Panel {
     /// sides' together).
     #[serde(default)]
     pub arch: Option<u16>,
+    /// A hot version's bumper: drawn as the model's other make of it (its "Sport…" piece).
+    #[serde(default)]
+    pub sport: bool,
     #[serde(default)]
     pub slots: Slots,
 }

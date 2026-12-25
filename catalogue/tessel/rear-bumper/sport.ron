@@ -1,0 +1,14 @@
+// The 2.0R's: a ledge all round over an upright skirt, cut out over the tailpipe.
+Panel(
+    maker: "cars-everyday",
+    name: "Sport rear bumper",
+    packed: (1.7, 0.4, 0.4),
+    mass: 5.5,
+    interfaces: ["tessel.rear-bumper"],
+    data: (
+        panel: RearBumper,
+        made: Plastic,
+        sport: true,
+        slots: {Diffuser: (mount: "tessel.diffuser.sport")},
+    ),
+)

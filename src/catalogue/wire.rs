@@ -929,6 +929,7 @@ fields!(PartDef {
     slots,
     sheet,
     addon,
+    sport,
 });
 fields!(Trim { id as LongText, name as LongText, base, stock, year, price, car });
 fields!(Assembly { id as LongText, name as LongText, item });

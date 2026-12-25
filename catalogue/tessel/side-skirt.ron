@@ -1,0 +1,12 @@
+// The 2.0R's: a sill's trim, its upper edge rising into the rear arch.
+Panel(
+    maker: "cars-everyday",
+    name: "Side skirt",
+    packed: (1.9, 0.25, 0.15),
+    mass: 0.5, // one side
+    interfaces: ["tessel.side-skirt"],
+    data: (
+        panel: SideSkirt,
+        made: Plastic,
+    ),
+)

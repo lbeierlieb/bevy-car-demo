@@ -342,6 +342,10 @@ Read the reference's "The body in pieces" before changing either file.
   - `like: "vireo.bonnet"`: the same shape in another sheet. It goes, looks, takes room and lets in air
     as that one, and weighs its mass times what the two sheets weigh a square metre
     (`Sheet::weighs`: guessed from what bonnets in each weigh).
+  - `sport: true` on a bumper: it's drawn as its model's other make of it (the Tessel 2.0R's, user's
+    decision: its own bumpers, side skirts and roof spoiler are products on the plain car's shell; see
+    "Another make of the bumpers" in `tools/models/CLAUDE.md`). Its bumpers weigh so much less than the
+    plain ones as its skirts weigh, so the car's mass is what it was.
 - **A wing, splitter, canards, diffuser or bolt-on flare has no piece in a model**: the file has its
   `figures` (a flare its `arch`), and `catalogue/panels.rs` lays it along the edges and mounts measured
   off the body it's for (`edges` and the wing mounts in `space.ron`), found by the interface it goes on.

@@ -1,5 +1,5 @@
 // The hot one: the close six-speed, a shorter final drive, a limited slip, 17s, the large
-// front discs, rear discs and the roof spoiler.
+// front discs, rear discs, and its own bumpers, side skirts and roof spoiler.
 Trim(
     id: "tessel.2-0r",
     chassis: "tessel",
@@ -12,14 +12,15 @@ Trim(
     engine: "K20R",
     parts: {
         // The body and seats.
-        FrontBumper: "tessel.front-bumper",
+        FrontBumper: "tessel.front-bumper.sport",
         Bonnet: "tessel.bonnet",
         Fenders: "tessel.fender",
         Doors: "tessel.door",
+        SideSkirts: "tessel.side-skirt",
         Mirrors: "tessel.mirror",
         Hatch: "tessel.hatch",
         RearSpoiler: "tessel.rear-spoiler",
-        RearBumper: "tessel.rear-bumper",
+        RearBumper: "tessel.rear-bumper.sport",
         DriverSeat: "seat.stock",
         PassengerSeat: "seat.stock",
         RearBench: "rear-bench.stock",
