@@ -434,8 +434,8 @@ fn towers(b: &mut Builder, catalogue: &Catalogue, chassis: &Chassis, car: &Item)
         let lid = [up, up + THICK];
         match linkage {
             Linkage::Strut => {
-                let over = if up < top.y { 0.01 } else { 0.04 };
-                plate([inner, arms / 2.0 + over], lid, along);
+                // (No further out: the Shrike's and the Tessel's wings slope down over it.)
+                plate([inner, arms / 2.0 + 0.01], lid, along);
                 let rail = chassis.body.floor + RAIL;
                 plate([inner, inner + THICK], [rail, up], along);
                 // (Its ends as deep as the tire lets them be.)
