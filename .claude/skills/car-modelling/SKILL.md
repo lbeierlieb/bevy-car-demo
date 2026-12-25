@@ -120,8 +120,7 @@ Each must be right before the next begins. Commit each.
 
 ## Bringing a draft into the game
 
-A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow did. An open single-seater: read
+A draft (a branch with a built car nobody has seen in the game) goes in like this, as every car but the Bothy did. An open single-seater: read
 "An open single-seater" below too.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
@@ -175,9 +174,14 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry an
      behind the light bar; the tail's skin clear of the charge pipes. `space.py` lays one plane under each
      stretch of the tail, so at a round corner a few mm of shape move its wall by cm, either way:
      try a push of some mm there (`corners` in `shrike.py`) before touching a pipe;
+   - plates of one's own beside the firewall (door pillars, a boot's front wall) in `Carpet`, a chin or anything
+     dark that faces forward in `Trim`: `space.py` takes flat `Inside` and `Trim` for the firewall, and
+     forward-facing `Dark` in the bumper for a cooling opening. What hangs from the nose down (a fog lamp) belongs to the
+     `Shell`, or the bumper's lower edge comes out wrong;
    - a flare's lip a few mm below the arch's own edge, or `space.py` takes the stock lip for it;
    - the nose's skin ahead of the crash bar the game draws (`cooling` in `chassis.ron`: its corners are
-     `front_overhang` + `radiator` - `support`'s last - 0.05 behind the nose), the bumpers' lower edges down
+     `front_overhang` + `radiator` - `support`'s last - 0.05 behind the nose, and it must also lie behind the mouth's grille and lower lip, or it stands out of a
+     low mouth; push the radiator back and the mouth's floor forward until it does), the bumpers' lower edges down
      to the old heights: the rear one's, in the last 12 cm, says where the tailpipes may come out;
    - the front fenders' own lips (`lips`), a wing that stands on the `Hatch`, `CONVEX` as before,
      the interior mirror in the driver's picture;
@@ -201,9 +205,10 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry an
 5. **Build, then measure**: `build.sh <car>`, `space.py <car>`, in this order after every change of the
    script. Read the diff of `space.ron`: wells, lips, openings, firewall and wing feet should have
    moved by what the shape did. `space.ron` holds the model's hash: a server built with another model refuses
-   the catalogue ("measured off another body model"), so rebuild the binaries before the next shot.
+   the catalogue ("measured off another body model"), so rebuild the binaries before the next shot. In a script, let the shots follow
+   the build in one command: waiting for a line in the build's log finds the last build's.
 6. **Tests**: `cargo test --profile release-dev -- body:: geometry:: catalogue:: mechanicals:: car::
-   adjust:: cargo:: items:: sim:: wire_bytes`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
+   adjust:: cargo:: items:: sim:: wire_bytes storage::` (the last: all models packed have a bound). Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
    a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
    mirrors, widebody pieces, plan outlines), where the car joins.
    A part that goes away because another took its place: `REPLACED` in `src/saved.rs`, and the trim's old saved
@@ -219,8 +224,10 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry an
    their mass out of the panel they hang on (another `made` of it, `like`), so each place weighs what it did.
 7. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)
-   finds other bores too, and the engine's figures change with them. Only if one hits.
-   - The game's own things under a lower skin (`mechanicals.rs`: the front strut towers' lids, the rear bench's
+   finds other bores too, and the engine's figures change with them. Only if one hits, or its tip isn't in
+   the bumper's opening for it: then turn it round where the pipe settles somewhere near and cut the opening there,
+   as the opening moves more easily than the pipe.
+   - The game's own things under a lower skin (`mechanicals.rs`: the battery in the front left corner, the front strut towers' lids, the rear bench's
      back, the dash) come through as dark specks or wedges (the dash at the windscreen's
      lower corners: `measure`'s "dash block"; begin `cabin` some cm further back): no sheet and no test shows them, the first shots do.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
@@ -232,7 +239,8 @@ Corwin, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry an
    cockpit, every panel off, the add-ons, the lamps on. If the model changes after the set, retake only what shows the change and some ten
    standard ones (both three-quarters in day, low sun and night, side, seat, widebody, panels off), and say
    which pictures are of the earlier model; the old car's are never taken twice. Two-player pictures cost the
-   most, minutes each: one round, with several frames each (`ALSO`), as the other's car comes and goes when the VM is slow. Judge lamps here, not in the sheets. Blinking lamps need
+   most, minutes each: one round, with several frames each (`ALSO`), as the other's car comes and goes when the VM is slow. Judge lamps here, not in the sheets. Red tail glass is lost in
+   red paint by day without a wide black field round it: look at the car in red. Blinking lamps need
    three frames 0.2 s apart: two may both fall into the dark half.
 9. Commit the tools, the model with its figures, and the refits apart; `check.sh host` at the end.
 

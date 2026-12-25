@@ -513,9 +513,8 @@ before a server has told its weather, there's none of it.
 Our car's door mirrors and interior mirror show the world in the driver's view; the
 module's header says how (a camera at the eye reflected in each glass, an off-axis
 `MirrorProjection`, its picture on the glass) and what it costs. A model marks its
-glass with the `Mirror` tone (see "Mirrors" in `tools/models/CLAUDE.md`; only the
-Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow have any, every other car keeps the cockpit's grey
-stand-in and no mirror camera).
+glass with the `Mirror` tone (see "Mirrors" in `tools/models/CLAUDE.md`; all but
+the Bothy have any, which keeps the cockpit's grey stand-in and no mirror camera).
 
 - **Eyes elsewhere** (`Glass::aimed`): the model aims each glass for `CarSetup::eye`, the car's own seat.
   With another seat, or the seat moved (`CarSetup::eyes_moved`), the camera takes the glass turned until it

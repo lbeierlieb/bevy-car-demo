@@ -227,6 +227,12 @@ settled with the user.
 - The Merrow's new body, still weak: its windscreen's top edge begins 2° lower from the seat than the old one's (it is thinner),
   the windscreen's frame and the hoop show their corners from near, the interior mirror's right end is cut off in
   the driver's picture, and wider wheels stand out of the front wings sooner than before.
+- The Linnet's new body, still weak: its left windscreen pillar stands nearer the middle of the view from the seat than the
+  old one's and has the quarter window's post beside it (as on the real car; the pillar itself is thinner), and
+  its drawn nose is 3.5 cm behind the box it collides with (`hull_overhang`).
+- The web's store is full to its bound with the Linnet's new body (`the_cap_holds_all_models_and_stock_maps_four_times`,
+  `CAP` in `storage/kept.rs`): the Bothy's new body won't go in at a remade car's size. Raise the bound, or lay the other
+  cars' shell insides coarser as the Linnet's (`INNER` in `linnet.py`); the user's decision.
 - The Drift's wing, lip and diffuser do nothing to the air yet, and its flares and skirts weigh nothing.
 - Car models: the user's review of the Merrow and Bothy; night lamps and mechanicals
   checked on every model.
@@ -405,8 +411,6 @@ settled with the user.
   (`supercharged_cars_through_the_gears`; "Parts with physics").
 - Dyno: what's changed on the copy while a run is under way shows on the copy only; the
   server's car runs the tune the run started with (`dyno::start`, `Shadow::roll`).
-- Looks: dark wedges on a sloping nose under a low sun from behind (the Linnet),
-  not in Blender's renders (`tools/models/CLAUDE.md`).
 - The Skerry is dark at night (no head lamps) and scrapes on Gerach's village roads
   ("The cars and engines", Skerry).
 - A flat six in the Skerry stands out through its pods' tops and the engine cover's foot, and no check
@@ -553,8 +557,8 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow have them (others keep the cockpit's grey block, no view) until
-  each model is remade ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
+- Mirrors: all but the Bothy have them (it keeps the cockpit's grey block, no view, until its
+  model is remade) ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
   the boot's floor through the gap); other players' cars show the glass's flat tone.
@@ -658,8 +662,8 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. Only the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow have mirror glass to
-  aim until the new bodies come; the other cars' knobs show nothing. How far a mirror and a seat go is guessed.
+  seat can be adjusted like a road car's. The Bothy has no mirror glass to
+  aim until its new body comes; its knobs show nothing. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
 - For step 6: buckets with brackets for the other cars, and panels in carbon, fibreglass and aluminium
@@ -902,8 +906,7 @@ Traffic, events, the rest:
   `flake.nix`, `web/index.html`).
 
 - Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry and the Merrow mark them; the other models still have their lamps cut by the game
-  (`Model::cut_lamps`), which goes once all are remade. Lenses are drawn whether or not
+  Bothy doesn't mark them: its lamps are still cut by the game (`Model::cut_lamps`), which goes once it is remade. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a
   switch for the fog lamps (they light in fog only), each side's head lamps one beam.
