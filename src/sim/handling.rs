@@ -2183,8 +2183,8 @@ fn dual_clutch_launch() {
 }
 
 /// Prints the trims' make-up and balance up to motorway speeds (Shrikes and others to
-/// compare): front weight, tires, aero, the understeer gradient at half and 0.8 of the
-/// grip and lifting off at 0.8 at each speed. `TRIMS` (ids by commas) picks them.
+/// compare): front weight, tires, aero, to 100 km/h and back, the understeer gradient at half and
+/// 0.8 of the grip and lifting off at 0.8 at each speed. `TRIMS` (ids by commas) picks them.
 /// `cargo test --profile release-dev balance_by_speed -- --ignored --nocapture`
 #[test]
 #[ignore]
@@ -2208,6 +2208,11 @@ fn balance_by_speed() {
             tire(&setup.build.wheels[1]),
             setup.downforce_area,
             setup.drag_area,
+        );
+        println!(
+            "  0-100 in {:.2} s, 100-0 in {:.2} m",
+            time_to_hundred(setup.clone()),
+            stopping_distance(setup.clone()),
         );
         for kmh in [60.0, 100.0, 150.0, 200.0] {
             let limit = grip_at(&setup, kmh);
