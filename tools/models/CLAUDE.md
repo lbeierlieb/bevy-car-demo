@@ -39,7 +39,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   for rallying, the Shrike the rear-engined 2+2 sports coupé of 2020), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike, the Tessel, the Harlow, the 2015–17 car, and the Pipit, the 2020–23 one) resemble their real models
+  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike, the Tessel, the Harlow, the 2015–17 car, the Pipit, the 2020–23 one, and the Skerry, a junior-series car of the mid nineties) resemble their real models
     closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
     copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -72,7 +72,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   after `export`, so the file stays the same. The rigs' way to be seen; for cars
   `look.sh sheet --fine` is the better picture.
 - **Smooth shading** (user's decision): a model made for it (the Corwin, the
-  Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
+  Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry: their scripts' `SMOOTH`) is drawn smooth in the game too. The script passes its angle
   to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
   (still "carmodel 1"; without the line the file is byte for byte as before and the
   model flat). The game works the normals out as it reads the model
@@ -115,8 +115,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
 Each script says how its car is made; read the one nearest the new car (`vireo.py` a
 hatch, `corwin.py` a fastback, `aldine.py` a saloon and `shrike.py` a rear-engined coupé of one smooth sheet ("A body
 of one sheet" below: the blueprint for new models), `bothy.py` cladding and a split tailgate, `harlow.py` a
-fastback, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car of one loft
-per part). What they don't say, or what is easy to get wrong:
+fastback, `merrow.py` and `linnet.py` open cars, `skerry.py` a formula car on
+regular grids). What they don't say, or what is easy to get wrong:
 
 - **One loft**: rings of the right half's cross-section at stations from nose to tail,
   heights from side-view profiles (`car.Curve`, which never overshoots; a kink is two
@@ -257,6 +257,16 @@ per part). What they don't say, or what is easy to get wrong:
   `painted_pieces_have_their_insides` wants some paint on every painted piece.
 - **A bonnet bulge** is part of the model's deck (the test checks the middle's height
   against the deck). Side pipes are `mechanicals.rs`'s, not the model's.
+- **An open-wheeled car** (`skerry.py`, its shape in `skerry_form.py`): regular grids (`sheet`), a
+  row per place round the section, for the core and the pods; no skin welded or polished, as nothing
+  is cut into it. An opening (the cockpit, the slot over the gearbox) is where the rows end
+  (`share`). `sheet`'s faces point by the rows' order: one turned wrong shows in the quick sheet as
+  the colour behind it. The game draws the wishbones, but not what holds them to so slim a body:
+  `suspension` carries them on into it from where the game's end, worked out from copies of the
+  game's numbers (`PIVOTS`, `JOINTS`, `SPREAD`, `BESIDE`). Judge the shape with `--arms 1` (stand-ins
+  for what the game draws, in a file of its own). The engine cover ends at the pods' tops
+  (`over_the_pod`): inside them the bay goes on. In `space.py` it is the `middle` engine's: a
+  `Metal` face of its shell is suspension, no wall.
 - **A car without some pieces** (the Skerry: no fenders, doors, lid, skirts, rear
   bumper): they are left out, `the_built_in_models_read_and_have_every_piece` knows
   which, and a host it hasn't got doesn't hide what's on it (`Part::paint`).
@@ -355,14 +365,14 @@ catalogue's files stay.
   mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
   (`car.left_only`): the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
-  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow and the Pipit, until remade) mark only `Lamp`
+  - Models with none of these tones (all but the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit and the Skerry, until remade) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
     way for all: the outer third of each the indicator, the tail lamps' inner third the
     reverse lamp (`split_heads`, `split_tail`;
     `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). Once every
     model is remade, that cutting goes. In a model with the job tones, `Lamp` and
     `TailLamp` are only colours (no lens): a plate lamp, a reflector.
-- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's, the Harlow's and the Pipit's so far): the reflecting glass of
+- **Mirrors** (part of the blueprint; the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's, the Harlow's, the Pipit's and the Skerry's so far): the reflecting glass of
   each mirror is a face in the `Mirror` tone (the last of `car.TONES`), and the game
   draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the
   door mirrors, on the `Shell` the interior one (`Model::mirrors`, by the piece; a

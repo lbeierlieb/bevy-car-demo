@@ -38,7 +38,11 @@ ACROSS = dict(engine="front", rack=(0.17, 0.2), crossmember=(0.16, 0.28, 0.06), 
 ALONG = dict(engine="front", rack=(-0.15, 0.13), crossmember=(-0.1, 0.04, 0.08),
              tunnel=[(0.5, 0.14, 0.42), (9.0, 0.09, 0.27)])
 # (tips: where the tailpipes come out through a rear apron made for them, across and up; else they
-# come out under the rear bumper's lower edge.)
+# come out under the rear bumper's lower edge. loose: tones of the shell that are no wall of the bay:
+# the Skerry's suspension; stands: the tone of the wing's stands, if not dark; heads: how far back
+# from the bulkhead and how high up a formula car's flanks and pods' tops are left out: a flat six's
+# heads and turbos, which goes in too, stand out through them. 0 measures all of it, for laying the
+# pipes of its own engines.)
 CARS = {
     "vireo": ACROSS,
     "tessel": ACROSS,
@@ -51,7 +55,8 @@ CARS = {
     "linnet": ALONG,
     "shrike": dict(engine="rear", rack=(-0.12, 0.12), crossmember=(-0.08, 0.08, 0.07),
                    tunnel=[(9.0, 0.17, 0.42)]),
-    "skerry": dict(engine="middle", rack=(-0.08, 0.2), crossmember=None, tunnel=[]),
+    "skerry": dict(engine="middle", rack=(-0.08, 0.2), crossmember=None, tunnel=[],
+                   loose={METAL}, stands=METAL, heads=(0.51, 0.44)),
 }
 # How near the bonnet and the walls anything may come: an engine rocks on its mounts.
 MARGIN = 0.01
@@ -60,7 +65,7 @@ TOWER, UNDER_BONNET = 0.18, 0.03
 
 
 class Model:
-    def __init__(self, path):
+    def __init__(self, path, loose=()):
         text = open(path, "rb").read()
         self.fingerprint = 0xCBF29CE484222325
         for byte in text:
@@ -77,7 +82,7 @@ class Model:
                 self.faces.append((piece, int(words[4]), [corners[int(w)] for w in words[1:4]]))
         self.sport = [face for face in self.faces if face[0] in SPORT]
         self.faces = [face for face in self.faces if face[0] not in SPORT]
-        self.body = [face for face in self.faces if face[0] not in ADD_ONS]
+        self.body = [face for face in self.faces if face[0] not in ADD_ONS and face[1] not in loose]
         # The body's faces by which way a ray goes: x, y or z.
         self.sorted = {axis: self.table(axis) for axis in range(3)}
 
@@ -99,9 +104,9 @@ class Model:
             out.append((min(us), max(us), min(vs), max(vs), piece, tone, c))
         return out
 
-    def ray(self, axis, sign, start, across):
+    def ray(self, axis, sign, start, across, level=False):
         """The nearest face from `start` along `axis` (`sign` its way) at `across` (the other two
-        axes): how far along it is, its piece."""
+        axes): how far along it is, its piece. `level`: only the ones more across it than along."""
         u, v = [k for k in range(3) if k != axis]
         a, b = across
         best = None
@@ -114,6 +119,8 @@ class Model:
             s = ((a - p[u]) * (r[v] - p[v]) - (b - p[v]) * (r[u] - p[u])) / area
             t = ((q[u] - p[u]) * (b - p[v]) - (q[v] - p[v]) * (a - p[u])) / area
             if s < -1e-6 or t < -1e-6 or s + t > 1 + 1e-6:
+                continue
+            if level and abs(normal((p, q, r))[axis]) < 0.6:
                 continue
             at = p[axis] + s * (q[axis] - p[axis]) + t * (r[axis] - p[axis])
             if sign * (at - start) > 0 and (best is None or sign * (at - best[0]) < 0):
@@ -270,7 +277,7 @@ def number(text, field, nth=0):
 
 def measure(car):
     stated = CARS[car]
-    model = Model(f"{MODELS}/{car}.model")
+    model = Model(f"{MODELS}/{car}.model", stated.get("loose", ()))
     text = open(f"{CATALOGUE}/{car}/chassis.ron").read()
     wheelbase = number(text, "wheelbase")
     body = text[text.index("body: ("):]
@@ -338,27 +345,33 @@ def measure(car):
     # The bay from the radiator (where the game draws it) to the firewall, or from the bulkhead to
     # the tail; the bonnet's or lid's underside over it, and the bodywork's.
     radiator = nose + bumpers[0] + 0.03
-    ends = {"front": (radiator, fire), "rear": (fire, tail - 0.1), "middle": (fire, tail - 0.8)}[bay]
+    ends = {"front": (radiator, fire), "rear": (fire, tail - 0.1), "middle": (fire + 0.07, tail - 0.26)}[bay]
+    # (A formula car's flanks, and past them the pods' tops, are measured below.)
     columns = [-0.62, -0.36, -0.15, 0.15, 0.36, 0.62]
     if bay == "middle":
-        columns = [-0.275, -0.235, -0.125, 0.125, 0.235, 0.275]
-    along = spread(*ends, 0.036 if bay == "middle" else 0.16)
+        columns = [-0.1, 0.1, 0.18, 0.32, 0.4, 0.54]
+    along = spread(*ends, 0.05 if bay == "middle" else 0.16)
     # (The sides alike: the right one's measured, the left one is its mirror image.)
     tops = {}
     for x0, x1 in zip(columns, columns[1:]):
-        if x1 < 0:
+        if x1 < 0 or bay == "middle" and x0 == 0.18:
             continue
+        heads = stated.get("heads", (0, 0))
         for z0, z1 in zip(along, along[1:]):
+            if bay == "middle" and x0 > 0.27 and z0 < fire + heads[0]:
+                continue
             rays, on = [], []
             for k in range(5):
                 z = z0 + (z1 - z0) * (0.02 + 0.24 * k)
                 for j in range(4):
                     x = max(x0, 0.004) + (x1 - max(x0, 0.004)) * (0.02 + 0.32 * j)
-                    start = floor + 0.33
+                    # (Under a pod's top: its walls are measured below.)
+                    pod = bay == "middle" and x0 > 0.27
+                    start = floor + (0.03 if pod else 0.33)
                     for inner, w0, w1, over in wells.values():
                         if x > inner - 0.001 and w0 - 0.01 < z < w1 + 0.01:
                             start = over + 0.005
-                    hit = model.ray(1, 1, start, (x, z))
+                    hit = model.ray(1, 1, start, (x, z), pod)
                     if hit:
                         rays.append((z, hit[0]))
                         on.append(hit[1])
@@ -374,11 +387,14 @@ def measure(car):
             for a, b in sides:
                 (lid if is_lid else shell).append(tile(named, a, b, z0, z1, y0, y1, -1))
 
-    # A formula car's body beside the engine.
+    # A formula car's body beside the engine: the pods' walls, over them the engine cover's.
     if bay == "middle":
         level = None  # The stretch being drawn out while the side goes straight.
-        for y0, y1 in ((floor + 0.05, 0.3), (0.3, 0.38), (0.38, 0.43), (0.475, 0.56)):
+        for y0, y1 in ((floor + 0.05, 0.2), (0.2, 0.25), (0.25, 0.3), (0.3, 0.33), (0.33, 0.355), (0.355, 0.38), (0.38, 0.44),
+                       (0.44, 0.5), (0.5, 0.56), (0.56, 0.59), (0.59, 0.62)):
             for z0, z1 in zip(along, along[1:]):
+                if 0.25 <= y0 < heads[1] and z0 < fire + heads[0]:
+                    continue
                 hits = [model.ray(0, 1, 0.02, (y0 + (y1 - y0) * j / 3, z0 + (z1 - z0) * (k + 0.2) / 3.4))
                         for j in range(4) for k in range(4)]
                 hits = [hit for hit in hits if hit]
@@ -393,8 +409,13 @@ def measure(car):
                     del into[-2:]
                 level = (z0, z1, y0, round(x, 2), named)
                 for side in (-1, 1):
-                    into.append(wall(named, (side * x, (y0 + y1) / 2, (z0 + z1) / 2), (-side, 0, 0),
-                                     (z1 - z0, y1 - y0)))
+                    middle = (side * x, (y0 + y1) / 2, (z0 + z1) / 2)
+                    if z0 > tail - 0.83:
+                        # (By the rear suspension, which stands beside it: no thicker than it is.)
+                        a, b = sorted((side * x, side * (x + 0.02)))
+                        into.append(box(named, (a, y0, z0), (b, y1, z1), MARGIN))
+                    else:
+                        into.append(wall(named, middle, (-side, 0, 0), (z1 - z0, y1 - y0)))
 
     # The strut towers over the wells at the engine's end, up to under the bonnet; the rails along
     # the wells' inner faces.
@@ -537,7 +558,7 @@ def measure(car):
 
     # Where a wing's stands go: their feet on the model's wing (not a painted blade that comes with it).
     wings = [(tone, c) for piece, tone, c in model.faces if piece == "RearWing"]
-    dark = [c for tone, c in wings if tone == DARK]
+    dark = [c for tone, c in wings if tone == stated.get("stands", DARK)]
     feet = [p for c in dark or [c for _, c in wings] for p in c if p[0] > 0.02]
     if feet:
         lowest = min(p[1] for p in feet)
