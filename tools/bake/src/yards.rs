@@ -74,9 +74,9 @@ const PAVED_PATCH: f64 = 45.0;
 /// (m²).
 const VERGE: i64 = 2;
 const VERGE_LEAST: f64 = 25.0;
-/// The street space is a bank, never paved (its trees' shade looks like paving), where the
-/// ground climbs at least this much (m per m) along all of three steps of `BANK_STEP` (m):
-/// a retaining wall is steep only once.
+/// The street space is a bank, never paved (its trees' shade looks like paving), nor a yard
+/// where the photo doesn't tell, where the ground climbs at least this much (m per m) along
+/// all of three steps of `BANK_STEP` (m): a retaining wall is steep only once.
 const BANK: f64 = 0.2;
 const BANK_STEP: f64 = 1.0;
 /// Its foot and its top go with it, this far (cells), if it's big (`VERGE_LEAST`).
@@ -938,16 +938,18 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
             }
         }
     }
+    // The banks, in the yards where the photo doesn't tell.
     let foot = disc(BANK_FOOT);
     for (_, cells) in patches(&zone, nx, &|k| {
-        (zone[k] == STREET && off[k] > 0 && (map.banks)(middle(k))).then_some(1)
+        let off_road = zone[k] != STREET || off[k] > 0;
+        (zone[k] != NOWHERE && off_road && (map.banks)(middle(k))).then_some(1)
     }) {
         if cells.len() as f64 * HALF * HALF < VERGE_LEAST {
             continue;
         }
         for k in cells {
             for d in foot.iter().filter_map(|&(u, v)| shifted(k, u, v)) {
-                if zone[d] == STREET && off[d] > 0 {
+                if (zone[d] == STREET && off[d] > 0) || (zone[d] < STREET && kinds[d] == UNSEEN) {
                     kinds[d] = village::LAWN;
                 }
             }
