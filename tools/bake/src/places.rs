@@ -80,6 +80,41 @@ fn mapped(tags: &Tags, id: u64) -> Option<(&'static str, Piece)> {
     }
 }
 
+/// Where what the map has standing there will stand (one of these, a cross, shrine or
+/// memorial), before any drive or path by rule is laid (`placer` has none), and how far each
+/// reaches (m; sorted by z, as `plots::Map::stands` wants them): those are laid round it. Not
+/// the hydrants' signs, slim ones.
+pub fn standing(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Vec<(Point, f64)> {
+    let mut out: Vec<(Point, f64)> = Vec::new();
+    for (&id, n) in osm.nodes.iter().filter(|(_, n)| !n.meta.deleted()) {
+        let tags = &n.meta.tags;
+        let t = |k: &str| tags.get(k).map(String::as_str);
+        let on_wall = t("support") == Some("wall_mounted")
+            || matches!(t("memorial"), Some("plaque" | "blue_plaque"));
+        let piece = match (t("historic"), t("man_made")) {
+            (Some("wayside_cross" | "wayside_shrine" | "memorial"), _) | (_, Some("cross")) => {
+                Some(Piece::new(thing::SHRINE, 0, 2.5))
+            }
+            _ => mapped(tags, id as u64).map(|(_, piece)| piece),
+        };
+        let at = frame.to_local(n.lat, n.lon);
+        let Some(piece) = piece.filter(|p| p.kind != thing::HYDRANT_SIGN) else {
+            continue;
+        };
+        if on_wall || !(placer.inside)(at) {
+            continue;
+        }
+        if let Ok((things, _)) = placer.place(at, &[piece], None, front_of(tags, id as u64), true) {
+            out.extend(things.iter().map(|t| {
+                let [l, w, _] = thing::BOX[t.kind as usize];
+                (t.at, l.hypot(w))
+            }));
+        }
+    }
+    out.sort_by(|a, b| a.0.1.total_cmp(&b.0.1).then(a.0.0.total_cmp(&b.0.0)));
+    out
+}
+
 pub fn places(
     osm: &Osm,
     frame: &Frame,

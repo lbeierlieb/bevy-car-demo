@@ -2700,6 +2700,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         )
         .with_ground(&ground_at)
         .with_farmyards(&in_farmyard);
+        let on_map = |p: Point| chunks.inside(p, RIM + 5.0);
+        let standing = places::standing(
+            &osm,
+            &frame,
+            &mut wayside::Placer::new(&map, &[], &[], &races, &on_map),
+        );
+        let map = map.with_standing(standing);
         let yards = parcels.map(|p| std::sync::Arc::new(plots::yards(&map, p).lay(&map, lo)));
         let map = map.with_yards(yards.clone());
         let (mut plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);

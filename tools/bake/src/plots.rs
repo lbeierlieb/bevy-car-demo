@@ -203,6 +203,11 @@ const MAPPED_FARMYARD_BUILDINGS: usize = 2;
 const YARD_OFF_ROAD: f64 = 1.5;
 const YARD_UNSEEN: usize = 3;
 const YARD_CELLS: usize = 8000;
+/// A drive's side, a path's middle and a gate keep this far off what the map has standing
+/// there (m), which reaches this far itself at most: as much as `wayside::Placer` asks.
+const OFF_STANDING: f64 = 0.8;
+const PATH_OFF_STANDING: f64 = 1.6;
+const STANDS_MOST: f64 = 4.0;
 /// On a traced parcel a plot reaches this far beside its buildings and behind them at most
 /// (m).
 const PARCEL_SIDE: f64 = 40.0;
@@ -453,6 +458,9 @@ pub struct Map<'a> {
     pub farmyard: &'a dyn Fn(Point) -> bool,
     /// The parcels, where they're traced.
     pub yards: Option<Arc<Yards>>,
+    /// What the map has standing there (crosses, fountains, benches ...; its middle and how
+    /// far it reaches): the drives and paths by rule keep off it, not it off them.
+    standing: Vec<(Point, f64)>,
     road_index: Index,
     water_index: Index,
     corner_index: Index,
@@ -496,7 +504,22 @@ impl<'a> Map<'a> {
             ground: &|_| None,
             farmyard: &|_| false,
             yards: None,
+            standing: Vec::new(),
         }
+    }
+
+    /// The map, with the things mapped by the way and in the villages (`places::standing`).
+    pub fn with_standing(self, standing: Vec<(Point, f64)>) -> Self {
+        Self { standing, ..self }
+    }
+
+    /// Whether something mapped stands within `room` of `p`.
+    pub fn stands(&self, p: Point, room: f64) -> bool {
+        // (By z: the list is sorted, `places::standing`.)
+        let from = (self.standing).partition_point(|(q, _)| q.1 < p.1 - room - STANDS_MOST);
+        (self.standing[from..].iter())
+            .take_while(|(q, _)| q.1 <= p.1 + room + STANDS_MOST)
+            .any(|&(q, reach)| (q.0 - p.0).hypot(q.1 - p.1) < reach + room)
     }
 
     /// The map, with what the aerial photo shows (`surfaces::Seen::class`).
@@ -1922,11 +1945,15 @@ fn door_path(map: &Map, plot: &Plot, drives: &[Drive], index: &DriveIndex) -> Op
         end: frame.at(gs, gd - 0.05),
         width: PATH,
     };
+    if map.stands(path.mouth, PATH_OFF_STANDING) {
+        return None;
+    }
     let steps = ((gd - fd) / STEP).ceil() as usize;
     let mut along = (0..=steps).map(|i| frame.at(gs, fd + (gd - fd) * i as f64 / steps as f64));
     let clear = along.all(|p| {
         !index.near(drives, p, PATH)
             && !map.mapped(p, PATH)
+            && !map.stands(p, PATH_OFF_STANDING)
             && map.house_at(p, 0.0, |b| b == h).is_none()
     });
     // (Over a paved yard there's no path.)
@@ -2068,6 +2095,7 @@ fn drive(
                 map.house_at(p, 0.0, |b| Some(b) == target).is_none()
                     && map.road_at(p, 0.0, usize::MAX).is_none()
                     && !map.mapped(p, 0.5)
+                    && !map.stands(p, OFF_STANDING)
                     && plot.reached(frame.at(s + k * (width / 2.0 + DRIVE_OFF_SIDE), d))
             });
             if !row {
