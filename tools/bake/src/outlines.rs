@@ -351,7 +351,29 @@ fn follow(near: &Near, points: &[Point]) -> Vec<Point> {
         };
         if let Some((_, before)) = last.filter(|l| l.0 == line) {
             let l = &near.lines[line as usize].points;
-            if t > before {
+            let n = l.len() - 1;
+            // How long the line is between two places on it.
+            let long = |from: f64, to: f64| -> f64 {
+                (from as usize..to.ceil() as usize)
+                    .map(|k| {
+                        let part = to.min(k as f64 + 1.0) - from.max(k as f64);
+                        part * (l[k + 1].0 - l[k].0).hypot(l[k + 1].1 - l[k].1)
+                    })
+                    .sum()
+            };
+            let (low, high) = (t.min(before), t.max(before));
+            if (l[0].0 - l[n].0).hypot(l[0].1 - l[n].1) < 1e-6
+                && long(0.0, low) + long(high, n as f64) < long(low, high)
+            {
+                // (All round a parcel: over where the line starts and ends.)
+                if t < before {
+                    out.extend(&l[before.floor() as usize + 1..]);
+                    out.extend(&l[1..=t as usize]);
+                } else {
+                    out.extend(l[..before.ceil() as usize].iter().rev());
+                    out.extend(l[t.ceil() as usize..n].iter().rev());
+                }
+            } else if t > before {
                 out.extend((before.floor() as usize + 1..=t as usize).map(|k| l[k]));
             } else {
                 out.extend(
@@ -798,6 +820,35 @@ mod tests {
     }
 
     /// A round bed stays round: its line within a cell of the circle, closed.
+    #[test]
+    fn a_line_all_round_a_parcel_is_followed_over_its_start() {
+        let ring = vec![
+            (20.0, 10.0),
+            (28.0, 12.0),
+            (26.0, 30.0),
+            (12.0, 28.0),
+            (13.0, 9.0),
+            (20.0, 10.0),
+        ];
+        for turned in [false, true] {
+            let mut points = ring.clone();
+            if turned {
+                points.reverse();
+            }
+            let near = Near::new(vec![Line {
+                points,
+                sides: [0, 1],
+            }]);
+            for ways in [[(18.0, 9.6), (22.0, 10.4)], [(22.0, 10.4), (18.0, 9.6)]] {
+                let line = follow(&near, &ways);
+                let long: f64 = (line.windows(2))
+                    .map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1))
+                    .sum();
+                assert!(long < 4.3, "{line:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_round_bed_is_evenly_curved() {
         let off = |p: Point| (p.0 - 15.1).hypot(p.1 - 20.2) - 6.0;
