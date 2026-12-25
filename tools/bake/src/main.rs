@@ -3006,6 +3006,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         gardens
             .plants
             .retain(|p| !ways_in.iter().any(|w| terrain::inside(w, p.at)));
+        // (No front garden's bush on paving.)
+        if let Some(ground) = &traced {
+            gardens
+                .plants
+                .retain(|p| !(ground.at(p.at)).is_some_and(|(c, _)| plots::hard(c)));
+        }
         let taken: Vec<&[Point]> = (taken.iter().copied())
             .chain(ways_in.iter().map(Vec::as_slice))
             .collect();

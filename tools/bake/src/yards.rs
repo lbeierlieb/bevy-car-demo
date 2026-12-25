@@ -79,10 +79,13 @@ const VERGE_FAR: u16 = 16;
 /// Paving in such green in a patch smaller than this isn't there (m²).
 const PAVED_SCRAP: f64 = 25.0;
 /// A parcel with no home at a street, mostly mapped as grass and no bigger than this (m²), is a
-/// green: so is mapped grass in the street space. Beside it the street space belongs to its
+/// green: so is mapped grass in the street space, both only with built-up land round most of
+/// them (no road's verge or meadow outside). Beside it the street space belongs to its
 /// ground this far (cells).
 const GREEN_MOST: f64 = 6000.0;
 const GREEN_ROUND: usize = 8;
+/// Green along a house's wall narrower than this before paving is paved too (cells).
+const BY_WALL: i64 = 3;
 /// The street space is asphalt, not pavers, where the photo shows mostly that this far round
 /// (cells) and it reaches this far from the carriageway (cells).
 const WIDE: i64 = 8;
@@ -93,8 +96,8 @@ const WIDE_ROOM: u16 = 6;
 const KERB_LEAST: f64 = 2.0;
 const SETTS_LEAST: f64 = 4.0;
 const KERB_GAP: f64 = 5.0;
-/// No setts where a green in the street space begins this near the carriageway (m).
-const BEFORE_GREEN: f64 = 6.0;
+/// No setts where a green or a verge begins this near the carriageway (m).
+const BEFORE_GREEN: f64 = 10.0;
 /// The setts reach this far onto the carriageway (m), so no ground shows between.
 const LAPPED: f64 = 0.05;
 
@@ -680,6 +683,59 @@ fn fill(kinds: &mut [u8], zone: &[u32], nx: usize) {
     }
 }
 
+/// The yards' cells of green slivers between a house's wall and paving (`BY_WALL`), with the
+/// paving's class.
+fn by_walls(
+    map: &Map,
+    kinds: &[u8],
+    zone: &[u32],
+    nx: usize,
+    middle: &dyn Fn(usize) -> Point,
+) -> Vec<(usize, u8)> {
+    let (all, nz) = (kinds.len(), kinds.len() / nx);
+    // The green cells in no square of `BY_WALL` cells of green out of doors.
+    let open: Vec<bool> = (0..all)
+        .map(|k| {
+            zone[k] != NOWHERE
+                && kinds[k] == village::LAWN
+                && map.house_at(middle(k), 0.0, |_| false).is_none()
+        })
+        .collect();
+    let n = BY_WALL as usize;
+    let mut wide = vec![false; all];
+    for z in 0..=nz - n {
+        for x in 0..=nx - n {
+            let mut cells = (0..n * n).map(|i| (z + i / n) * nx + x + i % n);
+            if cells.clone().all(|k| open[k]) {
+                cells.by_ref().for_each(|k| wide[k] = true);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (_, cells) in patches(zone, nx, &|k| {
+        (zone[k] < STREET && open[k] && !wide[k]).then_some(1)
+    }) {
+        let (mut wall, mut beside) = (false, [0usize; village::COUNT as usize]);
+        for d in cells.iter().flat_map(|&k| around(k, nx, all)) {
+            if zone[d] == NOWHERE {
+                continue;
+            }
+            if hard(kinds[d]) {
+                beside[usize::from(kinds[d])] += 1;
+            }
+            wall |= !open[d]
+                && kinds[d] == village::LAWN
+                && map.house_at(middle(d), 0.0, |_| false).is_some();
+        }
+        let best = (1..beside.len()).max_by_key(|&c| (beside[c], c)).unwrap();
+        // (Paving along most of it, not just at its end.)
+        if wall && 4 * beside[best] > cells.len() {
+            out.extend(cells.into_iter().map(|k| (k, best as u8)));
+        }
+    }
+    out
+}
+
 /// The cells of the greens (`GREEN_MOST`).
 fn greens(
     map: &Map,
@@ -691,17 +747,32 @@ fn greens(
     let grass: Vec<bool> = (0..zone.len())
         .map(|k| zone[k] != NOWHERE && (map.land)(middle(k)) == class::MEADOW)
         .collect();
-    // Per yard its cells, those of grass and whether it's at a street.
-    let mut told: BTreeMap<u32, (usize, usize, bool)> = BTreeMap::new();
+    let built = |k: usize| {
+        matches!(
+            (map.land)(middle(k)),
+            class::RESIDENTIAL | class::LAWN | class::YARD
+        )
+    };
+    // Per yard its cells, those of grass, whether it's at a street, and the cells round it
+    // and those of them that are built-up.
+    let mut told: BTreeMap<u32, (usize, usize, bool, [usize; 2])> = BTreeMap::new();
     for k in (0..zone.len()).filter(|&k| zone[k] < STREET) {
         let t = told.entry(zone[k]).or_default();
         t.0 += 1;
         t.1 += usize::from(grass[k]);
-        t.2 |= around(k, nx, zone.len()).any(|d| zone[d] == STREET);
+        for d in around(k, nx, zone.len()).filter(|&d| zone[d] != zone[k]) {
+            t.2 |= zone[d] == STREET;
+            t.3[0] += 1;
+            t.3[1] += usize::from(built(d));
+        }
     }
-    told.retain(|y, (cells, grass, street)| {
+    told.retain(|y, (cells, grass, street, round)| {
         let area = *cells as f64 * HALF * HALF;
-        *street && 2 * *grass > *cells && area <= GREEN_MOST && !yards.homes.contains(y)
+        *street
+            && 2 * *grass > *cells
+            && 2 * round[1] > round[0]
+            && area <= GREEN_MOST
+            && !yards.homes.contains(y)
     });
     let mut out: Vec<bool> = zone.iter().map(|z| told.contains_key(z)).collect();
     for (_, cells) in patches(zone, nx, &|k| {
@@ -709,7 +780,14 @@ fn greens(
             .then_some(1)
     }) {
         let area = cells.len() as f64 * HALF * HALF;
-        if (VERGE_LEAST..=GREEN_MOST).contains(&area) {
+        let (mut all, mut village) = (0, 0);
+        for d in cells.iter().flat_map(|&k| around(k, nx, zone.len())) {
+            if !(grass[d] && zone[d] == STREET) {
+                all += 1;
+                village += usize::from(built(d));
+            }
+        }
+        if (VERGE_LEAST..=GREEN_MOST).contains(&area) && 2 * village > all {
             for k in cells {
                 out[k] = true;
             }
@@ -1052,6 +1130,9 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
     of_kind(SOIL_PATCH, |c| c == village::SOIL, any, &mut kinds);
     of_kind(PAVED_PATCH, hard, hard, &mut kinds);
     of_kind(PATCH, any, any, &mut kinds);
+    for (k, class) in by_walls(map, &kinds, &zone, nx, &middle) {
+        kinds[k] = class;
+    }
     // A sliver of street space before a paved yard is paved as the yard.
     let mut reached: Vec<usize> = (0..all).filter(|&k| yard(k) && hard(kinds[k])).collect();
     let mut taken = vec![false; all];
@@ -1255,9 +1336,10 @@ fn edgings(
     let before_green = |p: Point, out: Point| {
         let n = scale(out, 1.0 / out.0.hypot(out.1));
         (1..=(BEFORE_GREEN / HALF) as usize)
-            .map(|k| ground.at(add(p, scale(n, k as f64 * HALF))))
-            .take_while(|c| c.is_some_and(|(_, street)| street))
-            .any(|c| c.is_some_and(|(c, _)| !hard(c)))
+            .map(|k| add(p, scale(n, k as f64 * HALF)))
+            .map_while(|q| Some((ground.at(q)?, ground.green(q))))
+            .take_while(|&((_, street), green)| street || green)
+            .any(|((c, _), _)| !hard(c))
     };
     for (r, road) in map.roads.iter().enumerate() {
         if road.kind != RoadKind::Asphalt || road.path || road.raised || road.bridge {
