@@ -306,7 +306,7 @@ settled with the user.
 ## Known bugs
 
 - `players_trade_at_the_marketplace` (`src/net/tests/accounts.rs`) fails now and then on a
-  loaded machine: `settle` waits a fixed time, not for the answer.
+  loaded machine (the host's full check too): `settle` waits a fixed time, not for the answer (a login's, probably).
 - The map (M): the first time it opens in a session it centres on the map's middle, not
   the car; a held arrow key moves it once, then only with the system's key repeat (check
   the Map mode's held move buttons too) ("Navigation" in `src/menu/CLAUDE.md`).
@@ -590,8 +590,6 @@ Engines and parts:
 
 - The Vireo 1.6 TX's speedometer goes to 220 km/h, its top speed on petrol
   (`factory_clusters_read_their_trims`); on E85 it does a little more.
-- `players_trade_at_the_marketplace` failed once in a full check on the host and never since: probably a
-  login taking longer than its test waits.
 - A trim's `year` and `price` (its file's) are sent to the game but shown nowhere, and the
   years are Claude's pick; what a car is worth is still guessed by its parts ("A car's files").
 - Wheels (step 5.1 of `docs/parts.md`): a steel rim weighs as much as a cast one of its size
