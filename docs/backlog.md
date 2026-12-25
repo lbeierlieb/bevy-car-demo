@@ -200,7 +200,7 @@ settled with the user.
   so do 5.0 Drifts with the plain body.
 - The Harlow 5.0 Drift's wide body was drawn for 285/35 and 315/35 R19 on tracks of 1.735 and 1.755 m; on its
   present wheels the tires stand 11 cm inside the front lips and 7 cm inside the rear ones. Wider wheels
-  change how it drifts: the user's decision, as are its wing's height and its black skirts.
+  barely change how it drifts, but the front ones then touch the well at full lock: the user's decision, as are its wing's height and its black skirts.
 - The Drift's wing, lip and diffuser do nothing to the air yet, and its flares and skirts weigh nothing.
 - Car models: the user's review of the Merrow and Bothy; night lamps and mechanicals
   checked on every model.
