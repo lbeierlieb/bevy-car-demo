@@ -370,7 +370,7 @@ def pillars(sheets, heights=5):
     """The A pillar's width on the right: at some heights from its foot to its top, the way
     from the side window's front edge (its dark frame's) to the windscreen's glass, metres:
     [(height, width, place)]. Two outlines drawn in different views may nearly touch there."""
-    glass = sheets.skin & (sheets.tones == TONE["Glass"])
+    glass = sheets.skin & (sheets.tones == TONE["Glass"]) & (sheets.corners[..., 0].min(1) > 0.9)  # (not a head lamp's)
     dark = sheets.skin & np.isin(sheets.tones, [TONE["Glass"], TONE["Dark"]]) & (sheets.corners[..., 1].min(1) > 0.25)
     middle = [(t, e) for t, e in rims(sheets, glass) if sheets.corners[t][..., 1].min() < 0.02 and sheets.areas[t].sum() > 0.05]
     beside = glass & (np.abs(sheets.faces[:, 1]) > 0.55)
