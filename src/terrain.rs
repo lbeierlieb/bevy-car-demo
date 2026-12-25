@@ -8,7 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use crate::buildings::{BuildingKind, RoofShape};
+use crate::buildings::{Age, BuildingKind, RoofShape, RoofTone, SurveyRoof};
 use crate::fences::{Fence, FenceKind};
 use crate::physics::collision::Obstacles;
 use crate::physics::surface::Surface;
@@ -19,6 +19,7 @@ mod corners;
 mod cut;
 pub mod drives;
 pub mod edge;
+pub mod edging;
 mod file;
 mod fixtures;
 pub mod format;
@@ -41,6 +42,8 @@ pub mod stream;
 mod tests;
 mod village;
 pub mod water;
+#[cfg(test)]
+mod yard_tests;
 
 pub use bridges::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, PIER_SPAN, PIER_THICKNESS, Pier};
 pub use corners::Corner;
@@ -125,7 +128,7 @@ const SEAM_OVERLAP: f32 = 0.03;
 const KERB_BEVEL: f32 = 0.03;
 /// How far a kerb's face reaches down below the sidewalk (m), under the road's edge.
 const KERB_FACE: f32 = 0.2;
-const KERB_COLOR: [f32; 4] = [0.58, 0.57, 0.55, 1.0];
+const KERB_COLOR: [f32; 4] = [0.33, 0.326, 0.317, 1.0];
 
 /// A road's segment reaching furthest over a point among its road's (`ground_and_roads`),
 /// and its reckoning there.
@@ -449,6 +452,8 @@ pub struct Terrain {
     /// The power lines' supports and spans (`crate::things::power`; the supports on the
     /// map are in `things` too).
     pub power: std::sync::Arc<crate::things::power::Lines>,
+    /// What stands on the place-name signs (`crate::things::signs`, by their place).
+    pub boards: Shared<crate::things::signs::Board>,
     /// The railway lines trains run on (`rails.rs`, `crate::rail`).
     pub rail_lines: Shared<RailLine>,
     /// The bushes and small trees of the front gardens.
@@ -605,6 +610,11 @@ struct Chunk {
     /// The villages' ground at half a metre (`format::village`: its cells packed two a
     /// byte; empty where it has none, and for a map older than version 47).
     village: Vec<u8>,
+    /// The lines of its borders where the parcel map is traced (by the cell; none in a map
+    /// older than version 50).
+    borders: Vec<village::Border>,
+    /// The edgings on it (none in a map older than version 49).
+    edgings: Vec<edging::Edging>,
 }
 
 impl Chunk {
@@ -900,8 +910,15 @@ pub struct Building {
     /// The way to the nearest road for cars from its middle (unit), if one is near: its
     /// door and front garden face it.
     pub front: Option<Vec2>,
-    /// In a village's old core (near its church): some there are half-timbered.
+    /// In a village's old core (near its church).
     pub core: bool,
+    /// Its roof's tone in the aerial photo, if the map has it.
+    pub tone: Option<RoofTone>,
+    /// When it was built, if it's a home and the map tells.
+    pub age: Option<Age>,
+    /// Its roof as the survey has it, if it's drawn as its outline's fitted box (no `shape`)
+    /// and the survey tells.
+    pub survey: Option<SurveyRoof>,
     /// The share of its roof's sun side solar panels cover (0: none; `buildings.rs`).
     pub solar: f32,
     /// Its real shape (in `Terrain::shapes`), if the survey has one: drawn and solid as
@@ -929,6 +946,12 @@ pub struct ShapePart {
     /// moved it).
     pub ground: f32,
     pub faces: Vec<ShapeFace>,
+    /// What this part is (a home's barn or garage under one outline with it), its roof's
+    /// tone, and the way its door or gate faces (unit; none: as the building's `front`,
+    /// or a barn's without a gate).
+    pub kind: BuildingKind,
+    pub tone: Option<RoofTone>,
+    pub way: Option<Vec2>,
 }
 
 /// A planar wall or roof face: its points (x, height over the reference, z) going round
@@ -1837,8 +1860,8 @@ impl Terrain {
                 Surface::Water
             } else if let Some(lot) = self.lot_at(p) {
                 lot.kind.surface()
-            } else if let Some(drive) = self.drive_at(p) {
-                drive.kind.surface()
+            } else if let Some(paving) = self.drive_paving(p) {
+                paving
             } else if let Some(patch) = self.patch_at(p) {
                 patch.drives_as()
             } else {

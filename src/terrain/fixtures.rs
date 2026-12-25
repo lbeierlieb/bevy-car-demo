@@ -30,6 +30,8 @@ impl Terrain {
                         splits: Vec::new(),
                         tint: Default::default(),
                         village: Default::default(),
+                        borders: Vec::new(),
+                        edgings: Vec::new(),
                     })
                 })
                 .collect::<Vec<_>>()
@@ -48,6 +50,7 @@ impl Terrain {
             things: Default::default(),
             lanterns: Default::default(),
             power: Default::default(),
+            boards: Default::default(),
             rail_lines: Default::default(),
             plants: Default::default(),
             junction_lines: Default::default(),

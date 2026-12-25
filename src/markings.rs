@@ -46,7 +46,11 @@
 //! `BLOCK` along the road, so paint and speed limits agree. Blocks and dashes count along
 //! a chain of roads running on into each other (`Phase`), so they run on across joints.
 
+mod drains;
+
 use bevy::prelude::*;
+
+use drains::Drains;
 
 use crate::lanes::straight_on;
 use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, goes_on, turn_only};
@@ -156,6 +160,7 @@ const SOLID_FILL: f32 = 100.0;
 pub struct Markings {
     roads: Vec<Option<Paint>>,
     layouts: Layouts,
+    drains: Drains,
     #[cfg(test)]
     phases: Vec<Phase>,
 }
@@ -705,6 +710,7 @@ impl Markings {
         Self {
             roads: paint,
             layouts,
+            drains: Drains::new(terrain, &houses),
             #[cfg(test)]
             phases,
         }
@@ -725,6 +731,7 @@ impl Markings {
         covered: &[Vec<Vec2>],
         mesh: &mut FlatMesh,
     ) {
+        self.drains.segment(strip, r, rows, covered, mesh);
         let Some(paint) = self.roads.get(r).and_then(Option::as_ref) else {
             return;
         };

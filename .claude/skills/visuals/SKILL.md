@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -56,7 +56,8 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
   mesh's colours must be colours (0 to 1, linear) and its normals unit or none
   (`chunks_colours_and_normals_pack_into_bytes`); a layer whose colours carry other
   numbers (as the water's: flow, edge, depth) is left out of `pack`. Code reading a
-  built chunk's normals or colours finds `Snorm8x4` and `Unorm8x4`, not floats.
+  built chunk's normals or colours finds `Snorm8x4` and `Unorm8x4`, not floats. The
+  houses' UVs are packed too (night.md, "Houses").
 
 - A chunk's meshes are one per layer (`scenery::Layer`: what it is, whether it casts
   shadows, how far it's drawn). What's a few centimetres thin or small (rails and metal
@@ -71,6 +72,14 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
   modules' frames in `Fine`) and the panels on roofs (`House::solar`; their frames with
   the detailed houses). It casts shadows (the tables' show). `things_cost` (ignored)
   prints the chunk with the most panels.
+- **Place-name signs' letters** are the `Letters` layer (`src/things/letters.rs` draws
+  each letter as strokes, `src/shaders/letters.wesl`): the vertex shader fades a letter
+  into the board's yellow as its strokes get thinner than a pixel (the width is in the
+  vertex colour's alpha), so far writing neither flickers nor needs MSAA. Drawn within
+  `signs::LETTERS_RANGE`: a draw call only near an entrance. Boards, poles, the road signs
+  and their letters are in `Fine`.
+- **Drain covers and gullies** (`src/markings/drains.rs`): flat paint in the chunk's paint
+  mesh, by rule from the roads when the scenery is built (no bump, nothing in the map file).
 - **Tall things** (`src/things/tall.rs`, `TallPlugin` in `SceneryPlugin`): masts,
   towers and turbines from `FAR` up are drawn in their chunk's objects as every thing,
   and also as a far copy (their simple mesh, an entity each) from the fog's end on, so
@@ -100,6 +109,11 @@ obstacles' too); keep any new big terrain data shared the same way. Measure a ch
 The ground is flat-shaded, vertex-coloured triangles (`FlatMesh`), each coloured by its
 cell's land use class (`ground_color`: a colour per class, a small grey jitter per cell,
 steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunks' too).
+- The hard ground is mid-dark, about as real asphalt and gravel are (the day's sun is
+  strong: from some 0.35 up it's nearly white): the roads darkest (`RoadKind::color`, so the
+  markings stand out), then the villages' asphalt, pavers and gravel (`palette` in
+  `ground.wesl`, `YARD` and `PAVED` in `ground_color`: keep them alike), sidewalks and
+  drives a little lighter. The map (M) draws the roads in the same colours.
 - **The tint** (user's decision: facts and a subtle tint, no photo textures): each cell
   drawn as its own class is tinted by the aerial photo (`mesh::tinted`): brighter or
   darker by a share of the photo's difference from its class's mean (`TINT_LIGHT`, at
@@ -116,8 +130,8 @@ steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunk
 Every chunk's ground shares one material (`ground::GroundMaterial`, the standard material
 extended), so the chunks still batch. Near the eye it draws the villages' ground at half
 a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
-`texture_2d_array` of `R8Uint` (`ground::SLOTS` layers of a chunk's layer as the map
-has it, two cells a texel: no unpacking), a chunk's slot and index in its ground mesh's
+`texture_2d_array` of `R32Uint` (`ground::SLOTS` layers, a cell a texel,
+`Terrain::village_texels`), a chunk's slot and index in its ground mesh's
 `MeshTag` (the car lamps' way, `night.md`).
 - Slots (`ground::assign`): a chunk with a layer takes one once its nearest point is
   within the detail's fade end (`KEEP`), gives it back beyond `RELEASE`; `SLOTS` covers
@@ -129,13 +143,20 @@ has it, two cells a texel: no unpacking), a chunk's slot and index in its ground
   the image's texture (`RenderQueue::write_texture` from the `Terrain` clone the chunk was
   built from); the `Image` asset is never written (that uploads the whole array again).
   The lists keep their room: nothing allocated a frame. An array of 32 slots of Gerach's
-  96 m chunks is 576 KiB.
+  96 m chunks is 4.5 MiB.
 - The look (user's decision: flat colours, a subtle pattern, no photo textures): each
   class a colour (`palette`) with a pattern in world space, seamless across chunks
   (pavers: 20 × 10 cm stones in a running bond with dark joints; gravel grainy; lawn and
   soil mottled; asphalt a fine grain), each pattern fading as a pixel covers more ground
   than its grain (`fine`); the borders soft between the four nearest cells (`SOFT`,
   softer far off). The layer's `NONE` is the vertex colour (the cell's land use, tinted).
+  Where the parcel map is traced (`Terrain::has_village_borders`: the tag's top bit) a
+  border runs along the line the map has for each cell it crosses (`on_rim`: one texel
+  read, two classes), sharp to `EDGE`; a cell with no line but another class beside it
+  (its own flag in the texel) and pixels wider than `LINES` take the four cells' way.
+- Edgings (`src/terrain/edging.rs`: setts along the carriageway, a kerb on property lines
+  between paving and green) are paint in the road markings' mesh, laid on the ground's triangles as
+  drawn: beside a road those aren't the grid's, `Terrain::drape` would hide half of them.
 - The detail fades out with the distance (`FADE`) and as a pixel covers more than a cell
   (`FOOT_FULL` to `FOOT_GONE`: at driving height some 40 m ahead), into the 2 m cells'
   colours: the vertex colour's alpha carries a cell's most common class where that's
@@ -277,7 +298,8 @@ its early and late halves (occlusion culling), the late one empty.
   costs about the casters' triangles near the camera times the cascades.
 - What casts: houses, trees, cars (not a rim inside a tire: the tire's
   shadow covers theirs), bridges and piers, closed fences, walls and hedges from
-  `fences::CASTS` up (`FenceKind::casts`), the bulky things in the gardens
+  `fences::CASTS` up (`FenceKind::casts`), closed farmyards' walls and gates (part of the
+  houses' meshes, `src/buildings/yard.rs`), the bulky things in the gardens
   and the objects and tall things (`things::casts`, power lines' supports too; a
   turbine's rotor too, not the far copies nor the wires), solar panels (the `Panels`
   layer). Nothing else: ground, roads, markings, kerbs, glass, open and low
@@ -289,8 +311,8 @@ its early and late halves (occlusion culling), the late one empty.
   chimney and dormers (`HouseCasters`, `House::roof_details`), drawn only into the shadow
   map: on `scenery::SHADOW_LAYER`, a render layer the sun has and no camera. The frames,
   sills, beams and gutters' shadows are lost; they were most of a village's casters.
-  The stand-ins' range is abrupt (to the end of the houses' crossfade, so the shadows
-  stay whole while the simple houses fade in): a crossfading range gives the shadow pass
+  The stand-ins cast at any distance, for the simple houses beyond too: with the objects'
+  material they go into those draws, and a crossfading range would give the shadow pass
   a dithering variant that discards.
 - Cascades (`graphics::cascades`, the map's size `shadow_map_size`): one on Low, more
   on Medium and High, the first small. The first holds the car and the street round it
@@ -345,7 +367,11 @@ decision): `Look::ungraded`.
   bevy's fixed 512: at 4K's half resolution a quarter of the pixels to write for a glow
   barely softer. Much below a quarter its first pass skips texels and small lights
   flicker.
-- In a shop's scene (`car::Away`) it's always day. The sun's direction doesn't move.
+- The ambient light alone lights the shade (`grade::AMBIENT` times the look's share):
+  strong enough by day that shaded walls keep their colours (user's decision), without
+  touching the grade. A change to it means looking at overcast and rain too
+  (`look::weathered` adds to it there) and at the car's cabin.
+- In a shop's scene (`car::Away`) it's always day, with less ambient light (`Look::ROOM`). The sun's direction doesn't move.
 
 ## Sky (`src/sky.rs`, `src/shaders/sky.wesl`)
 
@@ -372,7 +398,7 @@ and taken up only once it has drifted a step (`look::STEP`), so the sky's and th
 water's materials aren't written every frame for it;
 shots hold a state with `SKY` (`look::Held`). It goes over the time of day's
 `grade::Look` (`look::weathered`): cloud, rain and fog weaken the sun and grey its
-colour (its shadows fade against the sky light, which grows a little), grey the
+colour (its shadows fade against the sky light), grey the
 ambient light, darken the sky, and flatten and desaturate the grade. The lamps'
 `Darkness` comes from the time of day's own sun (an overcast noon doesn't light every
 window), raised a little by rain and fog (`look::darkness`). The haze, the fog's colour

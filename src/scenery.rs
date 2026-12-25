@@ -44,13 +44,13 @@ use bevy::render::renderer::RenderDevice;
 use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
-use crate::buildings::{Buildings, HouseMeshes};
+use crate::buildings::{Buildings, HouseLook, HouseMaterial, HouseMesh, HouseMeshes};
 use crate::delineators::Delineators;
 use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
 use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
-use crate::things::ThingMeshes;
+use crate::things::{ThingMeshes, signs};
 use crate::trees::{Forest, TreeMesh};
 
 mod arrays;
@@ -109,7 +109,13 @@ impl Plugin for SceneryPlugin {
         }
         bevy::asset::embedded_asset!(app, "shaders/ground.wesl");
         bevy::asset::embedded_asset!(app, "shaders/wet_road.wesl");
-        app.add_plugins(MaterialPlugin::<RoadMaterial>::default());
+        bevy::asset::embedded_asset!(app, "shaders/house.wesl");
+        bevy::asset::embedded_asset!(app, "shaders/letters.wesl");
+        app.add_plugins((
+            MaterialPlugin::<RoadMaterial>::default(),
+            MaterialPlugin::<HouseMaterial>::default(),
+            MaterialPlugin::<signs::LettersMaterial>::default(),
+        ));
         ground::plugin(app);
         app.add_plugins((
             crate::water::WaterPlugin,
@@ -331,6 +337,9 @@ struct Scenery {
     /// The road markings' (its own, so night or wet looks can change it alone).
     paint_material: Handle<RoadMaterial>,
     object_material: Handle<StandardMaterial>,
+    /// The houses' walls and roofs (`shaders/house.wesl`), near and far.
+    house_material: Handle<HouseMaterial>,
+    letters_material: Handle<signs::LettersMaterial>,
     window_material: Handle<StandardMaterial>,
     panel_material: Handle<StandardMaterial>,
     reflector_material: Handle<StandardMaterial>,
@@ -391,12 +400,15 @@ struct Fill {
     worst: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup(
     mut commands: Commands,
     terrain: Res<Terrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut ground_materials: ResMut<Assets<ground::GroundMaterial>>,
     mut road_materials: ResMut<Assets<RoadMaterial>>,
+    mut house_materials: ResMut<Assets<HouseMaterial>>,
+    mut letters_materials: ResMut<Assets<signs::LettersMaterial>>,
     mut images: ResMut<Assets<Image>>,
     builders: Option<Res<Builders>>,
 ) {
@@ -445,6 +457,14 @@ fn setup(
             perceptual_roughness: 0.85,
             ..default()
         }),
+        house_material: house_materials.add(ExtendedMaterial {
+            base: StandardMaterial {
+                perceptual_roughness: 0.85,
+                ..default()
+            },
+            extension: HouseLook::default(),
+        }),
+        letters_material: letters_materials.add(signs::material()),
         window_material: window.clone(),
         // Glass over the cells: a sheen of the sky and the sun.
         panel_material: materials.add(StandardMaterial {
@@ -906,21 +926,24 @@ pub(crate) enum Layer {
     /// material; they cast shadows.
     Panels,
     SimpleHouses,
-    /// They cast no shadows: `HouseCasters` does for them.
+    /// They cast no shadows, nor do the simple ones beside them: `HouseCasters` does.
     DetailedHouses,
     /// The detailed houses' shells with their chimneys and dormers, drawn only into the
-    /// shadow map (`SHADOW_LAYER`), where the detailed houses are drawn.
+    /// shadow map (`SHADOW_LAYER`), at any distance.
     HouseCasters,
     Posts,
     Reflectors,
     Trees,
     Canopy,
     Water,
+    /// What's written on the place-name signs (`things::signs`): their own material, which
+    /// fades them far off; no shadows, drawn within `signs::LETTERS_RANGE`.
+    Letters,
 }
 
 impl Layer {
     /// Every layer, in the order of their numbers (`as u8`).
-    pub(crate) const ALL: [Layer; 16] = [
+    pub(crate) const ALL: [Layer; 17] = [
         Layer::Ground,
         Layer::Roads,
         Layer::Paint,
@@ -937,6 +960,7 @@ impl Layer {
         Layer::Trees,
         Layer::Canopy,
         Layer::Water,
+        Layer::Letters,
     ];
 }
 
@@ -972,12 +996,15 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let (mut paint, mut small, mut fine, mut panels) = Default::default();
-    let (mut simple, mut detailed, mut casters) = Default::default();
+    let mut letters = FlatMesh::default();
+    let (mut simple, mut detailed, mut casters): (HouseMesh, HouseMesh, HouseMesh) =
+        Default::default();
     // Where crops are drawn, their fields are grass but for the soil under the crops,
     // following the canopy's outline.
     parts
         .roads
         .ground_mesh(terrain, index, options.crops, &mut ground);
+    crate::terrain::edging::paint(terrain, index, &ground, &mut paint);
     if options.crops {
         crate::crops::soil(terrain, index, &mut outlines, &mut ground);
     }
@@ -995,18 +1022,16 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     );
     drop(roads_span);
     let houses_span = crate::profile_span!("chunk houses");
-    parts.buildings.mesh(
-        terrain,
-        index,
-        &mut HouseMeshes {
-            glass: &mut small,
-            lit: &mut windows,
-            simple: &mut simple,
-            detailed: options.detailed.then_some(&mut detailed),
-            caster: options.detailed.then_some(&mut casters),
-            panels: &mut panels,
-        },
-    );
+    let mut houses = HouseMeshes {
+        glass: &mut small,
+        lit: &mut windows,
+        simple: &mut simple,
+        detailed: options.detailed.then_some(&mut detailed),
+        caster: options.detailed.then_some(&mut casters),
+        panels: &mut panels,
+    };
+    parts.buildings.mesh(terrain, index, &mut houses);
+    parts.fences.yards(terrain, index, &mut houses);
     drop(houses_span);
     let objects_span = crate::profile_span!("chunk fences, things, lanterns, track");
     parts
@@ -1020,6 +1045,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
             low: &mut small,
             fine: &mut fine,
             panels: &mut panels,
+            letters: &mut letters,
         },
         options.detailed,
     );
@@ -1060,23 +1086,17 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
         (Layer::Fine, fine),
         (Layer::Panels, panels),
         (Layer::Windows, windows),
-        (Layer::SimpleHouses, simple),
-        (Layer::DetailedHouses, detailed),
-        (Layer::HouseCasters, casters),
+        (Layer::HouseCasters, casters.into_flat()),
         (Layer::Posts, posts),
         (Layer::Reflectors, reflectors),
+        (Layer::Letters, letters),
     ] {
         if mesh.is_empty() {
             continue;
         }
         let placed = matches!(
             layer,
-            Layer::Fine
-                | Layer::SimpleHouses
-                | Layer::DetailedHouses
-                | Layer::HouseCasters
-                | Layer::Posts
-                | Layer::Reflectors
+            Layer::Fine | Layer::HouseCasters | Layer::Posts | Layer::Reflectors | Layer::Letters
         );
         let mesh = if placed {
             mesh.build_around(origin)
@@ -1084,6 +1104,14 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
             mesh.build()
         };
         meshes.push((layer, mesh));
+    }
+    for (layer, mesh) in [
+        (Layer::SimpleHouses, simple),
+        (Layer::DetailedHouses, detailed),
+    ] {
+        if !mesh.is_empty() {
+            meshes.push((layer, mesh.build_surfaces(origin)));
+        }
     }
     if !trees.is_empty() {
         meshes.push((Layer::Trees, trees.build()));
@@ -1120,9 +1148,7 @@ fn spawn_chunk(
     let detailed = scenery.detail == Detail::Detailed;
     let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
     let fine_range = VisibilityRange::abrupt(0.0, FINE_RANGE);
-    // The stand-ins cast until the simple houses have fully come in (no dithered,
-    // discarding variant of the shadow pass for them).
-    let casters_range = VisibilityRange::abrupt(0.0, DETAILED_RANGE.end);
+    let letters_range = VisibilityRange::abrupt(0.0, signs::LETTERS_RANGE);
     let origin = built.origin;
     // Its global transform too: spawned after this frame's propagation.
     let placed = (
@@ -1138,7 +1164,7 @@ fn spawn_chunk(
             Layer::Ground => {
                 let material = MeshMaterial3d(scenery.ground_material.clone());
                 let mut ground = commands.spawn((mesh, material, NotShadowCaster));
-                if scenery.terrain.village_layer(index).is_some() {
+                if scenery.terrain.has_village_layer(index) {
                     ground.insert((ground::VillageGround(index), MeshTag::new(0)));
                 }
                 ground
@@ -1172,16 +1198,17 @@ fn spawn_chunk(
             Layer::Panels => commands.spawn((mesh, standard(&scenery.panel_material))),
             Layer::SimpleHouses if detailed => commands.spawn((
                 mesh,
-                standard(&scenery.object_material),
+                MeshMaterial3d(scenery.house_material.clone()),
                 placed,
                 far.clone(),
+                NotShadowCaster,
             )),
             Layer::SimpleHouses => {
-                commands.spawn((mesh, standard(&scenery.object_material), placed))
+                commands.spawn((mesh, MeshMaterial3d(scenery.house_material.clone()), placed))
             }
             Layer::DetailedHouses => commands.spawn((
                 mesh,
-                standard(&scenery.object_material),
+                MeshMaterial3d(scenery.house_material.clone()),
                 placed,
                 near.clone(),
                 NotShadowCaster,
@@ -1190,7 +1217,6 @@ fn spawn_chunk(
                 mesh,
                 standard(&scenery.object_material),
                 placed,
-                casters_range.clone(),
                 RenderLayers::layer(SHADOW_LAYER),
             )),
             Layer::Posts => commands.spawn((
@@ -1206,6 +1232,15 @@ fn spawn_chunk(
                 placed,
                 posts_range.clone(),
                 NotShadowCaster,
+            )),
+            // (Not in the mirrors.)
+            Layer::Letters => commands.spawn((
+                mesh,
+                MeshMaterial3d(scenery.letters_material.clone()),
+                placed,
+                letters_range.clone(),
+                NotShadowCaster,
+                RenderLayers::layer(crate::mirrors::MAIN_ONLY),
             )),
             // The trees, swaying in the wind (their own material; their shadows sway too).
             Layer::Trees => match materials.trees {
@@ -1796,6 +1831,8 @@ mod tests {
             .init_asset::<StandardMaterial>()
             .init_asset::<ground::GroundMaterial>()
             .init_asset::<RoadMaterial>()
+            .init_asset::<HouseMaterial>()
+            .init_asset::<signs::LettersMaterial>()
             .add_message::<Reload>()
             .insert_resource(terrain)
             .insert_resource(crate::water::Water(Handle::default()))
@@ -2081,6 +2118,7 @@ mod tests {
                 FlatMesh::default(),
                 FlatMesh::default(),
             );
+            let mut letters = FlatMesh::default();
             let (mut paint, mut simple, mut detailed) = Default::default();
             let (mut small, mut fine, mut casters, mut panels) = Default::default();
             roads.ground_mesh(&terrain, index, true, &mut ground);
@@ -2120,10 +2158,12 @@ mod tests {
                     low: &mut small,
                     fine: &mut fine,
                     panels: &mut panels,
+                    letters: &mut letters,
                 },
                 true,
             );
             crate::things::sport::paint(&terrain, index, &mut paint);
+            crate::terrain::edging::paint(&terrain, index, &ground, &mut paint);
             lap(4, &mut times);
             lanterns.mesh(&terrain, index, &mut fine, &mut windows);
             lap(5, &mut times);
@@ -2141,11 +2181,22 @@ mod tests {
             lap(8, &mut times);
             let mut built = Vec::new();
             for mesh in [
-                ground, road, paint, objects, small, fine, panels, windows, simple, detailed,
-                casters, posts, reflectors,
+                ground,
+                road,
+                paint,
+                objects,
+                small,
+                fine,
+                panels,
+                windows,
+                HouseMesh::into_flat(casters),
+                posts,
+                reflectors,
             ] {
                 built.push(mesh.build_around(Vec3::ZERO));
             }
+            built.push(HouseMesh::build_surfaces(simple, Vec3::ZERO));
+            built.push(HouseMesh::build_surfaces(detailed, Vec3::ZERO));
             built.push(trees.build());
             built.push(canopy.build());
             built.push(surface.build_around(Vec3::ZERO));

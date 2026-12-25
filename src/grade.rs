@@ -76,9 +76,10 @@ impl Plugin for GradePlugin {
 }
 
 /// The sun's illuminance and the ambient light's brightness without a time of day (as
-/// `lib.rs` sets them up).
+/// `lib.rs` sets them up). The ambient light is all that lights the shade: about a quarter of
+/// the sun on a wall, so shaded walls keep their colours.
 pub const SUN: f32 = 5_000.0;
-pub const AMBIENT: f32 = 250.0;
+pub const AMBIENT: f32 = 540.0;
 
 /// How far through the day the cycle is (0..1: 0 sunrise, 0.25 noon, 0.5 sunset, 0.75
 /// midnight). Set by the server's clock once told; before that advanced by the frame's
@@ -354,6 +355,11 @@ impl Look {
         ambient: Vec4::new(0.8, 0.95, 1.1, 0.85),
         sky: Vec4::ONE,
     };
+    /// The day in a shop's scene: a room gets less of the sky's light.
+    const ROOM: Self = Self {
+        ambient: Vec4::new(0.8, 0.95, 1.1, 0.394),
+        ..Self::DAY
+    };
     /// Golden hour: a low orange sun, a darker, warmer picture, the sky going orange.
     pub const DUSK: Self = Self {
         grade: Grade {
@@ -365,7 +371,7 @@ impl Look {
             highlights: Vec4::new(0.05, 0.01, -0.04, 0.0025),
         },
         sun: Vec4::new(1.0, 0.72, 0.5, 0.8),
-        ambient: Vec4::new(0.75, 0.68, 0.85, 0.7),
+        ambient: Vec4::new(0.75, 0.68, 0.85, 0.42),
         sky: Vec4::new(0.95, 0.8, 0.72, 1.0),
     };
     /// Moonlight: weak, cold light, a deep blue sky and fog, faint shadows; the grade only
@@ -380,7 +386,7 @@ impl Look {
             highlights: Vec4::new(0.0, 0.0, 0.0, 0.002),
         },
         sun: Vec4::new(0.55, 0.68, 1.0, 0.07),
-        ambient: Vec4::new(0.5, 0.62, 1.0, 0.3),
+        ambient: Vec4::new(0.5, 0.62, 1.0, 0.2),
         sky: Vec4::new(0.07, 0.1, 0.2, 1.0),
     };
     /// Before sunrise: cooler and pinker than dusk.
@@ -394,7 +400,7 @@ impl Look {
             highlights: Vec4::new(0.035, 0.0, -0.01, 0.0025),
         },
         sun: Vec4::new(1.0, 0.7, 0.6, 0.6),
-        ambient: Vec4::new(0.7, 0.72, 0.95, 0.75),
+        ambient: Vec4::new(0.7, 0.72, 0.95, 0.42),
         sky: Vec4::new(0.7, 0.62, 0.72, 1.0),
     };
 
@@ -493,7 +499,7 @@ pub(crate) fn apply(
     };
     let away = away.is_some_and(|away| away.0);
     let look = match fixed.0 {
-        _ if away => Look::DAY,
+        _ if away => Look::ROOM,
         Some(look) => look,
         None => Look::cycle(clock.0),
     };

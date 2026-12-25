@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 4;
+pub(super) const VERSION: u32 = 12;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -311,7 +311,7 @@ impl Terrain {
     /// The layer's content after its head: the map's frame and rectangle, which chunks
     /// are on it and their steps, the lowest ground on its outline, `reach`, how many of
     /// each list it has, then its roads (with their features, junction lines and zebras),
-    /// corners (settled), lots, railway lines, power lines, patches and the overview.
+    /// corners (settled), lots, railway lines, power lines, what's on the signs, patches and the overview.
     fn write_layer(&self, out: &mut Out, reach: f32) -> Result<(), String> {
         out.f32(self.cell);
         out.len(self.chunk_cells);
@@ -409,6 +409,15 @@ impl Terrain {
             out.len(s.b);
             out.u8(s.wires);
             out.u8(u8::from(s.hv));
+        }
+        out.len(self.boards.len());
+        for b in self.boards.iter() {
+            out.point(b.at);
+            for text in [&b.name, &b.municipality, &b.district, &b.next] {
+                out.u8(text.len() as u8);
+                out.0.extend_from_slice(text.as_bytes());
+            }
+            out.u8(b.km);
         }
         out.len(self.patches.len());
         for p in self.patches.iter() {
@@ -585,6 +594,14 @@ impl Terrain {
             out.0.extend(chunk.tint.iter().map(|t| t[1] as u8));
             out.u8(u8::from(!chunk.village.is_empty()));
             out.0.extend_from_slice(&chunk.village);
+            out.len(chunk.borders.len());
+            let borders: Vec<_> = chunk.borders.iter().map(|b| b.bytes()).collect();
+            (out.0).extend(crate::terrain::format::village::packed(&borders));
+            out.len(chunk.edgings.len());
+            for edging in &chunk.edgings {
+                out.u8(edging.kind);
+                out.points(&edging.points);
+            }
             out.u8(u8::from(!chunk.splits.is_empty()));
             for &word in &chunk.splits {
                 out.u64(word);
@@ -642,6 +659,17 @@ impl Terrain {
             for part in &shape.parts {
                 out.rings(&part.footprint);
                 out.f32(part.ground);
+                out.u8(byte_of(
+                    &part.kind,
+                    crate::buildings::BuildingKind::from_byte,
+                )?);
+                out.u8(byte_of(&part.tone, crate::buildings::RoofTone::from_byte)?);
+                // (As the file has it: the same way to the bit read back.)
+                out.u8(part.way.map_or(0, |w| {
+                    crate::terrain::format::looks::byte_of_way(f64::from(crate::maths::atan2(
+                        w.y, w.x,
+                    )))
+                }));
                 out.len(part.faces.len());
                 for face in &part.faces {
                     out.u8(u8::from(face.roof));
@@ -668,6 +696,13 @@ impl Terrain {
             out.f32(fence.height);
             out.f32(fence.width);
             out.points(&fence.points);
+            if fence.kind.owned() {
+                let home = (fence.home).ok_or("a wall without its home")?;
+                out.u64(home.house);
+                out.u64(home.barn);
+                out.u8(byte_of(&home.age, crate::buildings::Age::from_byte)?
+                    | u8::from(home.core) << 7);
+            }
         }
         out.len(list(List::Plants).len());
         for &k in list(List::Plants) {
@@ -729,7 +764,8 @@ impl Terrain {
 
 /// A building as the terrain holds it: its place, levels, outline, flat, OSM id, kind,
 /// roof, colours (whether tagged, then linear RGBA), front (whether it has one, then it),
-/// core, solar share, shape (its place, `u32::MAX`: none).
+/// core, its roof's tone, its age, its roof by the survey (whether it has one, then it as in
+/// the map file), solar share, shape (its place, `u32::MAX`: none).
 fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     out.u32(k);
     out.f32(b.levels);
@@ -757,6 +793,26 @@ fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
         None => out.u8(0),
     }
     out.u8(u8::from(b.core));
+    out.u8(byte_of(&b.tone, crate::buildings::RoofTone::from_byte)?);
+    out.u8(byte_of(&b.age, crate::buildings::Age::from_byte)?);
+    match &b.survey {
+        Some(roof) => {
+            out.u8(1);
+            out.u8(byte_of(
+                &Some(roof.shape),
+                crate::buildings::RoofShape::from_byte,
+            )?);
+            let way = crate::maths::atan2(roof.way.y, roof.way.x);
+            out.u8(crate::terrain::format::looks::byte_of_way(f64::from(way)));
+            for v in [roof.eave, roof.rise] {
+                out.u16((v * 100.0).round() as u16);
+            }
+            for v in roof.knees {
+                out.u8((v * 255.0).round() as u8);
+            }
+        }
+        None => out.u8(0),
+    }
     out.f32(b.solar);
     out.u32(b.shape.unwrap_or(u32::MAX));
     Ok(())

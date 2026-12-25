@@ -95,12 +95,12 @@ impl RoadKind {
     /// Vertex colour of the ribbon (linear).
     pub fn color(self) -> [f32; 4] {
         match self {
-            RoadKind::Asphalt => [0.24, 0.24, 0.26, 1.0],
-            RoadKind::Cobbles => [0.36, 0.34, 0.33, 1.0],
-            RoadKind::Gravel => [0.56, 0.49, 0.38, 1.0],
-            RoadKind::Dirt => [0.42, 0.33, 0.24, 1.0],
+            RoadKind::Asphalt => [0.125, 0.129, 0.137, 1.0],
+            RoadKind::Cobbles => [0.19, 0.182, 0.177, 1.0],
+            RoadKind::Gravel => [0.28, 0.258, 0.222, 1.0],
+            RoadKind::Dirt => [0.28, 0.225, 0.17, 1.0],
             RoadKind::Water => [0.22, 0.42, 0.58, 1.0],
-            RoadKind::Slabs => [0.50, 0.49, 0.47, 1.0],
+            RoadKind::Slabs => [0.24, 0.237, 0.231, 1.0],
             RoadKind::Track => [0.42, 0.16, 0.13, 1.0],
             RoadKind::Ballast => [0.40, 0.38, 0.35, 1.0],
         }

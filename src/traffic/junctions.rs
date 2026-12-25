@@ -776,6 +776,88 @@ mod tests {
         assert!(free * 10 < conflicts);
     }
 
+    /// The road signs (`things::signs`) say what the traffic does: who reads one has the
+    /// rule it shows at the junction ahead, and the 30 zone's limit is 30.
+    #[test]
+    fn signs_say_what_the_traffic_does() {
+        use crate::terrain::format::thing::{ROAD_SIGN, road_sign as sign};
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        // The lane beside a sign whose drivers it faces, and how far along it.
+        let beside = |at: Vec2, heading: Vec2| -> Option<(Leg, f32)> {
+            let mut best: Option<(f32, Leg, f32)> = None;
+            for edge in 0..network.edges.len() as u32 {
+                for forward in [true, false] {
+                    let leg = Leg { edge, forward };
+                    if !network.legal(leg) {
+                        continue;
+                    }
+                    let lane = network.lane(leg);
+                    for (w, &from) in lane.points.windows(2).zip(&lane.at) {
+                        let along = w[1] - w[0];
+                        if along.normalize_or_zero().dot(heading) < 0.8 {
+                            continue;
+                        }
+                        let t = (at - w[0]).dot(along) / along.length_squared();
+                        let off = at.distance(w[0] + along * t.clamp(0.0, 1.0));
+                        if off < best.map_or(10.0, |b| b.0) {
+                            best = Some((off, leg, from + t.clamp(0.0, 1.0) * along.length()));
+                        }
+                    }
+                }
+            }
+            best.map(|(_, leg, s)| (leg, s))
+        };
+        let mut counts = [0; sign::COUNT as usize];
+        let mut wrong = Vec::new();
+        for t in terrain.things.iter().filter(|t| t.kind == ROAD_SIGN) {
+            counts[t.variant as usize] += 1;
+            let wanted: &[Rule] = match t.variant {
+                sign::PRIORITY => &[Rule::Priority],
+                sign::GIVE_WAY => &[Rule::GiveWay],
+                sign::STOP => &[Rule::Stop],
+                sign::ZONE_30 => &[],
+                _ => continue,
+            };
+            // (Its front looks at them.)
+            let heading = -Vec2::from_angle(t.angle).perp();
+            let Some((mut leg, s)) = beside(t.at, heading) else {
+                wrong.push(format!("{t:?}: no lane beside it"));
+                continue;
+            };
+            if t.variant == sign::ZONE_30 {
+                let ahead = (s + 15.0).min(network.lane(leg).length());
+                let limit = network.limit(leg, ahead) * 3.6;
+                if limit > 30.5 {
+                    wrong.push(format!("{t:?}: {limit} km/h"));
+                }
+                continue;
+            }
+            // On to the junction ahead.
+            let rule = (0..10).find_map(|_| {
+                let node = network.end(leg);
+                if let Some(j) = network.junctions.of(node) {
+                    let junction = &network.junctions.list[j as usize];
+                    let entrance = junction.entrances.iter().find(|e| e.leg == leg);
+                    return Some(entrance.map(|e| e.rule));
+                }
+                let on = network.nodes[node as usize].edges.iter();
+                let next = on.copied().find(|&e| e != leg.edge)?;
+                leg = Leg {
+                    edge: next,
+                    forward: network.edges[next as usize].ends[0] == node,
+                };
+                None
+            });
+            if !rule.flatten().is_some_and(|r| wanted.contains(&r)) {
+                wrong.push(format!("{t:?}: {rule:?}"));
+            }
+        }
+        println!("{counts:?} road signs by look");
+        assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+        assert!(counts.iter().all(|&n| n > 3), "{counts:?}");
+    }
+
     /// A side road in Gerach with a give-way line where it meets another residential
     /// street: it gives way to both other legs, which have priority.
     #[test]

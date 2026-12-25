@@ -203,6 +203,15 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
   for reaching past the OSM outline near a road. 7,557 shapes (9,200 parts, 91,500
   faces) are 8 MB raw in the terrain file, 1.4 MB compressed (the file grew from 30.0
   to 32.1 MiB).
+- The survey's roof type (`bldg:roofType`) against its own roof faces: they agree on
+  nearly all gables and most else, but the code calls a roof hipped at one end only
+  hipped, calls slopes up to 9° flat and some gabled roofs sloping one way; so
+  `boxes.rs` reads the faces (telling a wing's slopes from a hip). Ridges run across a
+  house's longer side in one box in five (a third of the nearly square ones).
+- What the buildings and parts are (one bake): 6,062 homes, 1,542 garages, 2,210 barns, 665
+  sheds, 434 halls, 437 carports, 212 plain; 162 barns, halls and garages found no wall for
+  a gate. Roofs' tones: 3,338 red, 4,417 weathered, 808 brown, 1,597 grey, 916 dark, 560
+  metal; 1,342 of them taken from their neighbours.
 - The survey's ground lies within 0.34 m of the game's mean ground under a house
   (median; 99 % within 1.9 m). The collision boxes: about 15 a part, half of them the
   walls' (142,000; the map's obstacles grew 8 %, their build at startup from 1.1 to
@@ -387,6 +396,17 @@ the main thread, besides copying it in from the transferred buffer).
   or N, NE …) turns an object no road is near. In the terrain file every placed thing
   (the gardens' and these) is a kind and a variant byte (`format::thing`), x, z, angle
   and height; the bake's write comment in `main.rs` has the layout.
+- **Signs and village places** (`tools/bake/src/signs.rs`, `places.rs`):
+  `traffic_sign=city_limit` with `name` is a village's entrance (which way is in is told by
+  the houses); a `place` node (`town`, `village`, `hamlet`) says what else stands on its
+  signs: `is_in:municipality` ("Markt Rattelsdorf", as it's written there; left out on the
+  main place's own) and `is_in:county`, both filled in by `bake detail` from the boundary
+  relations as bare names, the "Markt", "Stadt" or "Gemeinde" before them by hand.
+  `maxspeed=30` gets a zone sign, `amenity=parking` (public, big enough) a parking sign.
+  `amenity` `bench`, `fountain`, `drinking_water`, `post_box`, `recycling` (not
+  `recycling_type=centre`), `man_made` `water_well`, `street_cabinet`, `information`
+  `board`, `map`, `emergency=fire_hydrant`; `direction` as above. `amenity=fire_station` on
+  a building makes it one.
 - **Tall things** (`tools/bake/src/tall.rs`): `man_made=mast` (`tower:construction` or
   `structure` with `lattice` a lattice mast, `tube`/`freestanding`/`monopole`/`concrete`
   a tubular one, untagged hashed; `tower:type=advertising` a pylon with a panel),

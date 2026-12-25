@@ -2,7 +2,8 @@
 //! the ground's vertex colours, and near the eye the villages' ground at half a metre
 //! (`format::village`) drawn from a chunk's layer in the shared array (`layers`, the slot
 //! in the mesh's tag): each class a flat colour with a subtle pattern (pavers' joints,
-//! gravel's grain, mottled lawn and soil), the borders soft between the nearest cells.
+//! gravel's grain, mottled lawn and soil), the borders soft between the nearest cells, or
+//! along the lines the map has for them where the parcel map is traced.
 //! The detail fades out with the distance and as a pixel covers more ground than a cell
 //! (no shimmer), into the 2 m cells' colours: the vertex colour's alpha says a cell's
 //! most common class of the layer where that's paved, gravel or soil (`Chunk::cell_color`),
@@ -30,8 +31,7 @@ struct Ground {
 }
 
 @group(3) @binding(100) var<uniform> ground: Ground;
-// A chunk's layer a slot: two cells a texel (the even x in the low nibble), as the file
-// has them.
+// A chunk's layer a slot, a cell a texel (`Terrain::village_texels`).
 @group(3) @binding(101) var layers: texture_2d_array<u32>;
 
 // The classes (`format::village`).
@@ -48,15 +48,19 @@ const FOOT_FULL: f32 = 0.45;
 const FOOT_GONE: f32 = 0.9;
 // Half the width of the soft border between two cells (in cells; 0.5: all of a cell).
 const SOFT: f32 = 0.35;
+// Half the width of the soft border along a line (m), and the ground a pixel may cover (m)
+// for the lines to be drawn.
+const EDGE: f32 = 0.04;
+const LINES: f32 = 0.4;
 
 // Each class's colour (linear), flat as the land use classes'.
 fn palette(kind: u32) -> vec3<f32> {
     switch kind {
-        case ASPHALT: { return vec3(0.29, 0.29, 0.30); }
-        case PAVERS: { return vec3(0.47, 0.42, 0.38); }
-        case GRAVEL: { return vec3(0.58, 0.53, 0.45); }
+        case ASPHALT: { return vec3(0.15, 0.15, 0.155); }
+        case PAVERS: { return vec3(0.205, 0.191, 0.178); }
+        case GRAVEL: { return vec3(0.25, 0.237, 0.214); }
         case LAWN: { return vec3(0.33, 0.52, 0.24); }
-        case SOIL: { return vec3(0.42, 0.33, 0.25); }
+        case SOIL: { return vec3(0.23, 0.187, 0.145); }
         default: { return vec3(0.0); }
     }
 }
@@ -134,27 +138,57 @@ fn class_color(kind: u32, local: vec2<f32>, origin: vec2<i32>, foot: f32, land: 
     }
 }
 
-// The class of the layer's cell `c` in slot `slot` (clamped into the chunk).
-fn class_at(c: vec2<i32>, slot: i32) -> u32 {
-    let side = i32(ground.more.y);
-    let q = clamp(c, vec2(0), vec2(side - 1));
-    let byte = textureLoad(layers, vec2(q.x >> 1u, q.y), slot, 0).r;
-    return min((byte >> (u32(q.x & 1) * 4u)) & 15u, COUNT - 1u);
+// The layer's cell `c` in slot `slot` (clamped into the chunk).
+fn cell_at(c: vec2<i32>, slot: i32) -> u32 {
+    return textureLoad(layers, clamp(c, vec2(0), vec2(i32(ground.more.y) - 1)), slot, 0).r;
 }
 
-// The layer drawn at `p`: the four nearest cells' classes, soft at their borders.
+fn class_at(c: vec2<i32>, slot: i32) -> u32 {
+    return min(cell_at(c, slot) & 15u, COUNT - 1u);
+}
+
+// A point of a cell's rim (`format::village::RIM`), in cells from its corner.
+fn on_rim(at: u32) -> vec2<f32> {
+    let t = f32(at & 63u) / 64.0;
+    switch at >> 6u {
+        case 0u: { return vec2(t, 0.0); }
+        case 1u: { return vec2(1.0, t); }
+        case 2u: { return vec2(1.0 - t, 1.0); }
+        default: { return vec2(0.0, 1.0 - t); }
+    }
+}
+
+// The layer drawn at `p`: where its borders have lines, a cell's class either side of the
+// line through it; else the four nearest cells' classes, soft at their borders.
 fn near(p: vec2<f32>, tag: u32, foot: f32, land: vec3<f32>) -> vec3<f32> {
-    let index = tag >> 8u;
+    let index = (tag >> 8u) & 0x7fffffu;
     let row = u32(ground.more.x);
     let origin = vec2(i32(index % row), i32(index / row));
     let local = p - ground.grid.xy - vec2<f32>(origin) * ground.grid.z;
+    let slot = i32(tag & 255u) - 1;
+    if (tag >> 31u) != 0u && foot < LINES {
+        let q = local * ground.grid.w;
+        let cell = cell_at(vec2<i32>(floor(q)), slot);
+        if (cell & 128u) == 0u {
+            let mine = class_color(min(cell & 15u, COUNT - 1u), local, origin, foot, land);
+            let start = on_rim((cell >> 8u) & 255u);
+            let along = on_rim((cell >> 16u) & 255u) - start;
+            if dot(along, along) == 0.0 {
+                return mine;
+            }
+            let to = q - floor(q) - start;
+            let off = (along.x * to.y - along.y * to.x) / length(along) / ground.grid.w;
+            let beyond = class_color((cell >> 4u) & 7u, local, origin, foot, land);
+            let soft = max(EDGE, 0.7 * foot);
+            return mix(beyond, mine, smoothstep(-soft, soft, off));
+        }
+    }
     let f = local * ground.grid.w - 0.5;
     let i = vec2<i32>(floor(f));
     let t = f - floor(f);
     // Softer as a pixel covers more of a cell.
     let soft = clamp(SOFT + 0.5 * foot * ground.grid.w, SOFT, 0.5);
     let w = smoothstep(vec2(0.5 - soft), vec2(0.5 + soft), t);
-    let slot = i32(tag & 255u) - 1;
     var weights = array<f32, 6>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     weights[class_at(i, slot)] += (1.0 - w.x) * (1.0 - w.y);
     weights[class_at(i + vec2(1, 0), slot)] += w.x * (1.0 - w.y);
@@ -181,7 +215,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let code = u32(round(in.color.a * 255.0));
     if code > NONE && code < COUNT {
         let cell = vec2<i32>(floor((p.xz - ground.grid.xy) * ground.grid.w / 4.0));
-        color = palette(code) + (hash(cell) - 0.5) * 0.04;
+        color = palette(code) + (hash(cell) - 0.5) * 0.025;
     }
     let tag = get_tag(in.instance_index);
     if (tag & 255u) != 0u {

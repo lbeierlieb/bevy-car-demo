@@ -116,10 +116,11 @@ pub fn lanterns(
             && !matches!((map.land)(p), class::WATER)
             // (As far off a waterway as behind a sidewalk.)
             && !map.near_water(p, BEHIND_SIDEWALK)
-            // (The map's barriers; the bake's own get a gap: `cut_gaps`.)
+            // (The map's barriers and the closed yards' walls; the bake's others get a gap:
+            // `cut_gaps`.)
             && (fence_index.near(p).iter()).all(|&(f, i)| {
                 let fence = &fences[f];
-                fence.way == 0
+                fence.way == 0 && !fence.kind.yard()
                     || to_segment(p, fence.points[i], fence.points[i + 1])
                         > thickness(fence.kind) / 2.0 + ROOM + POLE
             })
@@ -307,6 +308,10 @@ pub fn cut_gaps(fences: Vec<Fence>, standing: &[(Point, f64)]) -> Vec<Fence> {
     };
     let mut out = Vec::new();
     for fence in fences {
+        if fence.kind.yard() {
+            out.push(fence);
+            continue;
+        }
         let reach = |r: f64| r + thickness(fence.kind) / 2.0 + GAP;
         // (Along each segment every cell's width, so a long one finds what's by its middle.)
         let along = fence.points.windows(2).flat_map(|w| {
@@ -368,6 +373,7 @@ pub fn cut_gaps(fences: Vec<Fence>, standing: &[(Point, f64)]) -> Vec<Fence> {
         for points in runs {
             out.push(Fence {
                 way: 0,
+                home: None,
                 kind: fence.kind,
                 height: fence.height,
                 width: fence.width,
@@ -432,6 +438,7 @@ mod tests {
     fn a_fence_gets_a_gap_round_a_lantern() {
         let fence = Fence {
             way: 0,
+            home: None,
             kind: crate::fences::FenceKind::Metal,
             height: 1.2,
             width: 0.0,
@@ -467,6 +474,7 @@ mod tests {
         let houses: Vec<House> = (outlines.iter().enumerate())
             .map(|(k, o)| House {
                 id: 500 + k as u64,
+                age: 0,
                 outline: o,
                 kind: 0,
                 may: true,

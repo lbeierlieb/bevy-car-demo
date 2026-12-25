@@ -451,6 +451,7 @@ fn a_car_stops_at_a_fence_and_a_guard_rail() {
             height,
             width: 0.0,
             points: vec![Vec2::new(-1.2, -10.0), Vec2::new(1.2, -10.0)],
+            home: None,
         };
         let piece = fences::pieces(&fence, 0)[0];
         let car = drive_into(fences::solid(&Terrain::flat(), &fence, &piece), 20.0, 2.0);
@@ -480,6 +481,7 @@ fn a_car_slides_along_a_joined_guard_rail_as_along_its_pieces() {
             height: 0.75,
             width: 0.0,
             points: vec![from, to],
+            home: None,
         };
         let pieces = fences::pieces(&fence, 0);
         let mut joined = Vec::new();

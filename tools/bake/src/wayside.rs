@@ -181,12 +181,12 @@ fn cell(p: Point) -> (i64, i64) {
 
 /// The game's `perp`: to the left of `a` as the file has it (x east, z south: the right
 /// as driven along `a`).
-fn perp(a: Point) -> Point {
+pub fn perp(a: Point) -> Point {
     (-a.1, a.0)
 }
 
 /// The axis of a thing whose front faces `front`.
-fn axis_facing(front: Point) -> Point {
+pub fn axis_facing(front: Point) -> Point {
     (front.1, -front.0)
 }
 
@@ -295,7 +295,7 @@ impl<'a> Placer<'a> {
         let map = self.map;
         // A long thing (a solar table) keeps the others' room off its box, the others
         // keep it off their middle (with their reach).
-        let long = usize::from(t.kind) >= thing::SOLAR;
+        let long = (thing::SOLAR..thing::VILLAGE).contains(&usize::from(t.kind));
         let reach = thing::REACH[t.kind as usize];
         let apart = |q: Point| {
             if long {
@@ -544,6 +544,7 @@ pub struct Dropped {
     pub why: &'static str,
 }
 
+#[derive(Default)]
 pub struct Wayside {
     pub things: Vec<Thing>,
     pub dropped: Vec<Dropped>,
@@ -609,7 +610,7 @@ fn tall(id: u64, salt: u64, lo: f64, hi: f64) -> f64 {
 }
 
 /// The way a `direction` tag (compass degrees or points) faces, in the file's frame.
-fn direction(tags: &Tags) -> Option<Point> {
+pub fn direction(tags: &Tags) -> Option<Point> {
     let v = tags.get("direction")?;
     let deg = match v.as_str() {
         "N" => 0.0,
@@ -628,7 +629,7 @@ fn direction(tags: &Tags) -> Option<Point> {
 }
 
 /// The front an object takes where no road is near: its `direction`, else hashed.
-fn front_of(tags: &Tags, id: u64) -> Facing {
+pub fn front_of(tags: &Tags, id: u64) -> Facing {
     Facing::Front(direction(tags).unwrap_or_else(|| {
         let a = roll(id, 1) * std::f64::consts::TAU;
         (a.cos(), a.sin())
@@ -642,7 +643,7 @@ fn material(tags: &Tags) -> Option<String> {
 }
 
 /// A wayside cross of its tags' look.
-fn cross(tags: &Tags, id: u64) -> Piece {
+pub fn cross(tags: &Tags, id: u64) -> Piece {
     let all = tags.get("material").map(|m| m.to_lowercase());
     let iron = all
         .as_deref()
@@ -1016,6 +1017,7 @@ mod tests {
         let outline = [(30.0, 20.0), (40.0, 20.0), (40.0, 30.0), (30.0, 30.0)];
         let houses = [House {
             id: 7,
+            age: 0,
             outline: &outline,
             kind: 0,
             may: true,

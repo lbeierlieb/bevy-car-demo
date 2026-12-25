@@ -58,6 +58,8 @@ pub struct House<'a> {
     pub id: u64,
     pub outline: &'a [Point],
     pub kind: u8,
+    /// When it was built, a home's (`format::looks`).
+    pub age: u8,
     /// Not a piece of a split outline, nor tagged `garden=no`.
     pub may: bool,
     /// The way to the road (unit), if one is near.
@@ -209,18 +211,23 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
             (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
             |(a, b, c, d), &(s, t)| (a.min(s), b.max(s), c.min(t), d.max(t)),
         );
+        // On a traced parcel with a barn the paved ground all round is the farm's yard.
+        let barn = |k: u8| crate::houses::farm(k) || k == crate::houses::OUTLYING;
+        let paved_yard = plot.yard.is_some()
+            && (plot.farm || (plot.outbuildings.iter()).any(|&o| barn(map.houses[o].kind)));
         let mut d = d_lo.ceil();
         while d <= d_hi {
             let mut s = s_lo.ceil();
             while s <= s_hi {
                 let p = frame.at(s, d);
                 if plot.holds(p, 0.0) && map.road_at(p, 0.0, usize::MAX).is_none() {
-                    if !plot.farm {
+                    let paved = (map.ground)(p).is_some_and(hard);
+                    if !plot.farm && !(paved_yard && paved) {
                         // (Not where the photo shows hard ground: it stays as it is.)
-                        if !(map.ground)(p).is_some_and(hard) {
+                        if !paved {
                             made.lawn.push(p);
                         }
-                    } else if d < hd0 {
+                    } else if d < hd0 || (paved_yard && paved) {
                         made.yard.push(p);
                     }
                 }
@@ -240,16 +247,17 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
             continue;
         }
         made.count += 1;
-        let (kind, height) = front_style(id);
+        let (kind, height) = front_style(id, house.age);
         let thick = thickness(kind);
         // Along the road's edge, from one side of the plot to the other.
         let fence_at = |s: f64| -> Option<(f64, usize)> {
             let (e, r) = map.edge(frame, s, hd0 + 1.0, DEEPEST + 3.0)?;
             (r == plot.road || map.roads[r].raised).then_some((e + map.off(r) + thick / 2.0, r))
         };
+        // (A traced parcel's stands on the property line: `yards::borders`.)
         let mut run: Vec<Point> = Vec::new();
         let mut runs: Vec<Vec<Point>> = Vec::new();
-        let mut s = s_lo;
+        let mut s = if plot.yard.is_some() { f64::MAX } else { s_lo };
         while s <= s_hi + 1e-9 {
             let in_front = (hs0 - 0.3..=hs1 + 0.3).contains(&s);
             let keep = fence_at(s).filter(|&(fd, r)| {
@@ -295,6 +303,7 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
         for points in runs {
             made.fences.push(Fence {
                 way: 0,
+                home: None,
                 kind,
                 height,
                 width: 0.0,
@@ -314,7 +323,8 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
                 let clear = map.road_at(at, 0.8, usize::MAX).is_none()
                     && map.house_at(at, 0.8, |_| false).is_none()
                     && !drives.near(&all, at, 1.2)
-                    && !(map.ground)(at).is_some_and(hard);
+                    && !(map.ground)(at).is_some_and(hard)
+                    && (plot.yard.is_none() || plot.holds(at, 0.5));
                 if clear {
                     made.plants.push(Plant {
                         at,
@@ -406,6 +416,7 @@ mod tests {
         let outline = [(20.0, 9.0), (32.0, 9.0), (32.0, 18.0), (20.0, 18.0)];
         let houses = [House {
             id: 5,
+            age: 0,
             outline: &outline,
             kind: 0,
             may: true,

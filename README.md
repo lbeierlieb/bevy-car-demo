@@ -84,6 +84,8 @@ cd tools/bake && cargo build --release
 ./target/release/bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
 ./target/release/bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
 ./target/release/bake photo <east_km>_<north_km> <out.png>
+./target/release/bake parcels <east>_<north> <out.png>
+./target/release/bake parcels ../../map/<name>.parcels
 ./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
 ```
 
@@ -94,7 +96,11 @@ tracks on the map's chunks (the line a train runs on). `detail` adds the smaller
 OpenStreetMap has (power lines, wayside crosses, bus stops …) to chunks imported before
 `import` fetched them. `tiles` and `fetch` list and download the Bavarian survey's
 tiles the bake reads; `canopy` draws what the bake finds of trees and hedges in a
-survey tile, `photo` what it takes of a tile's aerial photo. Gerach is baked with `../../map/gerach.osm 50.0118569
+survey tile, `photo` what it takes of a tile's aerial photo, `parcels` the property lines
+traced from the parcel map over the photo (with the list of tiles: how good each trace
+is). The bake fetches the parcel map where
+`map/<name>.parcels` lists its tiles (villages whose streets, yards and fences follow the
+property lines); without the file it does without. Gerach is baked with `../../map/gerach.osm 50.0118569
 10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
 same when asked to bake; its chunk view can import first). Only Bavaria and Saxony
 have a lidar source.
@@ -111,6 +117,9 @@ have a lidar source.
   Orthophotos (DOP40, and the DOP20's colour infrared) and Digitales
   Oberflächenmodell (DOM20) © Bayerische
   Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
+  licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Property lines: Parzellarkarte (ALKIS) © Bayerische Vermessungsverwaltung,
+  [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/), traced and simplified,
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Elevation of maps baked in Saxony (none in the repo): Digitales Geländemodell 1 m
   (DGM1), Quelle: GeoSN, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)

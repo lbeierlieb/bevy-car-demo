@@ -55,6 +55,61 @@ pub mod village {
     pub const SOIL: u8 = 5;
     /// How many classes there are (`NONE` included).
     pub const COUNT: u8 = 6;
+    /// Where the parcel map is traced, a layer's cells on a border between two classes have
+    /// the line it takes through them: from one point of the cell's rim to another, the
+    /// cell's own class on the side towards +z of a line towards +x. A point is told by how
+    /// many of these steps a side it is round the rim: along the side towards -z from its -x
+    /// end, along the +x side, back along the +z and the -x side.
+    pub const RIM: u32 = 64;
+    /// A border's bytes: its cell in the layer (u16), the class beyond its line, from where
+    /// to where on the rim.
+    pub const BORDER: usize = 5;
+
+    /// A layer's borders as the files have them (file version 54): each byte of all of them
+    /// together, the cells (in order) as the steps between them. Alike bytes side by side
+    /// pack to two thirds.
+    pub fn packed(borders: &[[u8; BORDER]]) -> Vec<u8> {
+        let mut out = vec![0; borders.len() * BORDER];
+        let mut before = 0;
+        for (i, border) in borders.iter().enumerate() {
+            let cell = u16::from_le_bytes([border[0], border[1]]);
+            let [low, high] = cell.wrapping_sub(before).to_le_bytes();
+            before = cell;
+            for (k, byte) in [low, high, border[2], border[3], border[4]]
+                .into_iter()
+                .enumerate()
+            {
+                out[k * borders.len() + i] = byte;
+            }
+        }
+        out
+    }
+
+    /// The borders `packed` made these bytes of.
+    pub fn unpacked(bytes: &[u8]) -> Vec<[u8; BORDER]> {
+        let count = bytes.len() / BORDER;
+        let mut cell = 0u16;
+        (0..count)
+            .map(|i| {
+                let [low, high, other, from, to] = std::array::from_fn(|k| bytes[k * count + i]);
+                cell = cell.wrapping_add(u16::from_le_bytes([low, high]));
+                let [low, high] = cell.to_le_bytes();
+                [low, high, other, from, to]
+            })
+            .collect()
+    }
+}
+
+/// The edgings of the street space (the bake's `yards.rs` lays them where the parcel map is
+/// traced, the game's `edging.rs` draws them): lines of stones flush with the ground.
+pub mod edging {
+    /// Kerbstones along a property line between paving and green.
+    pub const KERBSTONE: u8 = 0;
+    /// Setts along a carriageway's edge.
+    pub const SETTS: u8 = 1;
+    pub const COUNT: u8 = 2;
+    /// Per kind how wide it is (m).
+    pub const WIDTH: [f64; COUNT as usize] = [0.12, 0.3];
 }
 
 /// The motorway's cross-section (m): the bake sets the carriageways' widths by it, the
@@ -248,7 +303,41 @@ pub mod thing {
     pub const TABLE: u8 = 45;
     /// A table three modules high.
     pub const LARGE_TABLE: u8 = 46;
-    pub const KINDS: usize = 47;
+    /// The kinds from this on are the villages': signs (the bake's `signs.rs`) and what
+    /// stands about them (its `places.rs`).
+    pub const VILLAGE: usize = 47;
+    /// A place-name sign, its front to those coming in, the next place and the name crossed
+    /// out behind; what stands on it is the file's list of boards, by its place.
+    pub const PLACE_SIGN: u8 = 47;
+    /// A road sign on its pole, its front to those it's for: variants `road_sign`'s.
+    pub const ROAD_SIGN: u8 = 48;
+    pub mod road_sign {
+        pub const PRIORITY: u8 = 0;
+        pub const GIVE_WAY: u8 = 1;
+        pub const STOP: u8 = 2;
+        /// The 30 zone, its end behind it.
+        pub const ZONE_30: u8 = 3;
+        pub const DEAD_END: u8 = 4;
+        pub const PARKING: u8 = 5;
+        pub const COUNT: u8 = 6;
+    }
+    /// A notice board under a little roof: variants 0 a wooden one with papers, 1 a map.
+    pub const NOTICE_BOARD: u8 = 49;
+    /// A stone fountain: variants 0 a round basin with a ball on its column, 1 an
+    /// eight-sided one with a figure.
+    pub const FOUNTAIN: u8 = 50;
+    /// A long stone trough with running water, its pillar at its back.
+    pub const TROUGH: u8 = 51;
+    /// An old hand pump over a well.
+    pub const PUMP: u8 = 52;
+    /// Bottle banks and a clothes bank side by side.
+    pub const BOTTLE_BANKS: u8 = 53;
+    /// A hydrant's small sign on a short pole.
+    pub const HYDRANT_SIGN: u8 = 54;
+    /// A grey cable cabinet.
+    pub const CABINET: u8 = 55;
+    pub const POST_BOX: u8 = 56;
+    pub const KINDS: usize = 57;
     /// A turbine's variant counts its rotor's diameter in steps of this (m).
     pub const ROTOR_STEP: f64 = 2.0;
     /// Per kind, its solid box: half its length (along its axis), half its width, its
@@ -304,17 +393,83 @@ pub mod thing {
         [0.4, 0.4, 0.9],
         [9.2, 1.63, 2.3],
         [9.2, 2.45, 3.0],
+        [0.85, 0.06, 2.6],
+        [0.05, 0.05, 2.7],
+        [0.75, 0.25, 2.15],
+        [1.5, 1.5, 2.2],
+        [1.4, 0.6, 1.45],
+        [0.5, 0.5, 1.5],
+        [2.45, 0.75, 1.7],
+        [0.05, 0.05, 1.1],
+        [0.5, 0.2, 1.15],
+        [0.22, 0.17, 1.4],
     ];
     /// Per kind, how far what's drawn reaches from its middle (m): the room it keeps.
     pub const REACH: [f64; KINDS] = [
         1.6, 1.7, 1.7, 1.9, 1.4, 1.5, 1.3, 1.0, 0.75, 0.3, 0.8, 2.5, 2.5, 0.6, 0.6, 1.8, 0.7, 1.5,
         0.3, 2.0, 1.0, 1.6, 2.4, 1.5, 4.0, 3.0, 2.2, 1.5, 2.0, 2.2, 3.0, 5.5, 4.5, 4.0, 0.6, 1.3,
-        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6, 9.4, 9.6,
+        3.9, 2.8, 6.5, 1.3, 5.7, 1.2, 1.1, 1.4, 0.6, 9.4, 9.6, 1.0, 0.55, 0.95, 1.6, 1.6, 0.8, 2.6,
+        0.2, 0.6, 0.35,
     ];
     /// Per kind, how many looks it has: a thing's variant is below this.
     pub const VARIANTS: [u8; KINDS] = [
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 1, 4, 2, 1, 4, 1, 2, 1, 2, 1, 1, 1, 3, 2, 2,
-        1, 1, 128, 12, 12, 4, 1, 2, 1, 1, 2, 1, 128, 128, 128, 16, 16,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3,
+        2,
+        1,
+        4,
+        2,
+        1,
+        4,
+        1,
+        2,
+        1,
+        2,
+        1,
+        1,
+        1,
+        3,
+        2,
+        2,
+        1,
+        1,
+        128,
+        12,
+        12,
+        4,
+        1,
+        2,
+        1,
+        1,
+        2,
+        1,
+        128,
+        128,
+        128,
+        16,
+        16,
+        1,
+        road_sign::COUNT,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
     ];
     /// The tallest any thing may be (m): a file's heights are checked against it.
     pub const TALLEST: f64 = 300.0;
@@ -323,7 +478,7 @@ pub mod thing {
     /// solar table's columns).
     pub fn half(kind: u8, variant: u8) -> [f64; 3] {
         let mut b = BOX[kind as usize];
-        if usize::from(kind) >= SOLAR {
+        if (SOLAR..VILLAGE).contains(&usize::from(kind)) {
             b[0] = (f64::from(variant) + 1.0) * super::solar::COLUMN / 2.0;
         }
         b
@@ -366,6 +521,44 @@ pub mod solar {
     #[allow(clippy::disallowed_methods)]
     pub fn tilt(kind: u8, height: f64) -> f64 {
         ((height - LOW) / slope(kind)).clamp(0.0, 1.0).asin()
+    }
+}
+
+/// What the bake tells of a building's looks (its `purpose.rs`, `roofs.rs` and `ages.rs`): a
+/// roof's tone as the aerial photo shows it, a home's age, and which way a door or gate
+/// faces.
+pub mod looks {
+    /// Not told: the game picks one.
+    pub const NO_TONE: u8 = 0;
+    /// Clay tiles: red, weathered to a dull red, brown.
+    pub const RED: u8 = 1;
+    pub const WEATHERED: u8 = 2;
+    pub const BROWN: u8 = 3;
+    /// Grey concrete tiles or fibre cement; slate and anthracite; bare or light sheet metal.
+    pub const GREY: u8 = 4;
+    pub const DARK: u8 = 5;
+    pub const METAL: u8 = 6;
+    pub const TONES: usize = 7;
+
+    /// When a home was built (the bake's `ages.rs`): not told; an old one, one
+    /// half-timbered, from the 1950s to the 70s, the 80s and 90s, a recent one, flats.
+    pub const NO_AGE: u8 = 0;
+    pub const OLD: u8 = 1;
+    pub const TIMBERED: u8 = 2;
+    pub const POSTWAR: u8 = 3;
+    pub const EIGHTIES: u8 = 4;
+    pub const RECENT: u8 = 5;
+    pub const BLOCK: u8 = 6;
+
+    /// The byte of a way (radians from x towards z), in steps of 1/255 turn; 0: none.
+    pub fn byte_of_way(angle: f64) -> u8 {
+        let turn = (angle / std::f64::consts::TAU).rem_euclid(1.0);
+        ((turn * 255.0).round() as u32 % 255) as u8 + 1
+    }
+
+    /// The way a byte says (radians from x towards z), if any.
+    pub fn way_of_byte(byte: u8) -> Option<f64> {
+        (byte > 0).then(|| f64::from(byte - 1) / 255.0 * std::f64::consts::TAU)
     }
 }
 
@@ -663,5 +856,36 @@ pub mod power {
             }
             _ => None,
         }
+    }
+}
+
+/// Which farm buildings have a parked car in their yard (`traffic::parked`): the bake shuts
+/// no gate on one.
+pub mod parked {
+    /// The share of farm buildings with room in their yard that have one (a guess, to
+    /// confirm with the user).
+    pub const FARM_SHARE: f32 = 0.5;
+
+    /// A hash of `n` (splitmix64).
+    pub fn mix(n: u64) -> u64 {
+        let mut z = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// A share in [0, 1) from bits 40 and up of `hash`.
+    pub fn share(hash: u64) -> f32 {
+        (hash >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// A building's hash, from its id.
+    pub fn hash(id: u64) -> u64 {
+        mix(id ^ 0x70a6_4ed0_c0ff_ee00)
+    }
+
+    /// Whether a barn of this id has one, given room.
+    pub fn farm(id: u64) -> bool {
+        share(hash(id)) < FARM_SHARE
     }
 }

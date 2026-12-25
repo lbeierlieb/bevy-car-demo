@@ -468,6 +468,7 @@ pub fn hedges_each(land: &Land, hedges: &[Hedge]) -> (Vec<Vec<Fence>>, BTreeMap<
             if length(&points) >= HEDGE_SHORTEST {
                 pieces.push(Fence {
                     way: 0,
+                    home: None,
                     kind: FenceKind::Hedge,
                     height: f64::from(hedge.height.clamp(HEDGE_HEIGHT.0, HEDGE_HEIGHT.1)),
                     width: f64::from(width),
@@ -730,6 +731,7 @@ mod tests {
         )];
         let mapped = [Fence {
             way: 7,
+            home: None,
             kind: FenceKind::Rails,
             height: 1.2,
             width: 0.0,
@@ -756,6 +758,7 @@ mod tests {
         // A plot's border along it from x = -50 to -20, then away from it.
         let border = Fence {
             way: 0,
+            home: None,
             kind: FenceKind::Panel,
             height: 1.8,
             width: 0.0,
@@ -790,6 +793,7 @@ mod tests {
         assert_eq!(wall(&look(0.0, 500.0, 5.0)), Some(FenceKind::Wall));
         let fence = |points: Vec<Point>| Fence {
             way: 0,
+            home: None,
             kind: FenceKind::Hedge,
             height: 5.0,
             width: 1.0,
