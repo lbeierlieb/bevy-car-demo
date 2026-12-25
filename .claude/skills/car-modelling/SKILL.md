@@ -210,7 +210,7 @@ Corwin, the Aldine, the Shrike, the Tessel and the Harlow did.
    cockpit, every panel off, the add-ons, the lamps on. If the model changes after the set, retake only what shows the change and some ten
    standard ones (both three-quarters in day, low sun and night, side, seat, widebody, panels off), and say
    which pictures are of the earlier model; the old car's are never taken twice. Two-player pictures cost the
-   most, minutes each: one round. Judge lamps here, not in the sheets. Blinking lamps need
+   most, minutes each: one round, with several frames each (`ALSO`), as the other's car comes and goes when the VM is slow. Judge lamps here, not in the sheets. Blinking lamps need
    three frames 0.2 s apart: two may both fall into the dark half.
 9. Commit the tools, the model with its figures, and the refits apart; `check.sh host` at the end.
 
