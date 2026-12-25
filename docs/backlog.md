@@ -176,6 +176,10 @@ settled with the user.
 - The Aldine's new body, still weak: the A pillar hides more from the driver's seat than the old body's; the
   bonnet's two folds are faint and a little uneven against low light; the scuttle's box shows its square ends
   with bonnet and fenders off; never seen in traffic from near.
+- The Shrike's new body, still weak: the light along the lower sides and the bumpers' corners is a little ragged
+  seen from near; the wide trims' flares keep a fine edge where they meet the wing; the side windows' rear
+  points are a centimetre hollow seen from low ahead; with everything on it stands a few triangles under the
+  limit; never seen in traffic from near.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
@@ -572,7 +576,7 @@ Engines and parts:
   shaft, a shaft's intermediate one, the engine rocking its shafts, clutches inside their bellhousing but for the diameter.
 - The factory exhausts' layouts are Claude's guesses (one line or two, where they run, the crossovers, the
   silencers' places: `src/geometry/exhaust/cars.rs`), and so are the parts' masses, the same for every car. The
-  Skerry's tip comes out under its wing: its model has no opening for one. The Shrike's silencers hang visibly
+  Skerry's tip comes out under its wing: its model has no opening for one. The Shrike's silencers still show
   below its bumper: its model's underside is flat there, so they can't go higher without hitting it
   (a new body comes later).
 - Exhausts: how a crossover sounds, a leak at a joint, heat on what a pipe goes by, pipes swinging on
