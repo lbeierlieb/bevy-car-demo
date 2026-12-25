@@ -121,7 +121,7 @@ Each must be right before the next begins. Commit each.
 ## Bringing a draft into the game
 
 A draft (a branch with a built car nobody has seen in the game) goes in like this, as the Vireo, the
-Corwin, the Aldine and the Shrike did.
+Corwin, the Aldine, the Shrike and the Tessel did.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
@@ -135,7 +135,11 @@ Corwin, the Aldine and the Shrike did.
    under the glass), or the paint's back shows as a ragged edge beside the dash.
    Then the bonnet and the flanks as `stripes`: what the form itself has wrong (a hollow beside a fold that
    comes back up) no net cures.
-   And count (stock, every bolt-on, widebody and bolt-ons together): the widebody adds some 1,000.
+   And count (stock, every bolt-on, widebody and bolt-ons together, the hot version's too): the widebody
+   adds some 800 to 1,000. What pays for it, unseen: rows of corners another part covers, the insides of lamps'
+   and grilles' floors and of the glass's black edges, a plain lining behind the tail lamps for their insides.
+   When the pillar is made thinner, look at it from above too: drawn in two views, its paint can vanish
+   where the outlines meet, and from the seat that shows only as a bulge.
 3. **What the parts need of the model**, changed in the script, before measuring anything:
    - no tailpipe (the game draws the exhaust's), no mechanicals;
    - the floor flat at the chassis' `floor` (`PAN`), wells as `Dark` boxes no larger than the old
@@ -162,8 +166,8 @@ Corwin, the Aldine and the Shrike did.
      Bonnet,Fender,FrontBumper,Door` and `--without Hatch,RearBumper`.
 4. **The chassis' figures** (`chassis.ron`): the script's `FRONT_OVERHANG` and `EYE` first (if they are the
    chassis' already, nothing of the rest of this paragraph is needed). The eye
-   moves with the overhang, or the seats' weight moves; choose the millimetre at which `eye -
-   overhang` comes out the same number in f32, or every drive's hash changes. The box it collides
+   moves with the overhang, or the seats' weight moves; make `eye -
+   overhang` come out the same number in f32 (another digit at the overhang's end does it), or every drive's hash changes. The box it collides
    with moves with the nose: where a test of a crash or a scrape can't take that, `hull_overhang`
    keeps the old one. Then `look.sh measure
    <car> --outlines` into `deck`, `cabin` and `plan` (smooth out what a rub strip or a wiper does to
@@ -176,12 +180,16 @@ Corwin, the Aldine and the Shrike did.
    adjust:: cargo:: items:: sim:: wire_bytes`. Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
    a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
    mirrors, widebody pieces, plan outlines), where the car joins.
-   Anything else is the model's fault: mend the script.
+   Anything else is the model's fault: mend the script. What it was the last times: details on one side only
+   move the model's middle (a round fuel flap with many corners: balance it with a towing eye's cover);
+   a sliver by an arch counted as the shell's; the floor rising ahead of where the exhaust does (`PAN`);
+   a painted piece with too few inside faces. A trim with new parts of its own needs its saved car anew:
+   empty `testdata/saved/<trim>.car`, then `write_saved_cars`.
 7. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
    the bumper: laying them anew (`LAY=<car>`, `lay_the_factory_exhausts`, `lay_the_factory_intakes`)
    finds other bores too, and the engine's figures change with them. Only if one hits.
    - The game's own things under a lower skin (`mechanicals.rs`: the front strut towers' lids, the rear bench's
-     back, the dash) come through as dark wedges: no sheet and no test shows them, the first shots do.
+     back, the dash) come through as dark specks or wedges: no sheet and no test shows them, the first shots do.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
    game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
    than the sources): copy them away, and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
@@ -263,7 +271,8 @@ the overlay, and before beside after.
 - **Rules only the game's tests know**: run them in mind before the end: each painted piece's
   inside at least 0.8 of its paint (a thick lip on a hatch breaks that: dark underneath).
 - **Trims with other bumpers**: settle where the bumpers and skirts end first, on lines all
-  versions share, and cut them into the skin (the Tessel's seams).
+  versions share, and cut them into the skin (the Tessel's seams). They go into one model as "another
+  make of the bumpers" (`tools/models/CLAUDE.md`).
 - **Rows typed by hand at all**: with the body said by formulas from the start (the Harlow) the first build already lay within 2 cm of the drawing, and each fault
   had one curve to change. What went wrong instead: the rows' fans crossing at the car's
   corners, and lumps wherever the mesh's corners didn't follow a bend (`carving.Body.bend`:
