@@ -900,13 +900,16 @@ def arch(sheet, centre, radius, n=22, off_by=0.0022):
     return out
 
 
-def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None):
+def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, keep=False):
     """Closes the skin below: the wheel wells and the floor, from the sheet's edge.
     `openings`: each wheel's (middle (x, z), radius, the well's inner wall across). `ends`:
     the meshes the floor ahead of the first opening and behind the last one goes to. `pan`:
     (height, [(x, half width) from front to back]) of the flat floor hanging lower than the
-    sheet's edge: the chassis' `floor`, what the game hangs its pipes and engines by. `lips`: per opening the mesh the first 15 mm of
-    its well go to (the wing's own lip: with the wing off, the shell stays behind it) or None."""
+    sheet's edge: the chassis' `floor`, what the game hangs its pipes and engines by; a point with
+    a third figure is at that height instead, a fold across the floor there. `lips`: per opening the mesh the first 15 mm of
+    its well go to (the wing's own lip: with the wing off, the shell stays behind it; or what says it for a piece from a point to the next) or None.
+    `keep`: the floor between the wheels stays the shell's (without it, it goes with the front bumper,
+    as on the five cars made before that was seen: see the backlog)."""
     follow = {}
     edges = {(t[j], t[(j + 1) % 3]) for t in tris for j in range(3)}
     for a, b in edges:
@@ -939,7 +942,7 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None):
         if lips and lips[k]:
             rim = [(q[0], q[1] - 0.015, q[2]) for q in run]
             for p0, p1, q0, q1 in zip(run, run[1:], rim, rim[1:]):
-                lips[k].face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", "Inside", skin=True)
+                (lips[k](p0, p1) if callable(lips[k]) else lips[k]).face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", "Inside", skin=True)
         for p0, p1, q0, q1 in zip(rim, rim[1:], inner, inner[1:]):
             shell.face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", lining, skin=True)
         n = len(inner)
@@ -956,17 +959,31 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None):
     edges, ring = [(j, (j + 1) % count) for j in range(count)], [tuple(p) for p in plan]
     if ends:  # (cut straight across at the openings' outer ends)
         edges.pop()
+        if keep and floor[corners[0]][0] > floor[corners[-1]][0]:  # (the edge runs from the tail)
+            corners.reverse()
         front, back = floor[corners[0]], floor[corners[-1]]
-        for q in (back, front):
-            floor.append((q[0], 0.0, q[2]))
+        rises = pan and len(pan[1][-1]) > 2  # (behind a pan that rises the floor is as high at the cut)
+        for q, z in ((back, pan[1][-1][2] if rises else back[2]), (front, front[2])):
+            floor.append((q[0], 0.0, z))
             plan.append(Vector((q[0], 0.0)))
-        edges += [(count - 1, count), (count, count + 1), (count + 1, 0), (corners[-1], count), (corners[0], count + 1)]
+        edges += [(count - 1, count), (count, count + 1), (count + 1, 0), (corners[0], count + 1)]
+        if rises:
+            _, half, z = pan[1][-1]
+            floor.append((back[0], half, z))
+            plan.append(Vector((back[0], half)))
+            edges += [(corners[-1], count + 2), (count + 2, count)]
+        else:
+            edges.append((corners[-1], count))
     if pan:
         height, line = pan
-        line = [(line[0][0], 0.0), *line, (line[-1][0], 0.0)]
+        line = [(line[0][0], 0.0, *line[0][2:]), *line, (line[-1][0], 0.0, *line[-1][2:])]
         edges += [(len(plan) + j, len(plan) + j + 1) for j in range(len(line) - 1)]
-        floor += [(x, a, height) for x, a in line]
-        plan += [Vector(q) for q in line]
+        for j in range(2, len(line) - 2):  # (the folds)
+            if len(line[j]) > 2:
+                edges.append((len(plan) + j, len(plan) + len(line)))
+                line.append((line[j][0], 0.0, line[j][2]))
+        floor += [(q[0], q[1], q[2] if len(q) > 2 else height) for q in line]
+        plan += [Vector(q[:2]) for q in line]
     out, _, faces, orig, _, _ = geometry.delaunay_2d_cdt(plan, edges, [], 0, 1e-6)
     for f in faces:
         c = [sum(out[j][k] for j in f) / 3 for k in (0, 1)]

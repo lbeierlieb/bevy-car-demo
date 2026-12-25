@@ -37,6 +37,8 @@ SPORT = {"SportFrontBumper", "SportRearBumper"}
 ACROSS = dict(engine="front", rack=(0.17, 0.2), crossmember=(0.16, 0.28, 0.06), tunnel=[])
 ALONG = dict(engine="front", rack=(-0.15, 0.13), crossmember=(-0.1, 0.04, 0.08),
              tunnel=[(0.5, 0.14, 0.42), (9.0, 0.09, 0.27)])
+# (tips: where the tailpipes come out through a rear apron made for them, across and up; else they
+# come out under the rear bumper's lower edge.)
 CARS = {
     "vireo": ACROSS,
     "tessel": ACROSS,
@@ -44,7 +46,7 @@ CARS = {
     "bothy": dict(ACROSS, tunnel=[(9.0, 0.08, 0.21)]),
     "pipit": ACROSS,
     "merrow": ALONG,
-    "harlow": ALONG,
+    "harlow": dict(ALONG, tips=(0.59, 0.305)),
     "corwin": ALONG,
     "linnet": ALONG,
     "shrike": dict(engine="rear", rack=(-0.12, 0.12), crossmember=(-0.08, 0.08, 0.07),
@@ -483,8 +485,9 @@ def measure(car):
         if bay != "middle" and not side_pipes:
             lower = min((p[1] for piece, _, c in model.faces if piece == "RearBumper" for p in c
                          if p[2] > tail - 0.12), default=floor + 0.1)
-            for side, x in (("left", -0.4), ("right", 0.4)):
-                behind.append(point(f"exhaust {side}", (x, lower - 0.05, tail - 0.02), (0, 0, 1),
+            across, up = stated.get("tips", (0.4, lower - 0.05))
+            for side, x in (("left", -across), ("right", across)):
+                behind.append(point(f"exhaust {side}", (x, up, tail - 0.02), (0, 0, 1),
                                     (0.24, 0.1)))
 
         if "front" in wells and "rear" in wells:
@@ -532,8 +535,10 @@ def measure(car):
         for part, axle, track in ((f"{car}.fender", front, tracks[0]), (car, rear, tracks[1])):
             edges.setdefault(part, []).append(edge("wheel arch", model.arch(axle, track)))
 
-    # Where a wing's stands go: their feet on the model's wing.
-    feet = [p for piece, _, c in model.faces if piece == "RearWing" for p in c if p[0] > 0.02]
+    # Where a wing's stands go: their feet on the model's wing (not a painted blade that comes with it).
+    wings = [(tone, c) for piece, tone, c in model.faces if piece == "RearWing"]
+    dark = [c for tone, c in wings if tone == DARK]
+    feet = [p for c in dark or [c for _, c in wings] for p in c if p[0] > 0.02]
     if feet:
         lowest = min(p[1] for p in feet)
         foot = [p for p in feet if p[1] < lowest + 0.012]

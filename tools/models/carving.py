@@ -7,7 +7,7 @@ import math
 import car
 import numpy as np
 import surface
-from mathutils import Vector
+from mathutils import Vector, geometry
 
 
 class Skin(surface.Skin):
@@ -117,6 +117,74 @@ class Body:
                 parts.append(now)
                 now = []
         return [part for part in [*parts, now] if len(part) > 1 and math.dist(self.skin.flat(part[0]), self.skin.flat(part[-1])) > 0.02]
+
+
+def inwards(where, tris):
+    """Where each corner's inside lies from it, as `car.weld` and `car.Mesh.object` lay it: 1.5 mm in
+    against the angle-weighted normal (on the middle the mirror's is the same)."""
+    out = np.zeros_like(where)
+    for t in tris:
+        p = where[list(t)]
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        n /= max(np.linalg.norm(n), 1e-12)
+        for k in range(3):
+            u, v = p[(k + 1) % 3] - p[k], p[(k + 2) % 3] - p[k]
+            out[t[k]] -= n * math.acos(np.clip(u @ v / max(np.linalg.norm(u) * np.linalg.norm(v), 1e-12), -1, 1))
+    out[where[:, 1] < 1e-6, 1] = 0.0
+    return out * 0.0015 / np.maximum(np.linalg.norm(out, axis=1), 1e-12)[:, None]
+
+
+def inner_skin(mesh, P, flat, where, tris, into, tone, off=0.012):
+    """The inside of a piece of skin (`tris` of the corners `flat` on the net and `where` in space) with
+    far fewer triangles than its outside: all of the corners round it, so that it meets its neighbours', and
+    between them only as many as keep it within `off` (m) of the skin. It faces inwards, so where
+    it stands out of the skin nobody sees it. (Those triangles have no inside of their own then.)
+    `into`: `inwards` of the whole skin."""
+    edges = {(t[j], t[(j + 1) % 3]) for t in tris for j in range(3)}
+    rim = [e for e in edges if e[::-1] not in edges]
+    # (On the car's middle, where the mirror goes on, only the two ends have to stay.)
+    middle = sorted({i for e in rim for i in e if max(where[j][1] for j in e) < 1e-6}, key=lambda i: tuple(flat[i][:2]))
+    rim = [e for e in rim if max(where[j][1] for j in e) > 1e-6]
+    corners = sorted({i for e in rim for i in e} | set(middle[:1] + middle[-1:]))
+    rest = sorted({i for t in tris for i in t} - set(corners))
+    flat2 = np.array([flat[i][:2] for i in range(len(flat))], float)
+    a, b, c = (flat2[[t[k] for t in tris]] for k in range(3))
+    cross = lambda u, v: u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]  # noqa: E731
+    ours = lambda q: bool(np.any((cross(b - a, q - a) >= 0) & (cross(c - b, q - b) >= 0) & (cross(a - c, q - c) >= 0) | (cross(b - a, q - a) <= 0) & (cross(c - b, q - b) <= 0) & (cross(a - c, q - c) <= 0)))  # noqa: E731
+    while True:
+        at = {i: k for k, i in enumerate(corners)}
+        along = [i for i in middle if i in at]
+        got = geometry.delaunay_2d_cdt([Vector(flat2[i]) for i in corners], [(at[i], at[j]) for i, j in [*rim, *zip(along, along[1:])]], [], 0, 1e-9)
+        found = [[corners[got[3][k][0]] for k in f] for f in got[2] if all(got[3][k] for k in f)]
+        found = [t for t in found if ours(flat2[t].mean(axis=0))]
+        worst = {}
+        for t in found:  # (of each triangle the corner furthest off it)
+            (p, q, r), (u, v, w) = where[t], flat2[t]
+            area = cross(v - u, w - u)
+            n = np.cross(q - p, r - p)
+            size = np.linalg.norm(n)
+            if abs(area) < 1e-12 or size < 1e-9:
+                continue
+            for i in rest:
+                s_, t_ = cross(flat2[i] - u, w - u) / area, cross(v - u, flat2[i] - u) / area
+                if s_ > -1e-9 and t_ > -1e-9 and s_ + t_ < 1 + 1e-9:
+                    far = np.linalg.norm(p + (q - p) * s_ + (r - p) * t_ - where[i])
+                    if far > max(off, worst.get(tuple(t), (0, 0))[0]):
+                        worst[tuple(t)] = (far, i)
+        more = {i for _, i in worst.values()} - set(corners)
+        if not more:
+            break
+        corners += sorted(more)
+        rest = [i for i in rest if i not in more]
+    turn = np.sign(sum(cross(q - p, r - p) for p, q, r in (flat2[list(t)] for t in tris)))
+    for t in found:
+        same = np.sign(cross(flat2[t[1]] - flat2[t[0]], flat2[t[2]] - flat2[t[0]])) == turn
+        t = t[::-1] if same else t
+        p, q, r = where[t]
+        n, mean = np.cross(q - p, r - p), into[t].sum(axis=0)
+        if n @ mean > 0.35 * np.linalg.norm(n) * np.linalg.norm(mean):  # (not one turned aside, over an opening's walls)
+            mesh.face([P(*(where[i] + into[i])) for i in t], tone)
+    return len(found)
 
 
 class Work:
