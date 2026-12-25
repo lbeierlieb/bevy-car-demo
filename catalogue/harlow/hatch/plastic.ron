@@ -1,0 +1,7 @@
+// The 5.0 Drift's: with its wing it weighs what the steel one does.
+Panel(
+    maker: "cars-muscle",
+    name: "Plastic boot lid",
+    packed: (1.3, 1.0, 0.25),
+    data: (like: "harlow.hatch", panel: Hatch, made: Plastic),
+)

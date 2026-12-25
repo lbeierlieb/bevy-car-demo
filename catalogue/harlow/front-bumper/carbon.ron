@@ -1,0 +1,7 @@
+// The 5.0 Drift's: with its lip it weighs what the plastic one does.
+Panel(
+    maker: "cars-muscle",
+    name: "Carbon front bumper",
+    packed: (1.7, 0.4, 0.4),
+    data: (like: "harlow.front-bumper", panel: FrontBumper, made: Carbon),
+)

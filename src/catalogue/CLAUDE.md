@@ -363,7 +363,7 @@ Read the reference's "The body in pieces" before changing either file.
   add to welded ones, the wider counts.
 - **A missing piece**: `Panel::missing_drag`, its weight off, what's under it seen; without the front
   bumper the radiator stands open (`items::openings`). A missing add-on costs nothing.
-- Every aero part and flare, and the carbon bonnet, is a test's part (`testdata/parts/vireo`, the
+- Every aero part by figures, bolt-on flare and the carbon bonnet is a test's part (`testdata/parts/vireo`, the
   Shrike's swan neck wing); the factory has none.
 
 ### Seats and mirrors (`adjust.rs`)
@@ -957,6 +957,11 @@ and in the tests that hold them (`src/catalogue/chassis.rs` for the cars), not h
   car (no per-trim mass), and the test
   bot's 0–100 km/h times are about a second slower than the real cars'. Its brakes are
   its own: the hatch's made for its weight would be far too front-biased.
+  - **The Drift's wide body** is parts on the 5.0's shell: wide fenders, rear flares, lip, skirts, diffuser
+    and wing. None says what it does to the air, and the car weighs what it did, to the bit and at every
+    place: its bumpers are carbon and its boot lid plastic by as much as lip, diffuser and wing weigh, the
+    flares and skirts count nothing. Give one a downforce or a mass and the Drift's setup has to be
+    tuned again (`drift_setups`).
   - **The 5.0 Drift** (user's wish; its setup Claude's, from `drift_setups`): the 5.0
     on its modified knuckles, coilovers on camber and caster plates
     (at the factory's caster) with its own camber (the trim's `settings`: the front's past the chassis' own, so the loaded outside front, which the caster leans out

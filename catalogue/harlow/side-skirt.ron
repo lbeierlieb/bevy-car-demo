@@ -1,0 +1,9 @@
+// The 5.0 Drift's, out with its wide arches at both ends.
+Panel(
+    maker: "cars-muscle",
+    name: "Side skirt",
+    packed: (2.0, 0.25, 0.15),
+    mass: 0.0, // thin plastic, counted in the shell's
+    interfaces: ["harlow.side-skirt"],
+    data: (panel: SideSkirt, made: Plastic),
+)

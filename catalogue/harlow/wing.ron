@@ -1,0 +1,10 @@
+// The 5.0 Drift's, on two tall stands, with a blade along the lid's edge. (As its splitter, without
+// downforce.)
+Panel(
+    maker: "cars-muscle",
+    name: "Rear wing",
+    packed: (1.6, 0.45, 0.4),
+    mass: 7.5,
+    interfaces: ["harlow.rear-spoiler"],
+    data: (panel: RearSpoiler, made: Aluminium),
+)

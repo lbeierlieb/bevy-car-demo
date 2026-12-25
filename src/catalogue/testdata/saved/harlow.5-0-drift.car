@@ -2,16 +2,21 @@
 version 24
 fuel 21.5 95 0
 part	0	-	harlow	oxide-red	0	Mirror sideways=0	Mirror up=0
-part	1	Front bumper	harlow.front-bumper	oxide-red	0
+part	1	Front bumper	harlow.front-bumper.carbon	oxide-red	0
+part	2	Front lip	harlow.front-lip	oxide-red	0
 part	1	Bonnet	harlow.bonnet	oxide-red	0
-part	1	Left fender	harlow.fender	oxide-red	0
-part	1	Right fender	harlow.fender	oxide-red	0
+part	1	Left fender	harlow.fender.wide	oxide-red	0
+part	1	Right fender	harlow.fender.wide	oxide-red	0
 part	1	Left door	harlow.door	oxide-red	0
 part	2	Mirror	harlow.mirror	oxide-red	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	harlow.door	oxide-red	0
 part	2	Mirror	harlow.mirror	oxide-red	0	Mirror sideways=0	Mirror up=0
-part	1	Boot lid	harlow.hatch	oxide-red	0
-part	1	Rear bumper	harlow.rear-bumper	oxide-red	0
+part	1	Left side skirt	harlow.side-skirt	oxide-red	0
+part	1	Right side skirt	harlow.side-skirt	oxide-red	0
+part	1	Boot lid	harlow.hatch.plastic	oxide-red	0
+part	2	Boot spoiler	harlow.wing	oxide-red	0
+part	1	Rear bumper	harlow.rear-bumper.carbon	oxide-red	0
+part	2	Diffuser	harlow.diffuser	oxide-red	0
 part	1	Driver's seat	harlow.seat-bracket	-	0
 part	2	Seat	seat.bucket	-	0	Seat position=0	Seat height=0
 part	1	Passenger seat	harlow.seat-bracket	-	0
@@ -90,6 +95,7 @@ part	1	Rear subframe	harlow.rear-subframe	-	0
 part	2	Rear axle drive	harlow.rear-axle-drive	-	3.55:1
 part	3	Differential	harlow.differential.rear.viscous	-	0
 part	2	Rear drive shafts	harlow.rear-drive-shafts	-	0
+part	1	Rear flares	harlow.flares.rear	oxide-red	0
 part	1	Prop shaft	harlow.prop-shaft	-	0
 part	1	Front pipe	harlow.exhaust.h50.front-pipe	-	0
 part	1	Catalyst	harlow.exhaust.h50.catalyst	-	0

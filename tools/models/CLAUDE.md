@@ -314,7 +314,8 @@ catalogue's files stay.
   - The Harlow's (`harlow.py`'s `wide_body`) are skins, not solids: the plain sheet drawn out sideways
     round the arch (`flared`), from under the plain lip to where that is gone, its last ring 3 mm proud of
     the plain skin all the way (a ring that dives into the skin cuts it in scallops). They end before the
-    doors, lamps and lids. Lip and skirts are laid by `flared` too, their backs on the plain sheet.
+    doors, lamps and lids. Lip and skirts are laid by `flared` too, their backs on the plain sheet. (The 5.0 Drift has them, its
+    wheels some 9 cm inside the lips: the body was drawn for wider ones.)
   - The Pipit's (not welded): the arches lofted again standing out, the
     rear flare a skin over the shell's arch (no inside; a few mm off the shell, or the
     two flicker).

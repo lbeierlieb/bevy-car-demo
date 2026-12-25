@@ -1,0 +1,13 @@
+// The 5.0 Drift's, in plastic: with the rear flares, room for far wider wheels than it stands on.
+Panel(
+    maker: "cars-muscle",
+    name: "Widebody fender",
+    packed: (1.1, 0.4, 0.75),
+    mass: 4.0,
+    interfaces: ["harlow.fender"],
+    data: (
+        panel: Fender,
+        made: Plastic,
+        arch: 145,
+    ),
+)

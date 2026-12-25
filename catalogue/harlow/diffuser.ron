@@ -1,0 +1,9 @@
+// The 5.0 Drift's. (As its splitter, without downforce.)
+Panel(
+    maker: "cars-muscle",
+    name: "Rear diffuser",
+    packed: (1.5, 0.65, 0.15),
+    mass: 2.0,
+    interfaces: ["harlow.diffuser"],
+    data: (panel: Diffuser, made: Plastic),
+)

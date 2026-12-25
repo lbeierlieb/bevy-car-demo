@@ -1,0 +1,10 @@
+// The 5.0 Drift's: a chin under the bumper and a plate standing out of its foot. No downforce is
+// said of it, so the Drift drives as it did without.
+Panel(
+    maker: "cars-muscle",
+    name: "Front splitter",
+    packed: (1.9, 0.9, 0.2),
+    mass: 2.0,
+    interfaces: ["harlow.front-lip"],
+    data: (panel: FrontLip, made: Plastic),
+)

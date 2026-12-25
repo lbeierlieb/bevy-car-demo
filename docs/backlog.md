@@ -196,7 +196,12 @@ settled with the user.
   T-junctions: remake them as one sheet ("A body of one sheet" in `tools/models/CLAUDE.md`).
 - The Tessel, still weak: the front bumper's crease is a little ragged at its corners; the fuel flap has eight
   corners; the 2.0R with every part on is just under the 12,000 triangles, so nothing can be added.
-- 2.0R Tessels bought before it had its own bumpers and skirts keep the plain ones (they can be bought).
+- 2.0R Tessels bought before it had its own bumpers and skirts keep the plain ones (they can be bought);
+  so do 5.0 Drifts with the plain body.
+- The Harlow 5.0 Drift's wide body was drawn for 285/35 and 315/35 R19 on tracks of 1.735 and 1.755 m; on its
+  present wheels the tires stand 11 cm inside the front lips and 7 cm inside the rear ones. Wider wheels
+  change how it drifts: the user's decision, as are its wing's height and its black skirts.
+- The Drift's wing, lip and diffuser do nothing to the air yet, and its flares and skirts weigh nothing.
 - Car models: the user's review of the Merrow and Bothy; night lamps and mechanicals
   checked on every model.
 - The Corwin's new body, still weak: the head lamps' ribs only show from near; a radiator support's
