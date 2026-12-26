@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::placing::Reach;
 use super::{Resonator, SAMPLE_RATE};
 use crate::car::Car;
@@ -126,17 +127,12 @@ struct Sting {
     fizz: Resonator,
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1.
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 /// The stings' synth, in stereo.
 pub(super) struct StingVoice {
     stings: [Sting; STINGS],
     /// The last counters seen.
     seen: [u32; STINGS],
-    seed: u32,
+    rng: Rng,
 }
 
 impl StingVoice {
@@ -144,16 +140,8 @@ impl StingVoice {
         Self {
             stings: [Sting::default(); STINGS],
             seen: cues.sting.each_ref().map(|a| a.load(Ordering::Relaxed)),
-            seed: 0x2f6b_4c1d,
+            rng: Rng(0x2f6b_4c1d),
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -179,7 +167,7 @@ impl StingVoice {
             if !self.stings[slot].playing {
                 continue;
             }
-            let noise = self.noise();
+            let noise = self.rng.noise();
             let sting = &mut self.stings[slot];
             let t = sting.age;
             sting.age += dt;

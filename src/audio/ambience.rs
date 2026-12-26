@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::noise::Rng;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::maths::smoothstep;
 use crate::terrain::format::class::{FARMLAND, FOREST, MEADOW, RESIDENTIAL, SCRUB, WATER};
@@ -597,30 +598,6 @@ fn cue(
     }
 }
 
-/// Random numbers (xorshift).
-#[derive(Clone, Copy)]
-struct Rng(u32);
-
-impl Rng {
-    /// Uniform from -1 to 1.
-    fn noise(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        self.0 as f32 / u32::MAX as f32 * 2.0 - 1.0
-    }
-
-    /// Uniform from 0 to 1.
-    fn uniform(&mut self) -> f32 {
-        0.5 + 0.5 * self.noise()
-    }
-
-    /// Uniform from `from` to `to`.
-    fn between(&mut self, from: f32, to: f32) -> f32 {
-        from + (to - from) * self.uniform()
-    }
-}
-
 /// Pink noise (Paul Kellet's filter on white noise), about as loud as the white noise.
 #[derive(Clone, Copy, Default)]
 struct Pink {
@@ -862,10 +839,6 @@ impl AmbienceVoice {
         voice
     }
 
-    fn noise(&mut self) -> f32 {
-        self.rng.noise()
-    }
-
     /// Tunes the wind's bands to the gust.
     fn tune(&mut self) {
         let g = self.heard_gust.clamp(0.0, 1.0);
@@ -928,7 +901,7 @@ impl AmbienceVoice {
     fn block(&mut self) {
         self.read_cues();
         let step = BLOCK as f32 / SAMPLE_RATE as f32;
-        let (a, b, c) = (self.noise(), self.noise(), self.noise());
+        let (a, b, c) = (self.rng.noise(), self.rng.noise(), self.rng.noise());
         let walked = (0.5 + self.gusts.step(a, step, GUSTS)).clamp(0.0, 1.0);
         let shared = read(&self.cues.gust.0);
         self.gust = if shared.is_nan() {

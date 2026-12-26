@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::placing::Reach;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::car::{Car, Spectating};
@@ -168,17 +169,12 @@ struct Bang {
     hiss: Resonator,
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1.
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 /// The flats' synth: the bangs and our car's flapping, in stereo.
 pub(super) struct FlatsVoice {
     bangs: [Bang; BANGS],
     /// The last bang counters seen.
     seen: [u32; BANGS],
-    seed: u32,
+    rng: Rng,
     /// The flapping: its level and pan as they glide, how far round the wheel is
     /// (turns), how long since the last slap (s), its resonances and the rumble's
     /// low-pass.
@@ -200,7 +196,7 @@ impl FlatsVoice {
         Self {
             bangs: [Bang::default(); BANGS],
             seen: cues.bang.each_ref().map(|a| a.load(Ordering::Relaxed)),
-            seed: 0x1b87_3593,
+            rng: Rng(0x1b87_3593),
             level: 0.0,
             pan: 0.0,
             turn: 0.0,
@@ -209,14 +205,6 @@ impl FlatsVoice {
             slap,
             rumble: 0.0,
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -244,7 +232,7 @@ impl FlatsVoice {
             if !self.bangs[slot].playing {
                 continue;
             }
-            let (crack_noise, hiss_noise) = (self.noise(), self.noise());
+            let (crack_noise, hiss_noise) = (self.rng.noise(), self.rng.noise());
             let bang = &mut self.bangs[slot];
             let t = bang.age;
             bang.age += dt;
@@ -284,12 +272,12 @@ impl FlatsVoice {
             self.since = 0.0;
         }
         self.since += dt;
-        let noise = self.noise();
+        let noise = self.rng.noise();
         let click = if self.since < CLICK { noise } else { 0.0 };
         // Each band back to an RMS of 1 for the click's noise, ringing on after it.
         let thump = THUMP.2 * band_gain(THUMP.0, THUMP.1) * self.thump.process(click);
         let slap = SLAP.2 * band_gain(SLAP.0, SLAP.1) * self.slap.process(click);
-        self.rumble += (self.noise() - self.rumble) * TAU * RUMBLE.0 / rate;
+        self.rumble += (self.rng.noise() - self.rumble) * TAU * RUMBLE.0 / rate;
         let out = FLAP * self.level * (thump + slap + RUMBLE.1 * self.rumble);
         let angle = (self.pan + 1.0) * PI / 4.0;
         (

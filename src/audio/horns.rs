@@ -19,6 +19,7 @@ use std::sync::atomic::AtomicU32;
 
 use bevy::prelude::*;
 
+use super::noise::Rng;
 use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::items::Horn;
@@ -267,23 +268,15 @@ struct Sounding {
 /// The horns' synth, in stereo.
 pub(super) struct HornsVoice {
     slots: [Sounding; SLOTS],
-    seed: u32,
+    rng: Rng,
 }
 
 impl HornsVoice {
     pub(super) fn new() -> Self {
         Self {
             slots: [Sounding::default(); SLOTS],
-            seed: 0x2f6b_4e1d,
+            rng: Rng(0x2f6b_4e1d),
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -329,7 +322,12 @@ impl HornsVoice {
             let rise = voice.rise.0
                 + (1.0 - voice.rise.0) * (slot.age / voice.rise.1.max(1e-6)).min(1.0).powf(0.7);
             let mut tone = 0.0;
-            let noises = [self.noise(), self.noise(), self.noise(), self.noise()];
+            let noises = [
+                self.rng.noise(),
+                self.rng.noise(),
+                self.rng.noise(),
+                self.rng.noise(),
+            ];
             let slot = &mut self.slots[s];
             for (i, &pitch) in voice.tones.iter().enumerate() {
                 // A walk in pitch, held within its depth.

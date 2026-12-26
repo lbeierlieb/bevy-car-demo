@@ -6,11 +6,12 @@
 //! The water thrown off the treads hisses (a broad band of noise rising with the speed)
 //! over a low swish of the water sheet, both growing with the speed and the wetness.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 use std::sync::atomic::AtomicU32;
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::car::{Car, Spectating};
 use crate::physics::surface::Surface;
@@ -86,14 +87,9 @@ pub(super) fn cue(
     effects.hiss().set(level, speed);
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1.
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 /// The hiss's synth, in stereo (each side its own noise: four tyres).
 pub(super) struct HissVoice {
-    seed: u32,
+    rng: Rng,
     level: f32,
     speed: f32,
     tuned: f32,
@@ -111,7 +107,7 @@ impl HissVoice {
     pub(super) fn new() -> Self {
         let swish_share = 1.0 - (-TAU * SWISH.0 / SAMPLE_RATE as f32).exp();
         Self {
-            seed: 0x6a09_e667,
+            rng: Rng(0x6a09_e667),
             level: 0.0,
             speed: 0.0,
             tuned: 0.0,
@@ -122,14 +118,6 @@ impl HissVoice {
             band: [Resonator::default(); 2],
             swish: [0.0; 2],
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -157,7 +145,7 @@ impl HissVoice {
         self.tick = (self.tick + 1) % BLOCK;
         let mut out = [0.0; 2];
         for (side, out) in out.iter_mut().enumerate() {
-            let (a, b) = (self.noise(), self.noise());
+            let (a, b) = (self.rng.noise(), self.rng.noise());
             let hiss = self.gain * self.band[side].process(a);
             self.swish[side] += self.swish_share * (b - self.swish[side]);
             *out = HISS * self.level * (hiss + SWISH.1 * self.swish_gain * self.swish[side]);

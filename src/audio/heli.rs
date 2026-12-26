@@ -22,6 +22,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::heli::{Heli, ROTOR_RATE, TAIL_ROTOR_RATE};
@@ -197,11 +198,6 @@ pub(super) fn cue(
     }
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1.
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 /// One helicopter sounding.
 #[derive(Clone, Copy, Default)]
 struct Rotor {
@@ -225,7 +221,7 @@ struct Rotor {
 pub(super) struct HeliVoice {
     rotors: [Rotor; SLOTS],
     gains: [f32; 2],
-    seed: u32,
+    rng: Rng,
 }
 
 impl HeliVoice {
@@ -239,16 +235,8 @@ impl HeliVoice {
                 band_gain(SWISH_BAND.0, SWISH_BAND.1),
                 band_gain(HISS.0, HISS.1),
             ],
-            seed: 0x68e3_1da4,
+            rng: Rng(0x68e3_1da4),
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -265,7 +253,8 @@ impl HeliVoice {
                 self.rotors[slot].level = 0.0;
                 continue;
             }
-            let (swish_noise, hiss_noise, roar_noise) = (self.noise(), self.noise(), self.noise());
+            let (swish_noise, hiss_noise, roar_noise) =
+                (self.rng.noise(), self.rng.noise(), self.rng.noise());
             let gains = self.gains;
             let rotor = &mut self.rotors[slot];
             if rotor.level < 1e-4 {

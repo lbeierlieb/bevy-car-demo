@@ -52,6 +52,7 @@ mod heli;
 mod hiss;
 mod horns;
 mod mixer;
+mod noise;
 mod output;
 mod paths;
 mod placing;
@@ -62,6 +63,7 @@ mod water;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
+use noise::Rng;
 use placing::Reach;
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -1112,10 +1114,10 @@ struct EngineVoice {
     cutoff: f32,
     doppler: f32,
     lowpass: f32,
-    /// State of the noise generator, and of the one the exhaust's bangs are drawn by
-    /// (their own, so the rest sounds the same with or without them).
-    seed: u32,
-    luck: u32,
+    /// The noise, and what the exhaust's bangs are drawn by (its own, so the rest sounds
+    /// the same with or without them).
+    rng: Rng,
+    luck: Rng,
     /// The ignition was cut at the last firing.
     was_cut: bool,
     /// The road's reflection per bank, and the cabin.
@@ -1175,28 +1177,12 @@ impl EngineVoice {
             cutoff,
             doppler,
             lowpass: 0.0,
-            seed: 0x2545_f491,
-            luck: 0x9e37_79b9,
+            rng: Rng(0x2545_f491),
+            luck: Rng(0x9e37_79b9),
             was_cut: false,
             grounds: [paths::Ground::new(); 2],
             cabin: paths::Cabin::new(),
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
-    }
-
-    /// A draw from 0 to 1 for the exhaust's bangs (xorshift).
-    fn luck(&mut self) -> f32 {
-        self.luck ^= self.luck << 13;
-        self.luck ^= self.luck >> 17;
-        self.luck ^= self.luck << 5;
-        self.luck as f32 / u32::MAX as f32
     }
 
     /// How hard a firing's exhaust bangs (0 for none), and whether the firing is missed:
@@ -1210,15 +1196,15 @@ impl EngineVoice {
                 |x: f32, (none, most): (f32, f32)| ((x - none) / (most - none)).clamp(0.0, 1.0);
             let chance =
                 POP_CHANCE * share(self.fill, (POP_FILL.1, POP_FILL.0)) * share(self.rpm, POP_REVS);
-            if chance > 0.0 && self.luck() < chance {
-                return (POP * (0.4 + 0.6 * self.luck()), false);
+            if chance > 0.0 && self.luck.draw() < chance {
+                return (POP * (0.4 + 0.6 * self.luck.draw()), false);
             }
         }
         let bang = match (was_cut, cut) {
             (false, true) => CRACK,
             (true, true) => {
-                if self.luck() < CRACKLE_CHANCE {
-                    CRACK * CRACKLE * self.luck()
+                if self.luck.draw() < CRACKLE_CHANCE {
+                    CRACK * CRACKLE * self.luck.draw()
                 } else {
                     0.0
                 }
@@ -1287,7 +1273,7 @@ impl EngineVoice {
         // Scaled to a root mean square of 1 (as the whistle), one valve per turbo.
         let band = |centre: f32, q: f32| (PI * centre * doppler / (q * rate)).sqrt() / 3f32.sqrt();
         let valves = turbos.max(1.0).sqrt();
-        let noise = self.noise();
+        let noise = self.rng.noise();
         let sound = if vented {
             HISS * (1.0 + HISS_CRACK * self.crack) * self.hiss.process(noise)
                 / band(HISS_CENTRE, HISS_Q)
@@ -1336,7 +1322,7 @@ impl EngineVoice {
         }
         // Scaled to a root mean square of 1 (as the valves'), then beating.
         let band = (PI * FLUTTER_CENTRE * doppler / (FLUTTER_Q * rate)).sqrt() / 3f32.sqrt();
-        let noise = self.noise();
+        let noise = self.rng.noise();
         let beat = (-self.beat / FLUTTER_BEAT).exp();
         FLUTTER * self.flutter * beat * self.flutter_band.process(noise) / band
     }
@@ -1366,7 +1352,7 @@ impl EngineVoice {
             }
             self.knock_tuned = doppler;
         }
-        let burst = self.knock * self.noise();
+        let burst = self.knock * self.rng.noise();
         self.knock *= (-doppler / (KNOCK_DECAY * rate)).exp();
         let mut out = KNOCK_CLICK * burst;
         for (tone, &(_, q, share)) in self.knock_tones.iter_mut().zip(&KNOCK_TONES) {
@@ -1490,7 +1476,7 @@ impl EngineVoice {
             let strength = cylinder
                 * (IDLE_STRENGTH + (1.0 - IDLE_STRENGTH) * fired)
                 * (1.0 + CYLINDER_STRENGTH * own_strength)
-                * (1.0 + jitter * self.noise())
+                * (1.0 + jitter * self.rng.noise())
                 * if dead || cut { MISSED } else { 1.0 };
             // Seconds of the engine's time between firings.
             let interval = 120.0 / (self.rpm.max(100.0) * firings as f32);
@@ -1505,7 +1491,7 @@ impl EngineVoice {
             if !(dead || cut) {
                 let knock = self.knock(cylinder, fired);
                 if knock > 0.0 {
-                    self.knock = knock * (1.0 + jitter * self.noise());
+                    self.knock = knock * (1.0 + jitter * self.rng.noise());
                 }
             }
         }
@@ -1564,8 +1550,8 @@ impl EngineVoice {
         for bank in &mut self.banks[..banks] {
             bank.tune(pitch, header * doppler);
         }
-        let left = self.noise();
-        let right = self.noise();
+        let left = self.rng.noise();
+        let right = self.rng.noise();
         let ground = self.targets.ground();
         let left = self.banks[0].next(left, &shape);
         let left = self.grounds[0].process(left, ground);
@@ -1597,7 +1583,7 @@ impl EngineVoice {
             WHISTLE * self.turbo_share.powi(2) * (WHISTLE_IDLE + (1.0 - WHISTLE_IDLE) * load)
                 / band
                 / voices.sqrt();
-        let hiss = self.noise();
+        let hiss = self.rng.noise();
         // (Without a turbo its share stays at nothing: silent.)
         let first = if self.turbo_share != 0.0 {
             each * self.whistle[0].process(hiss)
@@ -1605,7 +1591,7 @@ impl EngineVoice {
             0.0
         };
         let second = if twins {
-            let hiss = self.noise();
+            let hiss = self.rng.noise();
             each * (1.0 + TWIN_DETUNE).sqrt().recip() * self.whistle[1].process(hiss)
         } else {
             0.0

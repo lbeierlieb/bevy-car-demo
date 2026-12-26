@@ -17,6 +17,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::travel::flight::{BURNOUT, CATCH, CAUGHT, GROW, LANDED, LAUNCHED, OPEN, RETROS};
@@ -168,11 +169,6 @@ pub(super) fn cue(
     }
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1.
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 #[derive(Clone, Copy, Default)]
 struct Engine {
     level: f32,
@@ -198,7 +194,7 @@ pub(super) struct RocketVoice {
     gains: [f32; 4],
     /// Per sample: the pop's decay, the rumble's and the pop's low-pass shares.
     steps: [f32; 3],
-    seed: u32,
+    rng: Rng,
 }
 
 impl RocketVoice {
@@ -224,16 +220,8 @@ impl RocketVoice {
                     1.0 - (-TAU * POP.0 * dt).exp(),
                 ]
             },
-            seed: 0x2c91_7f35,
+            rng: Rng(0x2c91_7f35),
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -258,13 +246,13 @@ impl RocketVoice {
                 continue;
             }
             let noise = [
-                self.noise(),
-                self.noise(),
-                self.noise(),
-                self.noise(),
-                self.noise(),
+                self.rng.noise(),
+                self.rng.noise(),
+                self.rng.noise(),
+                self.rng.noise(),
+                self.rng.noise(),
             ];
-            let strike = self.noise() * 0.5 + 0.5;
+            let strike = self.rng.noise() * 0.5 + 0.5;
             let gains = self.gains;
             let engine = &mut self.engines[slot];
             engine.level += (volume.clamp(0.0, 1.0) - engine.level) * glide;

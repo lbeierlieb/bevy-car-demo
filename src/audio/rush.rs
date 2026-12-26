@@ -11,11 +11,12 @@
 //! tow. (The air the drag meets is slower by only the root of the factor, drag going with
 //! its square; the full factor makes a tow plain to hear.)
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 use std::sync::atomic::AtomicU32;
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::car::{Car, Spectating};
 use crate::sim::{Air, AirMet};
@@ -81,14 +82,9 @@ pub(super) fn cue(
     effects.rush().set(level, airspeed);
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1.
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 /// The rush's synth, in stereo (each side its own noise: the air goes by all round).
 pub(super) struct RushVoice {
-    seed: u32,
+    rng: Rng,
     /// The level and the airspeed as they glide, the band the hiss is tuned to (Hz).
     level: f32,
     airspeed: f32,
@@ -102,7 +98,7 @@ pub(super) struct RushVoice {
 impl RushVoice {
     pub(super) fn new() -> Self {
         Self {
-            seed: 0x2545_f491,
+            rng: Rng(0x2545_f491),
             level: 0.0,
             airspeed: 0.0,
             tuned: 0.0,
@@ -110,14 +106,6 @@ impl RushVoice {
             roar: [0.0; 2],
             flutter: 0.0,
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 
     /// Advances by one sample, returning the left and right outputs.
@@ -137,7 +125,7 @@ impl RushVoice {
             }
             self.tuned = pitch;
         }
-        let walk = self.noise();
+        let walk = self.rng.noise();
         self.flutter += (walk * 3.0 - self.flutter) * TAU * FLUTTER.1 / rate;
         let flutter = 1.0 + FLUTTER.0 * self.flutter.clamp(-1.0, 1.0);
         let gain = band_gain(pitch, HISS_Q);
@@ -147,7 +135,7 @@ impl RushVoice {
         let roar_gain = 3f32.sqrt() / (roar_share / 2.0).sqrt();
         let mut out = [0.0; 2];
         for (side, out) in out.iter_mut().enumerate() {
-            let (hiss_noise, roar_noise) = (self.noise(), self.noise());
+            let (hiss_noise, roar_noise) = (self.rng.noise(), self.rng.noise());
             let hiss = gain * self.hiss[side].process(hiss_noise);
             self.roar[side] += roar_share * (roar_noise - self.roar[side]);
             let roar = roar_gain * self.roar[side];

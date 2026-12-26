@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::placing::Reach;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::wading::{Wade, wake};
@@ -232,19 +233,13 @@ struct Rush {
     bubbles: [Bubble; 4],
 }
 
-/// A band-pass's gain that brings white noise (-1..1) through it back to an RMS of 1 (as
-/// the squeal's).
-fn band_gain(frequency: f32, q: f32) -> f32 {
-    3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt()
-}
-
 /// The water's synth: the splashes and the rushes, in stereo.
 pub(super) struct WaterVoice {
     splashes: [Splash; SPLASHES],
     rushes: [Rush; SLOTS],
     /// The last splash counters seen.
     seen: [u32; SPLASHES],
-    seed: u32,
+    rng: Rng,
     /// Samples since the splashes' bands were last retuned.
     tick: u32,
 }
@@ -260,21 +255,9 @@ impl WaterVoice {
             splashes: [Splash::default(); SPLASHES],
             rushes,
             seen: cues.splash.each_ref().map(|a| a.load(Ordering::Relaxed)),
-            seed: 0x2545_f491,
+            rng: Rng(0x2545_f491),
             tick: 0,
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
-    }
-
-    fn uniform(&mut self) -> f32 {
-        0.5 + 0.5 * self.noise()
     }
 
     /// Starts a splash (in the quietest slot if all are sounding).
@@ -294,18 +277,18 @@ impl WaterVoice {
         for bubble in bubbles.iter_mut().take(count) {
             // Big splashes make bigger (lower) bubbles; the drops falling back are higher
             // and shorter.
-            let drop = self.uniform() < 0.3;
+            let drop = self.rng.uniform() < 0.3;
             let low = BUBBLE_PITCH.0 * (1.0 - 0.3 * strength);
-            let pitch = low + (BUBBLE_PITCH.1 - low) * self.uniform();
+            let pitch = low + (BUBBLE_PITCH.1 - low) * self.rng.uniform();
             *bubble = Bubble {
-                wait: 0.02 + BUBBLING * (0.3 + 0.7 * strength) * self.uniform().powf(1.5),
+                wait: 0.02 + BUBBLING * (0.3 + 0.7 * strength) * self.rng.uniform().powf(1.5),
                 age: 0.0,
                 pitch: if drop { 1.8 * pitch } else { pitch },
                 ring: BUBBLE_RING.0
                     + (BUBBLE_RING.1 - BUBBLE_RING.0)
-                        * self.uniform()
+                        * self.rng.uniform()
                         * if drop { 0.3 } else { 1.0 },
-                level: BUBBLE * (0.4 + 0.6 * self.uniform()),
+                level: BUBBLE * (0.4 + 0.6 * self.rng.uniform()),
                 phase: 0.0,
                 playing: true,
             };
@@ -350,7 +333,7 @@ impl WaterVoice {
             if !self.splashes[i].playing {
                 continue;
             }
-            let noise = self.noise();
+            let noise = self.rng.noise();
             let splash = &mut self.splashes[i];
             splash.age += dt;
             let s = splash.strength;
@@ -387,10 +370,10 @@ impl WaterVoice {
         for slot in 0..SLOTS {
             let [level, speed, pan, volume] = cues.rush[slot].each_ref().map(read);
             let target = level.clamp(0.0, 1.5) * volume.clamp(0.0, 1.0);
-            let walk = self.noise();
-            let excitation = self.noise();
-            let gurgle = self.uniform();
-            let pitch = self.uniform();
+            let walk = self.rng.noise();
+            let excitation = self.rng.noise();
+            let gurgle = self.rng.uniform();
+            let pitch = self.rng.uniform();
             let rush = &mut self.rushes[slot];
             if rush.level < 1e-4 {
                 rush.pan = pan;

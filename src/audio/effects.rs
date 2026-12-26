@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::noise::{Rng, band_gain};
 use super::{EngineAudio, Resonator, SAMPLE_RATE, pan, read, store};
 use crate::car::{Car, ReverseRefused, Spectating};
 use crate::maths::smoothstep;
@@ -834,7 +835,7 @@ pub(super) struct EffectsVoice {
     sting: super::sting::StingVoice,
     rush: super::rush::RushVoice,
     hiss: super::hiss::HissVoice,
-    seed: u32,
+    rng: Rng,
 }
 
 /// The starter motor's sound.
@@ -861,7 +862,7 @@ impl Starter {
         let (_, frequency, q) = BRUSHES;
         starter.brushes.tune(frequency, q);
         // Back to an RMS of 1, as the turbo's whistle.
-        starter.brush_gain = 3f32.sqrt() / (PI * frequency / (q * SAMPLE_RATE as f32)).sqrt();
+        starter.brush_gain = band_gain(frequency, q);
         for (i, &(frequency, q, gain)) in SOLENOID.iter().enumerate() {
             starter.solenoid[i].tune(frequency, q);
             // A band-pass rings at about its `b0` from a click.
@@ -975,21 +976,8 @@ impl EffectsVoice {
             scrape_gains,
             rough: 0.0,
             starter: Starter::new(),
-            seed: 0x9e37_79b9,
+            rng: Rng(0x9e37_79b9),
         }
-    }
-
-    /// Uniform noise from -1 to 1 (xorshift).
-    fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
-    }
-
-    /// Uniform noise from 0 to 1.
-    fn uniform(&mut self) -> f32 {
-        0.5 * (self.noise() + 1.0)
     }
 
     /// Starts a crash of `strength` (0..1).
@@ -1004,7 +992,7 @@ impl EffectsVoice {
         let mut panels = [Resonator::default(); 6];
         let mut gains = [0.0; 6];
         for (i, &(frequency, q, gain)) in PANELS.iter().enumerate() {
-            let frequency = frequency * (0.85 + 0.3 * self.uniform());
+            let frequency = frequency * (0.85 + 0.3 * self.rng.uniform());
             panels[i].tune(frequency, q);
             // A band-pass rings at about its `b0` from a click.
             gains[i] = gain / panels[i].b0;
@@ -1022,12 +1010,12 @@ impl EffectsVoice {
 
     /// Starts a piece of glass ringing.
     fn ping(&mut self, level: f32) {
-        let frequency = PING_PITCH.0 * (PING_PITCH.1 / PING_PITCH.0).powf(self.uniform());
-        let decay = PING_DECAY.0 + (PING_DECAY.1 - PING_DECAY.0) * self.uniform();
+        let frequency = PING_PITCH.0 * (PING_PITCH.1 / PING_PITCH.0).powf(self.rng.uniform());
+        let decay = PING_DECAY.0 + (PING_DECAY.1 - PING_DECAY.0) * self.rng.uniform();
         let rate = SAMPLE_RATE as f32;
         let r = (-1.0 / (decay * rate)).exp();
         let w = TAU * frequency / rate;
-        let amplitude = level * (0.3 + 0.7 * self.uniform());
+        let amplitude = level * (0.3 + 0.7 * self.rng.uniform());
         // The quietest (or a silent) one makes way.
         let slot = (0..RINGING)
             .min_by(|&a, &b| {
@@ -1058,8 +1046,12 @@ impl EffectsVoice {
             if !self.impacts[i].playing {
                 continue;
             }
-            let (noise, chance, size, ping_chance) =
-                (self.noise(), self.uniform(), self.noise(), self.uniform());
+            let (noise, chance, size, ping_chance) = (
+                self.rng.noise(),
+                self.rng.uniform(),
+                self.rng.noise(),
+                self.rng.uniform(),
+            );
             let impact = &mut self.impacts[i];
             let age = impact.age;
             impact.age += dt;
@@ -1111,7 +1103,7 @@ impl EffectsVoice {
         let [level, pan] = self.cues.scrape.each_ref().map(read);
         self.scrape += (level.clamp(0.0, 1.0) - self.scrape) / (0.02 * rate);
         self.scrape_pan += (pan.clamp(-1.0, 1.0) - self.scrape_pan) / (0.05 * rate);
-        let (noise, walk) = (self.noise(), self.noise());
+        let (noise, walk) = (self.rng.noise(), self.rng.noise());
         let mut scrape = 0.0;
         if self.scrape > 1e-4 {
             self.rough += (walk * 3.0 - self.rough) * TAU * SCRAPE_ROUGH.1 / rate;
@@ -1170,9 +1162,9 @@ impl EffectsVoice {
         let (mut left, mut right) = (0.0, 0.0);
         for wheel in 0..4 {
             let [level, pitch, pan] = self.cues.squeal[wheel].each_ref().map(read);
-            let walk = [self.noise(), self.noise(), self.noise()];
-            let scrub_noise = self.noise();
-            let excitation = self.noise();
+            let walk = [self.rng.noise(), self.rng.noise(), self.rng.noise()];
+            let scrub_noise = self.rng.noise();
+            let excitation = self.rng.noise();
             let squeal = &mut self.squeals[wheel];
             let (pitch, pan) = (pitch.clamp(0.5, 2.0), pan.clamp(-1.0, 1.0));
             if squeal.level < 1e-4 {
@@ -1225,10 +1217,10 @@ impl EffectsVoice {
         // Grinding: clicks at the clash rate, jittered, ringing the gearbox.
         let [level, clash_rate] = self.cues.grind.each_ref().map(read);
         glide(&mut self.grind, level.clamp(0.0, 1.0), GRIND_GLIDE);
-        let jitter = self.noise();
-        let strength = self.noise();
-        let rattle_noise = self.noise();
-        let hiss = self.noise();
+        let jitter = self.rng.noise();
+        let strength = self.rng.noise();
+        let rattle_noise = self.rng.noise();
+        let hiss = self.rng.noise();
         let mut click = 0.0;
         if self.grind > 1e-4 {
             let clash_rate = clash_rate.clamp(CLASH_RATE.0, CLASH_RATE.1);
@@ -1259,7 +1251,7 @@ impl EffectsVoice {
         }
 
         let [engaged, motor, compressions] = self.cues.starter.each_ref().map(read);
-        let brush_noise = self.noise();
+        let brush_noise = self.rng.noise();
         let starter = self
             .starter
             .next(engaged > 0.5, motor, compressions, brush_noise);
