@@ -867,8 +867,7 @@ mod tests {
             wheels < 1.25 * speed,
             "wheels at {wheels} m/s, car at {speed}"
         );
-        // Without it the wheels spin away (a little less since the turbine's inlet sends
-        // less of the header's wave back).
+        // Without it the wheels spin away.
         let (spinning, wheels) = launch(false);
         assert!(
             wheels > 1.3 * spinning,
@@ -1039,7 +1038,7 @@ mod tests {
     }
 
     #[test]
-    fn the_air_limits_the_top_speed() {
+    fn the_air_slows_a_coasting_car() {
         // On flat asphalt: at this speed a real road's first bend comes too soon.
         let terrain = Terrain::flat();
         let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 400.0, 0.0);

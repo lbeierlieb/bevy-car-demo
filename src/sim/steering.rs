@@ -516,10 +516,9 @@ mod tests {
         // (On the smooth road the torque swings about twice what it did symmetric: the front
         // wheels loaded unevenly with the driver on the left, the test's driver corrects
         // more. A bump's pull through the steering axis is the car's own caster's: the
-        // hatch's is small, so the rough road shakes it about half as much again; a fifth
-        // since the side view and bump steer: its caster and toe changing with the travel,
-        // the driver corrects more on the smooth road too, while the bumps' own part, the
-        // vertical, still grows threefold.)
+        // hatch's is small, and its caster and toe change with the travel, so that the driver
+        // corrects more on the smooth road too: the rough road shakes it about a fifth more,
+        // while the bumps' own part, the vertical, grows threefold.)
         assert!(rough[0] > 1.1 * smooth[0], "{rough:?} against {smooth:?}");
         assert!(rough[3] > 2.5 * smooth[3], "{rough:?} against {smooth:?}");
         assert!(floored[0] > 1.5 * rough[0], "{floored:?} against {rough:?}");

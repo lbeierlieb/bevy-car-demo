@@ -51,9 +51,9 @@ const BUMPER_SOLID: f32 = 20_000.0;
 const BUMPER_LINEAR: f32 = 0.2;
 /// A corner without a damper: its stops' rubber damps the wheel while it's on the bump
 /// rubber or past a stop (N·s per metre of wheel travel; about half critical for a hub's
-/// mass on the stop). Undamped, a hub hanging on its droop stop (no spring, no wheel) rang
-/// there for good and shook a light shell lying on the ground. Corners with a damper don't
-/// count it (stock cars drive as before).
+/// mass on the stop). Undamped, a hub hanging on its droop stop (no spring, no wheel) rings
+/// there for good and shakes a light shell lying on the ground. Corners with a damper don't
+/// count it.
 const BUMP_DAMPING: f32 = 2_000.0;
 /// A live axle's leaf winding up under the axle's torque (per side): its stiffness
 /// (N·m/rad), the housing's half's pitch inertia (kg·m²) and the leaf's damping (N·m·s,
@@ -1770,9 +1770,8 @@ mod tests {
 
     #[test]
     fn tuned_springs_hold_the_ride_frequency() {
-        // The stock four-bar: 275 kg a corner at about 1.7 Hz takes a spring a little
-        // softer than the 90 kN/m it used to have, and four times the mass needs four
-        // times the spring.
+        // The stock four-bar: 275 kg a corner at about 1.7 Hz takes a spring of 55 to 80 kN/m,
+        // and four times the mass needs four times the spring.
         let mut a = axle();
         a.tune(1.7, 0.3, 275.0);
         assert!(

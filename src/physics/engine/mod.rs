@@ -1633,7 +1633,7 @@ mod tests {
         println!("built N16 {torque:4.0} N·m {power:4.0} kW at {at} rpm, limit {limit}");
     }
 
-    /// The K series as agreed with the user (2026-11-28): the K20 about 118 kW at
+    /// The K series as agreed with the user: the K20 about 118 kW at
     /// 6500 (limit 6900), the K20R 158 kW at 8000 (8600), the K24 120 kW at 5800 (6500)
     /// with far more torque. Only the K20R's ECU switches its cams and phases the intake.
     #[test]
@@ -2172,7 +2172,7 @@ mod tests {
         assert_eq!((limit("D23T"), limit("H50")), (6500.0, 7500.0));
     }
 
-    /// The B16R as agreed with the user (2026-11-27): about 129 kW at 7500 to 8000 rpm (limit
+    /// The B16R as agreed with the user: about 129 kW at 7500 to 8000 rpm (limit
     /// 8200), its factory ECU putting the wild cam in between 5000 and 6000 rpm.
     #[test]
     fn the_b16r_switches_to_its_wild_cam() {
@@ -2798,8 +2798,8 @@ mod tests {
     /// The R80's pair of turbo manifolds with a 75 mm turbo per bank, and the 10-into-1
     /// with one 89 mm turbo, the biggest there is but small for all ten cylinders: the
     /// one spools quicker, but held to 1.8 bar spins past its limit high up, where the pair
-    /// holds. (Through the long crossover's tubes its gas cools: it no longer creeps past
-    /// its wastegate's boost, nor quite bursts; see the backlog.)
+    /// holds. (Through the long crossover's tubes its gas cools, so it holds its wastegate's
+    /// boost and doesn't quite burst; see the backlog.)
     #[test]
     fn twin_turbos_hold_boost_where_one_small_turbo_cannot() {
         let (pair, single) = (
@@ -2865,8 +2865,8 @@ mod tests {
 
     /// The B series' turbo manifold has one branch: its turbo is sized for the whole
     /// engine. The B16T's torque (within 6 %) and boost (within 0.04 bar) at 3000, 4000 and
-    /// 5000 rpm (at 3000 what it makes since the manifold cools its gas, later than the
-    /// 212 N·m and 0.47 bar it was matched to: see the backlog).
+    /// 5000 rpm (at 3000 what it makes with the manifold cooling its gas, which it isn't
+    /// matched to: see the backlog).
     #[test]
     fn the_b16t_makes_its_torque_and_boost() {
         let build = EngineBuild::new(EngineHardware::turbo(), ecu::EcuModel::STOCK);

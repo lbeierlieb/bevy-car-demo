@@ -1,5 +1,6 @@
 //! Vehicle physics, independent of Bevy's ECS: a rigid-body chassis, corners on wishbones,
-//! struts, single arms or a live axle, a Magic Formula tire, and a mean-value engine with its ECU, clutch and gearbox.
+//! struts, single arms or a live axle, a Magic Formula tire, and a mean-value engine with its
+//! ECU, clutch and gearbox.
 
 pub mod brakes;
 pub mod collision;

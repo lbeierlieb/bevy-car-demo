@@ -29,9 +29,11 @@ impl Plugin for ObstaclesPlugin {
 
 /// Every house (walls up to the ridge: its fitted box, or boxes covering the survey's
 /// footprint, `buildings::cover`), every tree trunk (a square as wide as it), the
-/// fences (in pieces), the placed things (the gardens', crosses, shrines, bus stops, hunting stands …), the street lanterns' poles, the parapets along bridges (in pieces a couple of metres long, down to the slab's
-/// bottom, so nothing slips under them) and the foot bridges' piers: all the map's in one
-/// tile (a made-up map's, the tests'; a map in groups has a tile a group).
+/// fences (in pieces), the placed things (the gardens', crosses, shrines, bus stops, hunting
+/// stands …), the street lanterns' poles, the parapets along bridges (in pieces a couple of
+/// metres long, down to the slab's bottom, so nothing slips under them) and the foot bridges'
+/// piers: all the map's in one tile (a made-up map's, the tests'; a map in groups has a tile a
+/// group).
 pub fn build(terrain: &Terrain) -> Obstacles {
     let mut boxes = Vec::new();
     each(terrain, &Which::All, &mut |key, b| boxes.push((key, b)));

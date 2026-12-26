@@ -676,8 +676,8 @@ pub fn lambda_sensor(car: &Car) -> String {
     format!("{sensor}, trim {:+.0} %", actuators.trim * 100.0)
 }
 
-/// The injectors page: what the pump gives of its most, what's fitted, what the ECU thinks is, the pulse and duty now;
-/// telling it the injectors' flow and dead time (what's on their box).
+/// The injectors page: what the pump gives of its most, what's fitted, what the ECU thinks is,
+/// the pulse and duty now; telling it the injectors' flow and dead time (what's on their box).
 pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
     use crate::physics::engine::hardware::duty;
     use crate::physics::engine::parts::injectors_label;

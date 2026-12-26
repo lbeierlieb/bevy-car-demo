@@ -1,8 +1,9 @@
 //! What a car is built of, whole, as the server tells the game (`ToClient::YourCar`; only
 //! the dev tool's `ToServer::PutSpec` sends one up): the chassis and what's fitted to it
 //! (alignment and brakes too), the engine's parts and its ECU's tune. Both build the same
-//! `CarSetup` from it, so the game simulates the car exactly as the server does. Everything is checked when read: catalogue places, settings within what the shops
-//! offer, and that the engine fits the car.
+//! `CarSetup` from it, so the game simulates the car exactly as the server does. Everything is
+//! checked when read: catalogue places, settings within what the shops offer, and that the
+//! engine fits the car.
 
 use crate::car::CarSetup;
 use crate::chassis::{BRAKE_BALANCES, CarBuild, PRESSURES};

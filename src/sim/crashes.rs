@@ -196,8 +196,7 @@ fn thrown(throws: usize) -> Crash {
 }
 
 /// After a hard hit a car's spin stays held under `MAX_SPIN` (in the air too): rammed
-/// into a house, a car came off at 15.4 rad/s, thrown at random up to 38 (before the
-/// gyroscopic term's fix, 2e18).
+/// into a house, a car comes off at 15.4 rad/s, thrown at random at up to 38.
 #[test]
 fn after_a_hard_hit_the_spin_is_held() {
     let mut worst = thrown(100);
@@ -289,9 +288,8 @@ fn crashes() -> [(&'static str, Crash); 8] {
     ]
 }
 
-/// No contact leaves the bodies with more energy than they had, beyond rounding (pushing
-/// out overlaps as speed made up to 1 kJ per contact; that and the gyroscopic term made
-/// the random throws blow up to 2e18 rad/s).
+/// No contact leaves the bodies with more energy than they had, beyond rounding: overlaps
+/// aren't pushed out as speed, and the gyroscopic term adds none.
 #[test]
 fn hard_crashes_make_no_energy() {
     for (name, crash) in crashes() {

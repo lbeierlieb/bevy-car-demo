@@ -302,8 +302,8 @@ pub(super) const ROOTS_PIPING: f32 = 1.5;
 const CENTRIFUGAL_PIPING: f32 = 2.5;
 
 /// A supercharger kit: its numbers are those of one for a 2-litre engine, made `size` times as
-/// big (none: as big as the engine is, by its displacement, a kit made to measure): a Roots blower's volume per turn of its rotors (m³) and its leak area (m²),
-/// or a centrifugal one's impeller diameter (m); the pulleys' (and step-up gear's) ratio;
+/// big (none: as big as the engine is, by its displacement, a kit made to measure): a Roots
+/// blower's volume per turn of its rotors (m³) and its leak area (m²), or a centrifugal one's impeller diameter (m); the pulleys' (and step-up gear's) ratio;
 /// the belt's drag (N·m, and per 1000 rpm). The piping adds volume ahead of the throttle.
 /// No intercooler comes with it (`Effect::Intercooler` adds one).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -805,7 +805,7 @@ impl Parts {
     }
 
     /// The 1.6 four turbocharged: low compression pistons, the turbo manifold and the
-    /// medium turbo on it (on the B16's injectors).
+    /// medium turbo on it (on the B16's injectors, which `EngineHardware::turbo` changes).
     #[cfg(test)]
     pub fn turbo() -> Self {
         let mut parts = Self::stock();

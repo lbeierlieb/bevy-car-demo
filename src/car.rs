@@ -232,8 +232,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
 /// mirrors, the ECU and gadgets at the front seats, the horn at the nose, the brakes' master
 /// cylinder and booster where they bolt on, rear doors at the rear bench, the lid
 /// and a spoiler on the shell halfway from the rear axle to the tail, the rear bumper and
-/// diffuser at the tail; springs, dampers and anti-roll bars at their axle (sprung: what
-/// the physics knew of them before they carried their masses was nothing unsprung).
+/// diffuser at the tail; springs, dampers and anti-roll bars at their axle (all of it sprung).
 fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> f32 {
     let made = build.chassis();
     let body = &made.body;
@@ -309,8 +308,7 @@ fn seat_at(chassis: &Chassis, seat: Seat) -> f32 {
 /// `hung`): what the body carries, and the rest where it is. The body is the shell (the
 /// chassis' mass) and, for each group fitted, as much as the factory's group weighs (its
 /// base trim's, `items::factory_car`): where the shell's mass is and in its box, as the
-/// chassis' mass had them before the parts carried their own, so a stock car's masses
-/// are exactly as they were. What a group weighs more or less than the factory's counts
+/// chassis' figures are for the whole stock car. What a group weighs more or less than the factory's counts
 /// at its place (`hung_at`); a centre coupling at the gearbox. A group not fitted counts
 /// nothing.
 fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec<(f32, f32)>) {
@@ -326,8 +324,8 @@ fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec
         let factory = factory.get(&group).copied().unwrap_or(0.0);
         body += factory;
         let mass = (fitted - factory, hung_at(catalogue, car, build, group));
-        // The parts that carried their masses first, and the centre coupling, before the
-        // rest (the order the masses add up in).
+        // (The shell's own slots last: the masses add up in this order, another one gives other
+        // bits.)
         match group {
             Hung::Slot(_) => shell.push(mass),
             _ => masses.push(mass),
@@ -1408,8 +1406,10 @@ impl Car {
     }
 
     /// Puts the car at rest at (x, z) in the xz plane, facing along `yaw`, as it was: its
-    /// setup, fuel, tires and engine wear, the engine running, stalled or switched off as
-    /// it was, and the driver's settings. In neutral with the parking brake on (in gear, a
+    /// setup, fuel, all wear, the heat of its tires, brakes, coolant and oil, the engine
+    /// running, stalled or switched off as it was, and the driver's settings. What heats up and cools
+    /// quickly starts afresh, as in a new car: the exhaust and its gas, the engine bay, the
+    /// clutch. In neutral with the parking brake on (in gear, a
     /// clutch pedal let up would stall it at once).
     pub fn place(&mut self, terrain: &Terrain, p: Vec2, yaw: f32) {
         let mut placed = Self::spawn_at(self.setup.clone(), terrain, p.x, p.y, yaw);
@@ -2258,7 +2258,7 @@ pub const PARKING_SPEED: f32 = 0.5;
 
 /// The handbrake button (Space) and the gas on the parking brake: pressed while it's on,
 /// it comes off; pressed standing, it goes on; pressed while driving, it only brakes while
-/// held (asked for by the user, 2026-11-24). Any gas releases it, whatever the gear or
+/// held (user's decision). Any gas releases it, whatever the gear or
 /// clutch. Gives the parking brake and how hard the handbrake pulls.
 pub fn parking_brake_rule(
     on: bool,
@@ -2314,7 +2314,7 @@ impl Correction {
 /// trains (`rail::show`). Carried on from the step's own velocities only, so nothing is
 /// carried across a jump (a move, a rescue, a rebuild). Drawing only: the physics, sound
 /// and force feedback stay on the steps. `off` (the screenshots, unless `AHEAD=1`) draws
-/// everything as of the step, as before the frame's time counted.
+/// everything as of the step.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Ahead {
     time: f32,
