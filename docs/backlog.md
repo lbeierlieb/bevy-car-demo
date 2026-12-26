@@ -470,9 +470,8 @@ decided with the user):
 - Our own car's state (`ToClient::Yours`, a whole snapshot) is over `MAX_DATAGRAM`, so
   it goes on the reliable stream ten times a second, behind anything else there, not
   as a datagram (`what_the_states_cost` in `src/net/NOTES-reference.md`).
-- Screenshots: `TURBINE` puts its turbine into the empty map the game starts on, so
-  it's gone on the server's streamed map; `TRAINCAM` may look at ground that isn't
-  streamed ("Where the shot plays" in the `screenshots` skill).
+- Screenshots: `TRAINCAM` may look at ground that isn't streamed ("Where the shot plays"
+  in the `screenshots` skill).
 
 Map, water, scenery:
 

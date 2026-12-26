@@ -52,8 +52,7 @@ impl Plugin for ShotPlugin {
             app.add_systems(PreUpdate, drive.after(place_car));
             app.add_systems(PreUpdate, rejoin);
             app.add_systems(Last, bind_log);
-            app.add_systems(PreStartup, turbine)
-                .add_systems(Startup, lookouts);
+            app.add_systems(Startup, lookouts);
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             app.add_systems(
                 Update,
@@ -111,33 +110,6 @@ impl Plugin for ShotPlugin {
             );
         }
     }
-}
-
-/// TURBINE="x,z[,hub,rotor,bearing]": a wind turbine standing there, in the game's map only
-/// (drawn, not solid: the server's map has none), its hub that high and its rotor that
-/// wide (m; 166 and 175 if not given), facing that way (compass degrees; 250, into the
-/// west-south-west wind, if not given). For trying the kind: the map has none.
-fn turbine(mut terrain: ResMut<crate::terrain::Terrain>) {
-    use crate::terrain::format::thing;
-    let Ok(spec) = std::env::var("TURBINE") else {
-        return;
-    };
-    let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    let (hub, rotor, bearing) = (
-        v.get(2).copied().unwrap_or(166.0),
-        v.get(3).copied().unwrap_or(175.0),
-        v.get(4).copied().unwrap_or(250.0).to_radians(),
-    );
-    // The front (the axis's perp: (-sin a, cos a)) faces along the bearing (x east, z
-    // south).
-    let front = Vec2::new(bearing.sin(), -bearing.cos());
-    terrain.things.push(crate::things::Thing {
-        kind: thing::TURBINE,
-        variant: (rotor / thing::ROTOR_STEP as f32).round() as u8,
-        at: Vec2::new(v[0], v[1]),
-        angle: (-front.x).atan2(front.y),
-        height: hub,
-    });
 }
 
 /// TAPS="ArrowDown@100;Enter@110;Escape@120": taps those keys at those frames as window

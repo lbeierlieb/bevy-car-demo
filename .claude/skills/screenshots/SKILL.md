@@ -50,9 +50,7 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
   shot's own server: chat off).
 - The map streams round the car and round the shot's places and cameras (`PLACE`, `EYE`
   and its target, `CAMAT`, `LINEUP`'s row: `map_stream::Lookouts`). Anything else far
-  from those (`TRAINCAM`'s train) may stand on ground that isn't here. `TURBINE` puts its
-  turbine into the empty map the game starts on, so it's gone once the game is on the
-  server's: it doesn't work now.
+  from those (`TRAINCAM`'s train) may stand on ground that isn't here.
 - `CATALOGUE=dir`: the shot's server reads that catalogue in place of the repo's (a copy in the
   scratchpad with a part changed or added).
 - `TRAFFIC=n`: the shot's server runs that many traffic cars (`--traffic`; without it the server's `traffic::DEFAULT_CARS`).
@@ -146,8 +144,6 @@ the strip; recipes in `recipes.md`, "Drag races").
   (tx, tz) 1.5 m up; a sixth value `1` moves the eye onto the nearest road's right-hand
   lane (a view down a street; recipes in `recipes.md`, "Villages"); a seventh value
   looks at (tx, tz) that high up instead (tall things; the sixth `0` then).
-- `TURBINE="x,z[,hub,rotor,bearing]"` was to stand a wind turbine there in the game's
-  map: it doesn't work now (see "Where the shot plays").
 - `BUILDINGS="simple|detailed"` sets the houses' level of detail (the graphics setting,
   which is saved: pass it in every village shot).
 - `PRESET="lowest|low|medium|high"` sets the graphics preset (before `BUILDINGS`, `WATER`).
