@@ -244,7 +244,7 @@ yellow; houses not masked there).
   in forest or scrub (the game's own trees there); about 43,000 trees and 5,800 bushes
   placed, 2,000 of the trees conifers; 11,700 hedge lines found (900 more left out as
   rows), 3,150 placed (29 km). The cache is about 7 MB; boiling all
-  tiles takes about a minute on 8 threads, below the bake's peak memory (about 8 GB).
+  tiles takes about a minute on 8 threads.
 
 ### Placing them
 
@@ -583,11 +583,6 @@ inflated); the layer 7.2 MiB (15.3 MiB inflated), of it the overview 0.56 MiB (3
 inflated: the map view's image 3.2 MiB of bytes, 10 885 houses, 350 tall things, 46
 churches, the houses' middles, the lined roads' clearances, 68 light heads, 916 parking
 spots).
-
-The whole map file (version 46, 45.5 MiB, 148 MiB inflated) by section, inflated →
-compressed alone: chunks' heights and classes 68.4 → 17.6 MiB, tint 44.3 → 13.4, lakes
-9.7 → 0.7, roads 7.4 → 3.5, building shapes 7.8 → 2.1, fences 6.3 → 5.2, corners 1.3 →
-1.1, the rest 2.9 → 1.7; every chunk compressed alone, median 2.9 KB.
 
 Per group coming or going, with the 256 chunks round the spawn here
 (`stream_update_costs`, ignored, in `scenery.rs`; natively, the web's about twice):
