@@ -308,7 +308,7 @@ costs a little every frame and streams to whoever connects on Tracy's port. How 
   isn't guaranteed to keep other maps baking the same way. No backlog items or notes
   about checking other maps (user's decision).
 - Terrain bake tool: `cd tools/bake; nix develop ../.. -c cargo build --release;
-  ./target/release/bake …` (commands in the README, "The map and baking it"; a bake of
+  ./target/release/bake …` ("The bake's commands" in `src/editor/NOTES-reference.md`; a bake of
   Gerach needs some 4.5 GB). The server and the editors read `assets/gerach.terrain` at
   startup (the game streams the server's map, see "Apps"), so a re-bake needs a restarted
   server, no recompile; tests use the embedded copy (`Terrain::baked`). Commit the

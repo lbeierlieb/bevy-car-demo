@@ -1,7 +1,7 @@
 # Notes: Geometry and fit
 
 Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when
-working in `src/geometry/`; keep it up to date. The plan it's part of: `docs/parts.md`.
+working in `src/geometry/`; keep it up to date.
 
 Whether a car's parts are in each other's way: each part's connection points and the room it
 takes, as simple solids. What a car is like to drive never depends on it.
@@ -149,7 +149,7 @@ takes, as simple solids. What a car is like to drive never depends on it.
   Not checked: parts joined to each other, the shell with its own panels and subframes. A margin
   is the room something needs; an engine and what's bolted to it move together and need none
   between them. Only the worst of the shapes with the same two names counts. Parts without a
-  geometry (most still: `docs/parts.md`, step 5) aren't checked.
+  geometry aren't checked.
 - **Where it's asked**: `net::stash::worked_out`, for works asked for and for those a dialog tries,
   once for each change of what the car is built of (`Fitting` keeps the last few; and of the settings that move something, the camber and the perches: `fit::key`), never in `Item::fine`, `resolve` or `fitting::Bench`: those run in the game, which
   has no geometry, and a car that doesn't fit after a change of the catalogue must load and drive
@@ -192,7 +192,7 @@ takes, as simple solids. What a car is like to drive never depends on it.
   Of a pair alike, the side is added by itself.
 - Tests: `every_factory_car_fits`, `every_swap_that_drives_goes_in` (with the tests' mounts too),
   the refusals in `src/net/tests/fit.rs`.
-- **To give a kind of part its geometry** (step 5): a shape from its figures in
+- **To give a kind of part its geometry**: a shape from its figures in
   `catalogue/geometry.rs` (`figured`) drawn by the same function, or in its files; points with
   the interfaces of its slots. One whose sizes differ has one a size (`catalogue::geometry`'s
   `sizes`).

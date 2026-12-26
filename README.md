@@ -71,39 +71,13 @@ file that is ours: imported once and edited since in the map editor or
 [JOSM](https://josm.openstreetmap.de/) (it won't be uploaded to OSM). Which parts of the
 country are on the map is the chunk list `map/gerach.chunks` (chosen in the map editor's
 chunk view). `tools/bake` turns the map file and the lidar terrain model into
-`assets/gerach.terrain`:
+`assets/gerach.terrain`, as the map editor does when asked to bake:
 
 ```sh
 cd tools/bake && cargo build --release
-./target/release/bake import <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../map/<name>.osm
-./target/release/bake retag ../../map/<name>.osm [<extract.osm>]
-./target/release/bake retag ../../map/<name>.osm <lat> <lon> <map.chunks>
-./target/release/bake detail ../../map/<name>.osm <lat> <lon> <map.chunks>
-./target/release/bake route ../../map/<name>.osm <lat> <lon> <map.chunks> <relation id>
-./target/release/bake tiles <lat> <lon> <map.chunks>
-./target/release/bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
-./target/release/bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
-./target/release/bake photo <east_km>_<north_km> <out.png>
-./target/release/bake parcels <east>_<north> <out.png>
-./target/release/bake parcels ../../map/<name>.parcels
-./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
 ```
 
-With a chunk list, `import` fetches OpenStreetMap for the listed chunks the map file has
-nothing for yet and the bake bakes exactly the listed chunks; with a size, both take a
-rectangle round the centre. `route` adds a train route relation of OpenStreetMap and its
-tracks on the map's chunks (the line a train runs on). `detail` adds the smaller things
-OpenStreetMap has (power lines, wayside crosses, bus stops …) to chunks imported before
-`import` fetched them. `tiles` and `fetch` list and download the Bavarian survey's
-tiles the bake reads; `canopy` draws what the bake finds of trees and hedges in a
-survey tile, `photo` what it takes of a tile's aerial photo, `parcels` the property lines
-traced from the parcel map over the photo (with the list of tiles: how good each trace
-is). The bake fetches the parcel map where
-`map/<name>.parcels` lists its tiles (villages whose streets, yards and fences follow the
-property lines); without the file it does without. Gerach is baked with `../../map/gerach.osm 50.0118569
-10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
-same when asked to bake; its chunk view can import first). Only Bavaria and Saxony
-have a lidar source.
+Its commands are in `src/editor/NOTES-reference.md`.
 
 ## Data attribution
 

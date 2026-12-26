@@ -10,7 +10,8 @@ level crossings without barriers, the rails flush with the road.
 
 - **In the map file**: the line is OSM's train route (`type=route`, `route=train`,
   relation 2204601, Ebern to Bamberg) with its tracks on the map's chunks, added by
-  `bake route` (README). Only that line's tracks are in the map file (the main lines
+  `bake route` ("The bake's commands" in `src/editor/NOTES-reference.md`). Only that
+  line's tracks are in the map file (the main lines
   through Breitengüßbach are not; to confirm, the backlog).
 - **The bake** (`tools/bake/src/rails.rs`, its header has the rules): every
   `railway=rail` way not in a tunnel is a road of its own kind (`RoadKind::Ballast`,

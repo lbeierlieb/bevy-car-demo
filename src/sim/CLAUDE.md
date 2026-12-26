@@ -14,7 +14,7 @@ bot that floors it in a circle and catches the slide.
   of the pedal), the caster's mechanical trail (`steering.rs`), and the tires' load
   sensitivity (`TireParams::load_sensitivity`), which makes axle balance matter.
 - With the bot, mid- and rear-engined cars spin without traction control (plausible);
-  `a_power_slide_can_be_caught` asserts the Merrow is caught with it (see "The Merrow").
+  `a_power_slide_can_be_caught` asserts the Merrow is caught with it (see "The cars and engines").
 - **Balance** (every trim's: the printer `road_car_balance`, with `circling` and
   `throttle_step` from `sim/aero.rs`): a road car understeers at neutral and slight
   throttle (its understeer gradient clearly positive). The levers that move it are the

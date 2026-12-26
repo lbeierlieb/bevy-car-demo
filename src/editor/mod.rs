@@ -35,8 +35,8 @@ use crate::terrain::{Spawn, Terrain};
 /// `assets/<name>.terrain` and the bake's problem list `map/<name>.conflicts.gpx`
 /// (written next to the map file). What to bake it with: the centre from the baked map
 /// (its frame), the chunks from the list beside the map file (`map/<name>.chunks`;
-/// without one the baked rectangle's size), so a new map is baked by hand once (README,
-/// "The map and baking it").
+/// without one the baked rectangle's size), so a new map is baked by hand once ("The
+/// bake's commands" in `NOTES-reference.md`).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct MapFiles {
     pub name: String,
