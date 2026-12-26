@@ -121,8 +121,8 @@ shut mid-turn, the steering held (`throttle_step`); the printer `formula_car_bal
   `the_formula_car_grows_more_stable_with_speed` (understeer at any speed, no less at
   180 km/h than at 120, the rears never slipping more than the fronts) and
   `the_formula_car_keeps_its_line_on_and_off_the_throttle_at_speed`.
-- Tune it with the parts' data (the wings' and the diffuser's shares in
-  `catalogue/items.rs`), not the physics: the downforce acts at the axles, with no aero
+- Tune it with the parts' data (the `air` of the lip, the spoiler and the diffuser in
+  `catalogue/skerry/`), not the physics: the downforce acts at the axles, with no aero
   yaw damping.
 
 ## Slipstream
@@ -146,7 +146,8 @@ road-car and platoon figures, to be tuned by driving (user's decision).
   none. The car in front gains a little drag from one close behind.
 - **What it does** (`step_car_in`): the drag; the downforce, the front losing more than
   the rear (a winged car understeers close behind; user's decision); the air through the
-  radiator and oil cooler (`Engine::airspeed`) and onto the brakes. The intercooler and
+  radiator and oil cooler and the engine bay's warmth (`Engine::airspeed`: an engine
+  that breathes from its bay draws warmer air close behind) and onto the brakes. The intercooler and
   the tires' cooling stay on the car's own speed. The shares don't depend on speed; the
   forces go with its square.
 - **Side by side** (`alongside`): overlapped along their length, a car is pulled

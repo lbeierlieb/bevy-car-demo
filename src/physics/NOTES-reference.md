@@ -25,7 +25,8 @@ workflow"); each one's doc comment lists its environment variables.
   `shaft_torques_of_the_stock_cars` (each car's shafts' most torque against what they
   take), `supercharged_cars_through_the_gears` (`sim::blown`: every manual trim stock and
   with each supercharger, clutch slip and times), `axle_tramp` (the Corwin's launches),
-  `dual_clutch_launch` (the Shrike 3.6's dual-clutch pulling away flat out, every 0.1 s).
+  `dual_clutch_launch` (the Shrike 3.6's dual-clutch pulling away flat out, every 0.1 s),
+  `clutch_drives` (`sim/dual_clutch.rs`: the Shrikes' clutches' heat and wear over some drives; `TRACE=1`).
 - Steering and input: `steering_feel` and `wheel_in_the_loop` (see "Wheel support"),
   `key_runs`, `stick_runs`, `knuckle_drifts`, `keys_and_pads_with_knuckles`.
 - Others: `kerb_hits` (`sim/kerbs.rs`: a few cars over the kerb, the body's jolt, the
@@ -45,6 +46,11 @@ workflow"); each one's doc comment lists its environment variables.
   `classic_engine_curves`, `flat_six_engine_curves` (the S series on 98 RON), `turbo_layouts`; `full_load_ve_by_cam` (`maps/bake.rs`:
   full-load VE per cam profile; `VE_ENGINE`, `VE_CAMS`, …); `head_flow_bench`
   (`cycle.rs`: every head's flow coefficient, bench flow and burn).
+- Fuel: `direct_injection_figures` (`sim/direct.rs`: the cars with it flat out over their revs, with the
+  limits they come near; `MEASURE`, `BOOST`, `RODS`, …), `port_injection_gains` (there too: a built
+  engine with and without port injection over the boost), `fuel_drives` (`sim/fuels.rs`: what
+  cars go through on petrol, E40 and E85; `MEASURE`), `the_wrong_fuel` (there too: the flex fuel
+  car without its sensor).
 
 ## Measured
 
