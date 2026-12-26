@@ -819,11 +819,6 @@ impl Shadow {
         self.trip.as_ref().map(|(trip, ..)| trip)
     }
 
-    /// Whether the rocket flies the car on a quick travel.
-    pub fn travelling(&self) -> bool {
-        self.trip.is_some()
-    }
-
     /// Whether the server has the car (the rescue helicopter is coming for it or carrying
     /// it, or the rocket flies it): the player's input does nothing.
     pub fn taken(&self) -> bool {

@@ -318,6 +318,7 @@ impl Server {
     }
 
     /// The world's weather from `seed` (tests, so it's known).
+    #[cfg(test)]
     pub fn with_weather_seed(self, seed: u64) -> Self {
         let weather = crate::weather::Timeline {
             seed,
