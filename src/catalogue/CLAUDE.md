@@ -441,8 +441,8 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   `Parts::cooling`): a radiator and an intercooler are cores, the radiator with its fans on its back.
   - **A radiator's part changes nothing on the bench**: only in a car does it get air, through the
     front bumper's and the bonnet's openings (`items::openings`) or the shell's own (`Chassis::cooling`).
-  - The factory's cores and fans were found so that each trim cools to the bit as it did. A trim's
-    radiator and fans weigh as much together as its chassis' other trims', or its body does no longer.
+  - The factory's cores and fans were found for the figures each trim cools by: a change of one shows
+    in the fixtures' fingerprint. A trim's radiator and fans weigh as much together as its chassis' other trims', or its body does no longer.
   - An intercooler works by its layout's opening (`cooling::Layout`); a shell takes the layouts it says a
     place for (`items::cooling_misfit`).
   - The room they take is `geometry/cooling.rs`'s, and what's drawn. Tests: `sim/cooling.rs`;
@@ -463,8 +463,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   - A caliper goes over discs of one size (`CornerParts::brake_misfit`), so a bigger brake goes on whole
     (`fit::brake_set`). A corner brakes with all three of its parts.
   - **The torque, the balance, the heat and the cooling are worked out, never stated.** The factory's
-    figures were found so that every trim brakes to the bit as before: a change of one shows in the
-    fixtures' fingerprint.
+    figures were found for each trim's braking: a change of one shows in the fixtures' fingerprint.
   - **The balance is set only with a valve** (user's decision): the knob is the valve's
     (`Kind::BrakeValve`, `CarBuild::brake_balance`; `the_brakes_balance_needs_a_valve`). The brakes'
     force can't be set at all: it's the parts'. From the factory only the Skerry has one.
@@ -473,7 +472,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   (`Damper::thread`, `Damper::misfit`).
   - **The ride height is nowhere stated**: it's where the springs hold the car's weight
     (`AxleSetup::stand`, "Cars"). **A change of a car's mass wants its springs' `rate` and `free` and
-    its dampers' sizes again** (the fixtures' fingerprint shows it: `AxleSetup::rest_for` gives the
+    its dampers' sizes again** (the fixtures' fingerprint shows it: the tests' `AxleSetup::rest_for` gives the
     length for a height).
   - Camber and toe are the upright's knobs (`items::knuckle_knobs`), a coilover's perch and clicks its
     damper's.
@@ -690,7 +689,7 @@ like any part and fitted only there. A welded slot (`SlotDef::welded`) takes a p
 once: it's never taken off, swapped, sold or carried again, and takes the car's paint
 (user's decision: no shell variants, so welded parts combine). Welded now: the floor
 tunnel (the Pipit 1.6 R4's) and rear flares, made where a trim has them (the wide
-Shrikes').
+Shrikes' and the Harlow Drift's).
 - **Arches** (user's wish: fenders limit the wheels): `items::wheel_room` is the
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.

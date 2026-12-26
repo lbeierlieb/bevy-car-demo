@@ -187,8 +187,8 @@ What `src/catalogue/files.rs` and `files/` say of a file's fields isn't repeated
   open than the factory's drags more (`items::openings_drag`).
 - What a core lets through goes against its opening, a front-mount intercooler's core ahead of
   the radiator covering part of it. The figures come out rounded (the area to 50 cm², the share
-  to a hundredth, the fans' air to a cm/s): the factory's cores and fans were found so that each
-  trim cools to the bit as it did, and a radiator weighs what its size says
+  to a hundredth, the fans' air to a cm/s): the factory's cores and fans were found for the figures each
+  trim cools by (a change shows in the fixtures' fingerprint), and a radiator weighs what its size says
   (`radiators_weigh_and_take_room_by_their_size`). A trim's radiator and fans weigh as much
   together as its chassis' other trims', or its body does no longer.
 - An intercooler's layout (`cooling::Layout`) is behind the front's opening, the bonnet's scoop or the
@@ -221,9 +221,8 @@ What `src/catalogue/files.rs` and `files/` say of a file's fields isn't repeated
   (`items::brake_pressures`; the rears get the share the master cylinder's own valve lets
   through), times the pistons' area, the pads' friction and how far out they press. The figures
   come out to the newton metre, the heat to ten J/K and the cooling to a tenth: the factory's
-  were found so (thickness and piston to a tenth of a mm, the friction to three places) that
-  every trim brakes to the bit as it did when its brakes were one part. A change of one shows
-  in the fixtures' fingerprint.
+  were found for each trim's (thickness and piston to a tenth of a mm, the friction to three
+  places). A change of one shows in the fixtures' fingerprint.
 - Without a master cylinder the pedal does
   nothing, the handbrake still holds; without the booster the foot presses alone. An axle's
   figures are its left brake's, as its wheel's. Tests: `a_brakes_parts_go_together`,
@@ -241,8 +240,8 @@ What `src/catalogue/files.rs` and `files/` say of a file's fields isn't repeated
   `Damper::misfit` says why one doesn't go on the other: refused at a shop where it's new, and for
   a trim; the shops list coilover springs only where some damper takes them (`items::spring_for`).
 - An engine swapped in, a trim's springs on another or parts left
-  out move the ride height. The factory's free lengths were found so that every trim gives the simulation what
-  it did when springs were tuned to the weight, to the bit.
+  out move the ride height. The factory's free lengths were found for each trim's height at its
+  weight (a change shows in the fixtures' fingerprint).
 - A leaf's free length is its camber (the Corwin's rear). `Spring::turns` follow from the rate.
 - A trim of another height doesn't take its camber along (it's the upright's knob).
 
@@ -371,7 +370,7 @@ A programmable digital cluster is for later (the backlog).
 - `Kind::Cluster` in a required slot (every chassis', the Skerry's
   too), no mount. Car workshops fit it (the slot's default trades) and sell every
   cluster (`cluster.*`); tuning shops none. Weighs nothing (in the dashboard's mass, as
-  the bushings' in the arms), so no factory car changed by a bit.
+  the bushings' in the arms).
 - A design is a file in `catalogue/dials/` (`Dials`: each dial has its own place and
   size, so twin dials and a large centre rev counter with a smaller speedometer are both
   just data); a cluster is a product naming its dials with its scales, one per design and
@@ -398,8 +397,8 @@ A programmable digital cluster is for later (the backlog).
   what's there (`EcuModel::injection`), no place for injectors at all. A manifold with bosses, an ECU for both kinds and port sets for these
   engines are the tests' own. Shops selling an engine family's injectors sell its direct ones and
   pumps too.
-- **Knock sensors**: from the factory on all but the 8-valve B series, the N16, the R80 and
-  the F47; their stock ECUs have `EcuModel::knock`, the programmable ones too.
+- **Knock sensors**: from the factory on all but the B16, the B20, the N16, the R80 and
+  the F47 (the B16T has one); their stock ECUs have `EcuModel::knock`, the programmable ones too.
 - **Intake pressure sensors** (`MAP_SENSOR`, on the block, `map-sensor/*.ron`; tuning shops sell
   the factory's): a 1 bar one on the engines that draw their air, a 2.5 bar one on the boosted
   ones, whose range has a good margin over their boost with its overshoot; the F47's carburettor
@@ -446,8 +445,7 @@ What was decided for each, and what to watch out for before changing it.
     on its modified knuckles, coilovers on camber and caster plates
     (at the factory's caster) with its own camber (the trim's `settings`: the front's past the chassis' own, so the loaded outside front, which the caster leans out
     at opposite lock, stands about upright 40° into a drift), bucket seats, the 5.0's sport tires all
-    round (street rears kicked out hardly sooner and oversteered on the road). Listed
-    last, after the automatics, so the others keep their places.
+    round (street rears kicked out hardly sooner and oversteered on the road).
 - Half the traffic cars of a chassis with automatic trims (Harlow, Corwin) sound like
   automatics, by a bit of the driver's seed (user's decision; `Powertrain::automatic`).
 - **Linnet** (name, engine family and closed pop-ups are the user's decisions): the
@@ -465,9 +463,9 @@ What was decided for each, and what to watch out for before changing it.
   Bothy's.
   - Both trims have a roof spoiler: the 1.5's (`rear-spoiler/plain.ron`) does nothing to the air that
     isn't in the car's own figures, the R4's works.
-  - The R4 drives to the bit as it did with the kit: its subframes weigh what fenders and flares did too,
-    their `wider` makes the old track, `front_overhang`, `hull_overhang` and `hung_overhang` in its chassis keep where
-    things are. Old cars' widebody fenders come back as the one fender (`REPLACED` in `saved.rs`); their
+  - Its setup holds only with the masses, the track and the places it was tuned with: the wide subframes weigh what
+    wide fenders and flares would too, their `wider` makes the track, and `front_overhang`, `hull_overhang` and
+    `hung_overhang` in its chassis keep where things are. Old cars' widebody fenders come back as the one fender (`REPLACED` in `saved.rs`); their
     flares go, the shell has them.
   - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
     by what its parts do (as the Harlow's trims). Accepted as it is unless the user
@@ -542,8 +540,7 @@ What was decided for each, and what to watch out for before changing it.
   elsewhere, on the shell for a rear transaxle's front axle. (`driveline` says so when the axles would fight.)
 - **Differential** (`Does::Differential`, `drivetrain::Slip`: open, viscous, plates with preload,
   helical), made for one housing family's place: the K gearboxes', a car's axle drive's.
-  The factory's limited slips are all viscous ones (`Differential::LIMITED_SLIP`), as the
-  simulation had them; the other two kinds are for step 6.
+  The factory's limited slips are all viscous ones; the other two kinds are for step 6.
 - **Centre coupling**: one made for each AWD gearbox family. A new AWD gearbox comes without.
 - **Shafts** (`physics/shafts.rs`): `Does::DriveShafts` and `Does::PropShaft` say what their two ends go on (the gearbox's or the axle
 drive's splines or flange, the hub's splines) and the torque each takes for good
