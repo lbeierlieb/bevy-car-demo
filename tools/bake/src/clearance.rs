@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::Point;
+use crate::geometry::bounds;
 use crate::roads::{Road, STEP};
 
 /// Road edges stay this far from walls (m).
@@ -49,7 +50,7 @@ impl Index {
     fn new(buildings: &[&[Point]]) -> Self {
         let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
         for (b, outline) in buildings.iter().enumerate() {
-            let (lo, hi) = bounds(outline);
+            let (lo, hi) = bounds(*outline);
             for cz in cell(lo.1)..=cell(hi.1) {
                 for cx in cell(lo.0)..=cell(hi.0) {
                     cells.entry((cx, cz)).or_default().push(b);
@@ -76,18 +77,6 @@ impl Index {
 
 fn cell(v: f64) -> i32 {
     (v / CELL).floor() as i32
-}
-
-fn bounds(points: &[Point]) -> (Point, Point) {
-    points.iter().fold(
-        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-        |(lo, hi), p| {
-            (
-                (lo.0.min(p.0), lo.1.min(p.1)),
-                (hi.0.max(p.0), hi.1.max(p.1)),
-            )
-        },
-    )
 }
 
 /// One building across the road: from `lo` to `hi` metres right of the road's centre.

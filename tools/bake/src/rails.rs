@@ -158,9 +158,7 @@ pub fn route(map: &str, id: i64, on_map: impl Fn(f64, f64) -> bool) -> Result<()
         "[out:xml][timeout:300];relation({id})->.r;.r out body;\
          way(r.r)[\"railway\"=\"rail\"]->.w;.w out body;node(w.w);out body;"
     );
-    let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-    });
+    let hash = crate::fnv(query.as_bytes());
     let xml = crate::cached(&format!("route_{id}_{hash:016x}.xml"), || {
         crate::overpass(&query, &format!("route {id}"))
     })?;

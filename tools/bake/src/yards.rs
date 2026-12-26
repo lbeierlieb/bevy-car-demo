@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::{class, village};
-use crate::gardens::{add, scale};
+use crate::geometry::{add, along, bounds, length, scale};
 use crate::outlines::{self, Border};
 use crate::parcels::{Line, Parcels, Runs, straighten};
 use crate::plots::{self, GATE, Map, Plot, STEP, hard};
@@ -269,14 +269,14 @@ fn joined(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
 /// What `of` says on most of an outline's inside (a lattice of half metres; some may say
 /// nothing), if it's half of it at least.
 pub fn most<T: Copy + Ord>(outline: &[Point], of: impl Fn(Point) -> Option<T>) -> Option<T> {
-    let (lo, hi) = crate::shapes::bounds(outline);
+    let (lo, hi) = crate::geometry::bounds(outline);
     let mut votes: BTreeMap<T, usize> = BTreeMap::new();
     let mut all = 0;
     let mut z = lo.1 + 0.25;
     while z < hi.1 {
         let mut x = lo.0 + 0.25;
         while x < hi.0 {
-            if crate::terrain::inside(outline, (x, z)) {
+            if crate::geometry::inside(outline, (x, z)) {
                 all += 1;
                 if let Some(t) = of((x, z)) {
                     *votes.entry(t).or_default() += 1;
@@ -300,27 +300,6 @@ pub fn sidewalk_bit(parcels: &Parcels, points: &[Point], stopped: &[Point]) -> b
     length(points) < SIDEWALK
         && middle.is_some_and(|k| parcels.street[k as usize])
         && (near(points[0]) || near(points[points.len() - 1]))
-}
-
-fn length(points: &[Point]) -> f64 {
-    points
-        .windows(2)
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .sum()
-}
-
-/// Points about `step` apart along a line, its corners kept.
-pub fn along(points: &[Point], step: f64) -> Vec<Point> {
-    let mut out = vec![points[0]];
-    for s in points.windows(2) {
-        let (a, b) = (s[0], s[1]);
-        let n = ((b.0 - a.0).hypot(b.1 - a.1) / step).ceil().max(1.0) as usize;
-        for k in 1..=n {
-            let t = k as f64 / n as f64;
-            out.push(add(a, scale((b.0 - a.0, b.1 - a.1), t)));
-        }
-    }
-    out
 }
 
 /// The way across a line at its point `i` (unit).
@@ -1268,11 +1247,7 @@ fn outlined_place(
         .collect();
     for drive in drives.iter().filter(|d| d.kind != plots::DriveKind::Yard) {
         let outline = drive.corners();
-        let (lo, hi) = outline
-            .iter()
-            .fold(((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)), |(a, b), p| {
-                ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1)))
-            });
+        let (lo, hi) = bounds(&outline);
         let index = |v: f64, lo: f64, n: usize| (((v - lo) / HALF).max(0.0) as usize).min(n);
         for j in index(lo.1, ground.lo.1, nz)..index(hi.1 + HALF, ground.lo.1, nz) {
             for i in index(lo.0, ground.lo.0, nx)..index(hi.0 + HALF, ground.lo.0, nx) {
@@ -1281,7 +1256,7 @@ fn outlined_place(
                     ground.lo.1 + (j as f64 + 0.5) * HALF,
                 );
                 let k = j * nx + i;
-                covered[k] |= zone[k] < STREET && crate::terrain::inside(&outline, p);
+                covered[k] |= zone[k] < STREET && crate::geometry::inside(&outline, p);
             }
         }
     }
@@ -1626,7 +1601,7 @@ mod tests {
                 for p in &fence.points {
                     let near = |l: &Line| {
                         let (a, b) = (l.points[0], l.points[1]);
-                        crate::gardens::to_segment(*p, a, b) < 0.01
+                        crate::geometry::to_segment(*p, a, b) < 0.01
                     };
                     assert!(yards.parcels.lines.iter().any(near), "{p:?}");
                     assert!(

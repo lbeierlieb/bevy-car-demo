@@ -24,6 +24,7 @@ use std::io::Cursor;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::geometry::{bounds, distance, inside, length, to_segment};
 use crate::survey::Product;
 use crate::{Error, Point};
 
@@ -197,36 +198,13 @@ impl Chm {
                     let n = outline.len();
                     let near =
                         (0..n).any(|k| to_segment(p, outline[k], outline[(k + 1) % n]) < room);
-                    if near || crate::terrain::inside(outline, p) {
+                    if near || inside(outline, p) {
                         self.heights[j * s + i] = 0.0;
                     }
                 }
             }
         }
     }
-}
-
-fn bounds(points: &[Point]) -> (Point, Point) {
-    points.iter().fold(
-        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-        |(lo, hi), p| {
-            (
-                (lo.0.min(p.0), lo.1.min(p.1)),
-                (hi.0.max(p.0), hi.1.max(p.1)),
-            )
-        },
-    )
-}
-
-fn to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let len2 = (dx * dx + dz * dz).max(1e-12);
-    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
-}
-
-fn distance(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
 }
 
 /// A segment: one crown, a piece of a hedge, or a plane.
@@ -464,7 +442,7 @@ fn hedges(
             path.push(b);
         }
         let points: Vec<Point> = path.iter().map(|&l| segs[l as usize].middle()).collect();
-        let along: f64 = points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let along: f64 = length(&points);
         // What the path holds: its segments, and those within half the widest of it.
         let held: Vec<u32> = (chain.iter().copied())
             .filter(|&l| {
@@ -1089,7 +1067,7 @@ mod tests {
         assert_eq!((canopy.hedges.len(), canopy.rows), (1, 3));
         assert!(canopy.crowns.iter().all(|c| c.at.1 < 78.0), "{canopy:?}");
         let hedge = &canopy.hedges[0];
-        let length: f64 = hedge.points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let length: f64 = length(&hedge.points);
         assert!(length > 34.0, "{hedge:?}");
         assert!(
             hedge.points.iter().all(|p| (p.1 - 50.0).abs() < 0.8),

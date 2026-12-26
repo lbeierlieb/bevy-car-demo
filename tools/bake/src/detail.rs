@@ -12,6 +12,7 @@
 //! (elements are matched by id). Deterministic: the answer of each query is cached by
 //! the query, and the file is written in id order.
 
+use crate::geometry::bounds;
 use crate::osm::{Osm, Tags};
 use crate::{Error, Frame, Region};
 
@@ -152,10 +153,8 @@ pub fn detail(map: &str, lat: &str, lon: &str, list: &str) -> Result<(), Error> 
             "[out:xml][timeout:600];({});(._;>;);out body;",
             clauses(&bbox)
         );
-        // Cached by the query too, so asking for more fetches again (FNV-1a).
-        let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-        });
+        // Cached by the query too, so asking for more fetches again.
+        let hash = crate::fnv(query.as_bytes());
         let name = format!("detail_{bbox}_{hash:016x}.xml");
         let xml = crate::cached(&name, || crate::overpass(&query, &bbox))?;
         let mut part = Osm::parse(&String::from_utf8(xml)?)?;
@@ -194,11 +193,7 @@ fn municipalities(osm: &mut Osm) -> Result<usize, Error> {
     if places.is_empty() {
         return Ok(0);
     }
-    let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-    for &(_, p) in &places {
-        lo = (lo.0.min(p.0), lo.1.min(p.1));
-        hi = (hi.0.max(p.0), hi.1.max(p.1));
-    }
+    let (lo, hi) = bounds(places.iter().map(|p| p.1));
     let bbox = format!("{:.6},{:.6},{:.6},{:.6}", lo.1, lo.0, hi.1, hi.0);
     let query = format!(
         "[out:xml][timeout:600];relation[\"boundary\"=\"administrative\"]\

@@ -44,6 +44,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::Point;
+use crate::geometry::length;
 use crate::osm::Tags;
 use crate::roads::{Road, RoadKind};
 
@@ -140,9 +141,7 @@ impl Lower {
         mapped: &[(i64, Point)],
     ) -> Option<Self> {
         let points: Vec<Point> = mapped.iter().map(|m| m.1).collect();
-        let length: f64 = (points.windows(2))
-            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-            .sum();
+        let length: f64 = length(&points);
         let (tunnel, layer) = (tunnel(tags), layer(tags));
         if kind == RoadKind::Water
             || kind == RoadKind::Ballast && tunnel

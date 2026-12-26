@@ -22,7 +22,8 @@ use std::collections::BTreeMap;
 use crate::Point;
 use crate::format::pitch::{self, sport, surface};
 use crate::format::thing;
-use crate::gardens::{add, dot, roll, scale};
+use crate::gardens::roll;
+use crate::geometry::{add, dot, perp, scale};
 use crate::osm::{Frame, Osm, Tags};
 use crate::wayside::{Facing, Piece, Placer, Wayside};
 
@@ -78,11 +79,6 @@ impl Patch {
         let a = self.axis();
         add(add(self.centre, scale(a, along)), scale(perp(a), across))
     }
-}
-
-/// The game's `perp`: to the left of `a` as the file has it.
-pub fn perp(a: Point) -> Point {
-    (-a.1, a.0)
 }
 
 /// The smallest rectangle round `ring` with a side along one of its edges: its middle,
@@ -491,8 +487,8 @@ mod tests {
             let (a, b) = (patch.line[0], patch.line[1]);
             let d = (b.0 - a.0, b.1 - a.1);
             let out = add(a, scale(perp(d), 0.5 / dot(d, d).sqrt()));
-            assert!(!crate::terrain::inside(&patch.line, out));
-            assert!(crate::terrain::inside(&patch.rings[0], out));
+            assert!(!crate::geometry::inside(&patch.line, out));
+            assert!(crate::geometry::inside(&patch.rings[0], out));
         }
     }
 }

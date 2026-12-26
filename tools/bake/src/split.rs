@@ -7,6 +7,7 @@
 //! least area, again and again, until every piece fills `FILL` of its rectangle.
 
 use crate::Point;
+use crate::geometry::{area, cross, distance, dot, inside, signed_area, sub, unit};
 
 /// A piece filling less of its fitted rectangle than this is cut further.
 pub const FILL: f64 = 0.85;
@@ -259,7 +260,7 @@ fn split_at(ring: &[Point], i: usize, k: usize) -> Option<Pieces> {
 /// returns its index.
 fn insert(ring: &mut Vec<Point>, j: usize, p: Point) -> usize {
     let n = ring.len();
-    let close = |a: Point| dist(a, p) < 0.01;
+    let close = |a: Point| distance(a, p) < 0.01;
     if close(ring[j]) {
         j
     } else if close(ring[(j + 1) % n]) {
@@ -293,7 +294,10 @@ fn ray_hit(
     (0..n)
         .filter(|&j| {
             let (a, b) = (ring[j], ring[(j + 1) % n]);
-            !skip.is_some_and(|s| s.iter().any(|&p| dist(p, a) < 1e-9 || dist(p, b) < 1e-9))
+            !skip.is_some_and(|s| {
+                s.iter()
+                    .any(|&p| distance(p, a) < 1e-9 || distance(p, b) < 1e-9)
+            })
         })
         .filter_map(|j| hit(from, dir, ring[j], ring[(j + 1) % n]).map(|(p, t)| (j, p, t)))
         .filter(|(_, _, t)| *t > 0.01)
@@ -323,11 +327,11 @@ fn turn(a: Point, v: Point, b: Point) -> f64 {
 fn clean(ring: &[Point]) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::with_capacity(ring.len());
     for &p in ring {
-        if out.last().is_none_or(|&q| dist(p, q) >= 0.01) {
+        if out.last().is_none_or(|&q| distance(p, q) >= 0.01) {
             out.push(p);
         }
     }
-    while out.len() > 1 && dist(out[0], *out.last().unwrap()) < 0.01 {
+    while out.len() > 1 && distance(out[0], *out.last().unwrap()) < 0.01 {
         out.pop();
     }
     out
@@ -339,53 +343,6 @@ fn oriented(mut ring: Vec<Point>, positive: bool) -> Vec<Point> {
         ring.reverse();
     }
     ring
-}
-
-fn signed_area(ring: &[Point]) -> f64 {
-    let n = ring.len();
-    (0..n)
-        .map(|i| cross(ring[i], ring[(i + 1) % n]))
-        .sum::<f64>()
-        / 2.0
-}
-
-fn area(ring: &[Point]) -> f64 {
-    signed_area(ring).abs()
-}
-
-/// Whether `p` is inside the ring (even-odd).
-fn inside(ring: &[Point], p: Point) -> bool {
-    let n = ring.len();
-    let mut odd = false;
-    for i in 0..n {
-        let (a, b) = (ring[i], ring[(i + 1) % n]);
-        if (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * (b.0 - a.0) {
-            odd = !odd;
-        }
-    }
-    odd
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    (a.0 - b.0, a.1 - b.1)
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a.0 * b.0 + a.1 * b.1
-}
-
-fn cross(a: Point, b: Point) -> f64 {
-    a.0 * b.1 - a.1 * b.0
-}
-
-fn dist(a: Point, b: Point) -> f64 {
-    let d = sub(a, b);
-    dot(d, d).sqrt()
-}
-
-fn unit(a: Point) -> Point {
-    let l = dot(a, a).sqrt().max(1e-12);
-    (a.0 / l, a.1 / l)
 }
 
 #[cfg(test)]

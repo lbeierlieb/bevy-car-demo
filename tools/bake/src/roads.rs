@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Point;
 use crate::corners::Corner;
+use crate::geometry::{distance, length};
 use crate::profile::{self, Problem};
 use crate::sparse::Sparse;
 
@@ -672,14 +673,14 @@ pub fn taper(roads: &mut [Road]) {
     }
     for (r, end, wide) in ends {
         let road = &mut roads[r];
-        let total: f64 = road.points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let total: f64 = length(&road.points);
         let length = ((wide - road.width) * TAPER_PER_METRE)
             .clamp(TAPER_SHORTEST, TAPER_LONGEST)
             .min(total / 2.0);
         road.ends[end] = (wide, length);
     }
     for road in roads.iter_mut() {
-        let total: f64 = road.points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let total: f64 = length(&road.points);
         let mut along = 0.0;
         let mut widths = Vec::with_capacity(road.points.len());
         for (i, &p) in road.points.iter().enumerate() {
@@ -690,10 +691,6 @@ pub fn taper(roads: &mut [Road]) {
         }
         road.widths = widths;
     }
-}
-
-fn distance(a: Point, b: Point) -> f64 {
-    (b.0 - a.0).hypot(b.1 - a.1)
 }
 
 /// `p` mirrored through `centre`.
@@ -1017,6 +1014,7 @@ fn tie_overlaps(
 
 /// The terrain grid: vertices `cell` apart, `cells_x` × `cells_z` cells, the first vertex
 /// at `lo`.
+#[derive(Clone, Copy)]
 pub struct Grid {
     pub cells_x: usize,
     pub cells_z: usize,

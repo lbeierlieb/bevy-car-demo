@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::Point;
 use crate::corners::Corner;
+use crate::geometry::{distance, inside, length, nearest_on};
 use crate::roads::{Road, RoadKind};
 
 /// A kerb's height above the road's edge (m)...
@@ -164,18 +165,6 @@ fn cell(v: f64) -> i64 {
     (v / CELL).floor() as i64
 }
 
-fn distance(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
-}
-
-/// Distance from `p` to segment `a`–`b`, and how far along it (0 to 1).
-fn to_segment(p: Point, a: Point, b: Point) -> (f64, f64) {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let len2 = (dx * dx + dz * dz).max(1e-12);
-    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-    ((p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t), t)
-}
-
 /// Where the ray from `p` along `dir` (unit) first crosses segment `a`–`b`, if within
 /// `most`.
 fn ray_hit(p: Point, dir: Point, most: f64, a: Point, b: Point) -> Option<f64> {
@@ -297,7 +286,7 @@ pub fn strips(
             if o == r || !for_cars(other) || joined(o) {
                 continue;
             }
-            let (d, _) = to_segment(p, other.points[i], other.points[i + 1]);
+            let (d, _) = nearest_on(p, other.points[i], other.points[i + 1]);
             if d < other.widths[i].max(other.widths[i + 1]) / 2.0 + half - 0.05 {
                 return true;
             }
@@ -305,14 +294,14 @@ pub fn strips(
         corner_index
             .near(p)
             .iter()
-            .any(|&(c, _)| crate::terrain::inside(&corner_outlines[c], p))
+            .any(|&(c, _)| inside(&corner_outlines[c], p))
     };
     // Whether a path crosses `p` (the strip is lowered there).
     let path_at = |p: Point, half: f64| -> bool {
         road_index.near(p).iter().any(|&(o, i)| {
             let other = &roads[o];
             other.path
-                && to_segment(p, other.points[i], other.points[i + 1]).0
+                && nearest_on(p, other.points[i], other.points[i + 1]).0
                     < other.widths[i] / 2.0 + half
         })
     };
@@ -321,7 +310,7 @@ pub fn strips(
         let mut best = most;
         for &(h, i) in houses.near(p) {
             let o = outlines[h];
-            if crate::terrain::inside(o, p) {
+            if inside(o, p) {
                 return 0.0;
             }
             let (a, b) = (o[i], o[(i + 1) % o.len()]);
@@ -523,7 +512,7 @@ pub fn strips(
 
     let mut strips = Vec::new();
     for mut run in runs {
-        let length: f64 = run.points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let length: f64 = length(&run.points);
         if run.points.len() < 2 || length < SHORTEST {
             continue;
         }

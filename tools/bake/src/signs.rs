@@ -22,12 +22,12 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 use crate::format::thing::{self, road_sign};
-use crate::gardens::{add, dot, scale};
+use crate::geometry::{add, area, distance, dot, perp, scale};
 use crate::osm::{Osm, Tags};
 use crate::plots::{Map, OFF_ROAD};
 use crate::roads::{self, JunctionLine, Road, RoadKind};
 use crate::things::Thing;
-use crate::wayside::{Placer, Wayside, axis_facing, perp, road_by};
+use crate::wayside::{Placer, Wayside, axis_facing, road_by};
 use crate::{Frame, Point};
 
 /// Signs of one name this near each other on the map are one's front and back (m).
@@ -69,10 +69,6 @@ pub struct Signs {
     pub boards: Vec<Board>,
     /// The ground before each sign its readers look across: no trees or hedges there.
     pub views: Vec<Vec<Point>>,
-}
-
-fn distance(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
 }
 
 /// A place of the map: a town, village or hamlet's node.
@@ -890,7 +886,7 @@ fn parking(
             .filter_map(|r| osm.nodes.get(r))
             .map(|n| frame.to_local(n.lat, n.lon))
             .collect();
-        if ring.len() < 4 || crate::shapes::area(&ring).abs() < LOT {
+        if ring.len() < 4 || area(&ring).abs() < LOT {
             continue;
         }
         let n = ring.len() as f64;

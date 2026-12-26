@@ -24,9 +24,10 @@ use std::collections::BTreeMap;
 use crate::Point;
 use crate::format::pitch::{sport, surface};
 use crate::format::thing;
-use crate::gardens::{Plant, PlantKind, add, dot, roll, scale, to_segment};
+use crate::gardens::{Plant, PlantKind, roll};
+use crate::geometry::{add, dot, perp, scale, to_segment};
 use crate::osm::{Frame, Osm};
-use crate::sport::{Patch, min_rect, perp};
+use crate::sport::{Patch, min_rect};
 use crate::things::Thing;
 use crate::wayside::{Placer, Wayside, road_by};
 
@@ -71,7 +72,7 @@ pub struct Cemeteries {
 
 /// Whether `p` lies inside `ring` at least `margin` in from its outline.
 fn within(ring: &[Point], p: Point, margin: f64) -> bool {
-    crate::terrain::inside(ring, p)
+    crate::geometry::inside(ring, p)
         && (0..ring.len().saturating_sub(1)).all(|i| to_segment(p, ring[i], ring[i + 1]) >= margin)
 }
 
@@ -79,7 +80,7 @@ fn within(ring: &[Point], p: Point, margin: f64) -> bool {
 /// `most`).
 fn reach(ring: &[Point], from: Point, dir: Point, most: f64) -> f64 {
     let mut d = 0.0;
-    while d + 0.5 <= most && crate::terrain::inside(ring, add(from, scale(dir, d + 0.5))) {
+    while d + 0.5 <= most && crate::geometry::inside(ring, add(from, scale(dir, d + 0.5))) {
         d += 0.5;
     }
     d
@@ -156,7 +157,7 @@ pub fn cemeteries(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Cemeteries {
         let middle = ring
             .iter()
             .fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n));
-        if done.iter().any(|d| crate::terrain::inside(d, middle)) {
+        if done.iter().any(|d| crate::geometry::inside(d, middle)) {
             *out.wayside
                 .skipped
                 .entry("cemeteries inside cemeteries")
@@ -227,7 +228,7 @@ fn lay_out(id: u64, ring: &[Point], gates: &[Point], placer: &mut Placer, out: &
     let start = add(gate, scale(along, -1.0));
     let first_in = (0..40)
         .map(|k| k as f64 * 0.5)
-        .find(|&d| crate::terrain::inside(ring, add(start, scale(along, d))))
+        .find(|&d| crate::geometry::inside(ring, add(start, scale(along, d))))
         .unwrap_or(0.0);
     let start = add(start, scale(along, first_in));
     let length = reach(ring, start, along, 2000.0);
@@ -303,7 +304,7 @@ fn lay_out(id: u64, ring: &[Point], gates: &[Point], placer: &mut Placer, out: &
     let old_trees = if area > 4000.0 { 2 } else { 1 };
     let chapel = (0..placer.map.houses.len()).find(|&h| {
         let o = placer.map.houses[h].outline;
-        !o.is_empty() && o.iter().all(|&p| crate::terrain::inside(ring, p))
+        !o.is_empty() && o.iter().all(|&p| crate::geometry::inside(ring, p))
     });
     let mut planted = 0;
     for k in 0..40u64 {

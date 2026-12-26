@@ -55,6 +55,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::format::{class, village};
+use crate::geometry::{bounds, inside, to_segment};
 use crate::plots::Plot;
 use crate::roads::{Road, RoadKind};
 use crate::{CELL, CHUNK_CELLS, Error, Point};
@@ -311,29 +312,6 @@ pub(crate) fn tiles_of(lo: Point, hi: Point, into: &mut BTreeSet<(i64, i64)>) {
 // ---------------------------------------------------------------------------------------
 // Geometry.
 
-fn to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let len2 = dx * dx + dz * dz;
-    let t = if len2 > 0.0 {
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dz)
-}
-
-fn bbox(points: impl IntoIterator<Item = Point>) -> (Point, Point) {
-    points.into_iter().fold(
-        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-        |(lo, hi), p| {
-            (
-                (lo.0.min(p.0), lo.1.min(p.1)),
-                (hi.0.max(p.0), hi.1.max(p.1)),
-            )
-        },
-    )
-}
-
 /// Whether segments a–b and c–d cross.
 fn crosses(a: Point, b: Point, c: Point, d: Point) -> bool {
     let side = |p: Point, q: Point, r: Point| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
@@ -344,8 +322,8 @@ fn crosses(a: Point, b: Point, c: Point, d: Point) -> bool {
 
 /// Whether the segment a–b touches the ring (inside at an end, or crossing it).
 fn segment_hits(ring: &[Point], a: Point, b: Point) -> bool {
-    crate::terrain::inside(ring, a)
-        || crate::terrain::inside(ring, b)
+    inside(ring, a)
+        || inside(ring, b)
         || (0..ring.len()).any(|i| crosses(a, b, ring[i], ring[(i + 1) % ring.len()]))
 }
 
@@ -616,14 +594,14 @@ fn look(
     let mut hidden = vec![false; W * W];
     for &h in &houses {
         let h = &sight.houses[h];
-        let centre = bbox(h.ring.iter().copied());
+        let centre = bounds(h.ring.iter().copied());
         let middle_of = (
             (centre.0.0 + centre.1.0) / 2.0,
             (centre.0.1 + centre.1.1) / 2.0,
         );
         let l = leans(middle_of);
         let d = (l.0 * h.ridge, l.1 * h.ridge);
-        let (lo, hi) = bbox(h.ring.iter().flat_map(|&p| [p, (p.0 + d.0, p.1 + d.1)]));
+        let (lo, hi) = bounds(h.ring.iter().flat_map(|&p| [p, (p.0 + d.0, p.1 + d.1)]));
         let Some((i0, i1, j0, j1)) = cells_in(x0, lo, hi) else {
             continue;
         };
@@ -631,7 +609,7 @@ fn look(
             for i in i0..=i1 {
                 let p = middle(x0, i, j);
                 let k = j * W + i;
-                if crate::terrain::inside(&h.ring, p) {
+                if inside(&h.ring, p) {
                     house[k] = true;
                     hidden[k] = true;
                 } else if !hidden[k] && segment_hits(&h.ring, (p.0 - d.0, p.1 - d.1), p) {
@@ -661,7 +639,7 @@ fn look(
         let l = leans(at);
         let top = (at.0 + l.0 * height, at.1 + l.1 * height);
         let reach = r + ROOM;
-        let (lo, hi) = bbox([at, top]);
+        let (lo, hi) = bounds([at, top]);
         let Some((i0, i1, j0, j1)) = cells_in(
             x0,
             (lo.0 - reach, lo.1 - reach),
@@ -687,7 +665,7 @@ fn look(
                 (s[0].0 + shift.0, s[0].1 + shift.1),
                 (s[1].0 + shift.0, s[1].1 + shift.1),
             );
-            let (lo, hi) = bbox([a, b]);
+            let (lo, hi) = bounds([a, b]);
             let Some((i0, i1, j0, j1)) = cells_in(
                 x0,
                 (lo.0 - reach, lo.1 - reach),
@@ -715,7 +693,7 @@ fn look(
         let core = r.kind == RoadKind::Asphalt && !r.path && !r.raised;
         for (s, w) in r.points.windows(2).zip(r.widths.windows(2)) {
             let half = w[0].max(w[1]) / 2.0;
-            let (lo, hi) = bbox([s[0], s[1]]);
+            let (lo, hi) = bounds([s[0], s[1]]);
             let Some((i0, i1, j0, j1)) =
                 cells_in(x0, (lo.0 - half, lo.1 - half), (hi.0 + half, hi.1 + half))
             else {
@@ -1082,7 +1060,7 @@ pub fn seen(sight: &Sight) -> Result<Seen, Error> {
     let house_boxes: Vec<(Point, Point)> = sight
         .houses
         .iter()
-        .map(|h| bbox(h.ring.iter().copied()))
+        .map(|h| bounds(h.ring.iter().copied()))
         .collect();
     let all: BTreeSet<usize> = (0..cx * cz).filter(|&c| (sight.on_map)(c)).collect();
     let mut wanted = BTreeSet::new();
@@ -1119,7 +1097,7 @@ pub fn seen(sight: &Sight) -> Result<Seen, Error> {
             chunks,
             &wanted,
             sight.hedges.iter().map(|&(l, half, h)| {
-                let (a, b) = bbox(l.iter().copied());
+                let (a, b) = bounds(l.iter().copied());
                 let reach = half + ROOM + 0.4 * h;
                 ((a.0 - reach, a.1 - reach), (b.0 + reach, b.1 + reach))
             }),
@@ -1130,7 +1108,7 @@ pub fn seen(sight: &Sight) -> Result<Seen, Error> {
             chunks,
             &wanted,
             sight.roads.iter().map(|r| {
-                let (a, b) = bbox(r.points.iter().copied());
+                let (a, b) = bounds(r.points.iter().copied());
                 let half = r.widths.iter().fold(r.width, |a, &b| a.max(b)) / 2.0;
                 ((a.0 - half, a.1 - half), (b.0 + half, b.1 + half))
             }),
@@ -1458,17 +1436,14 @@ fn work(map: &Map, seen: &Seen, drives: &[usize], plots: &[usize], chunk: usize)
     // Drives and paths.
     for &d in drives {
         let (outline, class) = &map.drives[d];
-        let (lo, hi) = bbox(outline.iter().copied());
+        let (lo, hi) = bounds(outline.iter().copied());
         let Some((i0, i1, j0, j1)) = cells_in(x0, lo, hi) else {
             continue;
         };
         for j in j0..=j1 {
             for i in i0..=i1 {
                 let k = j * W + i;
-                if is_class(kinds[k])
-                    && !settled[k]
-                    && crate::terrain::inside(outline, middle(x0, i, j))
-                {
+                if is_class(kinds[k]) && !settled[k] && inside(outline, middle(x0, i, j)) {
                     kinds[k] = *class;
                     ruled[k] = true;
                 }
@@ -1512,14 +1487,14 @@ pub fn layers(map: &Map, seen: &Seen) -> Result<Layers, Error> {
         map.lo,
         map.chunks,
         &wanted,
-        map.drives.iter().map(|(o, _)| bbox(o.iter().copied())),
+        map.drives.iter().map(|(o, _)| bounds(o.iter().copied())),
         0.0,
     );
     let plots = by_chunk(
         map.lo,
         map.chunks,
         &wanted,
-        map.plots.iter().map(|p| bbox(p.ring.iter().map(|r| r.0))),
+        map.plots.iter().map(|p| bounds(p.ring.iter().map(|r| r.0))),
         0.0,
     );
     let debug = std::env::var("BAKE_SURFACES").ok();
@@ -1711,7 +1686,7 @@ fn picture(
     }
     // The survey's footprints, and laid along their lean at their eaves.
     for (ring, eaves) in &seen.survey {
-        let (lo, hi) = bbox(ring.iter().copied());
+        let (lo, hi) = bounds(ring.iter().copied());
         if hi.0 < x || lo.0 > x + side || hi.1 < z || lo.1 > z + side {
             continue;
         }

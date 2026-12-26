@@ -18,10 +18,10 @@ use std::fmt::Write;
 
 use crate::Point;
 use crate::format::looks;
-use crate::gardens::to_segment;
+use crate::geometry::{area, middle, to_segment};
 use crate::houses::{BARN, CARPORT, CHURCH, GARAGE, HOUSE};
 use crate::roads::Road;
-use crate::shapes::{Shape, area};
+use crate::shapes::Shape;
 
 /// What's known of a home, for `ages`.
 #[derive(Clone, Debug, Default)]
@@ -56,12 +56,6 @@ pub struct Home {
     pub levels: f64,
     pub tag: String,
     pub street: String,
-}
-
-fn middle(ring: &[Point]) -> Point {
-    let n = ring.len().max(1) as f64;
-    let sum = ring.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
-    (sum.0 / n, sum.1 / n)
 }
 
 const CELL: f64 = 32.0;

@@ -14,12 +14,13 @@ use std::collections::BTreeMap;
 
 use crate::Point;
 use crate::format::{class, thing, village};
-use crate::gardens::{Plant, PlantKind, add, dot, point_id, roll, scale};
+use crate::gardens::{Plant, PlantKind, point_id, roll};
+use crate::geometry::{add, distance, dot, perp, scale};
 use crate::osm::{Frame, Osm, Tags};
 use crate::plots::{Plot, hard};
 use crate::signs::{Houses, Place, Signs};
 use crate::things::Thing;
-use crate::wayside::{Facing, Piece, Placer, Wayside, axis_facing, cross, front_of, perp};
+use crate::wayside::{Facing, Piece, Placer, Wayside, axis_facing, cross, front_of};
 
 const HYDRANTS_APART: f64 = 130.0;
 /// A village has its own fountain, board or cross with one mapped this near its church or
@@ -47,10 +48,6 @@ pub struct Around<'a> {
     pub signs: &'a Signs,
     /// The wayside's objects so far.
     pub before: &'a [Thing],
-}
-
-fn distance(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
 }
 
 /// The mapped ones: what to call it, its thing.

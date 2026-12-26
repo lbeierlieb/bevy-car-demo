@@ -19,7 +19,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::format::looks;
-use crate::shapes::{bounds, inside_ring, newell, ring_distance};
+use crate::geometry::{bounds, inside, ring_distance};
+use crate::shapes::newell;
 use crate::surfaces::{Photo, threads, tiles_of};
 use crate::{Error, Point};
 
@@ -144,7 +145,7 @@ fn look(
                     lo.0 + (i as f64 + 0.5) * STEP,
                     lo.1 + (j as f64 + 0.5) * STEP,
                 );
-                if !inside_ring(&ring, p) || ring_distance(&ring, p) < RIM {
+                if !inside(&ring, p) || ring_distance(&ring, p) < RIM {
                     continue;
                 }
                 let q = face[0];

@@ -38,7 +38,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::Point;
 use crate::format::{class, thing};
-use crate::gardens::{add, dot, roll, scale, to_segment};
+use crate::gardens::roll;
+use crate::geometry::{add, dot, perp, scale, to_segment};
 use crate::osm::{Frame, Osm, Tags};
 use crate::plots::{Drive, DriveIndex, Map, OFF_ROAD};
 use crate::roads::{Road, RoadKind};
@@ -177,12 +178,6 @@ type Taken = (Point, f64, u8);
 
 fn cell(p: Point) -> (i64, i64) {
     ((p.0 / CELL).floor() as i64, (p.1 / CELL).floor() as i64)
-}
-
-/// The game's `perp`: to the left of `a` as the file has it (x east, z south: the right
-/// as driven along `a`).
-pub fn perp(a: Point) -> Point {
-    (-a.1, a.0)
 }
 
 /// The axis of a thing whose front faces `front`.

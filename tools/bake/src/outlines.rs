@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use crate::Point;
 use crate::format::village;
-use crate::gardens::to_segment;
+use crate::geometry::to_segment;
 use crate::parcels::{Line, straighten};
 
 /// A border not on a property line is straightened to within this (m).

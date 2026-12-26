@@ -12,6 +12,7 @@
 //! of the ones before.
 
 use crate::Point;
+use crate::geometry::{inside, ring_distance};
 use crate::osm::Tags;
 
 const DEFAULT_FADE: f64 = 5.0;
@@ -75,7 +76,7 @@ impl Area {
         if self.fade <= 0.0 {
             return 1.0;
         }
-        let t = (edge_distance(&self.outline, p) / self.fade).min(1.0);
+        let t = (ring_distance(&self.outline, p) / self.fade).min(1.0);
         t * t * (3.0 - 2.0 * t)
     }
 
@@ -219,33 +220,6 @@ fn plane(points: &[(Point, f64)]) -> Option<[f64; 3]> {
         (0.0, 0.0)
     };
     Some([mh - b * mx - c * mz, b, c])
-}
-
-/// Whether a point is inside a polygon (even-odd).
-pub fn inside(polygon: &[Point], (x, z): Point) -> bool {
-    let mut inside = false;
-    let mut j = polygon.len() - 1;
-    for i in 0..polygon.len() {
-        let ((xi, zi), (xj, zj)) = (polygon[i], polygon[j]);
-        if (zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
-}
-
-/// Distance from a point to a polygon's outline.
-fn edge_distance(polygon: &[Point], p: Point) -> f64 {
-    let mut best = f64::MAX;
-    for i in 0..polygon.len() {
-        let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
-        let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-        let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / (dx * dx + dz * dz).max(1e-12))
-            .clamp(0.0, 1.0);
-        best = best.min((p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t));
-    }
-    best
 }
 
 #[cfg(test)]

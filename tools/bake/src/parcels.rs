@@ -27,6 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
+use crate::geometry::to_segment;
 use crate::{Error, Point};
 
 /// Bumped with every change to the boil-down or its file: tiles are boiled again.
@@ -533,12 +534,7 @@ pub fn straighten(points: &[(f64, f64)], reach: f64) -> Vec<(f64, f64)> {
     let mut stack = vec![(0, last)];
     while let Some((a, b)) = stack.pop() {
         let far = (a + 1..b)
-            .map(|i| {
-                (
-                    crate::gardens::to_segment(points[i], points[a], points[b]),
-                    i,
-                )
-            })
+            .map(|i| (to_segment(points[i], points[a], points[b]), i))
             .max_by(|x, y| x.0.total_cmp(&y.0).then(y.1.cmp(&x.1)));
         if let Some((d, i)) = far
             && d > reach

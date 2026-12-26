@@ -15,13 +15,14 @@ use std::collections::{HashMap, HashSet};
 
 use crate::Point;
 use crate::fences::Fence;
-use crate::gardens::{Index, add, dot, fit, scale, to_segment};
+use crate::gardens::{Index, fit};
+use crate::geometry::{add, area, bounds, dot, inside, middle, scale, signed_area, to_segment};
 use crate::houses::{
     BARN, CARPORT, CHURCH, FIRE_STATION, GARAGE, HALL, HOUSE, PLAIN, SHED, STATION,
 };
 use crate::lod2::Purpose;
 use crate::plots::{Drive, DriveKind, Map, hard};
-use crate::shapes::{Part, Shape, area, inside_ring};
+use crate::shapes::{Part, Shape};
 
 /// The smallest outbuildings (m²) are sheds, and somewhat bigger ones if low.
 const SHED_SMALL: f64 = 25.0;
@@ -114,12 +115,6 @@ pub struct Outline<'a> {
     pub survey: Option<Purpose>,
 }
 
-fn middle(ring: &[Point]) -> Point {
-    let n = ring.len().max(1) as f64;
-    let sum = ring.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
-    (sum.0 / n, sum.1 / n)
-}
-
 /// Per shape, per part the building whose outline it stands in (its middle), else the
 /// shape's own.
 pub fn owners(shapes: &[Shape], buildings: &[Outline]) -> Vec<Vec<usize>> {
@@ -129,7 +124,7 @@ pub fn owners(shapes: &[Shape], buildings: &[Outline]) -> Vec<Vec<usize>> {
                 .map(|p| {
                     let c = middle(&p.footprint[0]);
                     (s.covers.iter().copied())
-                        .find(|&b| inside_ring(buildings[b].points, c))
+                        .find(|&b| inside(buildings[b].points, c))
                         .unwrap_or(s.building)
                 })
                 .collect()
@@ -278,7 +273,7 @@ pub fn gates(
             if p.kind == HOUSE && p.area() >= HOME_LEAST {
                 homes.entry(cell(c)).or_default().push(c);
             }
-            let (lo, hi) = crate::shapes::bounds(&p.footprint[0]);
+            let (lo, hi) = bounds(&p.footprint[0]);
             let (a, b) = (cell(lo), cell(hi));
             for x in a.0..=b.0 {
                 for z in a.1..=b.1 {
@@ -299,8 +294,7 @@ pub fn gates(
     };
     let built = |p: Point, of: (usize, usize)| {
         rings.get(&cell(p)).is_some_and(|near| {
-            (near.iter())
-                .any(|&(s, k)| (s, k) != of && inside_ring(&shapes[s].parts[k].footprint[0], p))
+            (near.iter()).any(|&(s, k)| (s, k) != of && inside(&shapes[s].parts[k].footprint[0], p))
         })
     };
     let fenced = |p: Point| {
@@ -319,11 +313,7 @@ pub fn gates(
         }
         let ring = &part.footprint[0];
         let c = middle(ring);
-        let turn = if crate::shapes::signed(ring) > 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
+        let turn = if signed_area(ring) > 0.0 { 1.0 } else { -1.0 };
         let home = home_near(c);
         let road = map.houses[owners[s][k]].front;
         let mut found: Option<(f64, Point, Point)> = None;

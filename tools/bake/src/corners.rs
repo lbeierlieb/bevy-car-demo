@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::Point;
+use crate::geometry::{bounds, distance, inside, length, nearest_on};
 use crate::roads::{Grid, Road, RoadKind};
 
 /// Corner radius by the narrower of the two roads' widths: tracks, streets, main roads (m).
@@ -84,10 +85,6 @@ impl Arm {
     }
 }
 
-fn distance(a: Point, b: Point) -> f64 {
-    (b.0 - a.0).hypot(b.1 - a.1)
-}
-
 fn rank(kind: RoadKind) -> u8 {
     match kind {
         RoadKind::Asphalt => 4,
@@ -111,7 +108,7 @@ pub fn corners(roads: &[Road], outlines: &[&[Point]]) -> Vec<Corner> {
         .filter(|(_, r)| r.drivable() && !r.path)
     {
         let p = &road.points;
-        let total: f64 = p.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let total: f64 = length(p);
         let mut gone = 0.0;
         for (i, node) in road.nodes.iter().enumerate() {
             if i > 0 {
@@ -331,10 +328,7 @@ fn corner(roads: &[Road], a: &Arm, b: &Arm, r: f64, outlines: &[&[Point]]) -> Op
     }
     outline.push(tb);
     let arc = &outline[outline.len() - steps - 1..];
-    if arc
-        .iter()
-        .any(|&p| outlines.iter().any(|o| crate::terrain::inside(o, p)))
-    {
+    if arc.iter().any(|&p| outlines.iter().any(|o| inside(o, p))) {
         return None;
     }
     outline.push(at_b.at);
@@ -347,9 +341,7 @@ fn corner(roads: &[Road], a: &Arm, b: &Arm, r: f64, outlines: &[&[Point]]) -> Op
         let mut best = (f64::INFINITY, 0.0);
         for w in stations.windows(2) {
             let (a, b) = (w[0].at, w[1].at);
-            let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-            let len2 = (dx * dx + dz * dz).max(1e-12);
-            let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
+            let (_, t) = nearest_on(p, a, b);
             let on = w[0].lerp(&w[1], t);
             let off = distance(on.at, p);
             let beyond = (off - on.half).max(0.0);
@@ -411,10 +403,7 @@ impl Corner {
         let mut best = (f64::INFINITY, 0.0);
         for i in 0..n {
             let (a, b) = (self.points[i], self.points[(i + 1) % n]);
-            let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-            let len2 = (dx * dx + dz * dz).max(1e-12);
-            let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-            let d = (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t);
+            let (d, t) = nearest_on(p, (a.0, a.1), (b.0, b.1));
             if d < best.0 {
                 best = (d, a.2 + (b.2 - a.2) * t);
             }
@@ -426,11 +415,7 @@ impl Corner {
     /// (negative inside), the surface height there).
     pub fn near_vertices(&self, grid: &Grid, reach: f64) -> Vec<(usize, f64, f64)> {
         let outline = self.outline();
-        let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-        for p in &outline {
-            lo = (lo.0.min(p.0), lo.1.min(p.1));
-            hi = (hi.0.max(p.0), hi.1.max(p.1));
-        }
+        let (lo, hi) = bounds(&outline);
         let mut out = Vec::new();
         grid.each_vertex(
             (lo.0 - reach, lo.1 - reach),

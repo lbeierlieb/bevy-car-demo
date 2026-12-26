@@ -26,7 +26,8 @@ use std::collections::{BTreeMap, HashMap};
 use crate::Point;
 use crate::fences::{Fence, FenceKind, Home};
 use crate::format::looks;
-use crate::gardens::{Index, add, dot, roll, scale, to_segment};
+use crate::gardens::{Index, roll};
+use crate::geometry::{add, along, dot, inside, scale, to_segment};
 use crate::houses::{BARN, CARPORT, CHURCH, FIRE_STATION, GARAGE, HALL, HOUSE, PLAIN};
 use crate::plots::{CORNER_ROOM, Drive, Map, hard};
 use crate::yards::Yards;
@@ -183,7 +184,7 @@ pub fn closed(map: &Map, yards: &Yards, built: &[Built], around: &Around) -> (Ve
     let mut out = Vec::new();
     let fronts = yards.fronts();
     for (&yard, on) in &on {
-        let area = |k: usize| crate::shapes::area(built[k].ring);
+        let area = |k: usize| crate::geometry::area(built[k].ring);
         let of = |kinds: &[u8]| on.iter().any(|&k| kinds.contains(&built[k].kind));
         let home = (on.iter().copied())
             .filter(|&k| {
@@ -269,13 +270,13 @@ impl Site<'_> {
     fn built(&self, p: Point, room: f64) -> bool {
         (self.index.near(p).iter()).any(|&(k, i)| {
             let r = self.built[k].ring;
-            crate::terrain::inside(r, p) || to_segment(p, r[i], r[(i + 1) % r.len()]) < room
+            inside(r, p) || to_segment(p, r[i], r[(i + 1) % r.len()]) < room
         })
     }
 
     /// The gaps between the buildings along a yard's front line.
     fn gaps(&self, line: &[Point]) -> Vec<Gap> {
-        let points = crate::yards::along(line, 0.25);
+        let points = along(line, 0.25);
         let at: Vec<bool> = points.iter().map(|&p| self.built(p, AT_LINE)).collect();
         // (Past its ends, where the neighbour's house stands at the corner.)
         let beyond = |from: usize, to: usize| {
@@ -579,8 +580,7 @@ impl Site<'_> {
         if (self.around.places.iter()).any(|q| (q.0 - p.0).hypot(q.1 - p.1) < KEEP_OFF) {
             return Err("a shop, event or race");
         }
-        if (self.around.lot)(p) || (self.around.views.iter()).any(|v| crate::terrain::inside(v, p))
-        {
+        if (self.around.lot)(p) || (self.around.views.iter()).any(|v| inside(v, p)) {
             return Err("a parking lot or a sign's view");
         }
         if self.occupied(p, 0.5) {

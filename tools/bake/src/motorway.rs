@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 
 use crate::Point;
+use crate::geometry::length;
 use crate::osm::Tags;
 use crate::roads::{Facts, Road, change, turn};
 
@@ -62,22 +63,23 @@ pub fn carriageway(tags: &Tags) -> Option<(f64, bool)> {
     ))
 }
 
+/// How far a carriageway this wide moves to the right of its points (m; `oneway` as in
+/// `Facts`).
+pub fn moved(width: f64, oneway: u8) -> f64 {
+    let right = width / 2.0 - STRIP - FIRST_LANE;
+    if oneway == 2 { -right } else { right }
+}
+
 /// The carriageways' tapers into merge and exit lanes and their move off the OSM line
 /// (see the module's docs), after `roads::taper`. Returns how many roads were moved.
 pub fn widen(roads: &mut [Road]) -> usize {
     taper(roads);
-    let length = |road: &Road| -> f64 {
-        (road.points.windows(2))
-            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-            .sum()
-    };
     // Each carriageway point's move, right as driven.
     let moves: Vec<Vec<Point>> = (roads.iter())
         .map(|road| {
             if !road.shoulder {
                 return Vec::new();
             }
-            let side = if road.facts.oneway == 2 { -1.0 } else { 1.0 };
             let n = road.points.len();
             (0..n)
                 .map(|i| {
@@ -86,7 +88,7 @@ pub fn widen(roads: &mut [Road]) -> usize {
                         road.points[(i + 1).min(n - 1)],
                     );
                     let l = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
-                    let by = side * (road.widths[i] / 2.0 - STRIP - FIRST_LANE);
+                    let by = moved(road.widths[i], road.facts.oneway);
                     // Right of the heading (x east, z south).
                     (-(b.1 - a.1) / l * by, (b.0 - a.0) / l * by)
                 })
@@ -125,7 +127,7 @@ pub fn widen(roads: &mut [Road]) -> usize {
         if pinned.is_empty() {
             continue;
         }
-        let reach = DRAG.min(length(road) / 2.0).max(1e-3);
+        let reach = DRAG.min(length(&road.points) / 2.0).max(1e-3);
         let mut along = vec![0.0];
         for w in road.points.windows(2) {
             along.push(along.last().unwrap() + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
@@ -149,11 +151,7 @@ pub fn widen(roads: &mut [Road]) -> usize {
 /// joints (`runs_into`) and where it ends at a node the next carriageway way starts from
 /// (`goes_on`). Updates `ends` and `widths`.
 fn taper(roads: &mut [Road]) {
-    let total = |road: &Road| -> f64 {
-        (road.points.windows(2))
-            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-            .sum()
-    };
+    let total = |road: &Road| -> f64 { length(&road.points) };
     let mut ends = Vec::new();
     for (r, road) in roads.iter().enumerate().filter(|(_, r)| r.shoulder) {
         for e in 0..2 {

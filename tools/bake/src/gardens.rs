@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 use crate::Point;
 use crate::fences::Fence;
+use crate::geometry::{add, dot, scale};
 use crate::plots::{
     CORNER_ROOM, DEEPEST, Drive, DriveIndex, Frame, GATE, Map, OFF_ROAD, Plots, ROOM, SHALLOWEST,
     STEP, Span, front_style, hard, thickness,
@@ -83,25 +84,6 @@ pub fn roll(id: u64, salt: u64) -> f64 {
 /// in two pieces less) would roll everything after it anew, all over the map.
 pub fn point_id(p: Point) -> u64 {
     p.0.to_bits() ^ p.1.to_bits().rotate_left(29)
-}
-
-pub fn add(a: Point, b: Point) -> Point {
-    (a.0 + b.0, a.1 + b.1)
-}
-
-pub fn scale(a: Point, s: f64) -> Point {
-    (a.0 * s, a.1 * s)
-}
-
-pub fn dot(a: Point, b: Point) -> f64 {
-    a.0 * b.0 + a.1 * b.1
-}
-
-pub fn to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let len2 = (dx * dx + dz * dz).max(1e-12);
-    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
 }
 
 /// A rectangle fitted to an outline as the game does (`buildings::Footprint`): centre,

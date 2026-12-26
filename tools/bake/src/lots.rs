@@ -16,6 +16,7 @@
 
 use crate::Point;
 use crate::RoadKind;
+use crate::geometry::{bounds, inside_rings, to_segment};
 use crate::osm::Tags;
 use crate::roads::Grid;
 
@@ -58,42 +59,19 @@ pub fn kind(tags: &Tags) -> Option<RoadKind> {
 
 impl Lot {
     fn bounds(&self) -> (Point, Point) {
-        let all = self.rings.iter().flatten();
-        all.fold(
-            ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-            |(lo, hi), p| {
-                (
-                    (lo.0.min(p.0), lo.1.min(p.1)),
-                    (hi.0.max(p.0), hi.1.max(p.1)),
-                )
-            },
-        )
+        bounds(self.rings.iter().flatten())
     }
 
     /// Whether `p` is inside (even-odd over the rings).
     pub fn contains(&self, p: Point) -> bool {
-        let mut inside = false;
-        for ring in &self.rings {
-            for w in ring.windows(2) {
-                let (a, b) = (w[0], w[1]);
-                if (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * (b.0 - a.0)
-                {
-                    inside = !inside;
-                }
-            }
-        }
-        inside
+        inside_rings(&self.rings, p)
     }
 
     /// How far `p` is outside the outline (m; negative inside).
     fn outside(&self, p: Point) -> f64 {
         let mut nearest = f64::INFINITY;
         for w in self.rings.iter().flat_map(|r| r.windows(2)) {
-            let (a, b) = (w[0], w[1]);
-            let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-            let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / (dx * dx + dz * dz).max(1e-12))
-                .clamp(0.0, 1.0);
-            nearest = nearest.min((p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t));
+            nearest = nearest.min(to_segment(p, w[0], w[1]));
         }
         if self.contains(p) { -nearest } else { nearest }
     }

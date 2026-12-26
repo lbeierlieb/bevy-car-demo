@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use crate::Point;
+use crate::geometry::middle;
 use crate::roads::Road;
 
 /// A house's kind as the game numbers them (`buildings::BuildingKind`).
@@ -146,15 +147,6 @@ pub fn colour(value: Option<&String>) -> Option<[u8; 3]> {
     })
 }
 
-/// A building's centre (of its points).
-fn centre(points: &[Point]) -> Point {
-    let n = points.len().max(1) as f64;
-    let (x, z) = points
-        .iter()
-        .fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
-    (x / n, z / n)
-}
-
 /// Per building, the way to the nearest point on a road for cars within `reach` of its
 /// centre (unit), if any.
 pub fn fronts(outlines: &[&[Point]], roads: &[Road], reach: f64) -> Vec<Option<Point>> {
@@ -177,7 +169,7 @@ pub fn fronts(outlines: &[&[Point]], roads: &[Road], reach: f64) -> Vec<Option<P
     outlines
         .iter()
         .map(|o| {
-            let c = centre(o);
+            let c = middle(o);
             let mut best: Option<(f64, Point)> = None;
             let span = (reach / CELL).ceil() as i64;
             for cx in cell(c.0) - span..=cell(c.0) + span {
@@ -204,12 +196,12 @@ pub fn fronts(outlines: &[&[Point]], roads: &[Road], reach: f64) -> Vec<Option<P
 pub fn cores(outlines: &[&[Point]], kinds: &[u8], reach: f64) -> Vec<bool> {
     let churches: Vec<Point> = (outlines.iter().zip(kinds))
         .filter(|(_, k)| **k == 4)
-        .map(|(o, _)| centre(o))
+        .map(|(o, _)| middle(o))
         .collect();
     outlines
         .iter()
         .map(|o| {
-            let c = centre(o);
+            let c = middle(o);
             churches
                 .iter()
                 .any(|p| (p.0 - c.0).hypot(p.1 - c.1) < reach)

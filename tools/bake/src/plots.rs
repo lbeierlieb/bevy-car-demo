@@ -69,7 +69,8 @@ use std::sync::Arc;
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::{class, looks, village};
-use crate::gardens::{House, Index, add, dot, fit, roll, scale, to_segment};
+use crate::gardens::{House, Index, fit, roll};
+use crate::geometry::{add, area, bounds, distance, dot, length, middle, scale, to_segment};
 use crate::roads::{Road, RoadKind};
 use crate::yards::Yards;
 
@@ -622,7 +623,7 @@ impl<'a> Map<'a> {
     pub fn on_corner(&self, p: Point, room: f64) -> bool {
         self.corner_index.near(p).iter().any(|&(c, i)| {
             let o = &self.corners[c];
-            crate::terrain::inside(o, p) || to_segment(p, o[i], o[(i + 1) % o.len()]) < room
+            crate::geometry::inside(o, p) || to_segment(p, o[i], o[(i + 1) % o.len()]) < room
         })
     }
 
@@ -633,7 +634,7 @@ impl<'a> Map<'a> {
                 return None;
             }
             let o = self.houses[h].outline;
-            (crate::terrain::inside(o, p) || to_segment(p, o[i], o[(i + 1) % o.len()]) < room)
+            (crate::geometry::inside(o, p) || to_segment(p, o[i], o[(i + 1) % o.len()]) < room)
                 .then_some(h)
         })
     }
@@ -663,27 +664,6 @@ impl<'a> Map<'a> {
         }
         None
     }
-}
-
-fn area(outline: &[Point]) -> f64 {
-    let n = outline.len();
-    ((0..n)
-        .map(|i| {
-            let (a, b) = (outline[i], outline[(i + 1) % n]);
-            a.0 * b.1 - b.0 * a.1
-        })
-        .sum::<f64>()
-        / 2.0)
-        .abs()
-}
-
-/// The middle of an outline's points.
-fn middle(outline: &[Point]) -> Point {
-    let n = outline.len().max(1) as f64;
-    let (x, z) = outline
-        .iter()
-        .fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
-    (x / n, z / n)
 }
 
 /// The front garden's border along the road for a house: kind and height (`gardens.rs`
@@ -780,15 +760,7 @@ pub fn farmyards(map: &Map) -> Farmyards {
         }
     };
     for (h, house) in map.houses.iter().enumerate() {
-        let (lo, hi) = house.outline.iter().fold(
-            ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-            |(lo, hi), p| {
-                (
-                    (lo.0.min(p.0), lo.1.min(p.1)),
-                    (hi.0.max(p.0), hi.1.max(p.1)),
-                )
-            },
-        );
+        let (lo, hi) = bounds(house.outline);
         let o = house.outline;
         for j in (lo.1 - 1.5).floor() as i64..=(hi.1 + 1.5).floor() as i64 {
             for i in (lo.0 - 1.5).floor() as i64..=(hi.0 + 1.5).floor() as i64 {
@@ -845,7 +817,8 @@ pub fn farmyards(map: &Map) -> Farmyards {
                 let mapped =
                     2 * yard.iter().filter(|&&c| (map.farmyard)(at(c))).count() >= yard.len();
                 let enclosed = walls as f64 / (walls + rim).max(1) as f64;
-                let barn = (touched.iter()).any(|&b| self::area(map.houses[b].outline) >= BARN);
+                let barn =
+                    (touched.iter()).any(|&b| crate::geometry::area(map.houses[b].outline) >= BARN);
                 let farmyard = if mapped {
                     area >= MAPPED_FARMYARD && touched.len() >= MAPPED_FARMYARD_BUILDINGS
                 } else {
@@ -1468,7 +1441,6 @@ fn follow_ground(
     if n < 2 {
         return vec![fence];
     }
-    let distance = |a: Point, b: Point| (b.0 - a.0).hypot(b.1 - a.1);
     let mut t = vec![0.0; n];
     for i in 1..n {
         t[i] = t[i - 1] + distance(points[i - 1], points[i]);
@@ -1664,9 +1636,7 @@ fn follow_ground(
 
 /// A border's run of points, if it's `SHORTEST` long.
 fn border_run(points: Vec<Point>, kind: FenceKind, height: f64, width: f64) -> Option<Fence> {
-    let length: f64 = (points.windows(2))
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .sum();
+    let length: f64 = length(&points);
     (points.len() >= 2 && length >= SHORTEST).then_some(Fence {
         way: 0,
         home: None,

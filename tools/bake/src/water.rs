@@ -26,6 +26,8 @@
 //!   afterwards, so where they cross without a bridge they stay on top (fords).
 
 use crate::Point;
+use crate::geometry::{bounds, inside_rings, to_segment};
+pub use crate::roads::Grid;
 use crate::roads::{Road, RoadKind};
 use crate::sparse::Sparse;
 
@@ -63,26 +65,9 @@ const MAX_CARVE: f64 = 1.0;
 /// A waterway's surface is averaged over this many points either side (about 1 m apart).
 const SMOOTH: usize = 4;
 
-/// The vertex grid the heights are on.
-#[derive(Clone, Copy)]
-pub struct Grid {
-    pub cells_x: usize,
-    pub cells_z: usize,
-    pub cell: f64,
-    /// The first vertex's place (m).
-    pub lo: Point,
-}
-
 impl Grid {
     fn n(&self) -> usize {
         self.cells_x + 1
-    }
-
-    fn vertex(&self, ix: usize, iz: usize) -> Point {
-        (
-            ix as f64 * self.cell + self.lo.0,
-            iz as f64 * self.cell + self.lo.1,
-        )
     }
 
     /// The cell holding a point, if it's on the map.
@@ -114,17 +99,6 @@ impl Grid {
             let c = v(i, j + 1);
             a + (c - a) * tz + (d - c) * tx
         }
-    }
-
-    /// The vertex columns or rows from `lo` to `hi` along x (`along_z` false) or z.
-    fn span(&self, lo: f64, hi: f64, along_z: bool) -> std::ops::RangeInclusive<usize> {
-        let (first, count) = if along_z {
-            (self.lo.1, self.cells_z)
-        } else {
-            (self.lo.0, self.cells_x)
-        };
-        let index = |v: f64| ((v - first) / self.cell).clamp(0.0, count as f64) as usize;
-        index(lo)..=index(hi)
     }
 }
 
@@ -523,16 +497,7 @@ fn outline_distances(
     }
     let inside = |p: Point| {
         outlines.iter().zip(&bounds).any(|(area, (lo, hi))| {
-            p.0 >= lo.0
-                && p.1 >= lo.1
-                && p.0 <= hi.0
-                && p.1 <= hi.1
-                && area
-                    .iter()
-                    .filter(|ring| crate::terrain::inside(ring, p))
-                    .count()
-                    % 2
-                    == 1
+            p.0 >= lo.0 && p.1 >= lo.1 && p.0 <= hi.0 && p.1 <= hi.1 && inside_rings(area, p)
         })
     };
     let distance = |p: Point| {
@@ -540,12 +505,7 @@ fn outline_distances(
             return f64::NAN;
         };
         let d = (edges.iter())
-            .map(|&(a, b)| {
-                let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-                let len2 = (dx * dx + dz * dz).max(1e-12);
-                let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-                (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
-            })
+            .map(|&(a, b)| to_segment(p, a, b))
             .fold(f64::INFINITY, f64::min);
         if d > OUTLINE_REACH {
             f64::NAN
@@ -620,18 +580,10 @@ pub fn waterways(
     // Vertices inside buildings keep their height.
     let mut housed = Sparse::new(n, grid.cells_z + 1, false);
     for outline in buildings {
-        let (lo, hi) = outline.iter().fold(
-            ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-            |(lo, hi), p| {
-                (
-                    (lo.0.min(p.0), lo.1.min(p.1)),
-                    (hi.0.max(p.0), hi.1.max(p.1)),
-                )
-            },
-        );
+        let (lo, hi) = bounds(*outline);
         for iz in grid.span(lo.1, hi.1, true) {
             for ix in grid.span(lo.0, hi.0, false) {
-                if crate::terrain::inside(outline, grid.vertex(ix, iz)) {
+                if crate::geometry::inside(outline, grid.vertex(ix, iz)) {
                     housed.set(ix, iz, true);
                 }
             }

@@ -27,6 +27,7 @@ use crate::canopy::{Crown, Hedge};
 use crate::fences::{Fence, FenceKind};
 use crate::format::class::{FARMLAND, FOREST, MEADOW, SCRUB, WATER};
 use crate::gardens::{Plant, PlantKind};
+use crate::geometry::{along, bounds, distance, inside_rings, length, to_segment};
 use crate::roads::{Road, RoadKind};
 use crate::surfaces::LineLook;
 
@@ -174,38 +175,6 @@ impl<T: Copy> Index<T> {
     }
 }
 
-pub fn distance(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
-}
-
-fn to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let len2 = (dx * dx + dz * dz).max(1e-12);
-    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
-    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
-}
-
-fn bounds(points: &[Point]) -> (Point, Point) {
-    points.iter().fold(
-        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-        |(lo, hi), p| {
-            (
-                (lo.0.min(p.0), lo.1.min(p.1)),
-                (hi.0.max(p.0), hi.1.max(p.1)),
-            )
-        },
-    )
-}
-
-fn inside_rings(rings: &[Vec<Point>], p: Point) -> bool {
-    rings
-        .iter()
-        .filter(|r| crate::terrain::inside(r, p))
-        .count()
-        % 2
-        == 1
-}
-
 /// The map's keep-outs, and the plants placed so far.
 struct Country<'a> {
     land: &'a Land<'a>,
@@ -258,7 +227,7 @@ impl<'a> Country<'a> {
         }
         let mut houses = Index::new();
         for (h, outline) in land.houses.iter().chain(land.drives).enumerate() {
-            let (lo, hi) = bounds(outline);
+            let (lo, hi) = bounds(*outline);
             houses.add(lo, hi, HOUSE + f64::from(HEDGE_WIDTH.1), h);
         }
         let mut fences = Index::new();
@@ -330,7 +299,7 @@ impl<'a> Country<'a> {
                 (land.houses.get(h).copied()).unwrap_or_else(|| land.drives[h - land.houses.len()]);
             let n = o.len();
             let near = (0..n).any(|i| to_segment(p, o[i], o[(i + 1) % n]) < HOUSE + half);
-            if near || crate::terrain::inside(o, p) {
+            if near || crate::geometry::inside(o, p) {
                 return Some(Why::House);
             }
         }
@@ -454,7 +423,7 @@ pub fn hedges_each(land: &Land, hedges: &[Hedge]) -> (Vec<Vec<Fence>>, BTreeMap<
         let half = f64::from(width) / 2.0;
         let mut run: Vec<Point> = Vec::new();
         let mut runs = Vec::new();
-        for p in resampled(&hedge.points, HEDGE_STEP) {
+        for p in along(&hedge.points, HEDGE_STEP) {
             match country.why_not(p, half) {
                 None => run.push(p),
                 Some(why) => {
@@ -519,26 +488,6 @@ pub fn walls(placed: Vec<Fence>, kind: FenceKind) -> Vec<Fence> {
         .collect()
 }
 
-fn length(points: &[Point]) -> f64 {
-    points.windows(2).map(|w| distance(w[0], w[1])).sum()
-}
-
-/// A line's points about `step` apart (its own points kept).
-fn resampled(points: &[Point], step: f64) -> Vec<Point> {
-    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
-    for w in points.windows(2) {
-        let n = (distance(w[0], w[1]) / step).ceil().max(1.0) as usize;
-        for k in 1..=n {
-            let t = k as f64 / n as f64;
-            out.push((
-                w[0].0 + (w[1].0 - w[0].0) * t,
-                w[0].1 + (w[1].1 - w[0].1) * t,
-            ));
-        }
-    }
-    out
-}
-
 /// The bake's own fences and hedges, cut where a real hedge runs within its half width +
 /// `YIELD` (the real one stands there; what's left under `YIELD_SHORTEST` goes).
 pub fn yield_to(fences: Vec<Fence>, real: &[Fence]) -> Vec<Fence> {
@@ -557,7 +506,7 @@ pub fn yield_to(fences: Vec<Fence>, real: &[Fence]) -> Vec<Fence> {
     };
     let mut out = Vec::new();
     for fence in fences {
-        let points = resampled(&fence.points, 0.5);
+        let points = along(&fence.points, 0.5);
         if !points.iter().any(|&p| taken(p)) {
             out.push(fence);
             continue;

@@ -31,6 +31,7 @@ use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::{class, thing};
 use crate::gardens::roll;
+use crate::geometry::{area, middle};
 use crate::osm::{Frame, Osm, Tags};
 use crate::wayside::{Facing, Piece, Placer, Wayside};
 
@@ -311,7 +312,7 @@ pub fn tall(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Tall {
             continue;
         }
         let uid = id as u64;
-        let mid = centroid(&points);
+        let mid = middle(&points);
         if tower {
             let h = height(tags, uid, (8.0, 60.0), (16.0, 26.0));
             let p = Piece::new(thing::OBSERVATION_TOWER, 0, h);
@@ -361,7 +362,7 @@ pub fn tall(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Tall {
         placed.record(o.what, o.id, o.at, result);
     }
     for (id, points) in yards {
-        let mid = centroid(&points);
+        let mid = middle(&points);
         if !(placer.inside)(mid) {
             *out.placed
                 .skipped
@@ -416,25 +417,6 @@ pub fn tall(osm: &Osm, frame: &Frame, placer: &mut Placer) -> Tall {
         });
     }
     out
-}
-
-fn centroid(points: &[Point]) -> Point {
-    let n = points.len() as f64;
-    points
-        .iter()
-        .fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n))
-}
-
-/// An outline's area (m²; closed or not).
-fn area(points: &[Point]) -> f64 {
-    let n = points.len();
-    let twice: f64 = (0..n)
-        .map(|i| {
-            let (a, b) = (points[i], points[(i + 1) % n]);
-            a.0 * b.1 - b.0 * a.1
-        })
-        .sum();
-    twice.abs() / 2.0
 }
 
 /// An outline's longest side's direction, and its length and width along and across it.
@@ -500,7 +482,7 @@ mod tests {
         let yard: Vec<_> = of(thing::TRANSFORMER).chain(of(thing::GANTRY)).collect();
         assert!(yard.len() >= 2, "{yard:?}");
         for t in yard {
-            assert!(crate::terrain::inside(ring, t.at), "{t:?}");
+            assert!(crate::geometry::inside(ring, t.at), "{t:?}");
         }
     }
 
@@ -523,7 +505,7 @@ mod tests {
         assert!((30.0..=55.0).contains(&h));
         let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)];
         assert_eq!(area(&square), 50.0);
-        let (axis, l, w) = extent(&square, centroid(&square));
+        let (axis, l, w) = extent(&square, middle(&square));
         assert_eq!((axis.0.abs(), axis.1, l, w), (1.0, 0.0, 10.0, 5.0));
     }
 }

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::Point;
 use crate::Tags;
+use crate::geometry::along;
 use crate::roads::Road;
 
 /// How a barrier looks (the game draws each kind its own way).
@@ -260,23 +261,6 @@ impl<'a> RoadIndex<'a> {
     }
 }
 
-/// Points along `points`, at most `SPACING` apart, through all of them.
-fn resample(points: &[Point]) -> Vec<Point> {
-    let mut out = vec![points[0]];
-    for w in points.windows(2) {
-        let length = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
-        let steps = (length / SPACING).ceil().max(1.0) as usize;
-        for k in 1..=steps {
-            let t = k as f64 / steps as f64;
-            out.push((
-                w[0].0 + (w[1].0 - w[0].0) * t,
-                w[0].1 + (w[1].1 - w[0].1) * t,
-            ));
-        }
-    }
-    out
-}
-
 /// Moves barriers running along the drivable roads that aren't off the ground (`skip`)
 /// out to `CLEARANCE` beyond their edges: mapped guard rails and fences are often a metre
 /// off, and our road widths are guesses. Barriers crossing a road stay. Returns how many
@@ -285,7 +269,7 @@ pub fn clear_roads(fences: &mut [Fence], roads: &[Road], skip: &[bool]) -> usize
     let index = RoadIndex::new(roads, skip, CLEARANCE);
     let mut moved = 0;
     for fence in fences.iter_mut() {
-        let points = resample(&fence.points);
+        let points = along(&fence.points, SPACING);
         let n = points.len();
         let mut changed = false;
         let mut out = points.clone();
@@ -349,7 +333,7 @@ pub fn drop_on_bridges(
     let mut kept = Vec::new();
     let mut dropped = 0;
     for fence in fences {
-        let points = resample(&fence.points);
+        let points = along(&fence.points, SPACING);
         let n = points.len();
         let layered = layered.contains(&fence.way);
         let on: Vec<bool> = (0..n)

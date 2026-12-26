@@ -121,15 +121,6 @@ impl Lod2 {
     }
 }
 
-/// An id from a `gml:id` (FNV-1a: the same everywhere).
-fn id_of(name: &[u8]) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for &b in name {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
 /// The buildings of a CityGML file.
 pub fn parse(xml: &[u8]) -> Result<Vec<Lod2>, Error> {
     let err = |e: &dyn std::fmt::Display| -> Error { format!("LoD2: {e}").into() };
@@ -151,7 +142,7 @@ pub fn parse(xml: &[u8]) -> Result<Vec<Lod2>, Error> {
                     for a in e.attributes() {
                         let a = a.map_err(|e| err(&e))?;
                         if a.key.as_ref() == "gml:id" {
-                            id = id_of(a.value.as_bytes());
+                            id = crate::fnv(a.value.as_bytes());
                         }
                     }
                     building = Some(Lod2 {

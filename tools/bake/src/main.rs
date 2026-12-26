@@ -32,6 +32,7 @@ mod fences;
 #[path = "../../../src/terrain/format.rs"]
 mod format;
 mod gardens;
+mod geometry;
 mod ground;
 mod houses;
 mod lanterns;
@@ -212,6 +213,14 @@ fn write_markers(path: &str, markers: &[Marker], frame: &Frame) -> Result<(), Er
     gpx += "</gpx>\n";
     std::fs::write(path, gpx)?;
     Ok(())
+}
+
+/// A hash that's the same everywhere (FNV-1a): a query's hash names its cached answer,
+/// so asking for more fetches again.
+fn fnv(bytes: &[u8]) -> u64 {
+    (bytes.iter()).fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// The cached file `name`, or else the result of `fetch`, which is then cached.
@@ -587,21 +596,18 @@ fn under_outlines(
         let ring: Vec<Point> = (ring.iter())
             .map(|p| (p[0] - origin.0, origin.1 - p[1]))
             .collect();
-        let n = ring.len().max(1) as f64;
-        let c = ring
-            .iter()
-            .fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n));
-        let found = (c, shapes::area(&ring), b.purpose);
+        let c = geometry::middle(&ring);
+        let found = (c, geometry::area(&ring), b.purpose);
         grid.entry(cell(c)).or_default().push(found);
     }
     (buildings.iter())
         .map(|b| {
-            let (lo, hi) = shapes::bounds(&b.points);
+            let (lo, hi) = geometry::bounds(&b.points);
             let (a, z) = (cell(lo), cell(hi));
             (a.0..=z.0)
                 .flat_map(|x| (a.1..=z.1).map(move |y| (x, y)))
                 .flat_map(|c| grid.get(&c).into_iter().flatten())
-                .filter(|(c, ..)| shapes::inside_ring(&b.points, *c))
+                .filter(|(c, ..)| geometry::inside(&b.points, *c))
                 .max_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|&(_, _, purpose)| purpose)
         })
@@ -920,10 +926,28 @@ fn crosses(points: &[Point], lines: &[Vec<Point>]) -> bool {
 
 /// A way's points in local metres (missing or deleted nodes are skipped).
 fn points(osm: &Osm, refs: &[i64], frame: &Frame) -> Vec<Point> {
+    (nodes(osm, refs, frame).into_iter().map(|(_, p)| p)).collect()
+}
+
+/// The same, each with its node.
+fn nodes(osm: &Osm, refs: &[i64], frame: &Frame) -> Vec<(i64, Point)> {
     refs.iter()
-        .filter_map(|r| osm.nodes.get(r).filter(|n| !n.meta.deleted()))
-        .map(|n| frame.to_local(n.lat, n.lon))
+        .filter_map(|r| {
+            let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
+            Some((*r, frame.to_local(node.lat, node.lon)))
+        })
         .collect()
+}
+
+/// The chunks (columns or rows of `count`) the grid's vertices `v` cells along are on: two at
+/// a side they share, else the same one twice.
+fn chunks_at(v: usize, count: usize) -> [usize; 2] {
+    let c = (v / CHUNK_CELLS).min(count - 1);
+    if v.is_multiple_of(CHUNK_CELLS) && v > 0 {
+        [c - 1, c]
+    } else {
+        [c, c]
+    }
 }
 
 /// Joins the member ways of a multipolygon that `take` takes into closed rings (closed:
@@ -1002,10 +1026,8 @@ fn fetch_osm_box(geo: [f64; 4]) -> Result<Osm, Error> {
         "[out:xml][timeout:600];\
          ({ways}{detail}relation[\"type\"=\"multipolygon\"]({bbox}););(._;>;);out body;"
     );
-    // Named by the query too, so asking for more fetches again (FNV-1a).
-    let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-        (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
-    });
+    // Named by the query too.
+    let hash = fnv(query.as_bytes());
     let xml = cached(&format!("osm_{bbox}_{:08x}.xml", hash as u32), || {
         overpass(&query, &bbox)
     })?;
@@ -1138,9 +1160,7 @@ fn retag(map: &str, extract: Option<&str>, list: Option<(&str, &str, &str)>) -> 
              node[\"crossing:markings\"]({bbox}););out;"
         );
         // (Cached by the query: a changed query fetches afresh.)
-        let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-        });
+        let hash = fnv(query.as_bytes());
         let name = format!("retag_{hash:016x}_{bbox}.xml");
         let xml = cached(&name, || overpass(&query, &bbox))?;
         take(&Osm::parse(&String::from_utf8(xml)?)?);
@@ -1373,15 +1393,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         sum / 9.0
     };
     let vertex_near = |i: usize, j: usize| {
-        let touching = |v: usize, count: usize| {
-            let c = (v / CHUNK_CELLS).min(count - 1);
-            if v.is_multiple_of(CHUNK_CELLS) && v > 0 {
-                [c - 1, c]
-            } else {
-                [c, c]
-            }
-        };
-        let (xs, zs) = (touching(i, chunks_x), touching(j, chunks_z));
+        let (xs, zs) = (chunks_at(i, chunks_x), chunks_at(j, chunks_z));
         zs.iter()
             .any(|&cz| xs.iter().any(|&cx| near_chunks[cz * chunks_x + cx]))
     };
@@ -1499,12 +1511,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter_map(|(&id, w)| {
             let tags = &w.meta.tags;
             let (kind, width, path) = road_style(tags)?;
-            let mapped: Vec<(i64, Point)> = (w.refs.iter())
-                .filter_map(|r| {
-                    let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
-                    Some((*r, frame.to_local(node.lat, node.lon)))
-                })
-                .collect();
+            let mapped = nodes(&osm, &w.refs, &frame);
             underpass::Lower::of(id, kind, path, tags, width, &mapped)
         })
         .collect();
@@ -1532,12 +1539,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             {
                 continue;
             }
-            let mapped: Vec<(i64, Point)> = (w.refs.iter())
-                .filter_map(|r| {
-                    let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
-                    Some((*r, frame.to_local(node.lat, node.lon)))
-                })
-                .collect();
+            let mapped = nodes(&osm, &w.refs, &frame);
             if mapped.len() < 2 {
                 continue;
             }
@@ -1545,8 +1547,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             let facts = roads::Facts::of(tags);
             let right = match facts.oneway {
                 _ if motorway::carriageway(tags).is_none() => 0.0,
-                2 => -(width / 2.0 - motorway::STRIP - motorway::FIRST_LANE),
-                _ => width / 2.0 - motorway::STRIP - motorway::FIRST_LANE,
+                oneway => motorway::moved(width, oneway),
             };
             let nodes = w.refs.iter().copied().collect();
             let at = junctions.of(id, &w.refs);
@@ -1639,12 +1640,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             let bridge = tags.get("bridge").is_some_and(|b| b != "no");
             let tunnel = tags.contains_key("tunnel");
             if (bridge || tunnel) && kind != RoadKind::Water {
-                let mapped: Vec<(i64, Point)> = (refs.iter())
-                    .filter_map(|r| {
-                        let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
-                        Some((*r, frame.to_local(node.lat, node.lon)))
-                    })
-                    .collect();
+                let mapped = nodes(&osm, refs, &frame);
                 if mapped.len() >= 2 {
                     mapped_off_ground.push(Road::new(RoadKind::Asphalt, width, true, &mapped));
                 }
@@ -1680,13 +1676,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             } else {
                 (bridge, tunnel, width)
             };
-            let mapped: Vec<(i64, Point)> = refs
-                .iter()
-                .filter_map(|r| {
-                    let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
-                    Some((*r, frame.to_local(node.lat, node.lon)))
-                })
-                .collect();
+            let mapped = nodes(&osm, refs, &frame);
             // Split the way wherever it leaves the map, clipped at the edge.
             let runs = clip(
                 &mapped,
@@ -1719,8 +1709,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                         // Where `motorway::widen` will move a carriageway (to the right).
                         let right = match road.facts.oneway {
                             _ if !road.shoulder => 0.0,
-                            2 => -(width / 2.0 - motorway::STRIP - motorway::FIRST_LANE),
-                            _ => width / 2.0 - motorway::STRIP - motorway::FIRST_LANE,
+                            oneway => motorway::moved(width, oneway),
                         };
                         let layer = underpass::layer(tags);
                         let at = junctions.of(id, refs);
@@ -2549,8 +2538,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let works: Vec<&Vec<Vec<Point>>> =
             areas.iter().filter(|a| a.works).map(|a| &a.rings).collect();
         purpose::kinds(&mut shapes, &owners, &outlines_told, &cores, &|p| {
-            (works.iter())
-                .any(|rings| rings.iter().filter(|r| terrain::inside(r, p)).count() % 2 == 1)
+            (works.iter()).any(|rings| geometry::inside_rings(rings, p))
         })
     };
     drop(outlines_told);
@@ -2614,7 +2602,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             age,
             id: building_id(b.source),
             outline: &b.points,
-            kind: houses::for_plots(b.tagged, kind, shapes::area(&b.points)),
+            kind: houses::for_plots(b.tagged, kind, geometry::area(&b.points)),
             may: b.garden && !b.piece,
             front: *front,
         })
@@ -2688,11 +2676,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let farmyards: Vec<(Point, Point, &Vec<Vec<Point>>)> = (areas.iter())
             .filter(|a| a.farmyard)
             .map(|a| {
-                let all = a.rings.iter().flatten();
-                let lo = all
-                    .clone()
-                    .fold((f64::MAX, f64::MAX), |l, p| (l.0.min(p.0), l.1.min(p.1)));
-                let hi = all.fold((f64::MIN, f64::MIN), |h, p| (h.0.max(p.0), h.1.max(p.1)));
+                let (lo, hi) = geometry::bounds(a.rings.iter().flatten());
                 (lo, hi, &a.rings)
             })
             .collect();
@@ -2700,7 +2684,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             farmyards.iter().any(|(lo, hi, rings)| {
                 (lo.0..=hi.0).contains(&p.0)
                     && (lo.1..=hi.1).contains(&p.1)
-                    && rings.iter().filter(|r| terrain::inside(r, p)).count() % 2 == 1
+                    && geometry::inside_rings(rings, p)
             })
         };
         let ground_at = |p: Point| seen.class(p);
@@ -2716,11 +2700,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .with_ground(&ground_at)
         .with_farmyards(&in_farmyard)
         .with_banks(&banks);
-        let on_map = |p: Point| chunks.inside(p, EDGE_OPEN);
         let standing = places::standing(
             &osm,
             &frame,
-            &mut wayside::Placer::new(&map, &[], &[], &races, &on_map),
+            &mut wayside::Placer::new(&map, &[], &[], &races, &edge),
         );
         let map = map.with_standing(standing);
         let yards = parcels.map(|p| std::sync::Arc::new(plots::yards(&map, p).lay(&map, lo)));
@@ -2816,9 +2799,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         );
         let lots: Vec<&Vec<Vec<Point>>> =
             (areas.iter().filter(|a| a.lot)).map(|a| &a.rings).collect();
-        let on_lot = |p: Point| {
-            (lots.iter()).any(|r| r.iter().filter(|r| terrain::inside(r, p)).count() % 2 == 1)
-        };
+        let on_lot = |p: Point| lots.iter().any(|r| geometry::inside_rings(r, p));
         let around = places::Around {
             plots: &plots.plots,
             lot: &on_lot,
@@ -2931,9 +2912,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .sum();
         let longest = (real_hedges.iter())
             .map(|h| {
-                let length: f64 = (h.points.windows(2))
-                    .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-                    .sum();
+                let length: f64 = geometry::length(&h.points);
                 (length, h.points[h.points.len() / 2])
             })
             .fold((0.0, (0.0, 0.0)), |a, b| if b.0 > a.0 { b } else { a });
@@ -3008,7 +2987,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let ways_in: Vec<Vec<Point>> = closed.iter().map(closed_yards::Closed::way_in).collect();
         gardens
             .plants
-            .retain(|p| !ways_in.iter().any(|w| terrain::inside(w, p.at)));
+            .retain(|p| !ways_in.iter().any(|w| geometry::inside(w, p.at)));
         // (No front garden's bush on paving.)
         if let Some(ground) = &traced {
             gardens
@@ -3267,23 +3246,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Water: lakes levelled with a bed under them, waterways' surfaces and their beds
     // (before the roads are cut and filled: where they cross a stream they stay on top).
-    let water_grid = water::Grid {
-        cells_x,
-        cells_z,
-        cell: CELL,
-        lo,
-    };
     let water_outlines: Vec<Vec<Vec<Point>>> = (areas.iter())
         .filter(|a| a.class == class::WATER)
         .map(|a| a.rings.clone())
         .collect();
-    let lakes = water::lakes(
-        &classes,
-        class::WATER,
-        &water_outlines,
-        &mut heights,
-        &water_grid,
-    );
+    let lakes = water::lakes(&classes, class::WATER, &water_outlines, &mut heights, &grid);
     let biggest = lakes
         .lakes
         .iter()
@@ -3304,7 +3271,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         class::WATER,
         &outlines,
         &mut heights,
-        &water_grid,
+        &grid,
     );
 
     roads::conform(&roads, &corners, &mut heights, &grid);
@@ -3528,15 +3495,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // Vertices of coarse chunks average the terrain around them (instead of point-sampling
     // it). A vertex shared by several chunks uses the coarsest of their steps.
     let vertex_step = |i: usize, j: usize| {
-        let touching = |v: usize, count: usize| {
-            let c = (v / CHUNK_CELLS).min(count - 1);
-            if v.is_multiple_of(CHUNK_CELLS) && v > 0 {
-                [c - 1, c]
-            } else {
-                [c, c]
-            }
-        };
-        let (xs, zs) = (touching(i, chunks_x), touching(j, chunks_z));
+        let (xs, zs) = (chunks_at(i, chunks_x), chunks_at(j, chunks_z));
         let mut step = 0;
         for cz in zs {
             for cx in xs {
@@ -3608,13 +3567,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // The power lines' supports' ground, and their heights for the wires' clearance (over
     // the ground as written).
-    let settle_grid = water::Grid {
-        cells_x,
-        cells_z,
-        cell: CELL,
-        lo,
-    };
-    let on_map = |p: Point| chunks.has(p).then(|| settle_grid.at(&heights, p));
+    let on_map = |p: Point| chunks.has(p).then(|| grid.at(&heights, p));
     let lidar = |p: Point| Some(height_at(p.0, p.1)).filter(|h| h.is_finite());
     let short = power::settle(&mut power_lines, &on_map, &lidar);
     let raised: std::collections::BTreeMap<(u8, u64, u64), f64> = (power_lines.supports.iter())
@@ -4309,7 +4262,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             let far = |b: usize| {
                 let r = &buildings[b].points;
                 (0..r.len())
-                    .map(|i| gardens::to_segment(at, r[i], r[(i + 1) % r.len()]))
+                    .map(|i| geometry::to_segment(at, r[i], r[(i + 1) % r.len()]))
                     .fold(f64::MAX, f64::min)
             };
             let old = |a: u8| matches!(a, format::looks::OLD | format::looks::TIMBERED);

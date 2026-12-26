@@ -20,7 +20,8 @@ use std::collections::HashMap;
 use crate::Point;
 use crate::fences::Fence;
 use crate::format::class;
-use crate::gardens::{Index, Plant, PlantKind, add, point_id, roll, scale, to_segment};
+use crate::gardens::{Index, Plant, PlantKind, point_id, roll};
+use crate::geometry::{add, scale, to_segment};
 use crate::plots::{CORNER_ROOM, Drive, DriveIndex, Map, OFF_ROAD, thickness};
 use crate::things::Thing;
 

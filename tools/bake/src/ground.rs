@@ -16,6 +16,7 @@
 //!   water and what's paved (the game draws them as their own).
 
 use crate::format::{class, tint};
+use crate::geometry::{bounds, to_segment};
 use crate::photo::{self, Cell, Photo};
 use crate::strips::{self, Field};
 use crate::{CELL, CHUNK_CELLS, Point};
@@ -89,17 +90,6 @@ impl Bits {
     fn get(&self, k: usize) -> bool {
         self.0[k / 64] >> (k % 64) & 1 != 0
     }
-}
-
-fn to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let len2 = dx * dx + dz * dz;
-    let t = if len2 > 0.0 {
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dz)
 }
 
 /// sRGB (0–255) to linear.
@@ -229,11 +219,7 @@ impl Ground {
         points: &[Point],
         room: f64,
     ) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
-        let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-        for p in points {
-            lo = (lo.0.min(p.0), lo.1.min(p.1));
-            hi = (hi.0.max(p.0), hi.1.max(p.1));
-        }
+        let (lo, hi) = bounds(points);
         let index = |v: f64, base: f64, count: usize| {
             (((v - base) / CELL).floor().max(0.0) as usize).min(count)
         };
@@ -261,7 +247,7 @@ impl Ground {
         for gz in zs.start..zs.end.min(self.cells_z) {
             for gx in xs.start..xs.end.min(self.cells_x) {
                 let p = self.middle(gx, gz);
-                let near = (ring && crate::terrain::inside(points, p))
+                let near = (ring && crate::geometry::inside(points, p))
                     || points.windows(2).any(|w| to_segment(p, w[0], w[1]) <= room)
                     || (ring && to_segment(p, points[points.len() - 1], points[0]) <= room)
                     || (points.len() == 1 && to_segment(p, points[0], points[0]) <= room);

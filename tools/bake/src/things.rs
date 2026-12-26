@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use crate::Point;
 use crate::fences::Fence;
 use crate::format::{class, thing};
-use crate::gardens::{Index, Plant, PlantKind, add, roll, scale, to_segment};
+use crate::gardens::{Index, Plant, PlantKind, roll};
+use crate::geometry::{add, scale, to_segment};
 use crate::plots::{Drive, DriveIndex, Map, OFF_ROAD, Plots, Span, thickness};
 
 /// A placed thing (in a garden here, by the way in `wayside.rs`): its kind and look

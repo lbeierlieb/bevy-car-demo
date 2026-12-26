@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use crate::Point;
 use crate::format::{power, thing};
 use crate::gardens::{point_id, roll};
+use crate::geometry::{distance, sub, unit};
 use crate::osm::{Frame, Osm, Tags};
 use crate::wayside::{Facing, Piece, Placer, Wayside};
 
@@ -139,19 +140,6 @@ fn number_max(v: &str) -> Option<f64> {
 fn metres(tags: &Tags, key: &str) -> Option<f64> {
     let v = tags.get(key)?.trim().trim_end_matches('m').trim();
     v.parse::<f64>().ok().filter(|h| h.is_finite() && *h > 0.0)
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    (a.0 - b.0, a.1 - b.1)
-}
-
-fn unit(a: Point) -> Point {
-    let l = a.0.hypot(a.1).max(1e-12);
-    (a.0 / l, a.1 / l)
-}
-
-fn distance(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
 }
 
 /// The lines' ways in `osm` (not underground, not a substation's busbars).

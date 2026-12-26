@@ -23,8 +23,9 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use crate::Point;
 use crate::format::looks;
+use crate::geometry::{area, bounds, inside, inside_rings};
 use crate::lod2::{Lod2, P3, Surface};
-use crate::shapes::{area, bounds, inside_ring, newell};
+use crate::shapes::newell;
 
 /// The share of an outline the survey's building must cover.
 const COVERED: f64 = 0.5;
@@ -97,11 +98,6 @@ pub struct Counts {
     pub forms: [usize; 6],
 }
 
-/// Whether `p` is inside a surface's rings (even-odd, from above).
-fn within(s: &[Vec<Point>], p: Point) -> bool {
-    s.iter().filter(|r| inside_ring(r, p)).count() % 2 == 1
-}
-
 /// The grid points of a box inside `keep`.
 fn samples((lo, hi): (Point, Point), keep: impl Fn(Point) -> bool) -> (Vec<Point>, f64) {
     let (w, h) = (hi.0 - lo.0, hi.1 - lo.1);
@@ -164,10 +160,13 @@ pub fn roofs(
             .collect();
         near.sort_unstable();
         near.dedup();
-        let (points, step) = samples((lo, hi), |p| inside_ring(outline, p));
+        let (points, step) = samples((lo, hi), |p| inside(outline, p));
         let mut best: Option<(usize, f64)> = None;
         for k in near {
-            let hits = points.iter().filter(|&&p| within(&prints[k], p)).count();
+            let hits = points
+                .iter()
+                .filter(|&&p| inside_rings(&prints[k], p))
+                .count();
             let over = hits as f64 * step * step;
             if hits == 0 {
                 continue;
@@ -292,14 +291,14 @@ fn read(footprint: &[Vec<Point>], faces: &[Face], part: Option<&[Point]>) -> Opt
         lo = (lo.0.max(a.0), lo.1.max(a.1));
         hi = (hi.0.min(b.0), hi.1.min(b.1));
     }
-    let keep = |p| within(footprint, p) && part.is_none_or(|r| inside_ring(r, p));
+    let keep = |p| inside_rings(footprint, p) && part.is_none_or(|r| inside(r, p));
     let (points, _) = samples((lo, hi), keep);
     // Each point's highest face.
     let mut on: Vec<Vec<Point>> = vec![Vec::new(); faces.len()];
     let mut flats: Vec<f64> = Vec::new();
     for &p in &points {
         let top = (0..faces.len())
-            .filter(|&f| within(&faces[f].rings, p))
+            .filter(|&f| inside_rings(&faces[f].rings, p))
             .map(|f| (faces[f].height(p), f))
             .max_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((height, f)) = top {

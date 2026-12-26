@@ -36,10 +36,11 @@ use std::collections::{BTreeMap, HashMap};
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
 use crate::format::{solar, thing};
-use crate::gardens::{add, dot, roll, scale, to_segment};
+use crate::gardens::roll;
+use crate::geometry::{add, area, bounds, dot, inside, middle, perp, scale, to_segment};
 use crate::osm::{Frame, Osm, Tags};
 use crate::roads::RoadKind;
-use crate::sport::{min_rect, perp};
+use crate::sport::min_rect;
 use crate::things::Thing;
 use crate::wayside::{Facing, Piece, Placer, Wayside};
 
@@ -116,23 +117,6 @@ fn solar_generator(tags: &Tags) -> bool {
         && (t("generator:source") == Some("solar") || t("generator:method") == Some("photovoltaic"))
 }
 
-fn area(ring: &[Point]) -> f64 {
-    (0..ring.len())
-        .map(|i| {
-            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-            a.0 * b.1 - b.0 * a.1
-        })
-        .sum::<f64>()
-        .abs()
-        / 2.0
-}
-
-fn centroid(ring: &[Point]) -> Point {
-    let n = ring.len() as f64;
-    ring.iter()
-        .fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n))
-}
-
 /// The buildings by cell, to find the one a point is in.
 struct Houses<'a> {
     outlines: &'a [&'a [Point]],
@@ -145,15 +129,7 @@ impl<'a> Houses<'a> {
     fn new(outlines: &'a [&'a [Point]]) -> Self {
         let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
         for (i, o) in outlines.iter().enumerate() {
-            let (lo, hi) = o.iter().fold(
-                ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-                |(lo, hi), p| {
-                    (
-                        (lo.0.min(p.0), lo.1.min(p.1)),
-                        (hi.0.max(p.0), hi.1.max(p.1)),
-                    )
-                },
-            );
+            let (lo, hi) = bounds(*o);
             let c = |v: f64| (v / HOUSE_CELL).floor() as i64;
             for x in c(lo.0)..=c(hi.0) {
                 for z in c(lo.1)..=c(hi.1) {
@@ -171,7 +147,7 @@ impl<'a> Houses<'a> {
         );
         (self.cells.get(&c).into_iter().flatten())
             .copied()
-            .find(|&i| crate::terrain::inside(self.outlines[i], p))
+            .find(|&i| inside(self.outlines[i], p))
     }
 }
 
@@ -229,7 +205,7 @@ pub fn find(
         if ring.len() < 4 {
             return;
         }
-        let mid = centroid(&ring[..ring.len() - 1]);
+        let mid = middle(&ring[..ring.len() - 1]);
         let share = houses
             .at(mid)
             .map(|h| (area(&ring) / area(buildings[h]).max(1.0)).min(1.0));
@@ -276,7 +252,7 @@ pub fn find(
         let barrier = crate::fences::style(tags).is_some();
         if holder {
             let covered: f64 = (panels.iter())
-                .filter(|(_, p)| crate::terrain::inside(&ring, centroid(&p[..p.len() - 1])))
+                .filter(|(_, p)| inside(&ring, middle(&p[..p.len() - 1])))
                 .map(|(_, p)| area(p))
                 .sum();
             if covered < COVERED * a {
@@ -303,12 +279,8 @@ pub fn find(
     candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut taken = vec![false; panels.len()];
     for (_, id, what, ring, barrier) in candidates {
-        let mid = centroid(&ring[..ring.len() - 1]);
-        if out
-            .parks
-            .iter()
-            .any(|p| crate::terrain::inside(&p.outline, mid))
-        {
+        let mid = middle(&ring[..ring.len() - 1]);
+        if out.parks.iter().any(|p| inside(&p.outline, mid)) {
             *out.skipped.entry("solar parks inside parks").or_default() += 1;
             continue;
         }
@@ -320,7 +292,7 @@ pub fn find(
         }
         let mut inside = Vec::new();
         for (k, (_, p)) in panels.iter().enumerate() {
-            if !taken[k] && crate::terrain::inside(&ring, centroid(&p[..p.len() - 1])) {
+            if !taken[k] && crate::geometry::inside(&ring, middle(&p[..p.len() - 1])) {
                 taken[k] = true;
                 inside.push(p.clone());
             }
@@ -444,7 +416,7 @@ pub fn place(found: &Found, frame: &Frame, placer: &mut Placer) -> Placed {
     for park in &found.parks {
         let uid = park.id.unsigned_abs();
         let ring = &park.outline;
-        let mid = centroid(&ring[..ring.len() - 1]);
+        let mid = middle(&ring[..ring.len() - 1]);
         let tilt = (solar::TILT.0 + (solar::TILT.1 - solar::TILT.0) * roll(uid, 81)).to_radians();
         let south = south(frame, mid);
         let before = out.wayside.things.len();
@@ -532,15 +504,7 @@ fn gate(ring: &[Point], gates: &[Point], placer: &Placer) -> Point {
         return g;
     }
     // The roads for cars' segments near the park (and their half widths).
-    let (lo, hi) = ring.iter().fold(
-        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-        |(lo, hi), p| {
-            (
-                (lo.0.min(p.0), lo.1.min(p.1)),
-                (hi.0.max(p.0), hi.1.max(p.1)),
-            )
-        },
-    );
+    let (lo, hi) = bounds(ring);
     let near_box = |p: Point| {
         p.0 > lo.0 - ROAD_SEARCH
             && p.0 < hi.0 + ROAD_SEARCH

@@ -30,6 +30,9 @@
 use std::collections::HashMap;
 
 use crate::Point;
+use crate::geometry::{
+    area, bounds, distance, inside, inside_rings, ring_distance, signed_area, to_segment,
+};
 use crate::lod2::{Lod2, P3, Purpose, Surface};
 
 /// Overlap is measured on a grid this fine (m; coarser for big footprints, `MOST_SAMPLES`).
@@ -178,11 +181,7 @@ pub fn shapes(
             if footprint.is_empty() || !footprint.iter().flatten().all(|&p| on_map(p)) {
                 return None;
             }
-            let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-            for p in footprint.iter().flatten() {
-                lo = (lo.0.min(p.0), lo.1.min(p.1));
-                hi = (hi.0.max(p.0), hi.1.max(p.1));
-            }
+            let (lo, hi) = bounds(footprint.iter().flatten());
             Some(Local {
                 id: b.id,
                 purpose: b.purpose,
@@ -219,7 +218,7 @@ pub fn shapes(
     let cell = |v: f64| (v / CELL).floor() as i64;
     let mut index: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (k, (_, outline)) in pieces.iter().enumerate() {
-        let (lo, hi) = bounds(outline);
+        let (lo, hi) = bounds(*outline);
         for cx in cell(lo.0)..=cell(hi.0) {
             for cz in cell(lo.1)..=cell(hi.1) {
                 index.entry((cx, cz)).or_default().push(k);
@@ -255,11 +254,11 @@ pub fn shapes(
                     b.lo.0 + (i as f64 + 0.5) * step,
                     b.lo.1 + (j as f64 + 0.5) * step,
                 );
-                if !inside(&b.footprint, p) {
+                if !inside_rings(&b.footprint, p) {
                     continue;
                 }
                 own += 1;
-                if let Some(&k) = near.iter().find(|&&k| inside_ring(pieces[k].1, p)) {
+                if let Some(&k) = near.iter().find(|&&k| inside(pieces[k].1, p)) {
                     *hits.entry(element[&pieces[k].0]).or_default() += 1;
                 }
             }
@@ -372,7 +371,7 @@ pub fn past_the_outline_by_roads(
             .map_or(f64::MAX, |segments| {
                 segments
                     .iter()
-                    .map(|&(a, b, half)| segment_distance(p, a, b) - half)
+                    .map(|&(a, b, half)| to_segment(p, a, b) - half)
                     .fold(f64::MAX, f64::min)
             })
     };
@@ -387,7 +386,7 @@ pub fn past_the_outline_by_roads(
                     [a, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)]
                         .into_iter()
                         .any(|p| {
-                            let outside = !mine.iter().any(|o| inside_ring(o, p));
+                            let outside = !mine.iter().any(|o| inside(o, p));
                             outside
                                 && mine
                                     .iter()
@@ -401,19 +400,6 @@ pub fn past_the_outline_by_roads(
         })
         .map(|(s, _)| s)
         .collect()
-}
-
-fn segment_distance(p: Point, a: Point, b: Point) -> f64 {
-    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
-    let t =
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / (dx * dx + dz * dz).max(1e-12)).clamp(0.0, 1.0);
-    dist(p, (a.0 + dx * t, a.1 + dz * t))
-}
-
-pub fn ring_distance(ring: &[Point], p: Point) -> f64 {
-    (0..ring.len())
-        .map(|i| segment_distance(p, ring[i], ring[(i + 1) % ring.len()]))
-        .fold(f64::MAX, f64::min)
 }
 
 /// A survey building's footprint, heights over its reference and triangulated faces.
@@ -548,7 +534,7 @@ fn bridge(ring: &mut Vec<Point>, idx: &mut Vec<usize>, hole: &[Point], base: usi
         .enumerate()
         .map(|(k, &p)| (p, base + k))
         .collect();
-    if signed(&hole.to_vec()) > 0.0 {
+    if signed_area(&hole.to_vec()) > 0.0 {
         h.reverse();
     }
     let start = (0..h.len())
@@ -564,7 +550,7 @@ fn bridge(ring: &mut Vec<Point>, idx: &mut Vec<usize>, hole: &[Point], base: usi
     };
     let best = (0..ring.len())
         .filter(|&i| !crosses(m, ring[i]))
-        .min_by(|&a, &b| dist(ring[a], m).total_cmp(&dist(ring[b], m)));
+        .min_by(|&a, &b| distance(ring[a], m).total_cmp(&distance(ring[b], m)));
     let Some(i) = best else { return };
     let mut new_ring = ring[..=i].to_vec();
     let mut new_idx = idx[..=i].to_vec();
@@ -592,7 +578,7 @@ fn segments_cross(a: Point, b: Point, c: Point, d: Point) -> bool {
 /// the face. Triangles counter-clockwise.
 fn earcut(ring: &[Point], idx: &[usize]) -> Option<Vec<[usize; 3]>> {
     let mut v: Vec<usize> = (0..ring.len()).collect();
-    if signed(ring) < 0.0 {
+    if signed_area(ring) < 0.0 {
         v.reverse();
     }
     let mut out = Vec::new();
@@ -609,7 +595,7 @@ fn earcut(ring: &[Point], idx: &[usize]) -> Option<Vec<[usize; 3]>> {
             let turn = cross(pa, pb, pc);
             if turn <= 1e-12 {
                 // A straight run (a bridge's two sides) or a reflex corner.
-                if turn.abs() <= 1e-12 && dist(pa, pc) < 1e-9 {
+                if turn.abs() <= 1e-12 && distance(pa, pc) < 1e-9 {
                     // Back and forth over the same point: drop it.
                     v.remove(k);
                     clipped = true;
@@ -650,58 +636,13 @@ fn earcut(ring: &[Point], idx: &[usize]) -> Option<Vec<[usize; 3]>> {
     (!out.is_empty()).then_some(out)
 }
 
-pub fn signed(ring: &[Point]) -> f64 {
-    let n = ring.len();
-    (0..n)
-        .map(|i| ring[i].0 * ring[(i + 1) % n].1 - ring[(i + 1) % n].0 * ring[i].1)
-        .sum::<f64>()
-        / 2.0
-}
-
-pub fn area(ring: &[Point]) -> f64 {
-    signed(ring).abs()
-}
-
-fn dist(a: Point, b: Point) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
-}
-
-pub fn bounds(ring: &[Point]) -> (Point, Point) {
-    ring.iter().fold(
-        ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
-        |(lo, hi), p| {
-            (
-                (lo.0.min(p.0), lo.1.min(p.1)),
-                (hi.0.max(p.0), hi.1.max(p.1)),
-            )
-        },
-    )
-}
-
-pub fn inside_ring(ring: &[Point], p: Point) -> bool {
-    let n = ring.len();
-    let mut odd = false;
-    for i in 0..n {
-        let (a, b) = (ring[i], ring[(i + 1) % n]);
-        if (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * (b.0 - a.0) {
-            odd = !odd;
-        }
-    }
-    odd
-}
-
-/// Inside rings filled even-odd.
-fn inside(rings: &[Vec<Point>], p: Point) -> bool {
-    rings.iter().filter(|r| inside_ring(r, p)).count() % 2 == 1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn tri_area(ring: &[Point], t: &[[usize; 3]]) -> f64 {
         t.iter()
-            .map(|t| signed(&[ring[t[0]], ring[t[1]], ring[t[2]]]))
+            .map(|t| signed_area(&[ring[t[0]], ring[t[1]], ring[t[2]]]))
             .sum()
     }
 
