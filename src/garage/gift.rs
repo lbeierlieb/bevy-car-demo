@@ -208,6 +208,25 @@ fn strip(
     b.put(&b.cube.clone(), material, transform);
 }
 
+/// The drive's edges, and the middle of the path to the door (across).
+fn drive() -> (f32, f32) {
+    (GARAGE.0 + 0.2, GARAGE.1 - 0.2)
+}
+
+fn door_x() -> f32 {
+    (HOUSE.0 + HOUSE.1) / 2.0 + 1.5
+}
+
+/// Where the fence along the pavement runs (from and to, across): open for the `drive` and for the
+/// path to the door at `door_x`, to the right of it.
+fn fence(drive: (f32, f32), door_x: f32) -> [(f32, f32); 3] {
+    [
+        (-15.0, drive.0 - 0.1),
+        (drive.1 + 0.1, door_x - 0.8),
+        (door_x + 0.8, 13.0),
+    ]
+}
+
 /// The scene: a meadow out to the haze, a street along the front with a pavement, a
 /// picket fence with a gap for the drive, the parents' house (a garage behind the car, the
 /// house beside it with windows, a door and a tiled roof), hedges, trees, flowers, two
@@ -273,13 +292,13 @@ fn build(
         Vec3::new(30.0, 0.01, FRONT + 9.0 - KERB),
         &lawn,
     );
-    let drive = (GARAGE.0 + 0.2, GARAGE.1 - 0.2);
+    let drive = drive();
     b.block(
         Vec3::new((drive.0 + drive.1) / 2.0, 0.0, (KERB + FRONT) / 2.0),
         Vec3::new(drive.1 - drive.0, 0.02, FRONT - KERB),
         &paving,
     );
-    let door_x = (HOUSE.0 + HOUSE.1) / 2.0 + 1.5;
+    let door_x = door_x();
     b.block(
         Vec3::new(door_x, 0.0, (KERB + FRONT) / 2.0),
         Vec3::new(1.2, 0.02, FRONT - KERB),
@@ -307,11 +326,7 @@ fn build(
     }
 
     // The fence along the pavement, a gap for the drive and the path.
-    for (from, to) in [
-        (-15.0, door_x - 0.8),
-        (door_x + 0.8, drive.0 - 0.1),
-        (drive.1 + 0.1, 13.0),
-    ] {
+    for (from, to) in fence(drive, door_x) {
         let n = ((to - from) / 0.16f32) as usize;
         for k in 0..=n {
             let x = from + (to - from) * k as f32 / n.max(1) as f32;
@@ -749,4 +764,20 @@ fn window(
         close(&mut commands, &mut gift, &things);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fence leaves the drive and the path to the door open.
+    #[test]
+    fn the_fence_stands_beside_the_drive_and_the_path() {
+        let (drive, door) = (drive(), door_x());
+        for (from, to) in fence(drive, door) {
+            assert!(from < to, "{from} to {to}");
+            assert!(to < drive.0 || from > drive.1, "across the drive");
+            assert!(to < door - 0.6 || from > door + 0.6, "across the path");
+        }
+    }
 }
