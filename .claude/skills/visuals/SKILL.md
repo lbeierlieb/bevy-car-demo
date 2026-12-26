@@ -162,7 +162,7 @@ a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
   filtering to nearest itself); checked with the shots' `WEBGL=1`. Before and after
   shots: "Villages' ground" in the `screenshots` skill's `recipes.md`.
 
-## Graphics settings (`src/graphics.rs`)
+## Graphics settings (`src/graphics.rs`, `src/pacing.rs`)
 
 `GraphicsPlugin` is in `CorePlugin`; the editors don't have it and draw at the nicest
 (`Graphics::NICEST`). `Graphics` (`graphics.cfg`) holds the settings, all applied live:
@@ -179,6 +179,18 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 - The limit (`limit_frame_rate`) waits at the start of a frame, in `First` before the
   time is read: so the input polled, the steps and what's drawn are as of after the
   wait (at the end, the frame finished was shown the wait's length later).
+- **Pacing** (`src/pacing.rs`): with the limit, a finished frame is held back on the render
+  thread until it's as long after its start as nearly all frames need (some tenths of a
+  millisecond, about one at most), so that frames reach the screen evenly although their
+  work varies; the module's header says how. The wait is before the commands are submitted,
+  not between that and the present: the GPU's work follows the submission, so waiting after
+  it would even out only the calls, not the pictures. Nothing waits without the limit or
+  when the game can't keep it. In a trace: the span "frame held back", and the intervals of
+  the presents (bevy's span "present_frames").
+- **Not in focus** the game runs at about 60 fps whatever the settings: bevy's default
+  `WinitSettings::game()` (we set none), whose mode out of focus waits a sixtieth between
+  updates (an event wakes it sooner). In a trace: a stretch of some 16 ms frames with
+  nothing long in them.
 - "Show frame rate" (`frame_rate`) shows the average over `FPS_INTERVAL`, the 1 % low
   (the slowest 1 % of the frames of the last `LOW_WINDOW`) and the interval's longest
   frame, red when over twice the average: the average alone hides single long frames

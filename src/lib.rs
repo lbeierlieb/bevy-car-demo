@@ -110,6 +110,8 @@ pub mod online;
 #[allow(clippy::disallowed_methods)]
 pub mod osm;
 pub mod owned;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod pacing;
 #[allow(clippy::disallowed_methods)]
 pub mod paint;
 pub mod physics;

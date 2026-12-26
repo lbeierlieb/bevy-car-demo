@@ -81,7 +81,8 @@ impl Plugin for GraphicsPlugin {
                 skip_cuts.after(bevy::transform::TransformSystems::Propagate),
             );
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(PostUpdate, present)
+        app.add_plugins(crate::pacing::PacingPlugin)
+            .add_systems(PostUpdate, present)
             .add_systems(First, limit_frame_rate.before(bevy::time::TimeSystems));
     }
 }
@@ -1033,26 +1034,36 @@ fn present(
 /// start, before the time is read, the input polled (the wheel, pads) and the steps run,
 /// so what it shows is as fresh as can be. (Waited at the end of a frame, after
 /// everything was worked out, it was shown that much later; the window's own events come
-/// at the start of the frame either way.)
+/// at the start of the frame either way.) The frame's place in the limit's grid goes to
+/// `pacing`, which evens out when the frames are finished.
 #[cfg(not(target_arch = "wasm32"))]
-fn limit_frame_rate(graphics: Res<Graphics>, mut next: Local<Option<std::time::Instant>>) {
+fn limit_frame_rate(
+    graphics: Res<Graphics>,
+    mut next: Local<Option<std::time::Instant>>,
+    mut released: ResMut<crate::pacing::Released>,
+) {
     use std::time::{Duration, Instant};
     let Some(fps) = graphics.frame_cap else {
         *next = None;
+        released.0 = None;
         return;
     };
     let interval = Duration::from_secs_f64(1.0 / f64::from(fps));
     let now = Instant::now();
-    if let Some(due) = *next
-        && due > now
-    {
-        std::thread::sleep(due - now);
+    let early = next.and_then(|due| due.checked_duration_since(now));
+    if let Some(early) = early {
+        std::thread::sleep(early);
     }
     // From when this frame was due, so the rate holds on average, but never more than a
     // frame behind (after a slow frame it doesn't race to catch up).
     let now = Instant::now();
-    *next =
-        Some(next.map_or(now, |due| due.max(now.checked_sub(interval).unwrap_or(now))) + interval);
+    let due = next.map_or(now, |due| due.max(now.checked_sub(interval).unwrap_or(now)));
+    *next = Some(due + interval);
+    released.0 = Some(crate::pacing::Slot {
+        due,
+        interval,
+        held: early.is_some(),
+    });
 }
 
 /// Where the frame rate sits: top right (the panel, 2, opens top left). The gizmos' map
