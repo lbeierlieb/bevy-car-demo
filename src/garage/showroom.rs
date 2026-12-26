@@ -104,11 +104,35 @@ struct Hall {
     running: bool,
     rpm: f32,
     clock: f32,
-    /// A car asked the server for (chassis, engine option): out of the showroom once ours is
-    /// built as it.
-    buying: Option<(usize, usize)>,
+    /// A car asked the server for: out of the showroom once it's ours.
+    buying: Option<Buying>,
     /// Trade the car driven in (else it goes into the garage).
     trade_in: bool,
+}
+
+/// A car bought, not answered yet.
+#[derive(Clone, Copy)]
+pub(crate) struct Buying {
+    car: Showroom,
+    /// How often the server had told us our car when it was asked for (`Connection::cars_told`).
+    told: u32,
+}
+
+impl Buying {
+    pub(crate) fn new(car: Showroom, connection: &Connection) -> Self {
+        let told = connection.cars_told;
+        Self { car, told }
+    }
+
+    /// Whether it's ours: the server has given us a car since, and ours, `setup`, is built as
+    /// the one bought. (Not by how ours is built alone: it may be just like the one bought.)
+    pub(crate) fn done(&self, connection: &Connection, setup: &CarSetup) -> bool {
+        let catalogue = &setup.build.catalogue;
+        connection.cars_told != self.told
+            && (self.car.trim(catalogue))
+                .and_then(|trim| trim.car.resolve(catalogue).ok())
+                .is_some_and(|(build, parts)| setup.build == build && setup.engine.parts == parts)
+    }
 }
 
 impl Room for Hall {
@@ -911,19 +935,13 @@ fn window(
             trade_in: hall.trade_in,
         });
         garage.status.clear();
-        hall.buying = Some((shown.chassis, shown.trim));
+        hall.buying = Some(Buying::new(shown, &connection));
     }
     garage.showroom = shown;
     // Bought: straight into the new car, once it's ours.
-    if let Some((chassis, trim)) = hall.buying {
-        let bought = Showroom { chassis, trim };
-        let made = (bought.trim(&catalogue)).and_then(|trim| trim.car.resolve(&catalogue).ok());
-        if made.is_some_and(|(build, parts)| {
-            car.setup.build == build && car.setup.engine.parts == parts
-        }) {
-            hall.buying = None;
-            out = true;
-        }
+    if (hall.buying).is_some_and(|buying| buying.done(&connection, &car.setup)) {
+        hall.buying = None;
+        out = true;
     }
     if out {
         scene::leave(&mut stage, &mut *hall);

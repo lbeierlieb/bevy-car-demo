@@ -551,6 +551,9 @@ pub struct Connection {
     pub catalogue: Option<Shared>,
     /// The car the server said ours is now, until it's built (`take_your_car`).
     pub your_car: Option<CarSpec>,
+    /// How many times it has said so: what's asked for that gives us a car (buying one) is
+    /// done once it's one more, also when the car is just like the one we had.
+    pub cars_told: u32,
     /// What we own besides our car, as the server last said, and why the last thing we
     /// asked of it wasn't done (with when that came, s on `Time<Real>`).
     pub owned: OwnedView,
@@ -873,6 +876,7 @@ impl Connection {
             server_spec: None,
             catalogue: None,
             your_car: None,
+            cars_told: 0,
             owned: OwnedView::default(),
             refused: None,
             fit: Default::default(),
@@ -1489,6 +1493,7 @@ fn receive(
             }
             ToClient::YourCar(spec) => {
                 connection.carless = None;
+                connection.cars_told = connection.cars_told.wrapping_add(1);
                 // Built as told once our requests are answered (a setting a shop shows
                 // on our car that the server hasn't answered yet stays till then).
                 if connection.waiting() {

@@ -231,6 +231,61 @@ fn a_car_bought_before_the_last_one_started_doesnt_replace_it() {
     assert_eq!(peer.owned.cars[0].spec.car.def, start);
 }
 
+/// Buying the very trim driven, unchanged: the showroom is left only once the server has given
+/// it, and stays with the reason where it's refused.
+#[test]
+fn a_car_like_the_one_driven_is_bought_only_when_the_server_says_so() {
+    use crate::garage::Showroom;
+    use crate::garage::showroom::Buying;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 60);
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    let trim = catalogue.start;
+    let chassis = (0..catalogue.chassis.len())
+        .find(|&chassis| {
+            let trims = crate::items::trims_of(&catalogue, chassis);
+            trims.iter().any(|t| t.id == catalogue.trims[trim].id)
+        })
+        .unwrap();
+    let place = (crate::items::trims_of(&catalogue, chassis).iter())
+        .position(|t| t.id == catalogue.trims[trim].id)
+        .unwrap();
+    let shown = Showroom {
+        chassis,
+        trim: place,
+    };
+    let buy = |anna: &mut App| {
+        let mut asking = anna.world_mut().resource_mut::<Connection>();
+        asking.refused = None;
+        asking.say(&protocol::ToServer::Buy {
+            trim: trim as u16,
+            trade_in: false,
+        });
+        let buying = Buying::new(shown, &asking);
+        let setup = car(anna).setup.clone();
+        assert!(!buying.done(connection(anna), &setup), "not answered");
+        buying
+    };
+    let done = |anna: &mut App, buying: &Buying| {
+        let setup = car(anna).setup.clone();
+        buying.done(connection(anna), &setup)
+    };
+    let buying = buy(&mut anna);
+    run(&mut [&mut server, &mut anna], 60);
+    assert!(done(&mut anna, &buying), "bought");
+    // The garage full, it's refused.
+    let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
+    let mut peer = peers.single_mut(server.world_mut()).unwrap();
+    let parked = peer.owned.cars[0].clone();
+    peer.owned.cars = vec![parked; crate::owned::GARAGE_CARS];
+    let buying = buy(&mut anna);
+    run(&mut [&mut server, &mut anna], 60);
+    assert!(connection(&anna).refused.is_some(), "not refused");
+    assert!(!done(&mut anna, &buying), "left before the reason was seen");
+}
+
 /// Loose parts put into the trunk and taken out leave the car as worn and as full as it was.
 #[test]
 fn parts_loaded_and_unloaded_leave_the_car_as_worn_and_as_full() {

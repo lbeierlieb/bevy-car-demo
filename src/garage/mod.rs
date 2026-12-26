@@ -17,7 +17,7 @@ mod bay;
 pub mod fit;
 mod gift;
 pub mod park;
-mod showroom;
+pub(crate) mod showroom;
 mod spot;
 
 pub struct GaragePlugin;
@@ -49,10 +49,10 @@ struct Garage {
 }
 
 #[derive(Clone, Copy)]
-struct Showroom {
-    chassis: usize,
+pub(crate) struct Showroom {
+    pub(crate) chassis: usize,
     /// The trim shown, by its place among the chassis' (`items::trims_of`).
-    trim: usize,
+    pub(crate) trim: usize,
 }
 
 impl Showroom {
