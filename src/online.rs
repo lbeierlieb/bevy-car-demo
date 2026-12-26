@@ -1,13 +1,13 @@
-//! Playing on a server: the start menu (name, password, server address, "Join server";
-//! on the web only the name, password and "Join", for the server the page came from; the
-//! password is an account's on the server, none for a guest, and never kept; natively
-//! "Quit game"; the game has no server of its own: local play is a server on this machine,
-//! `tools/dev/run-local.sh`, joined at once with `CAR_SIM_JOIN`),
-//! what's shown while
-//! joining or when it fails (the players and leaving are in
-//! the central menu), name tags (`name_tags`), and the players the
-//! server puts on the map (`MapCars`), and the chat (`chat`). The car comes from the
-//! server, which puts it where it chooses.
+//! Playing on a server: the start menu, what's shown while joining or when it fails (the
+//! players and leaving are in the central menu), and the players the server puts on the map
+//! (`MapCars`). The name tags (`name_tags`) and the chat (`chat`) are plugins of their own,
+//! added here. The car comes from the server, which puts it where it chooses.
+//!
+//! The start menu asks for the name, the password (an account's on the server, none for a
+//! guest; never kept) and natively the server's address ("Join server", and "Quit game"); on
+//! the web the server is the one the page came from ("Join"). The game has no server of its
+//! own: local play is a server on this machine (`tools/dev/run-local.sh`), joined at once with
+//! `CAR_SIM_JOIN`.
 
 use bevy::app::AppExit;
 use bevy::prelude::*;

@@ -1605,7 +1605,7 @@ fn haunt(
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
-    // Each marker, and whether it's a gas station's.
+    // Each marker, and its shop's place in the list if it's a shop's.
     let markers = markers.get_or_insert_with(|| server.markers());
     let in_lobby: HashSet<PlayerId> = (rounds.iter())
         .filter(|round| !round.running())

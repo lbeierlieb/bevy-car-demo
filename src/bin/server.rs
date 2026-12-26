@@ -1,7 +1,7 @@
 //! The dedicated server (native only): the world without anything to see or hear, run
 //! headless, which players join over WebTransport (see "Multiplayer" in the notes). Its
 //! options are in `USAGE`, which a wrong one prints. `split DIR` writes its map split for
-//! the web game's streaming (`terrain::stream`) into `DIR` and exits.
+//! the games' streaming (`terrain::stream`) into `DIR` and exits.
 //!
 //! `--map-players` says who a player sees of the others on their map: nobody (`self`),
 //! the ones within `--map-near` metres (`near`, the default) or everyone (`all`).

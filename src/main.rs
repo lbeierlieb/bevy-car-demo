@@ -36,7 +36,7 @@ fn main() {
         // The start menu (after the controls): join a server.
         online::OnlinePlugin,
         // Esc, Start or the wheel's menu button: everything else; quick travel (from it:
-        // the rescue helicopter flies the car).
+        // a rocket flies the car).
         (menu::central::CentralMenuPlugin, menu::travel::TravelPlugin),
         // The shops the server puts on the map, and at each the trunk and
         // the parts kept there (the garage's at the garage park).
@@ -49,8 +49,7 @@ fn main() {
         // Watching another player (from the central menu's Online screen).
         watching::WatchingPlugin,
         // (The car is the server's to give: `net::client::take_your_car`.)
-        // 1: gizmos, 2: the panel with telemetry, driving aids and bindings (hidden
-        // at first).
+        // 1: gizmos, 2: the panel with telemetry (hidden at first).
         debug::DebugPlugin,
         ui::PanelPlugin,
         // The garage (on its lift), the showroom, the chassis dyno and the ECU tuning (in it),

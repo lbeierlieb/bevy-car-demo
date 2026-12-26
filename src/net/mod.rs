@@ -91,8 +91,7 @@ pub fn connect(address: &str) -> Box<dyn link::Link> {
 }
 
 /// The app a server runs, 60 updates a second: the world with its traffic (`cars` around
-/// each player) and `server` taking players. With `log`, it logs (the dedicated server;
-/// in a game the game logs already).
+/// each player) and `server` taking players. With `log`, it logs (the dedicated server).
 #[cfg(any(test, server))]
 pub fn server_app(
     server: Server,

@@ -493,7 +493,7 @@ pub struct CarState {
     pub motion: Motion,
     /// A ghost: stopped at a shop (or just left one), nothing collides with it.
     pub ghost: bool,
-    /// Nobody drives it, the server moves it (its rescue helicopter has it): nothing a
+    /// Nobody drives it, the server moves it (its rescue helicopter or rocket has it): nothing a
     /// game does changes where it goes, so games show it as it went, a little late
     /// (between states), rather than guessing ahead.
     pub scripted: bool,
