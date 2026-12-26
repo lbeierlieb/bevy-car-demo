@@ -216,7 +216,7 @@ enum Since {
     /// that one has worn since is on the parts it still has.
     Worked(Item),
     /// Another car, in this condition: the one driving is no concern of it.
-    Another(Condition),
+    Another(Box<Condition>),
 }
 
 impl Pending {
@@ -224,7 +224,7 @@ impl Pending {
     /// `now`.
     fn condition(&self, driven: &CarSpec, now: &Condition) -> Condition {
         let was = match &self.since {
-            Since::Another(condition) => return condition.clone(),
+            Since::Another(condition) => return (**condition).clone(),
             Since::Worked(was) => was,
         };
         let catalogue = &self.spec.build.catalogue;
@@ -363,7 +363,7 @@ impl Shadow {
             let another = another || matches!(waited_for, Some(Since::Another(_)));
             let catalogue = spec.build.catalogue.clone();
             let since = match condition {
-                Some(condition) if another => Since::Another(condition),
+                Some(condition) if another => Since::Another(Box::new(condition)),
                 condition => {
                     if let Some(condition) = condition {
                         condition.put_on(&catalogue, &mut spec.car);
