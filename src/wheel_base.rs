@@ -122,27 +122,47 @@ impl WheelBase {
         self.actual.unwrap_or(config.base_range)
     }
 
-    /// The rotation range a steering axis on this device covers (degrees): the base's for
-    /// the wheel base force feedback plays on (on Linux, the device that takes a constant
-    /// force; elsewhere any, as the settings say); none for anything else (a pad's stick,
-    /// pushed all the way for full lock).
+    /// The rotation range a steering axis on this device covers (degrees): the base's for a
+    /// wheel (`is_wheel`); none for anything else (a pad's stick, pushed all the way for full
+    /// lock).
     pub fn axis_range(
         &self,
         config: &WheelConfig,
         ffb: Option<&ForceFeedback>,
         device: &str,
     ) -> Option<f32> {
-        // Any standard pad is a pad (`input::ANY_PAD`), never a wheel base.
-        let base = if device.trim() == ANY_PAD {
-            false
-        } else if cfg!(target_os = "linux") {
-            ffb.and_then(|ffb| ffb.device.as_deref())
-                .is_some_and(|wheel| wheel.trim() == device.trim())
-        } else {
-            true
-        };
-        base.then(|| self.range(config))
+        let ffb = ffb.and_then(|ffb| ffb.device.as_deref());
+        is_wheel(config, ffb, device, cfg!(target_os = "linux")).then(|| self.range(config))
     }
+}
+
+/// Whether the steering axis on this device is a wheel's that covers its base's range: on
+/// `linux` the one the force feedback plays on (`ffb`, which takes a constant force);
+/// elsewhere, where a device's kind can't be asked for, one whose name says so, or any if the
+/// profile says it's a wheel (`Profile::plain_wheel`).
+fn is_wheel(config: &WheelConfig, ffb: Option<&str>, device: &str, linux: bool) -> bool {
+    if device.trim() == ANY_PAD {
+        // Any standard pad is a pad, never a wheel base.
+        false
+    } else if linux {
+        ffb.is_some_and(|wheel| wheel.trim() == device.trim())
+    } else {
+        config.profile().plain_wheel || named_a_wheel(device)
+    }
+}
+
+/// Whether a device's name says it's a wheel or a wheel base (their makers make no pads).
+fn named_a_wheel(name: &str) -> bool {
+    const WORDS: [&str; 6] = [
+        "wheel",
+        "driving force",
+        "fanatec",
+        "simucube",
+        "simagic",
+        "moza",
+    ];
+    let name = name.to_lowercase();
+    WORDS.iter().any(|word| name.contains(word))
 }
 
 impl Drop for WheelBase {
@@ -678,5 +698,34 @@ mod tests {
             world.run_system_once(force_feedback).unwrap();
             assert!(world.resource::<ForceFeedback>().problem.is_some());
         }
+    }
+
+    /// Off Linux nothing says what a device is but its name and the profile: a pad's stick bound
+    /// by hand is a stick, a wheel is one by its name or as the profile says. On Linux only the
+    /// force feedback's device is.
+    #[test]
+    fn off_linux_a_stick_is_no_wheel_unless_the_profile_says_so() {
+        let mut config = WheelConfig::default();
+        for pad in ["Xbox Wireless Controller", "8BitDo Pro 2", ANY_PAD] {
+            assert!(!is_wheel(&config, None, pad, false), "{pad}");
+        }
+        for wheel in [
+            "FANATEC Wheel",
+            "G29 Driving Force Racing Wheel",
+            "MOZA R9 Base",
+        ] {
+            assert!(is_wheel(&config, None, wheel, false), "{wheel}");
+            assert!(!is_wheel(&config, None, wheel, true));
+        }
+        config.profile_mut().plain_wheel = true;
+        assert!(is_wheel(&config, None, "T300RS", false));
+        assert!(!is_wheel(&config, None, ANY_PAD, false));
+        assert!(!is_wheel(&config, None, "T300RS", true));
+        assert!(is_wheel(
+            &config,
+            Some("FANATEC Wheel"),
+            "FANATEC Wheel ",
+            true
+        ));
     }
 }

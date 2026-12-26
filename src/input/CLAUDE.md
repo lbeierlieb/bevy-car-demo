@@ -35,8 +35,9 @@ check on the real wheel is in `docs/backlog.md`.
   (`WheelConfig::base_range`); the axis is scaled to the car's range and force feedback
   pushes back past either end.
 - Only the force feedback device's axis covers the base's range
-  (`WheelBase::axis_range`). Any other steering axis covers the game's, on a curve, and
-  steers as a stick (see "Stick steering"), unless the profile says it's a wheel.
+  (`WheelBase::axis_range`; off Linux see "Stick steering"). Any other steering axis
+  covers the game's, on a curve, and steers as a stick (see "Stick steering"), unless the
+  profile says it's a wheel.
 - **Curves**: each profile has `input::Curves` for steering, gas and brake
   (`input::Curve`: drawn points joined by a monotone cubic, baked into a table when they
   change; `input::Preset`s; the editor is `menu::curve::editor`). Always applied, with
@@ -256,6 +257,12 @@ the filter by the profile's `filter::StickSteering` (`Profile::stick`).
   (`Profile::plain_wheel`, a switch on the stick screen): its axis then steers directly
   as the force feedback wheel's does, with no dead zones, on its curve (linear for a
   wheel), over the game's range. Otherwise it would steer as a stick.
+- **Off Linux** (Windows, the web) the game can't ask a device whether it's a wheel, so a
+  steering axis bound by hand is a stick unless the device's name says it's a wheel
+  (`wheel_base::named_a_wheel`) or the profile does (`Profile::plain_wheel`, the same switch:
+  the wheel then covers its base's range, no curve). An older file's profile with a shifter
+  or a clutch pedal's axis bound is taken for a wheel's (`Profile::find_wheel`; the `sticks`
+  line says a file is newer).
 - `wheel.cfg`'s `stick` line holds `rate reach deadzone outer`; a line of another shape
   (an older file's, which had a mode word first) leaves the defaults.
 - The defaults are from the tests (`stick_runs`, ignored), not picked by driving.

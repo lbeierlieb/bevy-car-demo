@@ -659,9 +659,10 @@ pub struct Profile {
     pub throttle_by_gear: [f32; GEAR_LIMITS],
     /// How a stick steers (`filter::StickSteering`): any steering axis but a wheel's.
     pub stick: filter::StickSteering,
-    /// The steering axis is a wheel without force feedback: it turns the front wheels
-    /// directly, as the force feedback wheel's does, with no dead zones (only its curve
-    /// applies, linear for a wheel).
+    /// The steering axis is a wheel though the game can't tell: it turns the front wheels
+    /// directly, with no dead zones. On Linux one without force feedback, over the car's
+    /// range by its curve (linear for a wheel); elsewhere any wheel whose name doesn't say so,
+    /// over its base's range (`wheel_base`'s `is_wheel`).
     pub plain_wheel: bool,
     /// Countersteer help for keys and a stick (`filter::Asked::countersteer_help`): on
     /// unless switched off (user's decision). Never for a wheel.
@@ -893,6 +894,19 @@ impl Profile {
         self.uses(Mode::Driving, device, input) || (map_open && self.uses(Mode::Map, device, input))
     }
 
+    /// A profile from when every steering axis bound by hand was a wheel off Linux: it stays
+    /// one (`plain_wheel`) where it clearly is, with a shifter's gates or a clutch pedal's axis
+    /// bound beside it, as no pad has them.
+    fn find_wheel(&mut self) {
+        let on = |action| self.bindings_of(action).filter(|b| !b.any_pad());
+        let steered = on(Action::Steer).any(|b| b.input.is_axis());
+        let shifter = (1..=6)
+            .chain([-1])
+            .any(|gear| on(Action::Gate(gear)).any(|b| matches!(b.input, Input::Pad(_))));
+        let clutch = on(Action::Clutch).any(|b| b.input.is_axis());
+        self.plain_wheel |= steered && (shifter || clutch);
+    }
+
     /// A profile from before the modes (`wheel.cfg` without its `modes` line): the map's
     /// zoom gets copies of the chase camera's buttons (they zoomed both), "Close map"
     /// the map's button and "Close menu" the menu button (they opened and closed both).
@@ -946,9 +960,10 @@ impl WheelConfig {
 
     fn to_text(&self) -> String {
         // `modes`: the bindings are by mode (a file without it is from before them,
-        // `Profile::give_modes`).
+        // `Profile::give_modes`). `sticks`: off Linux a steering axis is a stick unless the
+        // profile says it's a wheel (`Profile::find_wheel`).
         let mut text = format!(
-            "# car-sim wheel settings\nmodes 1\nbase_range {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
+            "# car-sim wheel settings\nmodes 1\nsticks 1\nbase_range {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
             self.base_range,
             self.deadzone,
             self.ffb_gain,
@@ -992,13 +1007,18 @@ impl WheelConfig {
 
     /// Reads settings written by `to_text`; unknown or broken lines are skipped. A file
     /// from before the modes (no `modes` line) is read as one with them, its bindings
-    /// copied where they did two things (`Profile::give_modes`).
+    /// copied where they did two things (`Profile::give_modes`); off Linux, one from before the
+    /// `sticks` line has its wheels' profiles marked (`Profile::find_wheel`).
     fn from_text(text: &str) -> Self {
+        Self::from_text_on(text, cfg!(target_os = "linux"))
+    }
+
+    fn from_text_on(text: &str, linux: bool) -> Self {
         let mut config = Self::default();
         let mut profiles: Option<Vec<Profile>> = None;
         let mut current = 0;
         let mut active = None;
-        let mut by_mode = false;
+        let (mut by_mode, mut sticks) = (false, linux);
         for line in text.lines() {
             let mut words = line.split_whitespace();
             let (Some(key), Some(value)) = (words.next(), words.next()) else {
@@ -1012,6 +1032,7 @@ impl WheelConfig {
                 "ffb_enabled" => config.ffb_enabled = value.parse().unwrap_or(config.ffb_enabled),
                 "ffb_invert" => config.ffb_invert = value.parse().unwrap_or(config.ffb_invert),
                 "modes" => by_mode = true,
+                "sticks" => sticks = true,
                 "active" => active = value.parse::<usize>().ok().filter(|&a| a < PROFILES),
                 "profile" => {
                     let Some(i) = value.parse::<usize>().ok().filter(|&i| i < PROFILES) else {
@@ -1105,6 +1126,9 @@ impl WheelConfig {
         if let Some(mut list) = profiles {
             if !by_mode {
                 list.iter_mut().for_each(Profile::give_modes);
+            }
+            if !sticks {
+                list.iter_mut().for_each(Profile::find_wheel);
             }
             config.profiles = list;
             config.active = active.unwrap_or(0);
@@ -3566,5 +3590,38 @@ bind gate_1 button:West 0 1 Fake Wheel\n\
         assert!(!saving.due(&config, true, 0.1, false));
         assert!(saving.due(&config, false, 0.1, true));
         assert!(!saving.due(&config, false, 0.1, true));
+    }
+
+    /// Off Linux, where every steering axis bound by hand was a wheel's once, an old file's
+    /// profile with a clutch pedal or a shifter stays one; a pad's steers as a stick, and what a
+    /// new file says stands. On Linux a file is read as it is.
+    #[test]
+    fn an_old_files_wheel_stays_a_wheel_off_linux() {
+        let steer = "bind steer axis:LeftStickX 0 -1 Some Device\n";
+        let clutch = "bind clutch axis:RightZ -1 1 Some Pedals\n";
+        let gate = "bind gate_1 button:West 0 1 Some Shifter\n";
+        let pedals =
+            "bind throttle button:RightTrigger2 0 1 Some Device\nbind clutch key:KeyQ 0 1\n";
+        let any_pad = "bind steer axis:LeftStickX 0 -1 *\n";
+        for (binds, wheel) in [
+            ([steer, clutch], true),
+            ([steer, gate], true),
+            ([steer, pedals], false),
+            ([any_pad, clutch], false),
+            ([gate, clutch], false),
+        ] {
+            let text = format!(
+                "modes 1\nprofile 0 Mine\nplain_wheel false\n{}",
+                binds.concat()
+            );
+            let read = |text: &str, linux| {
+                let config = WheelConfig::from_text_on(text, linux);
+                (config.profile().plain_wheel, config)
+            };
+            assert_eq!(read(&text, false).0, wheel, "{binds:?}");
+            let (plain, config) = read(&text, true);
+            assert!(!plain, "changed on Linux: {binds:?}");
+            assert!(!read(&config.to_text(), false).0, "a new file: {binds:?}");
+        }
     }
 }

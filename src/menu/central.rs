@@ -731,24 +731,32 @@ fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
     );
 }
 
-/// How the profile's stick steers: its settings, or that its steering axis is a wheel
-/// without force feedback.
+/// What the switch for a wheel the game can't tell is called (`Profile::plain_wheel`), and what it
+/// does: off Linux nothing says what kind of device one is.
+const PLAIN_WHEEL: (&str, &str) = if cfg!(target_os = "linux") {
+    (
+        "Steering is a wheel without force feedback",
+        "The wheel turns the front wheels directly, as a force feedback wheel does, \
+         with no dead zones. Set its steering curve to linear.",
+    )
+} else {
+    (
+        "Steering is a wheel, not a stick",
+        "The wheel turns the front wheels directly, with no dead zones and no curve, over the \
+         range its base is set to (\"Wheel base set to\").",
+    )
+};
+
+/// How the profile's stick steers: its settings, or that its steering axis is a wheel (one the
+/// game can't tell from a stick).
 fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
     use crate::input::filter::{
         STICK_MOST_DEADZONE, STICK_MOST_OUTER, STICK_RATES, STICK_REACHES, StickSteering,
     };
     let profile = config.profile_mut();
-    kit::toggle(
-        ui,
-        "Steering is a wheel without force feedback",
-        &mut profile.plain_wheel,
-    );
+    kit::toggle(ui, PLAIN_WHEEL.0, &mut profile.plain_wheel);
     if profile.plain_wheel {
-        kit::note(
-            ui,
-            "The wheel turns the front wheels directly, as a force feedback wheel does, \
-             with no dead zones. Set its steering curve to linear.",
-        );
+        kit::note(ui, PLAIN_WHEEL.1);
         return;
     }
     let stick = &mut profile.stick;
