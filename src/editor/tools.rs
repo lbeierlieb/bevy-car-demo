@@ -141,18 +141,18 @@ impl Place {
 /// A point of the way being drawn.
 #[derive(Clone, Copy, Debug)]
 pub enum DrawPoint {
-    /// A node that's there already.
-    Node(i64),
+    /// A node that's there already, and where it was (it may go before the way is made).
+    Node(i64, Vec2),
     /// A new node put into a way (joining it).
     OnWay(i64, Vec2),
     New(Vec2),
 }
 
 impl DrawPoint {
-    pub fn at(&self, doc: &Doc) -> Option<Vec2> {
+    pub fn at(&self, doc: &Doc) -> Vec2 {
         match *self {
-            DrawPoint::Node(id) => doc.pos(id),
-            DrawPoint::OnWay(_, p) | DrawPoint::New(p) => Some(p),
+            DrawPoint::Node(id, p) => doc.node(id).and(doc.pos(id)).unwrap_or(p),
+            DrawPoint::OnWay(_, p) | DrawPoint::New(p) => p,
         }
     }
 }
@@ -517,14 +517,14 @@ fn draw_click(
         return;
     };
     let point = match hover.target {
-        Some(Target::Node(id)) => DrawPoint::Node(id),
+        Some(Target::Node(id)) => DrawPoint::Node(id, doc.pos(id).unwrap_or(ground.xz())),
         Some(Target::Segment { way, at, .. }) => DrawPoint::OnWay(way, at),
         None => DrawPoint::New(ground.xz()),
     };
-    let at = point.at(doc).unwrap_or(ground.xz());
-    let near = |p: &DrawPoint| p.at(doc).is_some_and(|q| q.distance(at) < 0.5);
+    let at = point.at(doc);
+    let near = |p: &DrawPoint| p.at(doc).distance(at) < 0.5;
     let same = |a: &DrawPoint, b: &DrawPoint| match (a, b) {
-        (DrawPoint::Node(a), DrawPoint::Node(b)) => a == b,
+        (DrawPoint::Node(a, _), DrawPoint::Node(b, _)) => a == b,
         _ => near(a) && near(b),
     };
     if let Some(first) = tools.drawing.first()
@@ -596,7 +596,7 @@ fn finish(doc: &mut Doc, tools: &mut Tools, selection: &mut Selection, terrain: 
     // The bare terrain's heights at the points (terrain areas work on it).
     let heights: Vec<f32> = points
         .iter()
-        .filter_map(|p| p.at(doc))
+        .map(|p| p.at(doc))
         .map(|p| terrain.land(p.x, p.y).0 + terrain.base)
         .collect();
     let tags = new_tags(tools, &heights);
@@ -613,7 +613,8 @@ fn finish(doc: &mut Doc, tools: &mut Tools, selection: &mut Selection, terrain: 
                     node_tags.insert("ele".into(), format!("{ele:.1}"));
                 }
                 match *p {
-                    DrawPoint::Node(id) => id,
+                    DrawPoint::Node(id, _) if e.doc.node(id).is_some() => id,
+                    DrawPoint::Node(_, at) => e.add_node(at, node_tags),
                     DrawPoint::OnWay(way, at) => insert_on_way(e, way, at, node_tags),
                     DrawPoint::New(at) => e.add_node(at, node_tags),
                 }
@@ -723,6 +724,63 @@ fn place(
                 Some(Class::Fence) => "Click on a fence".into(),
                 _ => "Click on a road".into(),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A way drawn over nodes that went meanwhile (undone, or deleted) gets nodes of its
+    /// own where they were.
+    #[test]
+    fn a_drawn_way_has_all_its_nodes() {
+        let terrain = Terrain::flat();
+        let path = std::env::temp_dir().join(format!("car-sim-draw-{}.osm", std::process::id()));
+        std::fs::write(
+            &path,
+            "<osm version='0.6'><node id='7' version='1' lat='50.0' lon='10.8' /></osm>",
+        )
+        .unwrap();
+        let mut doc = Doc::load(path.clone(), crate::osm::Frame::around(50.0, 10.8)).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let (mut tools, mut selection) = (Tools::default(), Selection::default());
+        tools.tool = Tool::Draw(Class::Road);
+        let new = doc.edit("add", |e| e.add_node(Vec2::new(30.0, 0.0), Tags::new()));
+        let click = |target, at: Vec2, doc: &mut Doc, tools: &mut Tools, s: &mut Selection| {
+            let hover = Hover {
+                ground: Some(Vec3::new(at.x, 0.0, at.y)),
+                target,
+                screen: None,
+            };
+            draw_click(&hover, &terrain, doc, tools, s);
+        };
+        let mapped = doc.pos(7).unwrap();
+        for (target, at) in [
+            (Some(Target::Node(new)), Vec2::new(30.0, 0.0)),
+            (Some(Target::Node(7)), mapped),
+            (None, Vec2::new(60.0, 40.0)),
+        ] {
+            click(target, at, &mut doc, &mut tools, &mut selection);
+        }
+        for command in [Command::Undo, Command::Finish] {
+            if command == Command::Finish {
+                doc.edit("delete", |e| e.delete_node(7));
+            }
+            run(command, &mut doc, &mut tools, &mut selection, &terrain);
+        }
+        let way = doc.way(selection.way.expect("drawn")).unwrap();
+        assert_eq!(way.refs.len(), 3);
+        assert!(
+            way.refs.iter().all(|&r| doc.node(r).is_some()),
+            "{:?}",
+            way.refs
+        );
+        let points = doc.points(way);
+        let clicked = [Vec2::new(30.0, 0.0), mapped, Vec2::new(60.0, 40.0)];
+        for (p, at) in points.iter().zip(clicked) {
+            assert!(p.distance(at) < 0.05, "{p} instead of {at}");
         }
     }
 }

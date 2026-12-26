@@ -348,7 +348,7 @@ fn draw(
 
     // The way being drawn, and on to the cursor.
     if !tools.drawing.is_empty() {
-        let mut points: Vec<Vec2> = tools.drawing.iter().filter_map(|p| p.at(&doc)).collect();
+        let mut points: Vec<Vec2> = tools.drawing.iter().map(|p| p.at(&doc)).collect();
         if let Some(ground) = hover.ground {
             points.push(match hover.target {
                 Some(Target::Node(id)) => doc.pos(id).unwrap_or(ground.xz()),
@@ -358,7 +358,7 @@ fn draw(
         }
         let color = Color::srgb(1.0, 0.3, 0.9);
         gizmos.linestrip(drape(&terrain, &points), color);
-        for p in tools.drawing.iter().filter_map(|p| p.at(&doc)) {
+        for p in tools.drawing.iter().map(|p| p.at(&doc)) {
             gizmos.sphere(lifted(&terrain, p), 0.4, color);
         }
         if let Some(DrawPoint::New(first)) = tools.drawing.first()
