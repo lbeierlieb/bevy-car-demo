@@ -938,6 +938,8 @@ Traffic, events, the rest:
   8 of 11 cars, before slipstream, skills not the difficulties') and the engines' heads
   and peaks (`src/physics/engine/NOTES-reference.md`, missing T15, T16T, S36, S40,
   S37T): refresh by the long ignored runs, or drop them for the printers.
+- A quicker full check: the whole-map tests (`scenery`, `terrain::stream`, `crops`, `rail`,
+  `ambience`) share fixtures and split, none over some 30 s; or run only when the map can have changed.
 - The cost tests (`sound_cost`, `ground_in_a_car_step`) under node aren't measured as
   deployed: cargo's fat-LTO `wasm-release` build runs out of the VM's memory (the
   package itself builds with `nix build`, on the host).
