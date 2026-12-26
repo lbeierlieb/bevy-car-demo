@@ -13,6 +13,7 @@ use crate::physics::brakes::Brake;
 use crate::physics::collision::Obb;
 use crate::physics::drivetrain::{Coupler, Drivetrain, EngineSetup, REVERSE_SPEED};
 use crate::physics::engine::EngineBuild;
+use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::parts::{Fitted, Header, Parts};
 use crate::physics::fuel::{self, Fuel, Grade, Tank};
 use crate::physics::rigid_body::RigidBody;
@@ -331,15 +332,75 @@ fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec
             _ => masses.push(mass),
         }
     }
-    let centre: f32 = (crate::items::powertrain(catalogue, car).find(catalogue, Kind::Gearbox))
-        .into_iter()
-        .flat_map(|gearbox| gearbox.fitted(catalogue, Kind::Centre))
-        .map(|centre| centre.def(catalogue).mass)
-        .sum();
-    masses.push((centre, build.bay().gearbox_at));
+    masses.push((centre_mass(catalogue, car), build.bay().gearbox_at));
     masses.extend(shell);
     masses.retain(|(mass, _)| *mass != 0.0);
     (body, masses)
+}
+
+/// What the engine and the gearbox (its differential in it, a centre coupling not:
+/// `centre_mass`) of `car` weigh, a car's tree that `build` and `parts` say, its engine's
+/// hardware `hardware`. They count only when fitted: a whole engine as built, one lacking a
+/// part it needs by what's fitted to its block (`lacking_mass`).
+fn drivetrain_masses(
+    catalogue: &Catalogue,
+    car: &Item,
+    build: &CarBuild,
+    parts: &Parts,
+    hardware: &EngineHardware,
+) -> [f32; 2] {
+    let holder = crate::items::powertrain(catalogue, car);
+    let built = parts.family().built_mass(hardware);
+    let engine = match parts.fitted {
+        // (Its exhaust manifold's in it: without one it weighs that less, with one made for it
+        // that one's.)
+        Fitted::Whole if parts.header != Header::Bought => {
+            let own = Does::Manifold {
+                family: parts.family,
+                manifold: parts.manifold,
+            };
+            let manifold = catalogue.defs.iter().find(|def| def.does == own);
+            let made = holder.find(catalogue, Kind::Manifold);
+            built - manifold.map_or(0.0, |def| def.mass)
+                + made.map_or(0.0, |made| made.mass(catalogue))
+        }
+        Fitted::Whole => built,
+        Fitted::Lacking => (holder.find(catalogue, Kind::LongBlock))
+            .map_or(0.0, |block| lacking_mass(catalogue, block, built)),
+        Fitted::Absent => 0.0,
+    };
+    let gearbox = match holder.find(catalogue, Kind::Gearbox) {
+        Some(item) => (item.fitted(catalogue, Kind::Differential))
+            .fold(build.gearbox().mass, |mass, inside| {
+                mass + inside.def(catalogue).mass
+            }),
+        None => 0.0,
+    };
+    [engine, gearbox]
+}
+
+/// What the centre coupling in `car`'s gearbox weighs (none: 0).
+fn centre_mass(catalogue: &Catalogue, car: &Item) -> f32 {
+    (crate::items::powertrain(catalogue, car).find(catalogue, Kind::Gearbox))
+        .into_iter()
+        .flat_map(|gearbox| gearbox.fitted(catalogue, Kind::Centre))
+        .map(|centre| centre.def(catalogue).mass)
+        .sum()
+}
+
+/// The seats fitted in `car` and what each weighs (a bracket with the seat on it).
+fn seat_masses<'a>(
+    catalogue: &'a Catalogue,
+    car: &'a Item,
+) -> impl Iterator<Item = (Seat, f32)> + 'a {
+    let slots = &car.def(catalogue).slots;
+    slots.iter().zip(&car.slots).filter_map(|(slot, item)| {
+        let (Kind::Seat(seat), Some(item)) = (slot.kind, item) else {
+            return None;
+        };
+        let mass = item.all().iter().map(|part| part.def(catalogue).mass).sum();
+        Some((seat, mass))
+    })
 }
 
 /// What an engine lacking a part it needs weighs, its long block `block` with what's on
@@ -374,21 +435,37 @@ fn engine_tree_mass(catalogue: &Catalogue, item: &Item) -> f32 {
 }
 
 /// What the body of a car of `chassis` as it leaves the factory carries (see
-/// `hung_masses`): the shell and the parts hung on it. Traffic's cars weigh this.
-pub fn factory_body(catalogue: &Catalogue, chassis: usize) -> f32 {
+/// `hung_masses`): the shell and the parts hung on it.
+fn factory_body(catalogue: &Catalogue, chassis: usize) -> f32 {
     let factory = crate::items::factory_car(catalogue, chassis);
     let groups = factory.map(|car| hung(catalogue, car)).unwrap_or_default();
     (groups.into_values()).fold(catalogue.chassis[chassis].mass, |body, mass| body + mass)
 }
 
-/// The unsprung mass of a corner of a car of `chassis` as it leaves the factory, on the
-/// factory's wheels, without the brake (kg): the arms' share, the knuckle, the hub, the wheel.
-pub fn factory_unsprung(catalogue: &Catalogue, chassis: usize, axle: usize) -> f32 {
-    let made = &catalogue.chassis[chassis];
-    let hub = crate::items::factory_car(catalogue, chassis).map_or(0.0, |car| {
-        crate::items::corner_parts(catalogue, car)[2 * axle].hub_mass(catalogue)
-    });
-    made.arms[axle] + hub + catalogue.wheel_mass(&made.wheels[axle])
+/// What a car of `chassis` weighs as it leaves the factory, every part of it, without fuel or
+/// anyone in it (kg; `CarSetup::kerb_mass_with` of its base trim). Traffic's cars weigh this.
+pub fn factory_mass(catalogue: &Shared, chassis: usize) -> f32 {
+    let car = crate::items::factory_car(catalogue, chassis);
+    let Some((car, (build, parts))) = car.and_then(|car| Some((car, car.resolve(catalogue).ok()?)))
+    else {
+        return catalogue.chassis[chassis].mass;
+    };
+    let [engine, gearbox] = drivetrain_masses(catalogue, car, &build, &parts, &parts.hardware());
+    let seats: f32 = seat_masses(catalogue, car).map(|(_, mass)| mass).sum();
+    let corners = crate::items::corner_parts(catalogue, car);
+    let unsprung = |axle: usize| {
+        let corner = &corners[2 * axle];
+        catalogue.chassis[chassis].arms[axle]
+            + corner.hub_mass(catalogue)
+            + catalogue.wheel_mass(&build.wheels[axle])
+            + corner.brake_mass(catalogue)
+    };
+    factory_body(catalogue, chassis)
+        + engine
+        + gearbox
+        + centre_mass(catalogue, car)
+        + seats
+        + 2.0 * (unsprung(0) + unsprung(1))
 }
 
 impl CarSetup {
@@ -417,40 +494,8 @@ impl CarSetup {
         let gearbox = build.gearbox();
         let body = &chassis.body;
         let catalogue = &build.catalogue;
-        // The engine and the gearbox count only when fitted: a whole engine as built, one
-        // lacking a part it needs by what's fitted to its block (`lacking_mass`).
-        let holder = crate::items::powertrain(catalogue, &car);
-        let engine_mass = match parts.fitted {
-            // (Its exhaust manifold's in it: without one it weighs that less, with one made for it
-            // that one's.)
-            Fitted::Whole if parts.header != Header::Bought => {
-                let own = Does::Manifold {
-                    family: parts.family,
-                    manifold: parts.manifold,
-                };
-                let manifold = catalogue.defs.iter().find(|def| def.does == own);
-                let made = holder.find(catalogue, Kind::Manifold);
-                parts.family().built_mass(&engine.hardware) - manifold.map_or(0.0, |def| def.mass)
-                    + made.map_or(0.0, |made| made.mass(catalogue))
-            }
-            Fitted::Whole => parts.family().built_mass(&engine.hardware),
-            Fitted::Lacking => (holder.find(catalogue, Kind::LongBlock)).map_or(0.0, |block| {
-                lacking_mass(
-                    catalogue,
-                    block,
-                    parts.family().built_mass(&engine.hardware),
-                )
-            }),
-            Fitted::Absent => 0.0,
-        };
-        let gearbox_mass = match holder.find(catalogue, Kind::Gearbox) {
-            // (Its differential's in it; a centre coupling counts by itself: `hung_masses`.)
-            Some(item) => (item.fitted(catalogue, Kind::Differential))
-                .fold(gearbox.mass, |mass, inside| {
-                    mass + inside.def(catalogue).mass
-                }),
-            None => 0.0,
-        };
+        let [engine_mass, gearbox_mass] =
+            drivetrain_masses(catalogue, &car, &build, &parts, &engine.hardware);
         // Masses and where they are behind the front axle: the seats where they sit.
         let seat_at = |seat: Seat| seat_at(chassis, seat);
         // The body (the shell with what it carries of the parts hung under it), the
@@ -463,14 +508,7 @@ impl CarSetup {
             (engine_mass, bay.engine_at),
             (gearbox_mass, bay.gearbox_at),
         ];
-        let slots = &car.def(catalogue).slots;
-        for (slot, item) in slots.iter().zip(&car.slots) {
-            if let (Kind::Seat(seat), Some(item)) = (slot.kind, item) {
-                // (A bracket with the seat on it.)
-                let mass = item.all().iter().map(|part| part.def(catalogue).mass).sum();
-                masses.push((mass, seat_at(seat)));
-            }
-        }
+        masses.extend(seat_masses(catalogue, &car).map(|(seat, mass)| (mass, seat_at(seat))));
         masses.extend(hung);
         let sprung_mass: f32 = masses.iter().map(|(mass, _)| mass).sum();
         let centre = masses.iter().map(|(mass, at)| mass * at).sum::<f32>() / sprung_mass;
@@ -2589,8 +2627,8 @@ mod tests {
     }
 
     /// The parts hung on the shell carry their own masses, and a car as it leaves the
-    /// factory carries them in its body as the chassis' mass did before (traffic weighs
-    /// this): to the bit, so stock cars drive as they did.
+    /// factory carries them in its body as the chassis' mass did before: to the bit, so
+    /// stock cars drive as they did.
     #[test]
     fn factory_bodies_weigh_what_the_shells_did() {
         let catalogue = crate::catalogue::builtin();
@@ -2610,6 +2648,25 @@ mod tests {
                 name => panic!("{name}: no mass to hold it to"),
             };
             assert_eq!(factory_body(&catalogue, chassis), before, "{}", made.name);
+        }
+    }
+
+    /// A traffic car weighs what the factory car of its chassis does, all its parts counted.
+    #[test]
+    fn traffic_weighs_the_factory_cars() {
+        let catalogue = crate::catalogue::builtin();
+        for (chassis, made) in catalogue.chassis.iter().enumerate() {
+            let trim = crate::items::base_trim(&catalogue, chassis).unwrap();
+            let kerb = CarSetup::looked_at(&catalogue, &trim.car, &[])
+                .unwrap()
+                .kerb_mass_with(0.0);
+            let traffic = factory_mass(&catalogue, chassis);
+            println!("{}: {traffic:.0} kg", made.name);
+            assert!(
+                (traffic - kerb).abs() < 0.01,
+                "{}: {traffic} {kerb}",
+                made.name
+            );
         }
     }
 

@@ -257,8 +257,6 @@ const TRACTOR_ACCELERATION: f32 = 0.6;
 const TRACTOR_BRAKING: f32 = 1.5;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
-/// Masses of an engine and gearbox, added to a chassis' (kg).
-const DRIVETRAIN_MASS: f32 = 230.0;
 /// A crashed car stops being simulated once it's been this still for this long (m/s,
 /// rad/s, s).
 const STILL: f32 = 0.05;
@@ -753,10 +751,7 @@ impl TrafficCar {
         let top = hull.center.y + hull.half.y;
         hull.center.y = top / 2.0;
         hull.half.y = top / 2.0;
-        let unsprung = |axle| crate::car::factory_unsprung(catalogue, chassis, axle);
-        let mass = crate::car::factory_body(catalogue, chassis)
-            + DRIVETRAIN_MASS
-            + 2.0 * (unsprung(0) + unsprung(1));
+        let mass = crate::car::factory_mass(catalogue, chassis);
         let size = Vec3::new(model.body.width, 1.0, model.body.length);
         let mut body = RigidBody::new(
             Vec3::ZERO,

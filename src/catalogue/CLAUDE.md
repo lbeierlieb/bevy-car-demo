@@ -395,7 +395,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   differently. **Two tests hold this, keep both passing**:
   `factory_bodies_weigh_what_the_shells_did` and the fixtures' fingerprint. Counted
   elsewhere: seats, knuckles with what's on them (the brakes too, unsprung), the engine (`built_mass`), the
-  gearbox (its own mass and its differential's). Traffic weighs the factory car (`car::factory_body`). The engine parts'
+  gearbox (its own mass and its differential's). Traffic weighs the factory car, all of it (`car::factory_mass`). The engine parts'
   masses are placeholders per slot.
 - What else must hold: aero is `Does::Body` with an `Aero`, scaled by ride height and
   pitch (`CarSetup::downforce`), and a missing piece adds `Panel::missing_drag`;
