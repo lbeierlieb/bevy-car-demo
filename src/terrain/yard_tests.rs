@@ -162,4 +162,5 @@ fn shut_gates_hide_no_car() {
         assert!(out, "the car at {from} is shut in");
     }
     println!("{} shut gates, {seen} parked cars near them", shut.len());
+    assert!(seen > 0, "no parked car near a shut gate to look at");
 }
