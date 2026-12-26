@@ -5,42 +5,7 @@ across, z up; all functions take arrays."""
 
 import numpy as np
 
-
-def smooth(t):
-    t = np.clip(t, 0, 1)
-    return t * t * t * (t * (6 * t - 15) + 10)
-
-
-class Curve:
-    """A smooth line through few points (a natural cubic spline), straight on beyond them."""
-
-    def __init__(self, points):
-        x, y = np.array(points, float).T
-        h = np.diff(x)
-        n = len(x)
-        a, b = np.eye(n), np.zeros(n)
-        for i in range(1, n - 1):
-            a[i, i - 1 : i + 2] = h[i - 1], 2 * (h[i - 1] + h[i]), h[i]
-            b[i] = 6 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1])
-        self.x, self.y, self.h, self.m = x, y, h, np.linalg.solve(a, b)
-
-    def __call__(self, q):
-        q = np.asarray(q, float)
-        i = np.clip(np.searchsorted(self.x, q) - 1, 0, len(self.h) - 1)
-        x, y, h, m = self.x, self.y, self.h[i], self.m
-        p = np.clip(q, x[0], x[-1])
-        s, t = x[i + 1] - p, p - x[i]
-        out = (m[i] * s**3 + m[i + 1] * t**3) / (6 * h) + (y[i] / h - m[i] * h / 6) * s + (y[i + 1] / h - m[i + 1] * h / 6) * t
-        first = (y[1] - y[0]) / self.h[0] - self.h[0] * (2 * m[0] + m[1]) / 6
-        last = (y[-1] - y[-2]) / self.h[-1] + self.h[-1] * (m[-2] + 2 * m[-1]) / 6
-        return out + np.minimum(q - x[0], 0) * first + np.maximum(q - x[-1], 0) * last
-
-
-def meet(f, g, k):
-    """The larger of two distances, rounded over `k` where they cross: two surfaces' corner."""
-    h = np.clip(1 - np.abs(f - g) / k, 0, 1)
-    return np.maximum(f, g) + h**3 * k / 6
-
+from curves import Curve, meet, smooth
 
 # --- The sides ------------------------------------------------------------------------------
 

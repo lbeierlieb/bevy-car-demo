@@ -14,8 +14,7 @@ side vent and the sill's shelf are folds laid on after (`Form.folded`). Coordina
 
 import numpy as np
 
-from curves import Curve, Line, Shape, fades, join, meet, smooth
-from curves import slope as _slope
+from curves import Curve, Line, Shape, folded, join, leaning, meet, slope, smooth
 
 # --- The wall ---------------------------------------------------------------------------------
 
@@ -29,9 +28,7 @@ END, on_plan, outside = LINE.end, LINE.on, LINE.outside
 
 def at(x):
     """How far along the plan the side is at `x`."""
-    p = LINE.points
-    half = (p[:, 1] > 0.5) & (p[:, 0] > 0.09) & (p[:, 0] < 4.39)
-    return np.interp(x, p[half, 0], LINE.along[half])
+    return LINE.at(x, 0.5, (0.09, 4.39))
 
 
 # Sections: how far in from the plan, by height; each at its place along it. At the nose the body's
@@ -190,6 +187,8 @@ def folds(x, a, z):
 class Form(Shape):
     """The distance outside the car (points (x, a, z))."""
 
+    WIDEST = 1.02
+
     def __init__(self):
         # How wide the corner between wall and top is rounded, along the plan.
         self.edge = Curve([(0.0, 0.050), (0.30, 0.055), (float(at(0.12)), 0.070), (float(at(0.25)), 0.110), (float(at(0.45)), 0.200), (float(at(0.65)), 0.290), (float(at(0.90)), 0.290), (float(at(1.40)), 0.300), (float(at(1.90)), 0.240), (float(at(2.40)), 0.220), (float(at(2.80)), 0.250), (float(at(3.20)), 0.275), (float(at(3.60)), 0.310), (float(at(3.95)), 0.300), (float(at(4.20)), 0.220), (END - 0.52, 0.150), (END - 0.30, 0.125), (END, 0.120)], flat=True)
@@ -197,20 +196,18 @@ class Form(Shape):
     def wall(self, p):
         x, a, z = p.T
         off, t = outside(x, a)
-        e = 1e-3
-        steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
-        return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
+        return leaning(inset, off, t, z), t
 
     def body(self, p):
         x, a, z = p.T
         w, t = self.wall(p)
-        return meet(w, (z - top(x, a)) / _slope(top, x, np.abs(a)), self.edge(t))
+        return meet(w, (z - top(x, a)) / slope(top, x, np.abs(a)), self.edge(t))
 
     def hoop(self, p):
         x, a, z = p.T
         a = np.abs(a)
         side = (a - SIDES(z)) * 0.86
-        over = (z - bar(x, a)) / _slope(bar, x, a)
+        over = (z - bar(x, a)) / slope(bar, x, a)
         front = (FRONT(z) - 0.075 * smooth((a - 0.45) / 0.35) - 0.05 * a**3 - x) * 0.90
         out = meet(side, over, np.interp(x, (3.13, 3.30), (0.095, 0.045)))
         out = meet(out, front, 0.035)
@@ -230,23 +227,7 @@ class Form(Shape):
         """The sheet's points with the drawn edges folded in."""
         x, a, z = points.T
         _, t = outside(x, a)
-        n = on_plan(t)[1]
-        level = np.clip(2 * np.hypot(normals[:, 0], normals[:, 1]), 0, 1)
-        out = points.copy()
-        out[:, :2] -= n * np.stack([np.ones(len(a)), np.where(a < 0, -1, 1)], 1) * (folds(x, np.abs(a), z) * level)[:, None]
-        out[np.abs(a) < 1e-9, 1] = 0.0  # (the middle stays the middle)
-        return out
-
-    def beside(self, x, z):
-        """The side's half-width at `x` and `z`, found on the shape from outside."""
-        x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
-        like, x, z = x.shape, x.ravel(), z.ravel()
-        near, far = np.full(len(x), 1.02), np.full(len(x), 0.30)
-        for _ in range(26):
-            half = (near + far) / 2
-            inside = self(np.stack([x, half, z], axis=1)) <= 0
-            near, far = np.where(inside, near, half), np.where(inside, half, far)
-        return ((near + far) / 2).reshape(like)
+        return folded(points, normals, on_plan(t)[1], folds(x, np.abs(a), z))
 
     def ray(self, pivot, degrees, a):
         """Where rays in planes along the car, from `pivot` (x, z) at `degrees`, leave the shape."""

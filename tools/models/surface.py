@@ -367,6 +367,10 @@ class Skin:
             self.regions[name] = [self.flat(p) for p in places]
         return places
 
+    def open(self, places):
+        """An open line made edges of the mesh."""
+        return self.cut("", places, closed=False)
+
     def trim(self, places, name, keep_inside=True, snap=0.0):
         """The part of an open line inside region `name` (or outside it), its ends exactly
         on the region's edge, on its next corner where that is within `snap` (metres: two

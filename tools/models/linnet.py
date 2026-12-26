@@ -86,20 +86,7 @@ def round_end(shape, middle, corner, degrees, behind=False):
     z = middle + (corner - middle) * form.smooth((k - 2) / 6.0)
     z = z + (z1 - z) * form.smooth((k - 7) / 11.0)
     p, n = form.on_plan(t)
-    # (The first crossing from outside: steps, then halves.)
-    where = lambda s: np.stack([p[:, 0] - n[:, 0] * s, p[:, 1] - n[:, 1] * s, z], axis=1)  # noqa: E731
-    steps = np.linspace(-0.03, 0.40, 87)
-    out = np.array([shape(where(np.full(COLUMNS, s))) for s in steps])
-    near, far = np.empty(COLUMNS), np.empty(COLUMNS)
-    for i in range(COLUMNS):
-        hit = np.flatnonzero(out[:, i] <= 0)
-        j = hit[0] if len(hit) else len(steps) - 1
-        near[i], far[i] = steps[max(j - 1, 0)], steps[j]
-    for _ in range(20):
-        half = (near + far) / 2
-        inside = shape(where(half)) <= 0
-        near, far = np.where(inside, near, half), np.where(inside, half, far)
-    return where((near + far) / 2)
+    return carving.from_outside(shape, p, n, z, np.linspace(-0.03, 0.40, 87))
 
 
 def over(x_middle, x_edge, degrees=None, axle=0, sill=None, scale=1.0):
@@ -148,29 +135,16 @@ def rows(shape):
 
 def swell(points, normals):
     """The arches' lips stand out of the sides."""
-    out = points.copy()
-    for axle in (0, 1):
-        r = np.hypot(points[:, 0] - AXLES[axle], points[:, 2] - HUB)
-        whole, end, gone = SWELL
-        inwards = (points[:, 0] - AXLES[axle]) * (1 - 2 * axle)
-        gone = end + (gone - end) * form.smooth(0.5 + inwards / 0.7)
-        t = np.clip((gone - r) / (gone - whole), 0, 1)
-        high = form.smooth((points[:, 2] - 0.25) / 0.20) * form.smooth((points[:, 1] - 0.66) / 0.08)
-        out[:, 1] += LIP * form.smooth(t) * high
-    return out
+    return carving.arch_lips(points, [(x, HUB) for x in AXLES], SWELL, LIP)
 
 
 def ease(net, shape, turns=8):
     """Evens the net out: every point towards the middle of its neighbours, on the shape, but for
     the rows of the rear bumper's shelf."""
-    net, some = net.copy(), np.zeros((*net.shape[:2], 1))
+    some = np.zeros(net.shape[:2])
     some[1:-1, 1:-1] = 1
     some[61:70] = 0
-    for _ in range(turns):
-        middle = (net[:-2, 1:-1] + net[2:, 1:-1] + net[1:-1, :-2] + net[1:-1, 2:]) / 4
-        net[1:-1, 1:-1] += 0.6 * some[1:-1, 1:-1] * (middle - net[1:-1, 1:-1])
-        net = np.where(some > 0, shape.onto(net.reshape(-1, 3)).reshape(net.shape), net)
-    return net
+    return carving.evened(net, shape, some, turns)
 
 
 def laid(shape):
@@ -223,14 +197,8 @@ AHEAD, BEHIND = (-1, 0, 0), (1, 0, 0)
 
 
 def around(sheet, points):
-    """The sheet's places of points said by how far along the body's outline in plan they are and
-    how high: each seen straight from outside."""
-    out = []
-    for t, z in points:
-        (q,), (n,) = form.on_plan(np.array([t]))
-        view = ((n[1], -n[0], 0), (0, 0, 1), (n[0], n[1], 0))
-        out += sheet.trace(view, [(float(q[0] * n[1] - q[1] * n[0]), z)], (q[0] - 0.30, q[0] + 0.30))
-    return out
+    """`carving.around` this car's outline."""
+    return carving.around(sheet, form.on_plan, points)
 
 
 class Body(carving.Body):
@@ -243,15 +211,8 @@ class Body(carving.Body):
         end = (float(sheet.shape[0] - 1), float(sheet.shape[1] - 1))
         at, last = lambda x: float(form.at(x)), form.END  # noqa: E731
 
-        def off_arches(line):
-            for name in ARCHES:
-                line = skin.trim(line, name, False, 0.014)
-            return line
-
-        def open_(places):
-            cut("", places, closed=False)
-            return places
-
+        off_arches = self.off_arches
+        open_ = skin.open
         rings, crossings, known = [], [], {}
         for axle in (0, 1):
             x, z = AXLES[axle], HUB
@@ -452,13 +413,8 @@ BENDS = (
 
 
 def crossed(line, beside):
-    """A line seen from the side, rising, with corners where it crosses the fold along the side, and
-    lines `beside` it."""
-    out = [line[0]]
-    for p, q in zip(line, line[1:]):
-        cuts = sorted(t for t in ((form.LINE_UP + d - p[1]) / (q[1] - p[1]) if q[1] != p[1] else -1 for d in beside) if 0.08 < t < 0.92)
-        out += [tuple(car.lerp(p[k], q[k], t) for k in (0, 1)) for t in cuts] + [q]
-    return out
+    """`carving.crossed` at the fold along the side."""
+    return carving.crossed(line, lambda x: form.LINE_UP, beside)
 
 
 def body(pieces, sheet, grid):

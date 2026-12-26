@@ -11,8 +11,7 @@ rear bumper's shelf, the boot lid's lip) are laid on after (`Form.folded`). Coor
 
 import numpy as np
 
-from curves import Curve, Line, Shape, fades, fall, meet, smooth
-from curves import slope as _slope
+from curves import Curve, Line, Shape, fades, fall, folded, meet, slope, smooth
 
 # --- The wall ---------------------------------------------------------------------------------
 
@@ -26,9 +25,7 @@ END, on_plan, outside = LINE.end, LINE.on, LINE.outside
 
 def at(x):
     """How far along the plan the side is at `x`."""
-    p = LINE.points
-    half = (p[:, 1] > 0.5) & (p[:, 0] > 0.113) & (p[:, 0] < 3.89)
-    return np.interp(x, p[half, 0], LINE.along[half])
+    return LINE.at(x, 0.5, (0.113, 3.89))
 
 
 # Sections: how far in from the plan, by height; each at its place along it. (No stretch stands
@@ -139,15 +136,10 @@ class Form(Shape):
     def __call__(self, p):
         x, a, z = p.T
         w, t = self.wall(p)
-        return meet(w, (z - top(x, a)) / _slope(top, x, np.abs(a)), self.edge(t))
+        return meet(w, (z - top(x, a)) / slope(top, x, np.abs(a)), self.edge(t))
 
     def folded(self, points, normals):
         """The sheet's points with the drawn edges folded in."""
         x, a, z = points.T
         _, t = outside(x, a)
-        n = on_plan(t)[1]
-        level = np.clip(2 * np.hypot(normals[:, 0], normals[:, 1]), 0, 1)
-        out = points.copy()
-        out[:, :2] -= n * np.stack([np.ones(len(a)), np.where(a < 0, -1, 1)], 1) * (folds(x, np.abs(a), z) * level)[:, None]
-        out[np.abs(a) < 1e-9, 1] = 0.0  # (the middle stays the middle)
-        return out
+        return folded(points, normals, on_plan(t)[1], folds(x, np.abs(a), z))

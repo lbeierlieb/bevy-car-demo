@@ -15,7 +15,7 @@ a across, z up; functions take arrays."""
 
 import numpy as np
 
-from curves import Curve, Line, Shape, fall, join, meet, slope, smooth
+from curves import Curve, Line, Shape, fall, join, leaning, meet, raked, slope, smooth
 
 # --- The wall ---------------------------------------------------------------------------------
 
@@ -25,9 +25,7 @@ END = PLAN.end
 
 def at(x):
     """How far along the plan the side is at `x`."""
-    p = PLAN.points
-    half = (p[:, 1] > 0.55) & (p[:, 0] > 0.045) & (p[:, 0] < 4.25)
-    return np.interp(x, p[half, 0], PLAN.along[half])
+    return PLAN.at(x, 0.55, (0.045, 4.25))
 
 
 on_plan, outside = PLAN.on, PLAN.outside
@@ -69,10 +67,7 @@ def face(x, a, z):
     """How far outside the face a point is, and where along `BROW`."""
     off, t = BROW.outside(x, a)
     u = z - FOOT
-    lean = LEAN(t)
-    out = off + lean * u - (1 / BUMPER_TOP - lean) * 0.004 * np.logaddexp(0, -u / 0.004)
-    slope = np.sqrt(1 + np.where(u > 0, lean, 1 / BUMPER_TOP) ** 2)
-    return out / slope - 0.30 * smooth((t - 1.02) / 0.4), t  # (it ends behind the lamps)
+    return raked(off, LEAN(t), u, 1 / BUMPER_TOP, 0.004) - 0.30 * smooth((t - 1.02) / 0.4), t  # (it ends behind the lamps)
 
 
 # --- The heights --------------------------------------------------------------------------------
@@ -269,6 +264,8 @@ def proud(points, normals):
 class Form(Shape):
     """The distance outside the car (points (x, a, z))."""
 
+    WIDEST = 0.95
+
     def __init__(self):
         # How wide the corner between wall and heights is rounded, along the plan.
         self.edge = Curve([(0.0, 0.020), (0.50, 0.030), (float(at(0.25)), 0.030), (float(at(0.45)), 0.055), (float(at(0.80)), 0.095), (float(at(1.20)), 0.085), (float(at(1.70)), 0.075), (float(at(2.60)), 0.078), (float(at(3.80)), 0.080), (END, 0.080)], flat=True)
@@ -276,9 +273,7 @@ class Form(Shape):
     def wall(self, p):
         x, a, z = p.T
         off, t = outside(x, a)
-        e = 1e-3
-        steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
-        return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
+        return leaning(inset, off, t, z), t
 
     def __call__(self, p):
         x, a, z = p.T
@@ -307,14 +302,3 @@ class Form(Shape):
         out[:, 2] -= np.where(z > 0.8, ridge(x, a), 0) * np.clip(2 * normals[:, 2], 0, 1)
         out[np.abs(a) < 1e-9, 1] = 0.0  # (the middle stays the middle)
         return out
-
-    def beside(self, x, z):
-        """The side's half-width at `x` and `z`, found on the shape from outside."""
-        x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
-        like, x, z = x.shape, x.ravel(), z.ravel()
-        near, far = np.full(len(x), 0.95), np.full(len(x), 0.30)
-        for _ in range(26):
-            half = (near + far) / 2
-            inside = self(np.stack([x, half, z], axis=1)) <= 0
-            near, far = np.where(inside, near, half), np.where(inside, half, far)
-        return ((near + far) / 2).reshape(like)

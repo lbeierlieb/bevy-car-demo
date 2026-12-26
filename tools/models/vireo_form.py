@@ -17,7 +17,7 @@ up; functions take arrays."""
 
 import numpy as np
 
-from curves import Curve, Line, Shape, fades, fall, join, meet, slope, smooth
+from curves import Curve, Line, Shape, fades, fall, folded, join, leaning, meet, raked, slope, smooth
 
 
 # --- The wall ---------------------------------------------------------------------------------
@@ -28,9 +28,7 @@ END = PLAN.end
 
 def at(x):
     """How far along the plan the side is at `x`."""
-    p = PLAN.points
-    half = (p[:, 1] > 0.5) & (p[:, 0] > 0.08) & (p[:, 0] < 4.03)
-    return np.interp(x, p[half, 0], PLAN.along[half])
+    return PLAN.at(x, 0.5, (0.08, 4.03))
 
 
 on_plan, outside = PLAN.on, PLAN.outside
@@ -81,10 +79,7 @@ def face(x, a, z):
     """How far outside the lamps' face a point is (times the face's slope)."""
     off, t = BROW.outside(x, a)
     u = z - FOOT
-    lean = LEAN(t)
-    out = off + lean * u - (1 / BUMPER_TOP - lean) * 0.006 * np.logaddexp(0, -u / 0.006)
-    slope = np.sqrt(1 + np.where(u > 0, lean, 1 / BUMPER_TOP) ** 2)
-    return out / slope, t
+    return raked(off, LEAN(t), u, 1 / BUMPER_TOP, 0.006), t
 
 
 # --- The top ----------------------------------------------------------------------------------
@@ -164,6 +159,8 @@ def folds(x, a, z):
 class Form(Shape):
     """The distance outside the car (points (x, a, z))."""
 
+    WIDEST = 0.90
+
     def __init__(self):
         # How wide the corner between wall and top is rounded, along the plan.
         self.edge = Curve([(0.0, 0.030), (0.60, 0.050), (float(at(0.30)), 0.110), (float(at(0.60)), 0.170), (float(at(0.90)), 0.180), (float(at(1.30)), 0.130), (float(at(1.80)), 0.100), (float(at(2.70)), 0.110), (float(at(3.20)), 0.150), (float(at(3.60)), 0.180), (END, 0.180)], flat=True)
@@ -171,9 +168,7 @@ class Form(Shape):
     def wall(self, p):
         x, a, z = p.T
         off, t = outside(x, a)
-        e = 1e-3
-        steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
-        return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
+        return leaning(inset, off, t, z), t
 
     def body(self, p):
         x, a, z = p.T
@@ -209,21 +204,4 @@ class Form(Shape):
         """The sheet's points with the drawn edges folded in."""
         x, a, z = points.T
         _, t = outside(x, a)
-        n = on_plan(t)[1]
-        level = np.clip(2 * np.hypot(normals[:, 0], normals[:, 1]), 0, 1)
-        out = points.copy()
-        out[:, :2] -= n * np.stack([np.ones(len(a)), np.where(a < 0, -1, 1)], 1) * (folds(x, np.abs(a), z) * level)[:, None]
-        out[:, 2] -= ridge(x, a) * np.clip(2 * normals[:, 2], 0, 1)
-        out[np.abs(a) < 1e-9, 1] = 0.0  # (the middle stays the middle)
-        return out
-
-    def beside(self, x, z):
-        """The side's half-width at `x` and `z`, found on the shape from outside."""
-        x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
-        like, x, z = x.shape, x.ravel(), z.ravel()
-        near, far = np.full(len(x), 0.90), np.full(len(x), 0.30)
-        for _ in range(26):
-            half = (near + far) / 2
-            inside = self(np.stack([x, half, z], axis=1)) <= 0
-            near, far = np.where(inside, near, half), np.where(inside, half, far)
-        return ((near + far) / 2).reshape(like)
+        return folded(points, normals, on_plan(t)[1], folds(x, np.abs(a), z), ridge(x, a) * np.clip(2 * normals[:, 2], 0, 1))

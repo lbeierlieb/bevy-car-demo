@@ -7,6 +7,7 @@ import math
 import car
 import numpy as np
 import surface
+from curves import smooth
 from mathutils import Vector, geometry
 
 
@@ -71,9 +72,136 @@ def split_at(line, spot):
     return [*line[: best[1] + 1], best[2], *line[best[1] + 1 :]]
 
 
+def from_outside(shape, p, n, z, steps):
+    """Where the lines from the plan's points `p` (heights `z`) inwards, against `n`, first meet the
+    shape: `steps` along them, then halves."""
+    where = lambda s: np.stack([p[:, 0] - n[:, 0] * s, p[:, 1] - n[:, 1] * s, z], axis=1)  # noqa: E731
+    out = np.array([shape(where(np.full(len(z), s))) for s in steps])
+    near, far = np.empty(len(z)), np.empty(len(z))
+    for i in range(len(z)):
+        hit = np.flatnonzero(out[:, i] <= 0)
+        j = hit[0] if len(hit) else len(steps) - 1
+        near[i], far[i] = steps[max(j - 1, 0)], steps[j]
+    for _ in range(20):
+        half = (near + far) / 2
+        inside = shape(where(half)) <= 0
+        near, far = np.where(inside, near, half), np.where(inside, half, far)
+    return where((near + far) / 2)
+
+
+def cabin_top(form, out, x_middle, xc, between, foot, least, inset, shares):
+    """A row's first eight columns over a cabin: from the middle (at `x_middle`) to where roof and side
+    meet at `xc` (a height `between` two, or `least`), down the side's glass to `foot`. `inset`: how far
+    inside that edge the roof's columns end, and the last of them; `shares` of the way down the glass."""
+    lo, hi = between
+    for _ in range(40):  # (where roof and side meet)
+        z = (lo + hi) / 2
+        lo, hi = (z, hi) if form.roof(xc, form.glass(xc, z)) > z else (lo, z)
+    ze = max(lo, least)
+    ae = float(form.glass(xc, ze))
+    for k, share in enumerate((0.0, 0.30, 0.58, 0.82)):
+        a = (ae - inset[0]) * share
+        x = x_middle + (xc - x_middle) * share**2
+        out[k] = x, a, max(float(form.roof(x, a)), float(form.top(x, a)))
+    a = ae - inset[1]
+    out[4] = xc, a, max(float(form.roof(xc, a)), float(form.top(xc, a)))
+    for k, t in zip((5, 6, 7), (*shares, 1.0)):
+        z = ze + (min(foot, ze - 0.012) - ze) * t
+        out[k] = xc, float(form.glass(xc, z)), z
+
+
+def side_down(out, x8, height, sill, levels, end, shape):
+    """A row's columns from the eighth on: down the side at x `x8` (each at its `height(k, x)`), then to
+    the sill at (x, z), by `levels`, or (no `sill`) to `end` in a wheel's opening."""
+    for k in range(8, 13):
+        out[k] = x8, 0, height(k, x8)
+    x12, z12 = out[12][0], out[12][2]
+    if sill:
+        for k, z in zip(range(13, 18), levels):
+            out[k] = x8 + (sill[0] - x8) * (z12 - z) / (z12 - sill[1]), 0, z
+        out[18] = sill[0], 0, sill[1]
+    else:
+        for k in range(13, 19):
+            t = (k - 12) / 6
+            out[k] = x12 + (end[0] - x12) * t, 0, z12 + (end[1] - z12) * t
+    out[8:, 1] = shape.beside(out[8:, 0], out[8:, 2])
+
+
+def evened(net, shape, some, turns, share=0.6):
+    """The net evened out where `some` is 1: every point `share` of the way towards the middle of its
+    neighbours, on the shape, `turns` times."""
+    net, some = net.copy(), some[..., None]
+    for _ in range(turns):
+        middle = (net[:-2, 1:-1] + net[2:, 1:-1] + net[1:-1, :-2] + net[1:-1, 2:]) / 4
+        net[1:-1, 1:-1] += share * some[1:-1, 1:-1] * (middle - net[1:-1, 1:-1])
+        net = np.where(some > 0, shape.onto(net.reshape(-1, 3)).reshape(net.shape), net)
+    return net
+
+
+def arch_lips(points, middles, reach, out):
+    """The arches' lips standing `out` of the sides, round each opening's middle (x, z). `reach`: how far
+    from it they stand whole, and where they end, away from the car's middle and towards it."""
+    moved = points.copy()
+    whole, end, gone = reach
+    for axle, (x, z) in enumerate(middles):
+        r = np.hypot(points[:, 0] - x, points[:, 2] - z)
+        inwards = (points[:, 0] - x) * (1 - 2 * axle)
+        last = end + (gone - end) * smooth(0.5 + inwards / 0.7)
+        t = np.clip((last - r) / (last - whole), 0, 1)
+        high = smooth((points[:, 2] - 0.25) / 0.20) * smooth((points[:, 1] - 0.66) / 0.08)
+        moved[:, 1] += out * smooth(t) * high
+    return moved
+
+
+def around(sheet, on_plan, points, near=0.30):
+    """The sheet's places of points said by how far along the body's outline in plan (`on_plan`) they are
+    and how high: each seen straight from outside, `near` its x."""
+    out = []
+    for t, z in points:
+        (q,), (n,) = on_plan(np.array([t]))
+        view = ((n[1], -n[0], 0), (0, 0, 1), (n[0], n[1], 0))
+        out += sheet.trace(view, [(float(q[0] * n[1] - q[1] * n[0]), z)], (q[0] - near, q[0] + near))
+    return out
+
+
+def across_rows(line, rows, hits, space, least=0.0):
+    """A seam seen from the side with its corners where it crosses the flank's `rows` (functions of x),
+    and further ones, `space` apart, only where it goes on without; none nearer the last than `least`.
+    `hits`: gets each row's places so found."""
+    dense = [tuple(car.lerp(p[k], q[k], t) for k in (0, 1)) for p, q in zip(line, line[1:]) for t in np.linspace(0, 1, 24, endpoint=False)] + [line[-1]]
+    fixed = [(0, dense[0]), (len(dense) - 1, dense[-1])]
+    for k_, row in enumerate(rows):
+        off = [z - row(x) for x, z in dense]
+        for i, (f, g) in enumerate(zip(off, off[1:])):
+            if f * g < 0:
+                spot = tuple(car.lerp(dense[i][k], dense[i + 1][k], f / (f - g)) for k in (0, 1))
+                fixed.append((i + 0.5, spot))
+                hits.setdefault(k_, []).append(spot)
+                break
+    fixed.sort()
+    out = [fixed[0]]
+    for a, b in zip(fixed, fixed[1:]):
+        far = math.dist(a[1], b[1])
+        if far < least and b[0] != fixed[-1][0]:
+            continue
+        for k in range(1, int(far / space) + 1):
+            i = int(car.lerp(a[0], b[0], k / (int(far / space) + 1)))
+            out.append((i, dense[i]))
+        out.append(b)
+    return [q for _, q in out]
+
+
 class Body:
     """The skin with every line cut into it, and what each of its regions is: a car's own builds
     `skin` and says each triangle's piece, tone and inside (`kind`)."""
+
+    SNAP = 0.014  # how near a corner of an arch a line ends on it (m)
+
+    def off_arches(self, line):
+        """The part of a line outside the wheels' openings."""
+        for name in ("arch0", "arch1"):
+            line = self.skin.trim(line, name, False, self.SNAP)
+        return line
 
     @staticmethod
     def bend(sheet, along, between, shares):

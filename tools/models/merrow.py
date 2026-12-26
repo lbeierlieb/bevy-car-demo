@@ -31,6 +31,7 @@ import carving  # noqa: E402
 import merrow_form as form  # noqa: E402
 import surface  # noqa: E402
 from carving import across_car, followed  # noqa: E402
+from curves import fades  # noqa: E402
 from mathutils import Vector  # noqa: E402
 from surface import FRONT, REAR, SIDE, TOP, curve, filleted, half_inset, inset, pressed  # noqa: E402
 
@@ -86,20 +87,7 @@ def round_end(shape, middle, corner, degrees, behind=False):
     z = middle + (corner - middle) * form.smooth((k - 2) / 7.0)
     z = z + (z1 - z) * form.smooth((k - 8) / 12.0)
     p, n = form.on_plan(t)
-    # (The first crossing from outside: steps, then halves.)
-    where = lambda s: np.stack([p[:, 0] - n[:, 0] * s, p[:, 1] - n[:, 1] * s, z], axis=1)  # noqa: E731
-    steps = np.linspace(-0.03, 0.72, 151)
-    out = np.array([shape(where(np.full(COLUMNS, s))) for s in steps])
-    near, far = np.empty(COLUMNS), np.empty(COLUMNS)
-    for i in range(COLUMNS):
-        hit = np.flatnonzero(out[:, i] <= 0)
-        j = hit[0] if len(hit) else len(steps) - 1
-        near[i], far[i] = steps[max(j - 1, 0)], steps[j]
-    for _ in range(20):
-        half = (near + far) / 2
-        inside = shape(where(half)) <= 0
-        near, far = np.where(inside, near, half), np.where(inside, half, far)
-    return where((near + far) / 2)
+    return carving.from_outside(shape, p, n, z, np.linspace(-0.03, 0.72, 151))
 
 
 def half_width(x):
@@ -145,7 +133,7 @@ def rows(shape):
     nose = [0.100, 0.114, 0.129, 0.146, 0.164, 0.182, 0.200, 0.219, 0.240, 0.265, 0.300, 0.340, 0.380, 0.417, 0.452, 0.486, 0.518]
     for i, z in enumerate(nose):
         t = i / (len(nose) - 1)
-        out.append(round_end(shape, z, z + 0.045 * float(form.fades(z, (0.15, 0.20, 0.24, 0.32))), 222 - 66 * t))
+        out.append(round_end(shape, z, z + 0.045 * float(fades(z, (0.15, 0.20, 0.24, 0.32))), 222 - 66 * t))
     for x, xe, deg in ((0.076, 0.350, 151), (0.110, 0.400, 147), (0.155, 0.450, 143), (0.210, 0.505, 138), (0.280, 0.565, 132), (0.360, 0.630, 125), (0.450, 0.695, 117), (0.550, 0.765, 108), (0.650, 0.835, 98), (0.760, 0.910, 87), (0.870, 0.985, 74), (0.980, 1.065, 59), (1.090, 1.145, 41), (1.200, 1.220, 16), (1.310, 1.290, -34)):
         out.append(over(shape, x, xe, deg))
     for x, x20 in ((1.420, 1.285), (1.530, 1.405), (1.640, 1.530), (1.750, 1.665), (1.870, 1.805), (2.000, 1.950), (2.140, 2.100), (2.280, 2.250), (2.420, 2.400), (2.550, 2.540), (2.660, 2.665), (2.770, 2.780), (2.870, 2.880)):
@@ -159,7 +147,7 @@ def rows(shape):
     tail = [0.785, 0.758, 0.725, 0.690, 0.650, 0.610, 0.578, 0.556, 0.542, 0.530, 0.519, 0.507, 0.494, 0.476, 0.452, 0.425, 0.395, 0.365, 0.337, 0.312, 0.288, 0.264, 0.240]
     for i, z in enumerate(tail):
         t = i / (len(tail) - 1)
-        out.append(round_end(shape, z, z - 0.03 * max(0.0, (z - 0.56) / 0.2) - 0.035 * min(1.0, max(0.0, (0.51 - z) / 0.22)) * min(1.0, (z - 0.19) / 0.10) - 0.02 * float(form.fades(z, (0.42, 0.48, 0.52, 0.58))), 8 - 44 * t, True))
+        out.append(round_end(shape, z, z - 0.03 * max(0.0, (z - 0.56) / 0.2) - 0.035 * min(1.0, max(0.0, (0.51 - z) / 0.22)) * min(1.0, (z - 0.19) / 0.10) - 0.02 * float(fades(z, (0.42, 0.48, 0.52, 0.58))), 8 - 44 * t, True))
     net = np.array(out)
     net[:, 0, 1] = 0.0
     net[:, 1:, 1] = np.maximum(net[:, 1:, 1], 0.0)
@@ -172,17 +160,13 @@ NOSE_ROWS, TAIL_ROWS = 17, 23
 def ease(net, shape, turns=6):
     """Evens the net out: every point towards the middle of its neighbours, on the shape, but for
     the rows of the rear bumper's shelf and of the hoop."""
-    net, some = net.copy(), np.zeros((*net.shape[:2], 1))
+    some = np.zeros(net.shape[:2])
     some[1:-1, 1:-1] = 1
     n = len(net)
     some[n - TAIL_ROWS + 5 : n - TAIL_ROWS + 13] = 0
     first = n - TAIL_ROWS - 7 - len(RAYS)
     some[first : first + 22, :8] = 0
-    for _ in range(turns):
-        middle = (net[:-2, 1:-1] + net[2:, 1:-1] + net[1:-1, :-2] + net[1:-1, 2:]) / 4
-        net[1:-1, 1:-1] += 0.6 * some[1:-1, 1:-1] * (middle - net[1:-1, 1:-1])
-        net = np.where(some > 0, shape.onto(net.reshape(-1, 3)).reshape(net.shape), net)
-    return net
+    return carving.evened(net, shape, some, turns)
 
 
 def laid(shape):
@@ -289,15 +273,8 @@ class Body(carving.Body):
         at, last = lambda x: float(form.at(x)), form.END  # noqa: E731
         nearest = lambda line, q: min(line, key=lambda p: math.dist(skin.flat(p), skin.flat(q)))  # noqa: E731
 
-        def off_arches(line):
-            for name in ARCHES:
-                line = skin.trim(line, name, False, 0.014)
-            return line
-
-        def open_(places):
-            cut("", places, closed=False)
-            return places
-
+        off_arches = self.off_arches
+        open_ = skin.open
         rings = []
         for axle in (0, 1):
             x, z = AXLES[axle], HUBS[axle]

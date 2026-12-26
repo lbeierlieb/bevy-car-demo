@@ -126,6 +126,13 @@ class Line:
         """The line's point `t` metres along it, and the way out there."""
         return tuple(np.stack([np.interp(t, self.along, v[:, k]) for k in (0, 1)], axis=-1) for v in (self.points, self.out))
 
+    def at(self, x, out, ends):
+        """How far along the line the side is at `x`: where it is further out than `out`, between
+        two `ends`."""
+        p = self.points
+        side = (p[:, 1] > out) & (p[:, 0] > ends[0]) & (p[:, 0] < ends[1])
+        return np.interp(x, p[side, 0], self.along[side])
+
     def outside(self, x, a):
         """How far a point is outside the line, and where along it is nearest."""
         q = np.stack(np.broadcast_arrays(x, np.abs(a)), axis=-1)
@@ -143,8 +150,48 @@ class Line:
         return far[i, k] * sign, self.along[n] + t[i, k] * self.size[n]
 
 
+def leaning(inset, off, t, z):
+    """How far outside a wall is a point `off` outside the plan at `t`, `z` high: the wall stands
+    `inset(t, z)` inside the plan, so it leans."""
+    e = 1e-3
+    steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
+    return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9))
+
+
+def raked(off, lean, u, low, over):
+    """How far outside a face is a point `off` outside its foot's line and `u` over it: the face goes
+    `lean` in for each metre up, below its foot `low`, rounded over `over`."""
+    out = off + lean * u - (low - lean) * over * np.logaddexp(0, -u / over)
+    return out / np.sqrt(1 + np.where(u > 0, lean, low) ** 2)
+
+
+def folded(points, normals, way, deep, down=0.0):
+    """The sheet's points moved `deep` in against the way out in plan (`way`, for the right side) where
+    the sheet stands upright, and `down` where it lies."""
+    a = points[:, 1]
+    level = np.clip(2 * np.hypot(normals[:, 0], normals[:, 1]), 0, 1)
+    out = points.copy()
+    out[:, :2] -= way * np.stack([np.ones(len(a)), np.where(a < 0, -1, 1)], 1) * (deep * level)[:, None]
+    out[:, 2] -= down
+    out[np.abs(a) < 1e-9, 1] = 0.0  # (the middle stays the middle)
+    return out
+
+
 class Shape:
     """A body's shape: a car's own is a function of points (x, a, z), their distance outside it."""
+
+    WIDEST = 1.0  # further out than the car is anywhere (m)
+
+    def beside(self, x, z):
+        """The side's half-width at `x` and `z`, found on the shape from outside."""
+        x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
+        like, x, z = x.shape, x.ravel(), z.ravel()
+        near, far = np.full(len(x), self.WIDEST), np.full(len(x), 0.30)
+        for _ in range(26):
+            half = (near + far) / 2
+            inside = self(np.stack([x, half, z], axis=1)) <= 0
+            near, far = np.where(inside, near, half), np.where(inside, half, far)
+        return ((near + far) / 2).reshape(like)
 
     def onto(self, p, times=8):
         """Points moved to the surface, straight along its slope."""

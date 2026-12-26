@@ -89,41 +89,15 @@ def round_end(shape, middle, corner, degrees, behind=False, wide=0.0):
     z = middle + (corner - middle) * form.smooth((k - 3) / 5.0)
     z = z + (z1 - z) * form.smooth((k - 8) / 10.0)
     p, n = form.on_plan(t)
-    # (The first crossing from outside: steps, then halves.)
-    where = lambda s: np.stack([p[:, 0] - n[:, 0] * s, p[:, 1] - n[:, 1] * s, z], axis=1)  # noqa: E731
-    steps = np.linspace(-0.03, 0.40, 87)
-    out = np.array([shape(where(np.full(COLUMNS, s))) for s in steps])
-    near, far = np.empty(COLUMNS), np.empty(COLUMNS)
-    for i in range(COLUMNS):
-        hit = np.flatnonzero(out[:, i] <= 0)
-        j = hit[0] if len(hit) else len(steps) - 1
-        near[i], far[i] = steps[max(j - 1, 0)], steps[j]
-    for _ in range(20):
-        half = (near + far) / 2
-        inside = shape(where(half)) <= 0
-        near, far = np.where(inside, near, half), np.where(inside, half, far)
-    return where((near + far) / 2)
+    return carving.from_outside(shape, p, n, z, np.linspace(-0.03, 0.40, 87))
 
 
 def down(out, x8, degrees, axle, sill, shape):
     """The columns from the eighth on: down the side at x `x8`, then into the wheel's opening at
     `degrees`, or down to the sill at (x, z)."""
-    for k in range(8, 13):
-        out[k] = x8, 0, float(HEIGHTS[k](x8))
-    x12, z12 = out[12][0], out[12][2]
-    if sill:
-        for k, z in ((13, 0.620), (14, 0.530), (15, 0.450), (16, 0.385), (17, 0.320)):
-            out[k] = x8 + (sill[0] - x8) * (z12 - z) / (z12 - sill[1]), 0, z
-        out[18] = sill[0], 0, sill[1]
-        out[8:, 1] = shape.beside(out[8:, 0], out[8:, 2])
-        return
     # (Beside the sills the fans end lower, so that the openings' feet are on the sheet.)
-    beside = math.sin(math.radians(degrees)) < 0.1
-    x1, z1 = spoke(axle, degrees, 0.38 if beside else SPOKE)
-    for k in range(13, 19):
-        t = (k - 12) / 6
-        out[k] = x12 + (x1 - x12) * t, 0, z12 + (z1 - z12) * t
-    out[8:, 1] = shape.beside(out[8:, 0], out[8:, 2])
+    end = None if sill else spoke(axle, degrees, 0.38 if math.sin(math.radians(degrees)) < 0.1 else SPOKE)
+    carving.side_down(out, x8, lambda k, x: float(HEIGHTS[k](x)), sill, (0.620, 0.530, 0.450, 0.385, 0.320), end, shape)
 
 
 def over_bonnet(x_middle, crest, degrees, shape):
@@ -147,22 +121,8 @@ def over_bonnet(x_middle, crest, degrees, shape):
 def over_cabin(x_middle, xc, degrees, axle, sill, shape):
     """A row over the cabin: from the middle to where roof and side meet at `xc`, down the side."""
     out = np.zeros((COLUMNS, 3))
-    lo, hi = 0.95, 1.76
-    for _ in range(40):  # (where roof and side meet)
-        z = (lo + hi) / 2
-        lo, hi = (z, hi) if form.roof(xc, form.glass(xc, z)) > z else (lo, z)
     foot = float(HEIGHTS[7](xc))
-    ze = max(lo, foot + 0.030)
-    ae = float(form.glass(xc, ze))
-    for k, share in enumerate((0.0, 0.30, 0.58, 0.82)):
-        a = (ae - 0.03) * share
-        x = x_middle + (xc - x_middle) * share**2
-        out[k] = x, a, max(float(form.roof(x, a)), float(form.top(x, a)))
-    a = ae - 0.035
-    out[4] = xc, a, max(float(form.roof(xc, a)), float(form.top(xc, a)))
-    for k, t in ((5, 0.14), (6, 0.55), (7, 1.0)):
-        z = ze + (min(foot, ze - 0.012) - ze) * t
-        out[k] = xc, float(form.glass(xc, z)), z
+    carving.cabin_top(form, out, x_middle, xc, (0.95, 1.76), foot, foot + 0.030, (0.03, 0.035), (0.14, 0.55))
     down(out, xc, degrees, axle, sill, shape)
     out[8:, 2] = np.minimum(out[8:, 2], out[7, 2] - 0.012 * np.arange(1, 12))
     return out
@@ -226,15 +186,11 @@ def ease(net, shape, parts, turns=8):
     """Evens the net out: every point towards the middle of its neighbours, on the shape, but where
     rows lie along an edge (the bumpers' shelves, the windscreen's foot, the roof's end): the evened
     net would fold over itself there."""
-    net, some = net.copy(), np.zeros((*net.shape[:2], 1))
+    some = np.zeros(net.shape[:2])
     b, c, g, t = (parts[k] for k in ("bonnet", "cabin", "gate", "tail"))
     for (r0, r1), (c0, c1) in (((b - 4, c + 5), (6, 17)), ((b, b + 5), (1, 4)), ((c + 18, g - 1), (9, 17)), ((g - 3, t + 8), (5, 17)), ((t - 2, t + 6), (1, 5))):
         some[r0 : r1 + 1, c0 : c1 + 1] = 1
-    for _ in range(turns):
-        middle = (net[:-2, 1:-1] + net[2:, 1:-1] + net[1:-1, :-2] + net[1:-1, 2:]) / 4
-        net[1:-1, 1:-1] += 0.6 * some[1:-1, 1:-1] * (middle - net[1:-1, 1:-1])
-        net = np.where(some > 0, shape.onto(net.reshape(-1, 3)).reshape(net.shape), net)
-    return net
+    return carving.evened(net, shape, some, turns)
 
 
 def laid(shape):
@@ -307,14 +263,8 @@ FLANK = (0.520, 0.660, 0.790, 0.890, 1.060, 1.110)
 
 
 def around(sheet, points):
-    """The sheet's places of points said by how far along the body's outline in plan they are and
-    how high: each seen straight from outside."""
-    out = []
-    for t, z in points:
-        (q,), (n,) = form.on_plan(np.array([t]))
-        view = ((n[1], -n[0], 0), (0, 0, 1), (n[0], n[1], 0))
-        out += sheet.trace(view, [(float(q[0] * n[1] - q[1] * n[0]), z)], (q[0] - 0.35, q[0] + 0.35))
-    return out
+    """`carving.around` this car's outline."""
+    return carving.around(sheet, form.on_plan, points, 0.35)
 
 
 def mixed(sheet, line):
@@ -373,6 +323,8 @@ def door_line():
 class Body(carving.Body):
     """The skin with every line cut into it, and what each of its regions is."""
 
+    SNAP = 0.012
+
     def __init__(self, sheet, grid=1.0):
         self.skin = skin = Skin(sheet, *(grid * g for g in GRID))
         self.plain = plain = sheet.plain
@@ -382,15 +334,8 @@ class Body(carving.Body):
         true = lambda places, off=0.0035: followed(plain, places, off)  # noqa: E731
         side = (0.6, 4.02)
 
-        def open_(places):
-            cut("", places, closed=False)
-            return places
-
-        def off_arches(line):
-            for name in ARCHES:
-                line = skin.trim(line, name, False, 0.012)
-            return line
-
+        open_ = skin.open
+        off_arches = self.off_arches
         # The arches, and rows over their lips.
         rings = []
         for axle in (0, 1):

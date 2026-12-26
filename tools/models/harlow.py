@@ -338,11 +338,7 @@ class Body(carving.Body):
         trace, cut = sheet.trace, skin.cut
         end = (sheet.shape[0] - 1, sheet.shape[1] - 1)
 
-        def off_arches(line):
-            for axle in (0, 1):
-                line = skin.trim(line, f"arch{axle}", False, 0.014)
-            return line
-
+        off_arches = self.off_arches
         rings = []
         for axle in (0, 1):
             x, z = AXLES[axle], RADIUS[axle] + ARCH_UP

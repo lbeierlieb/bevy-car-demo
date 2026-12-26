@@ -14,7 +14,7 @@ up; functions take arrays."""
 
 import numpy as np
 
-from curves import Curve, fades, fall, into, join, meet, rounded, smooth
+from curves import Curve, fades, fall, folded, into, join, leaning, meet, rounded, slope, smooth
 
 # --- The wall ---------------------------------------------------------------------------------
 
@@ -347,12 +347,6 @@ def folds(t, x, a, z):
 # --- All together -----------------------------------------------------------------------------
 
 
-def _slope(f, x, q):
-    """What a height over a plane must be divided by to be a distance."""
-    e = 1e-3
-    return np.sqrt(1 + ((f(x + e, q) - f(x - e, q)) / (2 * e)) ** 2 + ((f(x, q + e) - f(x, q - e)) / (2 * e)) ** 2)
-
-
 class Form:
     """The distance outside the car (points (x, a, z))."""
 
@@ -362,21 +356,19 @@ class Form:
     def wall(self, p):
         x, a, z = p.T
         off, t = outside(x, a)
-        e = 1e-3
-        steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
-        return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
+        return leaning(inset, off, t, z), t
 
     def body(self, p):
         x, a, z = p.T
         w, t = self.wall(p)
-        return meet(w, (z - top(x, a)) / _slope(top, x, np.abs(a)), self.edge(t))
+        return meet(w, (z - top(x, a)) / slope(top, x, np.abs(a)), self.edge(t))
 
     def cabin(self, p):
         x, a, z = p.T
         a = np.abs(a)
-        side = (a - glass(x, z)) / _slope(glass, x, z)
-        over = (z - roof(x, a)) / _slope(roof, x, a)
-        back = (x - tailgate(a, z)) / _slope(tailgate, a, z)
+        side = (a - glass(x, z)) / slope(glass, x, z)
+        over = (z - roof(x, a)) / slope(roof, x, a)
+        back = (x - tailgate(a, z)) / slope(tailgate, a, z)
         up = meet(side, over, np.interp(x, (1.1, 1.5, 2.0, 3.0, 3.4), (0.030, 0.045, 0.070, 0.070, 0.055)))
         up = meet(up, back, 0.045)
         return np.maximum(np.maximum(up, 0.85 - x), np.interp(x, (1.2, 1.5, 3.5, 3.7), (0.93, 0.82, 0.80, 0.90)) - z)  # (its front end and its foot are inside the body)
@@ -384,7 +376,7 @@ class Form:
     def band(self, p):
         x, a, z = p.T
         a = np.abs(a)
-        back = (x - band(a, z)) / _slope(band, a, z)
+        back = (x - band(a, z)) / slope(band, a, z)
         side = a - glass(x, z) - 0.004
         out = meet(back, side, 0.060)
         out = meet(out, z - BAND_TOP(a), np.interp(a, (0.42, 0.64), (0.016, 0.055)))
@@ -416,13 +408,7 @@ class Form:
         """The sheet's points with the drawn edges folded in."""
         x, a, z = points.T
         _, t = outside(x, a)
-        n = on_plan(t)[1]
-        level = np.clip(2 * np.hypot(normals[:, 0], normals[:, 1]), 0, 1)
-        out = points.copy()
-        out[:, :2] -= n * np.stack([np.ones(len(a)), np.where(a < 0, -1, 1)], 1) * (folds(t, x, np.abs(a), z) * level)[:, None]
-        out[:, 2] -= ridge(x, a) * np.clip(2 * normals[:, 2], 0, 1)
-        out[np.abs(a) < 1e-9, 1] = 0.0  # (the middle stays the middle)
-        return out
+        return folded(points, normals, on_plan(t)[1], folds(t, x, np.abs(a), z), ridge(x, a) * np.clip(2 * normals[:, 2], 0, 1))
 
     def beside(self, x, z):
         """The side's half-width at `x` and `z`, body or cabin, whichever is further out."""

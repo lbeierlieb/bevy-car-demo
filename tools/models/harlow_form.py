@@ -11,7 +11,7 @@ their corners rounded where they meet, their valleys filled where they part. Coo
 
 import numpy as np
 
-from curves import Curve, Line, Shape, fades, fall, into, join, meet, rounded, slope, smooth
+from curves import Curve, Line, Shape, fades, fall, into, join, leaning, meet, rounded, slope, smooth
 
 
 # --- The wall ---------------------------------------------------------------------------------
@@ -26,9 +26,7 @@ on_plan, outside = PLAN.on, PLAN.outside
 
 def at(x):
     """How far along the plan the side is at `x`."""
-    p = PLAN.points
-    half = (p[:, 1] > 0.5) & (p[:, 0] > 0.045) & (p[:, 0] < 4.70)
-    return np.interp(x, p[half, 0], PLAN.along[half])
+    return PLAN.at(x, 0.5, (0.045, 4.70))
 
 
 # Sections: how far in from the plan, by height; each at its place along it. (Wide stretches lean
@@ -178,9 +176,7 @@ class Form(Shape):
     def wall(self, p):
         x, a, z = p.T
         off, t = outside(x, a)
-        e = 1e-3
-        steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
-        return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
+        return leaning(inset, off, t, z), t
 
     def body(self, p):
         x, a, z = p.T
