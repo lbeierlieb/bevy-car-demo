@@ -3693,8 +3693,6 @@ mod tests {
         raced
     }
 
-    /// The map with its houses, trees and fences to hit, as the server has it.
-    /// (Built once for all the tests, each getting a copy.)
     /// `terrain` with `course`'s barriers among its obstacles: what racers' cars meet
     /// (`sim::step_car_in`), and touching them counts as touching a house.
     fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
@@ -3716,6 +3714,8 @@ mod tests {
         among
     }
 
+    /// The map with its houses, trees and fences to hit, as the server has it.
+    /// (Built once for all the tests, each getting a copy.)
     fn with_obstacles() -> Terrain {
         Terrain::baked()
     }

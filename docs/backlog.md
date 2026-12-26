@@ -809,7 +809,6 @@ Cars and handling:
 - Automatic gearbox: no high-stall converters, no transmission temperature, no launch
   control or line lock on a converter; only the Harlow and the Corwin have one; S could
   hold its gear off the pedal for longer than `LIFT_HOLD` (it climbs to the top coasting);
-  AI drivers and drag racers keep dual-clutch cars in D, now much slower than S;
   one converter for both Harlows stalls the D23T too low off boost ("Cars").
 - Dog boxes: worn dogs never jump out of gear ("Cars", dog boxes).
 - Drive shafts: `SHAFT_WEAR` isn't tuned to the pedal clutch (a clutch dump wears them

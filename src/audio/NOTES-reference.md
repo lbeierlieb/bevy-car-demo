@@ -84,7 +84,7 @@ headless browser.
 
 ## Listening offline
 
-`ENGINE_WAV=dir ENGINES=M50,B16 cargo test --profile release-dev
+`ENGINE_WAV=dir ENGINES=R80,B16 cargo test --profile release-dev
 write_engine_wavs -- --ignored --nocapture` renders each factory engine (all without
 `ENGINES`) to `dir/<code>.wav` (23 s; idle, three blips, full-throttle pull from 2000 rpm
 to the redline, lift-off, cruise, pass-by at 90 km/h from 8 m via the remote-car path),

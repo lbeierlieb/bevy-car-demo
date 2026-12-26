@@ -451,7 +451,7 @@ pub(crate) mod tests {
         assert!((8..=40).contains(&red(2)), "{} of 400", red(2));
     }
 
-    /// Every factory car at every difficulty (minutes).
+    /// Every factory car (trim) at every difficulty.
     #[test]
     #[ignore]
     fn every_car_runs_the_quarter_mile() {

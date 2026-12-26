@@ -2,7 +2,7 @@
 //! "Weather" in `src/weather/CLAUDE.md`). A pure function of a seed and the game time
 //! (`Timeline::at`), like the game clock (`net::daytime`): nothing stepped or saved, so
 //! the server, the game's prediction and a replay agree to the bit. Only `+ - * /`,
-//! `floor` and `maths` (libm) here: the physics will read it.
+//! `floor` and `maths` (libm) here: the physics reads it.
 //!
 //! One slow "moisture" value (value noise over a few octaves) sets the clouds and the
 //! rain: the cover rises through cloudy and overcast before any rain starts, so rain only

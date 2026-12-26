@@ -398,7 +398,7 @@ impl FactoryLooks {
 
 /// Gives every traffic car the looks of its chassis (a lorry its rig), and shows how it
 /// moves: where its centre of mass is (its `Transform`, as for any car with `Looks`), its
-/// wheels rolling and steering on a suspension at rest, and its engine idling.
+/// wheels rolling and steering on a suspension at rest, and its engine (`motion`).
 #[allow(clippy::type_complexity)]
 fn show(
     mut commands: Commands,
