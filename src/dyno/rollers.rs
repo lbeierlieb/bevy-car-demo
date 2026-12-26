@@ -180,7 +180,7 @@ pub fn cannot_run(car: &Car) -> Option<&'static str> {
         .engine
         .blown(&car.setup.engine.build.hardware)
     {
-        Some("The engine won't run: it needs a repair at a parts shop.")
+        Some("The engine won't run: it needs a car workshop or an engine shop.")
     } else if car.fuel.litres() < RUN_FUEL {
         Some("There isn't enough fuel in the tank for a run.")
     } else {

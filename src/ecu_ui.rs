@@ -924,7 +924,7 @@ pub fn knock(ui: &mut egui::Ui, car: &mut Car) {
     if !sensor {
         kit::note(
             ui,
-            "Without a sensor the ECU hears no knock (car workshops and tuning shops fit one).",
+            "Without a sensor the ECU hears no knock (tuning shops sell one, a car workshop fits it).",
         );
     }
     let heard = if actuators.heard {
@@ -1009,8 +1009,8 @@ pub fn egt(ui: &mut egui::Ui, car: &mut Car) {
     if !probe {
         kit::note(
             ui,
-            "Without a probe the ECU can't tell how hot the turbine gets (tuning shops fit one \
-             on the exhaust manifold).",
+            "Without a probe the ECU can't tell how hot the turbine gets (tuning shops sell \
+             one, a car workshop fits it on the exhaust manifold).",
         );
     }
     let now = if actuators.protecting > 0.0 {

@@ -639,7 +639,7 @@ fn actions(
         ui,
         "For a car that can't drive on (its engine wrecked or missing, its tank empty, its \
          drive shafts broken, a wheel missing): the rescue helicopter takes it to the \
-         nearest gas station or parts shop.",
+         nearest car workshop or gas station.",
     );
     go
 }
