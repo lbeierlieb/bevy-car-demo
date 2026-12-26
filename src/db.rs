@@ -394,6 +394,8 @@ impl Store {
             "DELETE FROM cars WHERE owner = ?",
             "DELETE FROM items WHERE owner = ?",
             "DELETE FROM offers WHERE seller = ?",
+            "DELETE FROM tunes WHERE owner = ?",
+            "DELETE FROM logs WHERE owner = ?",
             "DELETE FROM active WHERE account = ?",
             "DELETE FROM accounts WHERE id = ?",
         ] {
@@ -1673,6 +1675,10 @@ mod tests {
             store.tunes(other).await.unwrap(),
             as_strings(&[("Track", "Ben's")])
         );
+        // Removed with the account; nobody else's are.
+        store.remove_user("Anna").await.unwrap();
+        assert!(store.tunes(id).await.unwrap().is_empty());
+        assert_eq!(store.tunes(other).await.unwrap().len(), 1);
     }
 
     #[test]
@@ -1738,6 +1744,9 @@ mod tests {
         let left = store.logs(id).await.unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].note, "first, ä");
+        // Removed with the account; nobody else's are.
+        store.remove_user("Anna").await.unwrap();
+        assert!(store.logs(id).await.unwrap().is_empty());
         assert_eq!(store.logs(other).await.unwrap().len(), 1);
     }
 
