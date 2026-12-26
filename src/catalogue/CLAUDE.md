@@ -479,8 +479,7 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
 - It holds few engines per player (its file's `engines_kept`, `ShopKind::room_for`).
 - **The server bakes**: maps neither stock nor in `BakedMaps` wait in its queue ("One queue for all
   bakes" in `src/net/CLAUDE.md`). A car already driving goes on as it was
-  (`Shadow::pending`), then is built anew and the player told; saved, parked or traded in
-  meanwhile it's the car as changed (`Shadow::whole`).
+  (`Shadow::pending`), then is built anew and the player told.
 
 ### Parts with physics
 
