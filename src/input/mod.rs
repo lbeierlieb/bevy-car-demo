@@ -2094,17 +2094,52 @@ fn pedal_rank(input: GamepadInput) -> u8 {
     }
 }
 
-/// Saves the settings a second after the last change (sliders change them every frame).
-fn save_changes(config: Res<WheelConfig>, time: Res<Time>, mut pending: Local<Option<f32>>) {
-    if config.is_changed() && !config.is_added() {
-        *pending = Some(1.0);
-    }
-    if let Some(left) = &mut *pending {
-        *left -= time.delta_secs();
-        if *left <= 0.0 {
-            config.save();
-            *pending = None;
+/// When the settings are saved: at most once a second, and only if they differ from the file's.
+/// (Screens of the menu touch them every frame they're shown, so that they were changed says
+/// little, and waiting for it to end would wait for the screen to be left.)
+#[derive(Default)]
+struct Saving {
+    /// Time until they're compared and saved, after they were touched.
+    pending: Option<f32>,
+    /// The settings as they were loaded or last saved.
+    saved: Option<WheelConfig>,
+}
+
+impl Saving {
+    /// Whether to save `config` now, `touched` this frame, a frame of `dt` after the last;
+    /// `leaving` the game, what's left is saved at once.
+    fn due(&mut self, config: &WheelConfig, touched: bool, dt: f32, leaving: bool) -> bool {
+        let saved = self.saved.get_or_insert_with(|| config.clone());
+        if touched && self.pending.is_none() {
+            self.pending = Some(1.0);
         }
+        let Some(left) = &mut self.pending else {
+            return false;
+        };
+        *left -= dt;
+        if *left > 0.0 && !leaving {
+            return false;
+        }
+        self.pending = None;
+        let differs = saved != config;
+        if differs {
+            saved.clone_from(config);
+        }
+        differs
+    }
+}
+
+/// Saves the settings as they change, and on leaving the game.
+fn save_changes(
+    config: Res<WheelConfig>,
+    time: Res<Time>,
+    mut saving: Local<Saving>,
+    mut exits: MessageReader<AppExit>,
+) {
+    let touched = config.is_changed() && !config.is_added();
+    let leaving = exits.read().count() > 0;
+    if saving.due(&config, touched, time.delta_secs(), leaving) {
+        config.save();
     }
 }
 
@@ -3504,5 +3539,32 @@ bind gate_1 button:West 0 1 Fake Wheel\n\
         connect(&mut world, true);
         report(&mut world, -1.0);
         assert_eq!(frame(&mut world), Some(1.0));
+    }
+
+    /// Settings changed on a screen that touches them every frame are saved while it's open,
+    /// but no more than once a second and only when they differ; leaving the game saves what's
+    /// left at once.
+    #[test]
+    fn settings_are_saved_while_a_screen_touches_them() {
+        let mut config = WheelConfig::default();
+        let mut saving = Saving::default();
+        assert!(!saving.due(&config, false, 0.1, false));
+        let mut saves = Vec::new();
+        for frame in 0..100 {
+            if frame < 25 {
+                config.deadzone += 0.001;
+            }
+            if saving.due(&config, true, 0.1, false) {
+                saves.push(frame);
+            }
+        }
+        assert!(
+            matches!(saves[..], [a, b, c] if a < 12 && b < 24 && c < 36),
+            "{saves:?}"
+        );
+        config.deadzone = 0.2;
+        assert!(!saving.due(&config, true, 0.1, false));
+        assert!(saving.due(&config, false, 0.1, true));
+        assert!(!saving.due(&config, false, 0.1, true));
     }
 }
