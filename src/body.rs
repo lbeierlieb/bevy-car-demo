@@ -95,10 +95,8 @@ pub struct Body {
     pub tumblehome: f32,
     /// Openings in the deck (a cockpit, a pickup's bed): from x, to x, half-width.
     pub openings: Vec<[f32; 3]>,
-    /// How far the front and the rear bumper reach in from the ends, and the height of
-    /// their top edge.
+    /// How far the front and the rear bumper reach in from the ends.
     pub bumpers: [f32; 2],
-    pub bumper_top: f32,
     /// The exhaust leaves at the sides, ahead of the rear wheels (else under the rear
     /// bumper).
     pub side_pipes: bool,

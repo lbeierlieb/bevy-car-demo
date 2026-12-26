@@ -237,9 +237,9 @@ Chassis(
             // The cockpit.
             openings: [(1.6, 2.48, 0.24)],
             bumpers: (0.9, 0.25),
-            bumper_top: 0.45,
             side_pipes: false,
             open_wheels: true,
         ),
+        bumper_top: 0.45,
     ),
 )

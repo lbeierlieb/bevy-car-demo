@@ -250,9 +250,9 @@ Chassis(
             openings: [],
             // The bumpers' tops along the sides' cladding.
             bumpers: (0.284, 0.3),
-            bumper_top: 0.6,
             side_pipes: false,
             open_wheels: false,
         ),
+        bumper_top: 0.6,
     ),
 )

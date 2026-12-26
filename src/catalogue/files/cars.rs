@@ -208,6 +208,8 @@ pub struct Chassis {
     /// Its body model's name, one of the game's (`models`).
     pub model: String,
     pub body: Body,
+    /// The height of its bumpers' top edge: for `tools/models/space.py`, the game has no use for it.
+    pub bumper_top: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]

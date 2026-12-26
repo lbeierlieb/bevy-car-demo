@@ -256,9 +256,9 @@ Chassis(
             tumblehome: 0.732,
             openings: [],
             bumpers: (0.3, 0.32),
-            bumper_top: 0.6,
             side_pipes: false,
             open_wheels: false,
         ),
+        bumper_top: 0.6,
     ),
 )

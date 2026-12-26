@@ -252,9 +252,9 @@ Chassis(
             openings: [],
             // Bumpers wrapping round the ends, their tops along the sides' lower line.
             bumpers: (0.32, 0.35),
-            bumper_top: 0.62,
             side_pipes: false,
             open_wheels: false,
         ),
+        bumper_top: 0.62,
     ),
 )

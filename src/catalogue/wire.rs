@@ -125,7 +125,6 @@ fields!(Body {
     tumblehome,
     openings,
     bumpers,
-    bumper_top,
     side_pipes,
     open_wheels,
     model,

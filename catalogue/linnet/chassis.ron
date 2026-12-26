@@ -249,9 +249,9 @@ Chassis(
             // The cockpit, from behind the windscreen's foot to behind the seats.
             openings: [(1.625, 2.815, 0.6)],
             bumpers: (0.215, 0.22),
-            bumper_top: 0.55,
             side_pipes: false,
             open_wheels: false,
         ),
+        bumper_top: 0.55,
     ),
 )
