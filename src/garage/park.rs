@@ -471,7 +471,8 @@ fn window(
                 if kit::focused(ui, &row) || row.hovered() {
                     looked_at = Some(i + first);
                 }
-                if row.clicked() {
+                // (Not on a double click's second: the one just left stands here by then.)
+                if row.clicked() && !row.double_clicked() && !row.triple_clicked() {
                     drive = Some(i);
                 }
             }
