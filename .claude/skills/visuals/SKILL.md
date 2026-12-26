@@ -408,7 +408,10 @@ All follow the shown weather (`look::Shown`: the camera's realm's as told, so a 
 car's too) and the roads' wetness as shown (`look::Wet`: the physics' own closed form,
 `Timeline::wetness`, at the told game time, in steps). None of it writes anything a
 frame; each material is told only when what it shows has moved a step, eased in the
-shader from what it showed (`wind::Eased`). Dry, in a shop's scene (`car::Away`) and
+shader from what it showed (`wind::Eased`). An ease's times are bevy's wrapped ones:
+whoever tells one tells it again when the time has wrapped (`Eased::after_wrap`, or `due`
+where it's told all the time), or the shader shows what it eased from.
+Dry, in a shop's scene (`car::Away`) and
 before a server has told its weather, there's none of it.
 - **The rain** (`rain::RainPlugin`, `shaders/rain.wesl`): one mesh of quads, a drop
   each, its home in a box round the eye in the vertices; the vertex shader moves every

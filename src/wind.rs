@@ -84,6 +84,16 @@ impl Eased {
         self.from + (self.to - self.from) * k
     }
 
+    /// The same, or once bevy's time has wrapped (its start lies ahead) held where it went,
+    /// to be told so: else it would show `from` until the time comes past its start again.
+    pub fn after_wrap(self, now: f32) -> Self {
+        if now < self.start {
+            Self::held(self.to, now)
+        } else {
+            self
+        }
+    }
+
     /// Whether to tell it again: its ease is over (or the time wrapped).
     pub fn due(&self, now: f32) -> bool {
         now >= self.end || now < self.start
@@ -100,6 +110,16 @@ impl Eased {
     /// For a uniform: from, to, start, end.
     pub fn to_vec4(self) -> Vec4 {
         Vec4::new(self.from, self.to, self.start, self.end)
+    }
+
+    /// From a uniform (`to_vec4`).
+    pub fn from_vec4(told: Vec4) -> Self {
+        Self {
+            from: told.x,
+            to: told.y,
+            start: told.z,
+            end: told.w,
+        }
     }
 }
 

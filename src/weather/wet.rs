@@ -2,9 +2,10 @@
 //! glossier with the roads' wetness as shown (`look::Wet`, the physics' own closed form),
 //! with puddles on soaked roads and the sky's haze in their sheen (`shaders/wet_road.wesl`,
 //! `shaders/ground.wesl`). Told (`Told`), never a frame: the wetness when it has moved a
-//! step, eased in the shaders from what they showed (`wind::Eased`), and the haze now and
-//! then while wet, so the chunks' shared materials (`scenery`) are written only then (a
-//! material written makes bevy prepare every mesh using it again).
+//! step (or bevy's time wrapped), eased in the shaders from what they showed
+//! (`wind::Eased`), and the haze now and then while wet, so the chunks' shared materials
+//! (`scenery`) are written only then (a material written makes bevy prepare every mesh
+//! using it again).
 
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
@@ -66,12 +67,9 @@ fn tell(
         .map_or(crate::sky::SkyUniforms::default(), |m| m.extension.uniforms);
     let sky = haze(&sky);
     let was = told.surface;
-    let eased = Eased {
-        from: was.wet.x,
-        to: was.wet.y,
-        start: was.wet.z,
-        end: was.wet.w,
-    };
+    let told_wet = Eased::from_vec4(was.wet);
+    let eased = told_wet.after_wrap(now);
+    let wrapped = eased != told_wet;
     let fresh = was.wet == Vec4::ZERO && was.sky == Vec4::ZERO;
     let moved = (eased.to - wet.0).abs() >= STEP || (wet.0 == 0.0) != (eased.to == 0.0);
     let shown = eased.to.max(eased.at(now)) > 0.0;
@@ -79,7 +77,7 @@ fn tell(
     let hazed = shown
         && (now - told.at >= HAZE_EVERY || now < told.at)
         && (sky - old).abs().max_element() > HAZE_STEP * old.max_element().max(0.01);
-    if !(fresh || moved || hazed) {
+    if !(fresh || moved || hazed || wrapped) {
         return;
     }
     let wet_now = if fresh {
@@ -101,4 +99,40 @@ fn tell(
         },
         at: now,
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// When bevy's time wraps, the roads stay as wet as told, not back to what they eased
+    /// from (dry, on a server with fixed rain).
+    #[test]
+    fn the_roads_stay_wet_when_the_time_wraps() {
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_secs_f32(0.1),
+            ))
+            .insert_resource(Assets::<crate::sky::DomeMaterial>::default())
+            .init_resource::<Wet>()
+            .init_resource::<Told>()
+            .add_systems(PostUpdate, tell);
+        let before = app.world().resource::<Time>().wrap_period() - Duration::from_secs(60);
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .advance_by(before);
+        app.update();
+        app.world_mut().resource_mut::<Wet>().0 = 1.0;
+        let mut told = Vec::new();
+        for _ in 0..1200 {
+            app.update();
+            let now = app.world().resource::<Time>().elapsed_secs_wrapped();
+            let wet = app.world().resource::<Told>().surface.wet;
+            told.push((now, Eased::from_vec4(wet).at(now)));
+        }
+        assert!(told.iter().any(|&(now, _)| now < 60.0), "wrapped");
+        assert!(told[100..].iter().all(|&(_, shown)| shown == 1.0));
+    }
 }

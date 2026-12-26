@@ -206,12 +206,9 @@ fn tell(
     let Some(told) = materials.get(&drops.0).map(|m| m.extension.uniforms) else {
         return;
     };
-    let eased = Eased {
-        from: told.amount.x,
-        to: told.amount.y,
-        start: told.amount.z,
-        end: told.amount.w,
-    };
+    let told_amount = Eased::from_vec4(told.amount);
+    let eased = told_amount.after_wrap(now);
+    let wrapped = eased != told_amount;
     let driver = cameras.iter().any(|camera| camera.driver());
     let shows = driver && (eased.to > 0.0 || eased.at(now) > 0.0);
     for mut visibility in &mut screens {
@@ -224,7 +221,7 @@ fn tell(
     let fresh = told.color == Vec4::ZERO;
     let moved = (eased.to - wanted).abs() >= STEP || (wanted == 0.0) != (eased.to == 0.0);
     let lit = (told.color - color).abs().max_element() >= STEP;
-    if !(fresh || moved || lit) {
+    if !(fresh || moved || lit || wrapped) {
         return;
     }
     let amount = if fresh {
@@ -244,5 +241,41 @@ fn tell(
             amount: amount.to_vec4(),
             color,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// When bevy's time wraps, the drops stay as told, not back to what they eased from.
+    #[test]
+    fn the_drops_stay_when_the_time_wraps() {
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_secs_f32(0.1),
+            ))
+            .init_asset::<DropsMaterial>()
+            .insert_resource(Shown(default()))
+            .add_systems(Startup, setup)
+            .add_systems(PostUpdate, tell);
+        let before = app.world().resource::<Time>().wrap_period() - Duration::from_secs(60);
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .advance_by(before);
+        app.update();
+        app.world_mut().resource_mut::<Shown>().0.rain = 1.0;
+        let mut told = Vec::new();
+        for _ in 0..1200 {
+            app.update();
+            let now = app.world().resource::<Time>().elapsed_secs_wrapped();
+            let materials = app.world().resource::<Assets<DropsMaterial>>();
+            let amount = materials.iter().next().unwrap().1.extension.uniforms.amount;
+            told.push((now, Eased::from_vec4(amount).at(now)));
+        }
+        assert!(told.iter().any(|&(now, _)| now < 60.0), "wrapped");
+        assert!(told[100..].iter().all(|&(_, shown)| shown == 1.0));
     }
 }

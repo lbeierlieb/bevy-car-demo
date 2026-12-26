@@ -229,12 +229,9 @@ fn tell(
         return;
     };
     let told = current.extension.uniforms;
-    let eased = Eased {
-        from: told.amount.x,
-        to: told.amount.y,
-        start: told.amount.z,
-        end: told.amount.w,
-    };
+    let told_amount = Eased::from_vec4(told.amount);
+    let eased = told_amount.after_wrap(now);
+    let wrapped = eased != told_amount;
     let fresh = told.space.x == 0.0;
     let amount_moved = (eased.to - wanted).abs() >= STEP || (wanted == 0.0) != (eased.to == 0.0);
     let color_moved = (told.color - color).abs().max_element() >= STEP;
@@ -246,7 +243,7 @@ fn tell(
     } else {
         Visibility::Hidden
     });
-    if !(fresh || amount_moved || color_moved || room_moved) {
+    if !(fresh || amount_moved || color_moved || room_moved || wrapped) {
         return;
     }
     let amount = if fresh {
@@ -286,5 +283,42 @@ mod tests {
         assert_eq!(amount(1.0), 1.0);
         let m = mesh(10);
         assert_eq!(m.count_vertices(), 40);
+    }
+
+    /// When bevy's time wraps, the rain goes on as told, not back to what it eased from.
+    #[test]
+    fn it_rains_on_when_the_time_wraps() {
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_secs_f32(0.1),
+            ))
+            .init_asset::<Mesh>()
+            .init_asset::<RainMaterial>()
+            .init_resource::<Graphics>()
+            .insert_resource(Shown(crate::weather::Conditions {
+                rain: 1.0,
+                ..default()
+            }))
+            .add_systems(Startup, spawn)
+            .add_systems(PostUpdate, tell);
+        let before = app.world().resource::<Time>().wrap_period() - Duration::from_secs(60);
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .advance_by(before);
+        app.world_mut().resource_mut::<Shown>().0.rain = 0.0;
+        app.update();
+        app.world_mut().resource_mut::<Shown>().0.rain = 1.0;
+        let mut told = Vec::new();
+        for _ in 0..1200 {
+            app.update();
+            let now = app.world().resource::<Time>().elapsed_secs_wrapped();
+            let materials = app.world().resource::<Assets<RainMaterial>>();
+            let amount = materials.iter().next().unwrap().1.extension.uniforms.amount;
+            told.push((now, Eased::from_vec4(amount).at(now)));
+        }
+        assert!(told.iter().any(|&(now, _)| now < 60.0), "wrapped");
+        assert!(told[100..].iter().all(|&(_, shown)| shown == 1.0));
     }
 }
