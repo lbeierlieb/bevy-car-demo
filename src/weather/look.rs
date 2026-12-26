@@ -60,7 +60,8 @@ const WET_STEP: f32 = 0.01;
 
 /// How long the shown weather takes to come most of the way to a jump (s).
 const EASE: f32 = 1.5;
-/// How far the told weather moves (cover, rain or fog) before it's shown.
+/// How far the told weather moves (cover, rain or fog) before it's shown, and how near the
+/// shown one comes before it's there.
 const STEP: f32 = 0.004;
 
 /// Follows the told weather (or the held one; fair weather in a shop's scene), and the
@@ -97,11 +98,12 @@ fn follow(
     let k = 1.0 - (-time.delta_secs() / EASE).exp();
     let eased = |a: f32, b: f32| {
         let v = a + (b - a) * k;
-        if (v - b).abs() < 1e-4 { b } else { v }
+        if (v - b).abs() < STEP { b } else { v }
     };
     let was = shown.0;
-    // The weather drifts a little every frame: taken up once it's moved a step, so the
-    // sky's and the water's materials aren't written every frame for it.
+    // The weather drifts a little every frame: taken up once it's moved a step (or the rain
+    // starts or stops: any at all shows drops), so the sky's and the water's materials
+    // aren't written every frame for it.
     let moved = [
         (was.cover, wanted.cover),
         (was.rain, wanted.rain),
@@ -109,7 +111,7 @@ fn follow(
     ]
     .iter()
     .any(|(a, b)| (a - b).abs() >= STEP);
-    if !moved {
+    if !moved && (was.rain == 0.0) == (wanted.rain == 0.0) {
         return;
     }
     let next = Conditions {
@@ -292,5 +294,35 @@ mod tests {
         assert_eq!(lamps_on(&held(Kind::Clear)), 0.0);
         assert_eq!(lamps_on(&held(Kind::Drizzle)), 1.0);
         assert_eq!(lamps_on(&held(Kind::Fog)), 1.0);
+    }
+
+    /// After a shower it's dry: the weather shown comes all the way to the told one, with
+    /// no trace of rain left (any at all shows an eighth of the drops).
+    #[test]
+    fn the_rain_shown_stops_when_it_stops() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs_f32(1.0 / 60.0),
+            ))
+            .insert_resource(Held(Some(Kind::HeavyRain)))
+            .init_resource::<Shown>()
+            .init_resource::<Wet>()
+            .add_systems(Update, follow);
+        for _ in 0..20 * 60 {
+            app.update();
+        }
+        // (The temperature isn't seen: it only comes near.)
+        let shown = |app: &App| {
+            let c = app.world().resource::<Shown>().0;
+            (c.cover, c.rain, c.fog)
+        };
+        let told = |kind| (held(kind).cover, held(kind).rain, held(kind).fog);
+        assert_eq!(shown(&app), told(Kind::HeavyRain));
+        app.world_mut().resource_mut::<Held>().0 = Some(Kind::Clear);
+        for _ in 0..20 * 60 {
+            app.update();
+        }
+        assert_eq!(shown(&app), told(Kind::Clear));
     }
 }
