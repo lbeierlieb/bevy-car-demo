@@ -260,9 +260,8 @@ settled with the user.
   land use as before; the land use beneath a lot shows in the cells its outline cuts.
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
-- The game clock: a day in 120 real minutes from 9:00 by default (`net::daytime`); the
-  church bells follow it (not the wall clock), so near a church the quarters ring every
-  75 s ("Ambience"); birds and crickets go by the sky's darkness.
+- The game clock: a day in 120 real minutes from 9:00 by default (`net::daytime`);
+  birds and crickets go by the sky's darkness.
 - Traffic density: the cars per km by kind of road (`traffic::DENSITY`), the day's
   curve and rush hours (`DAY_LEVELS`, `RUSH`), and `DEFAULT_CARS` as the most round a
   player, high enough for a busy motorway ("How busy the roads are").
@@ -538,8 +537,8 @@ Map, water, scenery:
   slows from there; a round's weather is held all through (no change of state within a
   round).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
-- Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
-  would bring them; then underground and multi-storey ones stop being lots); a lot's
+- Parking lots: Gerach's map file was imported before the import kept `parking` tags;
+  `bake retag` would bring them (underground and multi-storey ones then stop being lots). A lot's
   aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
 - Houses: the old core (barns' make, whose barns are whose) is only "near a church";
   villages without a mapped church have none (`houses::cores`; homes go by their age).
@@ -933,23 +932,17 @@ Traffic, events, the rest:
 - Display settings are written to disk on every frame of a slider drag
   (`menu::save_display`, likewise `graphics.rs`, `online.rs`): save on release or when
   the menu closes? (the user's call).
-- Rebinding: `src/input/CLAUDE.md` says the menus' arrows and Enter are never bindable,
-  but `input::KEYS` has them (and `map::take_arrows` exists for that): which is meant?
 - Shop and event labels are painted in two passes, so a near shop label can be under a
   far event label: one sorted pass (changes the look).
 - Stale reference tables: the reference laps and drag times (`src/events/NOTES-reference.md`,
   8 of 11 cars, before slipstream, skills not the difficulties') and the engines' heads
   and peaks (`src/physics/engine/NOTES-reference.md`, missing T15, T16T, S36, S40,
   S37T): refresh by the long ignored runs, or drop them for the printers.
-- `TURBINE` (shots) puts the turbine into the startup map, which the server's streamed
-  map replaces: it shows nothing now.
 - The cost tests (`sound_cost`, `ground_in_a_car_step`) under node aren't measured as
   deployed: cargo's fat-LTO `wasm-release` build runs out of the VM's memory (the
   package itself builds with `nix build`, on the host).
 - The visuals skill's "The map's chunks" mostly repeats `scenery.rs`'s header: cut to
   the rules and point there.
-- The "Parking lots … (kept since, so `bake retag` would bring them…)" item below is
-  garbled: what was meant?
 
 - The web's car step (`ground_in_a_car_step` under node): never tried with
   `simd128` (the waves would sum four at once, same bits; drops browsers before it).
@@ -988,8 +981,6 @@ Performance:
 - A remote car's dead reckoning: a one-off spare of a player's step offset after a
   hiccup taken back faster (`shadow.rs` `WINDOW`, `SLACK`, `SHRINK`), against the bursty
   wifi the slow take-back was tuned for.
-- Bevy's features the game doesn't use left out (the `3d` profile in `Cargo.toml` brings
-  more than the game draws with).
 - The ECU log's compare of the whole `CarSpec` every step while recording
   (`net/logging.rs`), and the server's per-frame spec compare for looks
   (`net/server.rs`): a revision number instead, if every place the spec changes bumps it.
