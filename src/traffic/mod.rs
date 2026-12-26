@@ -219,7 +219,7 @@ const AGGRESSIVE_GAP: f32 = 0.8;
 const AGGRESSIVE_ACCELERATION: f32 = 2.8;
 const AGGRESSIVE_BRAKING: f32 = 3.0;
 const AGGRESSIVE_CORNERING: (f32, f32) = (3.5, 4.0);
-const AGGRESSIVE_EAGER: f32 = 1.6;
+const AGGRESSIVE_EAGER: f32 = powertrain::MOST_EAGER;
 /// Changing lanes on the motorway (MOBIL, `motorway.rs`): calm to keen drivers'
 /// politeness is 0.5 to 0.3, the braking they let the car they move in front of need at
 /// most 2 to 3 m/s², their threshold 0.2 to 0.1 m/s², moving over takes 5 to 4.5 s at
@@ -1012,10 +1012,7 @@ fn step(
         Option<Res<crate::rail::Railway>>,
     ),
     mut traffic: Query<(Entity, &mut TrafficCar, Option<&Realm>)>,
-    (visitors, honking): (
-        Query<(&Visitor, Option<&Realm>)>,
-        Query<(Entity, &Visitor, Option<&Realm>)>,
-    ),
+    visitors: Query<(Entity, &Visitor, Option<&Realm>)>,
     (mut honked, weather, mut roads): (
         Local<std::collections::HashSet<Entity>>,
         Option<Res<crate::weather::Realms>>,
@@ -1038,12 +1035,12 @@ fn step(
     }
     let vehicles: Vec<Vehicle> = (traffic.iter())
         .map(|(_, car, realm)| car.vehicle(realm))
-        .chain((visitors.iter()).map(|(v, realm)| Vehicle::of(&v.body, &v.hull, realm)))
+        .chain((visitors.iter()).map(|(_, v, realm)| Vehicle::of(&v.body, &v.hull, realm)))
         .collect();
     // Who goes into the narrow parts ahead.
     {
         let at: Vec<(Vec2, Realm)> = (visitors.iter())
-            .map(|(v, realm)| (v.body.position.xz(), Realm::of(realm)))
+            .map(|(_, v, realm)| (v.body.position.xz(), Realm::of(realm)))
             .collect();
         let mut cars: Vec<_> = traffic.iter_mut().collect();
         let mut cars: Vec<(&mut TrafficCar, Realm)> = (cars.iter_mut())
@@ -1051,13 +1048,7 @@ fn step(
             .collect();
         admit(&network, &mut cars, &at, dt);
         // The traffic lights go by the clock the cars' states are stamped on.
-        give_way(
-            &network,
-            &mut cars,
-            &vehicles,
-            crate::net::stamp(&real, &fixed),
-            dt,
-        );
+        give_way(&network, &mut cars, &vehicles, now, dt);
     }
     // The trains (by the server's clock, as the players have them) and the level
     // crossings closed for them, which drivers wait at (`railway.rs`).
@@ -1105,7 +1096,7 @@ fn step(
             }
         }
         let mut still = std::collections::HashSet::new();
-        for (entity, visitor, realm) in &honking {
+        for (entity, visitor, realm) in &visitors {
             if visitor.horn {
                 still.insert(entity);
                 if !honked.contains(&entity) {
@@ -1141,7 +1132,7 @@ fn step(
     }
     // Players' cars: only the traffic car is moved (the player's is pushed off on its own
     // side).
-    for (visitor, realm) in &visitors {
+    for (_, visitor, realm) in &visitors {
         let hull = visitor
             .hull
             .placed(visitor.body.position, visitor.body.rotation);

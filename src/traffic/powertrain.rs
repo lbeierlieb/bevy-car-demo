@@ -57,7 +57,7 @@ const LAUNCH: (f32, f32) = (500.0, 1100.0);
 const POWER_SHARE: (f32, f32) = (0.45, 0.8);
 /// Aggressive drivers are keener than the keenest (`Shifter::eager` up to this): later
 /// shifts, all the engine.
-const MOST_EAGER: f32 = 1.6;
+pub(super) const MOST_EAGER: f32 = 1.6;
 const LEAST_PULL: f32 = 0.6;
 
 /// A chassis' factory drivetrain, as far as its sound needs.

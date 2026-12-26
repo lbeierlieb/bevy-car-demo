@@ -287,6 +287,13 @@ impl Catalogue {
             .collect()
     }
 
+    /// The paints cars leave the factory in (in `paints`): the others.
+    pub fn factory_paints(&self) -> Vec<usize> {
+        (0..self.paints.len())
+            .filter(|&paint| !self.paints[paint].shop)
+            .collect()
+    }
+
     /// The family and version of the engine with the factory code `code`.
     pub fn find_engine(&self, code: &str) -> Option<(usize, usize)> {
         self.families.iter().enumerate().find_map(|(f, family)| {

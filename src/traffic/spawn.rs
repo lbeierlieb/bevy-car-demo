@@ -264,6 +264,15 @@ pub(super) fn populate(
     }
 }
 
+/// Puts `car` into the world, in `realm`.
+fn spawn(commands: &mut Commands, car: TrafficCar, realm: Realm) {
+    commands.spawn((
+        Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
+        car,
+        realm,
+    ));
+}
+
 /// The players of a realm, and its traffic.
 struct Around<'a> {
     realm: Realm,
@@ -428,11 +437,7 @@ impl Around<'_> {
         {
             let mut car = TrafficCar::lorry((network, terrain), leg, s, rng);
             car.id = numbers.take();
-            commands.spawn((
-                Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
-                car,
-                self.realm,
-            ));
+            spawn(commands, car, self.realm);
             return false;
         }
         // On a country road with fields beside it now and then a tractor (by a hash, so
@@ -453,20 +458,14 @@ impl Around<'_> {
         {
             let mut car = TrafficCar::tractor((network, terrain), (leg, s), false, rng);
             car.id = numbers.take();
-            commands.spawn((
-                Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
-                car,
-                self.realm,
-            ));
+            spawn(commands, car, self.realm);
             return false;
         }
         let chassis = rng.pick(catalogue.chassis.iter().map(|chassis| chassis.traffic));
         // Mostly a dull factory paint (any, so that one chassis doesn't make all traffic
         // look alike), now and then one from a paint shop, as players' cars might be.
         let shop = catalogue.shop_paints();
-        let factory: Vec<usize> = (0..catalogue.paints.len())
-            .filter(|&paint| !catalogue.paints[paint].shop)
-            .collect();
+        let factory = catalogue.factory_paints();
         let paint = if rng.next() < PAINTED && !shop.is_empty() {
             shop[(rng.next() * shop.len() as f32) as usize % shop.len()]
         } else if factory.is_empty() {
@@ -479,11 +478,7 @@ impl Around<'_> {
         let cars = (catalogue, network, terrain);
         let mut car = TrafficCar::new(cars, chassis, paint, leg, s, temper, seed);
         car.id = numbers.take();
-        commands.spawn((
-            Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
-            car,
-            self.realm,
-        ));
+        spawn(commands, car, self.realm);
         false
     }
 }
@@ -559,11 +554,7 @@ impl Around<'_> {
         let mut rng = Rng(spawner.rng.0 ^ 0x5bd1_e995 | 1);
         let mut car = TrafficCar::field_tractor((network, terrain), plot, first, &mut rng);
         car.id = numbers.take();
-        commands.spawn((
-            Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
-            car,
-            self.realm,
-        ));
+        spawn(commands, car, self.realm);
     }
 }
 
@@ -606,9 +597,7 @@ impl Around<'_> {
                     continue;
                 };
                 let chassis = rng.pick(catalogue.chassis.iter().map(|chassis| chassis.traffic));
-                let factory: Vec<usize> = (0..catalogue.paints.len())
-                    .filter(|&paint| !catalogue.paints[paint].shop)
-                    .collect();
+                let factory = catalogue.factory_paints();
                 let paint = if factory.is_empty() {
                     catalogue.chassis[chassis].paint
                 } else {
@@ -617,11 +606,7 @@ impl Around<'_> {
                 let mut car =
                     TrafficCar::broken_down((catalogue, terrain), (chassis, paint), place);
                 car.id = numbers.take();
-                commands.spawn((
-                    Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
-                    car,
-                    self.realm,
-                ));
+                spawn(commands, car, self.realm);
                 return true;
             }
         }

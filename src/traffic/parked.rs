@@ -478,9 +478,7 @@ impl Choice {
             .iter()
             .map(|(chassis, _)| catalogue.chassis[*chassis].traffic)
             .sum();
-        let paints: Vec<usize> = (0..catalogue.paints.len())
-            .filter(|&paint| !catalogue.paints[paint].shop)
-            .collect();
+        let paints = catalogue.factory_paints();
         (!hulls.is_empty() && !paints.is_empty()).then_some(Self {
             hulls,
             total,
