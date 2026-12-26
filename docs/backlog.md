@@ -450,10 +450,9 @@ decided with the user):
 - After a far move the near ring comes from the builder a few frames later (asked for
   first; no frame waits for it, user's decision): a hole for those frames where the
   groups were already here ("The map's chunks" in the `visuals` skill).
-- After a far move the rest of the view fills one chunk a frame, the nearest first
-  (`scenery::SPAWNS_A_FRAME`, the rule outside a fill too; a slower fill was chosen over
-  a second cap for fills): about as many frames as chunks beyond the near ring, under
-  two seconds at 60 fps. For the user to judge in the game ("The map's chunks" in the
+- After a far move the view fills about one chunk a frame, the near ring first, then the
+  nearest (`scenery::FILL_UPLOAD`; while driving a chunk takes a few frames, `UPLOAD`):
+  about as many frames as chunks, under two seconds at 60 fps. For the user to judge in the game ("The map's chunks" in the
   `visuals` skill).
 - The catch-up caps (`client::MOST_FRAME`, `predict::MOST_REPLAYED`; "No catch-up
   spiral" in `src/net/CLAUDE.md`): below 10 fps the server corrects our car every

@@ -33,13 +33,18 @@ How the chunks stream and who builds them is in the headers of `src/scenery.rs` 
   `terrain::Shared` for its lists, the obstacles' too): keep any new big terrain data so.
 - No frame ever waits for the builder (user's decision: a chunk not drawn for a few frames
   rather than a long frame; the car holds until its ground is `settled` all the same), and
-  `SPAWNS_A_FRAME` finished chunks are spawned a frame, also while the view fills after a
-  far move: a chunk's meshes made into assets, specialised and uploaded are what costs the
-  frame, on the web on the same thread.
+  no frame takes in more than its share of new meshes: a finished chunk's become assets
+  over some frames, `scenery::UPLOAD` bytes a frame (a single mesh larger than that alone;
+  `FILL_UPLOAD`, about a chunk, while the view fills after a far move), then the chunk is
+  spawned whole, one a frame at most. What the upload costs goes by the bytes, on the
+  render thread (on the web the same thread). Bevy's `RenderAssetBytesPerFrame` is no help:
+  the meshes' upload (`allocate_and_free_meshes`) doesn't heed it, and a mesh changed while
+  it's used would vanish until its turn.
 - The tests run a `worker::Builder` on the main thread (`InPlace`:
   `a_streamed_maps_chunks_from_the_worker_are_the_whole_maps`) and the thread itself
   (`a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps`). A chunk's parts are
-  measured by the ignored `chunk_build_costs`, its triangles by layer by `chunk_triangles`.
+  measured by the ignored `chunk_build_costs`, its triangles and
+  bytes by layer by `chunk_triangles`.
 - `build_chunk` packs every chunk mesh but the water's (`arrays::pack`): normals a
   signed byte per axis, colours a byte per channel, under bevy's own attributes' ids
   (the shaders read them as floats where they always did, WebGL 2 too). So a chunk

@@ -1,16 +1,17 @@
-"""Frames by the number of chunks spawned in them, and what new meshes cost.
+"""Frames by the number of chunks taken in (some of their meshes, up to a frame's share) in them, and what new meshes cost.
 
 usage (dev shell): tracy-csvexport -u -s $'\\t' game.tracy | python3 -I spawns.py [FROM] [TO]
 
 Frames are the `main app` spans FROM..TO (default 1..end: the join's fill included). A
-frame's chunks spawned are the `chunk spawned` spans starting within it. Main world:
+frame's chunks are the `chunk landing` spans starting within it (the last of a chunk's
+frames also spawns it: `chunk spawned`). Main world:
 `scenery::stream` (taking in the builder's arrays and spawning), the systems new meshes
 make work (`MAIN`, by start within the frame). Render world (`UPLOAD`: the meshes'
 upload into the GPU's buffers; under lavapipe a memcpy on the render thread): a span
 counts for the last frame whose `main app` ended before it started (the frame it
-extracted). Prints, by chunks spawned in a frame: the frames, and mean / worst ms of
+extracted). Prints, by chunks taken in in a frame: the frames, and mean / worst ms of
 the main app, `scenery::stream`, `MAIN` together and `UPLOAD` together; then the frames
-with the most chunks spawned and the frames with the longest upload, each with its
+with the most chunks taken in and the frames with the longest upload, each with its
 figures.
 """
 import bisect
@@ -40,7 +41,7 @@ for line in sys.stdin:
     s, d = int(f[col["ns_since_start"]]), int(f[col["exec_time_ns"]])
     if name == "main app":
         frames.append((s, s + d))
-    elif name == "chunk spawned":
+    elif name == "chunk landing":
         spawned.append(s)
     elif name.startswith("system{name="):
         sys_name = name[13:-2]
@@ -80,7 +81,7 @@ for s, d in upload:
         by["upload"][i] += d / 1e6
 idx = range(max(lo_f, 1) - 1, min(hi_f, n))
 ms = [(e - s) / 1e6 for s, e in frames]
-print(f"frames {idx.start + 1}..{idx.stop} ({len(idx)}), chunks spawned {sum(count[i] for i in idx)}")
+print(f"frames {idx.start + 1}..{idx.stop} ({len(idx)}), chunks taken in {sum(count[i] for i in idx)}")
 p99 = sorted(ms[i] for i in idx)[int(len(idx) * 0.99)]
 print(f"main app p99 {p99:.1f} ms")
 print("chunks a frame  frames   main app mean/worst   stream mean/worst   "
@@ -104,7 +105,7 @@ def show(i):
           f"cars' meshes {by['cars'][i]:.2f} ms")
 
 
-print("the frames with the most chunks spawned:")
+print("the frames with the most chunks taken in:")
 for i in sorted(idx, key=lambda i: (-count[i], -ms[i]))[:15]:
     show(i)
 print("the frames with the longest upload:")

@@ -23,7 +23,10 @@
 //! missing within `NEAR_RING` of the camera is asked for at once, first, and
 //! the rest as above (without a builder within `FILL_BUDGET` a frame) until nothing in
 //! reach is missing (it logs "View at … filled"). The builder's chunks land
-//! `SPAWNS_A_FRAME` a frame, the nearest first, the near ring's as they come. It runs after the
+//! one after another, the nearest first (the near ring's before all others), at most one a
+//! frame. Its meshes become assets first, `UPLOAD` bytes of them a frame (what makes a frame
+//! long is their upload, on the render thread, a whole chunk's up to several milliseconds),
+//! and with the last of them the chunk is spawned, whole. It runs after the
 //! camera's move is propagated and before the asset events and visibility, so the new
 //! chunks are drawn in the frame they're spawned; meshes placed at a chunk's middle get
 //! their `GlobalTransform` at spawn for that.
@@ -82,13 +85,15 @@ const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
 /// besides a far move's near ring. Natively `worker::native::in_flight`.
 #[cfg(target_arch = "wasm32")]
 const REMOTE_IN_FLIGHT: usize = 2;
-/// How many of the builder's finished chunks are spawned a frame, the nearest first,
-/// besides a far move's near ring (all of it as it comes), also while the view fills: a
-/// chunk's meshes made into assets, their bounds, specialisation and upload (about 1.3 MB)
-/// cost about 1 ms on the main thread and 1 on the render thread (on the web the same
-/// thread) in the Baunach shot; frames spawning four or five were some 4.5 ms longer than
-/// those spawning one, and several among the longest of the drive.
-const SPAWNS_A_FRAME: usize = 1;
+/// The most of a chunk's meshes made into assets a frame (bytes), so uploaded by its render
+/// frame: about 0.6 ms there (a megabyte takes more than one, measured on a desktop; a
+/// chunk has up to two and a half). A single larger mesh goes alone (the largest, a village
+/// chunk's houses, isn't much larger: `chunk_triangles`). Enough for the motorway: at 60 fps
+/// twenty chunks and more a second, where a car at 250 km/h meets nine.
+/// (Bevy's `RenderAssetBytesPerFrame` can't do it: the meshes' upload doesn't heed it.)
+const UPLOAD: usize = 512 << 10;
+/// The same while the view fills after a far move: about a whole chunk a frame.
+const FILL_UPLOAD: usize = 3 << 20;
 /// How long a frame takes in what the Worker handed back (s; copied in and read into
 /// meshes, about a millisecond a chunk natively: `a_chunk_written_as_arrays_reads_back_the_same`),
 /// at least one.
@@ -581,6 +586,42 @@ enum BuildState {
     Done(Built),
     /// Asked of the builder.
     Asked,
+    /// Its meshes are being made into assets, over some frames (`UPLOAD`).
+    Landing(Landing),
+}
+
+/// A built chunk on its way: the meshes that are assets already (dropping their handles
+/// frees them), and those that aren't.
+struct Landing {
+    origin: Vec3,
+    assets: Vec<(Layer, Handle<Mesh>)>,
+    rest: std::vec::IntoIter<(Layer, Mesh)>,
+}
+
+impl Landing {
+    fn new(origin: Vec3, meshes: Vec<(Layer, Mesh)>) -> Self {
+        Self {
+            origin,
+            assets: Vec::with_capacity(meshes.len()),
+            rest: meshes.into_iter(),
+        }
+    }
+
+    /// Makes the next meshes into assets as `room` (bytes, less what they take) lasts, one
+    /// at least while there's any. Whether all of them are.
+    fn go_on(&mut self, meshes: &mut Assets<Mesh>, room: &mut usize) -> bool {
+        while let Some((_, mesh)) = self.rest.as_slice().first() {
+            let size = bytes(mesh);
+            // (More than a frame's whole room: alone.)
+            if *room == 0 || (size > *room && *room < UPLOAD) {
+                return false;
+            }
+            *room = room.saturating_sub(size);
+            let (layer, mesh) = self.rest.next().unwrap();
+            self.assets.push((layer, meshes.add(mesh)));
+        }
+        true
+    }
 }
 
 /// Builds chunk `index` here, in the frame (the web without a Worker).
@@ -592,15 +633,7 @@ fn start(parts: &Arc<Parts>, index: usize, options: Options, outlines: Outlines)
 
 impl Building {
     fn is_done(&self) -> bool {
-        matches!(self.state, BuildState::Done(_))
-    }
-
-    /// The build's chunk (none if the builder hasn't handed it back).
-    fn finish(self) -> Option<Built> {
-        match self.state {
-            BuildState::Done(built) => Some(built),
-            BuildState::Asked => None,
-        }
+        !matches!(self.state, BuildState::Asked)
     }
 }
 
@@ -768,32 +801,43 @@ fn stream(
         BUILD_BUDGET
     };
     scenery.outlines.retain(|index| distance(index) < unload);
-    // A finished build's meshes spawned.
+    // A finished build's meshes made into assets as `room` (bytes) lasts, and spawned with
+    // the last of them.
     let mut spawned = 0;
-    let mut land = |scenery: &mut Scenery, index: usize| {
-        let building = scenery.building.remove(&index).unwrap();
-        let asked_at = building.revision;
-        let Some(mut built) = building.finish() else {
+    let mut land = |scenery: &mut Scenery, index: usize, room: &mut usize| {
+        let Some(building) = scenery.building.remove(&index) else {
             return;
         };
-        if built.missed {
+        let asked_at = building.revision;
+        let mut landing = match building.state {
+            BuildState::Asked => return,
             // Built with a chunk that isn't here: again once groups came (at once if they
             // came since it was asked for).
-            if asked_at == revision {
-                scenery.waiting.insert(index);
+            BuildState::Done(built) if built.missed => {
+                if asked_at == revision {
+                    scenery.waiting.insert(index);
+                }
+                return;
             }
+            BuildState::Done(built) => {
+                scenery.outlines.merge(built.outlines);
+                Landing::new(built.origin, built.meshes)
+            }
+            BuildState::Landing(landing) => landing,
+        };
+        let _span = crate::profile_span!("chunk landing");
+        if !landing.go_on(&mut meshes, room) {
+            scenery.building.insert(
+                index,
+                Building {
+                    revision: asked_at,
+                    state: BuildState::Landing(landing),
+                },
+            );
             return;
         }
         let _span = crate::profile_span!("chunk spawned");
-        scenery.outlines.merge(std::mem::take(&mut built.outlines));
-        let entities = spawn_chunk(
-            &mut commands,
-            scenery,
-            &mut meshes,
-            &materials,
-            index,
-            built,
-        );
+        let entities = spawn_chunk(&mut commands, scenery, &materials, index, landing);
         scenery.loaded[index] = Some(entities);
         spawned += 1;
     };
@@ -816,11 +860,6 @@ fn stream(
                 None => ask(index, scenery.generation),
             };
             scenery.building.insert(index, building);
-        }
-    }
-    for &index in &near_ring {
-        if scenery.building.get(&index).is_some_and(Building::is_done) {
-            land(scenery, index);
         }
     }
     // Then the others, nearest first, as many at a time as `remote_in_flight` (without a
@@ -847,23 +886,31 @@ fn stream(
         scenery.building.insert(index, building);
         started += 1;
     }
-    // Every finished one spawned; the builder's `SPAWNS_A_FRAME` (the nearest first, the
-    // near ring's landed above counting), also while the view fills: the others wait in
-    // `building`, done, for the next frames.
-    let mut done: Vec<usize> = (scenery.building.iter())
+    // The builder's finished ones land one after another, the one begun first, then the near
+    // ring's, then the nearest, one spawned a frame at most: the others wait in `building`,
+    // done, for the next frames. Without a builder all that were built in this frame.
+    let mut done: Vec<(bool, bool, f32, usize)> = (scenery.building.iter())
         .filter(|(_, building)| building.is_done())
-        .map(|(&index, _)| index)
+        .map(|(&index, building)| {
+            let begun = matches!(building.state, BuildState::Landing(_));
+            (!begun, !near(index), distance(index), index)
+        })
         .collect();
     if scenery.remote {
-        done.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
-        // (The near ring's were all wanted, so not loaded, before this frame.)
-        let ring = (near_ring.iter())
-            .filter(|&&index| scenery.loaded[index].is_some())
-            .count();
-        done.truncate(SPAWNS_A_FRAME.saturating_sub(ring));
-    }
-    for index in done {
-        land(scenery, index);
+        done.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)));
+        let mut room = if scenery.fill.is_some() {
+            FILL_UPLOAD
+        } else {
+            UPLOAD
+        };
+        if let Some(&(.., index)) = done.first() {
+            land(scenery, index, &mut room);
+        }
+    } else {
+        let mut room = usize::MAX;
+        for (.., index) in done {
+            land(scenery, index, &mut room);
+        }
     }
     if let Some(fill) = &mut scenery.fill {
         fill.frames += 1;
@@ -1130,14 +1177,18 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     }
 }
 
-/// Spawns a built chunk's meshes, its entities.
+/// What of `mesh` is uploaded (bytes): its vertices and indices.
+fn bytes(mesh: &Mesh) -> usize {
+    mesh.get_vertex_buffer_size() + mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len)
+}
+
+/// Spawns a built chunk's meshes (assets by now), its entities.
 fn spawn_chunk(
     commands: &mut Commands,
     scenery: &Scenery,
-    meshes: &mut Assets<Mesh>,
     materials: &Materials,
     index: usize,
-    built: Built,
+    landing: Landing,
 ) -> Vec<Entity> {
     // What casts shadows: see "Shadows" in the `visuals` skill. Ground and roads don't
     // (on gentle real terrain self-shadowing is barely visible, and skipping it keeps the
@@ -1149,15 +1200,15 @@ fn spawn_chunk(
     let posts_range = VisibilityRange::abrupt(0.0, crate::delineators::RANGE);
     let fine_range = VisibilityRange::abrupt(0.0, FINE_RANGE);
     let letters_range = VisibilityRange::abrupt(0.0, signs::LETTERS_RANGE);
-    let origin = built.origin;
+    let origin = landing.origin;
     // Its global transform too: spawned after this frame's propagation.
     let placed = (
         Transform::from_translation(origin),
         GlobalTransform::from_translation(origin),
     );
     let mut entities = Vec::new();
-    for (layer, mesh) in built.meshes {
-        let mesh = Mesh3d(meshes.add(mesh));
+    for (layer, mesh) in landing.assets {
+        let mesh = Mesh3d(mesh);
         let standard = |material: &Handle<StandardMaterial>| MeshMaterial3d(material.clone());
         let entity = match layer {
             // With a layer of the villages' ground: its slot in the tag (`ground::assign`).
@@ -1904,6 +1955,61 @@ mod tests {
         assert_eq!(alive, count, "chunk meshes not in a loaded chunk");
     }
 
+    /// Along the motorway: no frame makes more than `UPLOAD` of meshes into assets (but for
+    /// a single larger mesh, alone), a chunk's entities come all at once, and the view is
+    /// whole again soon after the car stops.
+    #[test]
+    fn a_frame_takes_in_no_more_than_its_share_of_meshes() {
+        let (mut app, camera) = streaming();
+        let place = |app: &mut App, z: f32| {
+            *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
+                GlobalTransform::from_translation(Vec3::new(11000.0, 0.0, z));
+        };
+        place(&mut app, -8900.0);
+        let start = std::time::Instant::now();
+        while app.world().resource::<Scenery>().fill.is_some()
+            || app
+                .world()
+                .resource::<Scenery>()
+                .loaded
+                .iter()
+                .flatten()
+                .count()
+                == 0
+        {
+            assert!(start.elapsed().as_secs() < 60, "the view never filled");
+            app.update();
+        }
+        let ids = |app: &App| -> std::collections::HashSet<AssetId<Mesh>> {
+            app.world().resource::<Assets<Mesh>>().ids().collect()
+        };
+        let (mut had, mut most, mut taken, mut split) = (ids(&app), 0, 0, 0);
+        for frame in 0..600 {
+            place(&mut app, -8900.0 - 70.0 / 60.0 * frame as f32);
+            app.update();
+            // (The builder's thread has a frame's time.)
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let now = ids(&app);
+            let meshes = app.world().resource::<Assets<Mesh>>();
+            let new: Vec<usize> = (now.difference(&had))
+                .map(|&id| bytes(meshes.get(id).unwrap()))
+                .collect();
+            let sum: usize = new.iter().sum();
+            assert!(
+                sum <= UPLOAD || new.len() == 1,
+                "{sum} bytes in frame {frame}"
+            );
+            let scenery = app.world().resource::<Scenery>();
+            split += (scenery.building.values())
+                .filter(|b| matches!(b.state, BuildState::Landing(_)))
+                .count();
+            (had, most, taken) = (now, most.max(sum), taken + sum);
+        }
+        assert!(taken > 4 * UPLOAD, "the drive needs chunks");
+        assert!(split > 0, "no chunk took more than a frame");
+        println!("{taken} bytes over 600 frames, {most} at most in one");
+    }
+
     /// After a far move (the start's view at the spawn, then across the map), the near
     /// ring is asked first and comes a few frames later (no frame waits for it, user's
     /// decision), and the rest follows over the next frames. Prints the frames until the near ring was
@@ -2242,7 +2348,8 @@ mod tests {
     }
 
     /// What a village's chunks draw: triangles per layer (`Layer`, which says what casts
-    /// shadows) over 3×3 chunks round the places of `chunk_build_costs`.
+    /// shadows) over 3×3 chunks round the places of `chunk_build_costs`, and what is
+    /// uploaded of them (`bytes`: the layer's, its largest mesh's, the largest chunk's).
     /// `cargo test --profile release-dev chunk_triangles -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2260,7 +2367,8 @@ mod tests {
             ("Baunach", Vec2::new(-90.0, 2280.0)),
         ] {
             let (lo, hi) = terrain.chunk_bounds(terrain.chunk_at(at));
-            let mut sums: Vec<(Layer, usize, usize)> = Vec::new();
+            let mut sums: Vec<(Layer, usize, usize, usize, usize)> = Vec::new();
+            let mut chunks: Vec<usize> = Vec::new();
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     let c = terrain.chunk_at(at + Vec2::new(dx as f32, dz as f32) * (hi - lo));
@@ -2268,18 +2376,31 @@ mod tests {
                         continue;
                     }
                     let built = build_chunk(&parts, c, options, Default::default());
+                    chunks.push(built.meshes.iter().map(|(_, mesh)| bytes(mesh)).sum());
                     for (layer, mesh) in built.meshes {
-                        let triangles = mesh.count_vertices() / 3;
+                        let (triangles, size) = (mesh.count_vertices() / 3, bytes(&mesh));
                         match sums.iter_mut().find(|(l, ..)| *l == layer) {
-                            Some((_, n, meshes)) => (*n, *meshes) = (*n + triangles, *meshes + 1),
-                            None => sums.push((layer, triangles, 1)),
+                            Some((_, n, meshes, all, most)) => {
+                                (*n, *meshes) = (*n + triangles, *meshes + 1);
+                                (*all, *most) = (*all + size, size.max(*most));
+                            }
+                            None => sums.push((layer, triangles, 1, size, size)),
                         }
                     }
                 }
             }
-            println!("{name}: triangles (meshes) by layer over 3×3 chunks");
-            for (layer, n, meshes) in sums {
-                println!("  {:16} {n:7} ({meshes})", format!("{layer:?}"));
+            println!(
+                "{name}: triangles (meshes), kB (largest mesh) by layer over 3×3 chunks; a \
+                 chunk's kB {:?}",
+                chunks.iter().map(|b| b / 1024).collect::<Vec<_>>()
+            );
+            for (layer, n, meshes, all, most) in sums {
+                let layer = format!("{layer:?}");
+                println!(
+                    "  {layer:16} {n:7} ({meshes})  {:6} ({})",
+                    all / 1024,
+                    most / 1024
+                );
             }
         }
     }

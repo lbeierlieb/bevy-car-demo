@@ -34,7 +34,7 @@ STREAMING = [
     "car_sim::audio::ambience::cue",
 ]
 SYSTEMS = {f'system{{name="{s}"}}': s.removeprefix("car_sim::") for s in STREAMING}
-CUSTOM = ("map: ", "scenery's parts again", "chunk spawned")
+CUSTOM = ("map: ", "scenery's parts again", "chunk landing", "chunk spawned")
 DRIVE = 'system{name="car_sim::shot::drive"}'
 
 start_frame = int(sys.argv[1]) if len(sys.argv) > 1 else 151
