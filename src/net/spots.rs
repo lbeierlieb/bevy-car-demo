@@ -16,7 +16,8 @@ const SPACING: f32 = 15.0;
 pub const SPOT_RANGE: f32 = 400.0;
 
 /// Where player `you` starts on joining a server whose players start at `spawn`: a spot
-/// near it (`car_spots`, clear of the `markers`) by their number.
+/// near it (`car_spots`, clear of the `markers`) by their number, else on the road nearest
+/// it; none only on a map without roads.
 pub fn join_spot(
     terrain: &Terrain,
     network: &Network,
@@ -27,10 +28,13 @@ pub fn join_spot(
     let mut spots = car_spots(terrain, network, spawn.at, SPOT_RANGE, SPOTS, markers);
     if spots.is_empty() {
         // (A spawn point far from any road: by the road nearest it.)
-        let (start, _) = *terrain.road_spawns(spawn, 1, 0.0).first()?;
-        spots = car_spots(terrain, network, start, SPOT_RANGE, SPOTS, markers);
+        let start = *terrain.road_spawns(spawn, 1, 0.0).first()?;
+        spots = car_spots(terrain, network, start.0, SPOT_RANGE, SPOTS, markers);
+        if spots.is_empty() {
+            return Some(start);
+        }
     }
-    spots.get(you as usize % spots.len().max(1)).copied()
+    spots.get(you as usize % spots.len()).copied()
 }
 
 /// Up to `count` places for cars within `range` of `at`, nearest it first, as (position
@@ -171,5 +175,29 @@ mod tests {
         );
         assert!(terrain.lot_at(first.0).is_none());
         assert!(first.0.distance(start) < 30.0, "{first:?}");
+    }
+
+    /// A player has a place on any road: also where there's none in its lanes (a single
+    /// lane), and where nothing lies behind the point nearest the spawn.
+    #[test]
+    fn joining_by_a_lone_narrow_road_starts_on_it() {
+        let points = vec![Vec2::ZERO, Vec2::new(0.0, -50.0)];
+        let class = crate::terrain::RoadClass::Other;
+        for width in [3.0, 5.5] {
+            let terrain = Terrain::flat().with_road(points.clone(), width, class, (1, 1));
+            let network = Network::new(&terrain);
+            let spawn = Spawn {
+                at: Vec2::new(0.0, 20.0),
+                heading: None,
+            };
+            for you in 0..3 {
+                let spot = join_spot(&terrain, &network, &spawn, &[], you);
+                let (p, _) = spot.expect("a place");
+                assert!(
+                    p.x.abs() < width / 2.0 && (-50.0..=0.0).contains(&p.y),
+                    "{p}"
+                );
+            }
+        }
     }
 }

@@ -96,12 +96,15 @@ impl Terrain {
     /// `count` spots on the paved road nearest the spawn point, `spacing` metres apart, as
     /// (position in xz, yaw facing along the road). The first is the closest point on the
     /// road to the spawn point, facing in the road direction closest to the spawn heading;
-    /// the others line up behind it. On a one-way road they face its legal way.
+    /// the others line up behind it, as far as the road goes (the first is always there). On
+    /// a one-way road they face its legal way. By any road for cars if none of the paved
+    /// ones is wide enough; none only on a map without roads.
     pub fn road_spawns(&self, spawn: &Spawn, count: usize, spacing: f32) -> Vec<(Vec2, f32)> {
         // None on a map without roads (the web's placeholder, `empty`).
-        let Some((road, i, start)) = self.closest_set_down(spawn.at, |r| {
+        let Some((road, i, start)) = (self.closest_set_down(spawn.at, |r| {
             r.for_cars() && r.kind.paved() && r.width >= 5.0
-        }) else {
+        }))
+        .or_else(|| self.closest_set_down(spawn.at, Road::for_cars)) else {
             return Vec::new();
         };
         // Face along the spawn heading; without one, so there's more road behind.
@@ -132,6 +135,12 @@ impl Terrain {
                 next += spacing;
             }
             travelled += length;
+        }
+        if spawns.is_empty() && count > 0 {
+            // Nothing of the road behind: at its end.
+            let along = (road.points[i + 1] - road.points[i]).normalize_or(Vec2::NEG_Y);
+            let facing = if forward { along } else { -along };
+            spawns.push((start, maths::atan2(-facing.x, -facing.y)));
         }
         spawns
     }
@@ -492,5 +501,30 @@ mod tests {
             let (again, _) = terrain.drive_spot(moved, Vec2::X).unwrap();
             assert!(again.distance(moved) < 0.1, "{moved} isn't in the lane");
         }
+    }
+
+    /// There's a place by the road where nothing of it lies behind (its first point,
+    /// facing on), and on a map whose only roads aren't paved; facing along the road.
+    #[test]
+    fn a_road_has_a_spawn_at_its_end_too() {
+        let facing = |yaw: f32| Vec2::new(-maths::sin(yaw), -maths::cos(yaw));
+        let mut terrain = Terrain::flat_road(0.0);
+        for (points, oneway, way) in [
+            (vec![Vec2::ZERO, Vec2::new(0.0, -50.0)], 1, Vec2::NEG_Y),
+            (vec![Vec2::new(0.0, -50.0), Vec2::ZERO], -1, Vec2::NEG_Y),
+        ] {
+            terrain.roads[0].points = points;
+            terrain.roads[0].oneway = oneway;
+            let spawn = Spawn {
+                at: Vec2::new(0.0, 20.0),
+                heading: None,
+            };
+            let spawns = terrain.road_spawns(&spawn, 1, 0.0);
+            assert_eq!(spawns.len(), 1, "oneway {oneway}");
+            assert_eq!(spawns[0].0, Vec2::ZERO);
+            assert!(facing(spawns[0].1).distance(way) < 1e-3);
+        }
+        terrain.roads[0].kind = RoadKind::Gravel;
+        assert_eq!(terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0).len(), 1);
     }
 }

@@ -1423,7 +1423,9 @@ fn park(
     }
     *parked = Some(now);
     let spawn = crate::terrain::Spawn::for_map(&terrain);
-    let (p, yaw) = terrain.road_spawns(&spawn, 1, 0.0)[0];
+    let Some(&(p, yaw)) = terrain.road_spawns(&spawn, 1, 0.0).first() else {
+        return;
+    };
     car.place(&terrain, p, yaw);
     tell_server(&car, Some(connection));
 }

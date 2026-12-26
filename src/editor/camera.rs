@@ -61,7 +61,7 @@ impl FlyCamera {
 }
 
 fn spawn(mut commands: Commands, terrain: Res<Terrain>, start: Res<Spawn>) {
-    let (spot, _) = terrain.road_spawns(&start, 1, 0.0)[0];
+    let spot = (terrain.road_spawns(&start, 1, 0.0).first()).map_or(start.at, |s| s.0);
     let camera = FlyCamera {
         yaw: 0.0,
         pitch: -0.5,
