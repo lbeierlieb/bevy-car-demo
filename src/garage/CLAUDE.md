@@ -66,7 +66,7 @@ markers share the prompt (`shops::Offer`, see "Events").
 
 ### Kinds of shop
 
-The shops that work on parts are data (`docs/parts.md`, "Shops"): a file each kind in the catalogue
+The shops that work on parts are data: a file each kind in the catalogue
 (`catalogue/shops/*.ron`, `shops::PartsShop`, whose fields' docs say what each does), read, checked
 and sent with it. `ShopKind` is one of those (`Parts`) or one the game knows (`ShopKind::BUILT`:
 gas, alignment, paint, dyno, dealers, garage).

@@ -603,7 +603,7 @@ Engines and parts:
   (`factory_clusters_read_their_trims`); on E85 it does a little more.
 - A trim's `year` and `price` (its file's) are sent to the game but shown nowhere, and the
   years are Claude's pick; what a car is worth is still guessed by its parts ("A car's files").
-- Wheels (step 5.1 of `docs/parts.md`): a steel rim weighs as much as a cast one of its size
+- Wheels ("Knuckles, hubs, wheels" in `src/catalogue/CLAUDE.md`): a steel rim weighs as much as a cast one of its size
   (`wheels::Material`: the factory cars' unsprung masses were to stay); every factory tire's
   construction is 1; no economy tire but the classic, and no semi-slick; most of the tires' sizes
   have no rim made for them until aftermarket wheels come.
@@ -628,7 +628,7 @@ Engines and parts:
   studs drawn on a bare hub. A proportioning valve moves the balance both ways, not only off the
   rears. For step 6: the valve for road cars and brake ducts (tests' parts now; the Shrike 4.0 R's
   and the Skerry's real kinds have ducts from the factory).
-- Parts the catalogue's reset took out, to come back as data (`docs/parts.md`; "Items" in
+- Parts the catalogue's reset took out, to come back as data (step 6, `docs/parts.md`; "Items" in
   `src/catalogue/CLAUDE.md`; their fitting code and tests are in git before the reset):
 - The hatchbacks' rear subframe with an engine bay (Vireo, Tessel, Aldine, Pipit), the car
   workshop moving the engine behind the seats (`Does::EngineSubframe`, "The rear-engine subframe").
@@ -669,9 +669,19 @@ Engines and parts:
   is no part yet). The catalogue viewer has no picture of a seat.
 - For step 6: buckets with brackets for the other cars, and panels in carbon, fibreglass and aluminium
   (the tests' own now: `src/catalogue/testdata/parts/vireo`, `testdata/parts/seat`).
-- Never built of the plan (`docs/parts.md`): parts inserted into a pipe at the fabrication shop (a cat or
+- Parts, never built: parts inserted into a pipe at the fabrication shop (a cat or
   a resonator between two cut ends), drive and prop shafts made to measure there, models made in Blender for single parts
   (wheels, seats, superchargers: all are drawn by code), the sound of gaps in the exhaust and intake where they are.
+- Parts nobody has made yet, for step 6 (`docs/parts.md`) or later: wheel spacers and bolt-pattern adapters, wheels
+  from other makers; adjustable anti-roll bars, camber and toe arms; an oil cooler; a steering wheel (only
+  a look), a roll cage (weight), lighter windows.
+- What's in a gearbox as parts, for a gearbox workshop: gear sets (other ratios, stronger straight-cut
+  gears), a ring and pinion, a dog-ring conversion ("Drivetrains made of parts").
+- Tires: winter ones, treadwear texts, age and heat cycles, directional tread ("Handling").
+- An engine without shipped maps baked by the server (kept on disk) instead of refused
+  (`load::shipped`), and body models read from the catalogue's folder instead of compiled in
+  (`src/catalogue/models.rs`); traffic then needs the server's maps too.
+- Makers show only in the catalogue viewer, no shop names them; no logos.
 - Intakes: unfiltered air wears nothing; a pipe near the exhaust isn't warmed by it; heat soak of the charge pipes;
   a hiss from a gap or a pipe come off, a cone's or an open inlet's louder roar; a coupler lets go all at once,
   never by age.
