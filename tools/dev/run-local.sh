@@ -3,8 +3,7 @@
 #   other.terrain: a path from the repo's root)
 # FEATURES=profile (or any of the game's cargo features, comma-separated) builds the game
 #   with them, e.g. to profile it with Tracy (see "Profiling (Tracy)" in the `screenshots`
-#   skill's recipes.md); the
-#   server is built without.
+#   skill's recipes.md); the server is built without.
 # Plays on a server of one's own, the way the game plays on any (it has no server or map
 # of its own): builds the game and the server (`cargo run`'s profile, release-dev) if
 # needed, splits the map for streaming (once per map, into target/local-map), starts the
