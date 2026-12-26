@@ -1153,7 +1153,7 @@ pub struct Corner {
     /// The brake: its temperature and pads.
     pub brake: crate::physics::brakes::BrakeState,
     /// The slips the tire acts on (the slip ratio, and the slip angle's tangent): they lag
-    /// the patch's motion as the carcass flexes, see `TireParams::relax`.
+    /// the patch's motion as the carcass flexes, see `TireParams::rolling`.
     pub slips: [f32; 2],
     // Inputs, set by the car before each step.
     pub steer: f32,

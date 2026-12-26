@@ -307,7 +307,7 @@ pub struct Rolling {
     /// How much of the slip ratio is left after the substep, rolling (none standing: it
     /// creeps; see `relaxed`).
     decay: Option<f32>,
-    /// The low-speed damping's share (see `relaxed_force`).
+    /// The low-speed damping's share (see `TireParams::rolling`).
     fade: f32,
     /// The slip angle's tangent relaxed, and as the force takes it.
     across: f32,
@@ -329,7 +329,7 @@ fn decay(vx: f32, length: f32, dt: f32) -> Option<f32> {
     (rate * dt > 1e-5).then(|| maths::exp(-rate * dt))
 }
 
-/// A slip after `dt` (see `TireParams::relax`): the patch slipping at `speed` (m/s), the
+/// A slip after `dt` (see `TireParams::rolling`): the patch slipping at `speed` (m/s), the
 /// relaxation `length`, `decay` from `decay`, kept to `peak` and the slip it rolls at.
 fn relaxed(
     slip: f32,
@@ -628,7 +628,7 @@ impl TireParams {
     }
 
     /// Relaxation lengths (m) along and across with `patch` under the tire, as warm as
-    /// `tread` is, acting on `slips` (see `relax`): longer under more load, shorter the
+    /// `tread` is, acting on `slips` (see `rolling`): longer under more load, shorter the
     /// harder it's pumped up, and shorter as the tire saturates (the carcass carries the
     /// force, and past the peak the force no longer grows with the slip, so there's
     /// nothing more to build up: a sliding tire answers at once).
@@ -676,30 +676,6 @@ impl TireParams {
         [compound.c_long, compound.c_lat].map(|c| maths::tan(FRAC_PI_2 / c))
     }
 
-    /// Advances the slips the tire acts on, `slips` (the slip ratio, and the slip angle's
-    /// tangent), by `dt`, with the patch moving at (`vx` forward, `vy` right) under the
-    /// wheel spinning at `omega` (rad/s), relaxing as `relaxation` says:
-    /// rolling, they take up the patch's slips over that much road; standing, the carcass
-    /// just flexes with the creep, like a spring. They're kept to what the tire can grip,
-    /// or the slips it rolls at.
-    pub fn relax(
-        &self,
-        slips: [f32; 2],
-        vx: f32,
-        vy: f32,
-        omega: f32,
-        relaxation: &Relaxation,
-        dt: f32,
-    ) -> [f32; 2] {
-        let lengths = relaxation.lengths;
-        let speeds = [omega * self.radius - vx, vy];
-        let peaks = [self.compound.peak_ratio, self.peak_angle()];
-        std::array::from_fn(|i| {
-            let decay = decay(vx, lengths[i], dt);
-            relaxed(slips[i], speeds[i], vx, lengths[i], peaks[i], decay, dt)
-        })
-    }
-
     /// Tire forces for a contact patch moving at (`vx` forward, `vy` right) with the wheel
     /// spinning at `omega` (rad/s, positive rolls forward), meeting the road as `patch`,
     /// in a steady state (rolling).
@@ -715,31 +691,15 @@ impl TireParams {
         )
     }
 
-    /// Tire forces acting on `slips` (see `relax`), the patch moving at (`vx` forward, `vy`
-    /// right) under the wheel spinning at `omega`: at walking pace and below, the rubber
-    /// also damps the motion (against the carcass' stiffness), which the relaxing does at
-    /// speed.
-    pub fn relaxed_force(
-        &self,
-        vx: f32,
-        vy: f32,
-        omega: f32,
-        slips: [f32; 2],
-        relaxation: &Relaxation,
-        patch: &Patch,
-    ) -> TireForce {
-        let lengths = relaxation.carcass;
-        let fade = (1.0 - vx.abs() / LOW_DAMPING_SPEED).max(0.0);
-        let speeds = [omega * self.radius - vx, vy];
-        let [slip_ratio, across]: [f32; 2] =
-            std::array::from_fn(|i| slips[i] + fade * LOW_DAMPING[i] * speeds[i] / lengths[i]);
-        let across = self.across(across, patch);
-        self.force_at(slip_ratio, across, relaxation.stiffness, patch)
-    }
-
-    /// `relax` and `relaxed_force` from `slips` with the patch moving at (`vx` forward,
-    /// `vy` right) over `dt`, worked out but for the wheel's spin (`rolled` takes it):
-    /// for a substep that tries several.
+    /// Advances the slips the tire acts on, `slips` (the slip ratio, and the slip angle's
+    /// tangent), by `dt`, with `patch` moving at (`vx` forward, `vy` right), relaxing as
+    /// `relaxation` says: rolling, they take up the patch's slips over that much road;
+    /// standing, the carcass just flexes with the creep, like a spring. They're kept to what
+    /// the tire can grip, or the slips it rolls at. At walking pace and below, the rubber also
+    /// damps the motion (against the carcass' stiffness), which the relaxing does at speed.
+    ///
+    /// All of it but what the wheel's spin decides, which `rolled` works out: a substep tries
+    /// several.
     pub fn rolling(
         &self,
         slips: [f32; 2],
@@ -774,8 +734,8 @@ impl TireParams {
         }
     }
 
-    /// The slips relaxed (`relax`) and the force at them (`relaxed_force`) with the wheel
-    /// spinning at `omega`, as `rolling` (for `patch`) has the rest, to the bit.
+    /// The slips relaxed and the force at them with the wheel spinning at `omega` (rad/s), as
+    /// `rolling` (for `patch`) has the rest.
     pub fn rolled(&self, rolling: &Rolling, omega: f32, patch: &Patch) -> ([f32; 2], TireForce) {
         let Rolling { relaxation, .. } = rolling;
         let speed = omega * self.radius - rolling.vx;
@@ -1274,7 +1234,10 @@ mod tests {
         let mut slip = 0.0;
         let dt = 0.001;
         let omega = vx / tire.radius;
-        let step = |slip: f32| tire.relax([0.0, slip], vx, vy, omega, &lengths(slip), dt)[1];
+        let step = |slip: f32| {
+            let rolling = tire.rolling([0.0, slip], vx, vy, &lengths(slip), &patch, dt);
+            tire.rolled(&rolling, omega, &patch).0[1]
+        };
         for _ in 0..(length / vx / dt).round() as usize {
             slip = step(slip);
         }
@@ -1288,12 +1251,18 @@ mod tests {
         // Standing, the carcass flexes with the creep and springs back against it, both
         // ways.
         let lengths = lengths(0.0);
-        let creep = tire.relax([0.0; 2], 0.0, 0.01, 0.0, &lengths, 0.1);
+        // (The slips after `dt` of creeping at `vx`, `vy` on a wheel that doesn't turn, and the
+        // force then.)
+        let stand = |slips: [f32; 2], vx: f32, vy: f32, dt: f32| {
+            let rolling = tire.rolling(slips, vx, vy, &lengths, &patch, dt);
+            tire.rolled(&rolling, 0.0, &patch)
+        };
+        let (creep, _) = stand([0.0; 2], 0.0, 0.01, 0.1);
         assert!((creep[1] - 0.001 / length).abs() < 1e-6, "{creep:?}");
-        let held = tire.relaxed_force(0.0, 0.0, 0.0, creep, &lengths, &patch);
+        let (_, held) = stand(creep, 0.0, 0.0, 0.0);
         assert!(held.fy < -50.0, "{held:?}");
-        let rolled = tire.relax([0.0; 2], -0.01, 0.0, 0.0, &lengths, 0.1);
-        let held = tire.relaxed_force(0.0, 0.0, 0.0, rolled, &lengths, &patch);
+        let (rolled, _) = stand([0.0; 2], -0.01, 0.0, 0.1);
+        let (_, held) = stand(rolled, 0.0, 0.0, 0.0);
         assert!(held.fx > 50.0, "{held:?}");
     }
 }
