@@ -78,13 +78,13 @@ changed=$( (
 step "Stock engine maps"
 if [ "$MODE" = host ]; then
     echo "among the tests below"
-elif grep -qxE 'src/physics/engine/(cycle|maps|maps/bake|ports)\.rs|src/catalogue/engines\.rs' <<<"$changed"; then
+elif grep -qxE 'src/physics/engine/(cycle|maps|maps/bake|ports)\.rs|src/catalogue/engines\.rs|catalogue/[a-z]+-series/.*\.ron' <<<"$changed"; then
     cargo test --profile release-dev --lib physics::engine::store::tests::stock_maps_are_current -- --exact ||
         fail "the baked stock engine maps are out of date" \
             "re-bake them and commit src/physics/engine/baked/:" \
             "nix develop -c bash -c 'CARGO_TARGET_DIR=$REPO/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'"
 else
-    echo "cycle.rs, maps.rs, maps/bake.rs, ports.rs and engines.rs unchanged: skipped"
+    echo "cycle.rs, maps.rs, maps/bake.rs, ports.rs, engines.rs and the engine families' files unchanged: skipped"
 fi
 
 step "Protocol version"
