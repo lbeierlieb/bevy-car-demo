@@ -26,7 +26,8 @@ impl Plugin for WatchingPlugin {
         app.add_systems(
             Update,
             (
-                aim.after(crate::car::Placed).before(crate::camera::follow),
+                aim.after(crate::car::Placed)
+                    .before(crate::camera::look_from),
                 keys.in_set(MenuSet::Windows),
             ),
         )

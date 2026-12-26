@@ -74,7 +74,7 @@ impl Plugin for CloudsPlugin {
                 (
                     follow
                         .after(super::show::Posed)
-                        .before(crate::camera::follow),
+                        .before(crate::camera::look_from),
                     place.after(crate::camera::follow),
                 )
                     .run_if(resource_exists::<Connection>),

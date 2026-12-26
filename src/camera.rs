@@ -21,7 +21,7 @@ impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Watched>().add_systems(
             Update,
-            (apply_fov, switch_view, orbit, follow)
+            (look_from, apply_fov, switch_view, orbit, follow)
                 .chain()
                 .after(crate::car::Placed),
         );
@@ -98,7 +98,12 @@ const TRIP_DISTANCE: f32 = 16.0;
 
 #[derive(Component)]
 pub struct ChaseCamera {
+    /// The driver's view is chosen. It's shown (`driver()`) unless there's something to see
+    /// from outside.
     driver: bool,
+    /// Watching another player or flying on a quick travel: the chase view, whichever is
+    /// chosen (set by `look_from`).
+    outside: bool,
     /// Smoothed car heading the camera trails behind.
     yaw: f32,
     orbit_yaw: f32,
@@ -127,6 +132,7 @@ impl Default for ChaseCamera {
     fn default() -> Self {
         Self {
             driver: false,
+            outside: false,
             yaw: 0.0,
             orbit_yaw: 0.0,
             pitch: CHASE_PITCH,
@@ -159,9 +165,10 @@ impl ChaseCamera {
         (yaw - self.look_yaw).abs() < 0.005
     }
 
-    /// Whether the camera is in the driver's seat.
+    /// Whether the camera is in the driver's seat (not while it shows something from
+    /// outside, though the driver's view is chosen).
     pub fn driver(&self) -> bool {
-        self.driver
+        self.driver && !self.outside
     }
 
     /// Where the eye is in our car's frame while it's in the driver's seat (none in the
@@ -189,7 +196,7 @@ impl ChaseCamera {
 
     /// The field of view and near plane for the view it's in.
     pub fn lens(&self) -> (f32, f32) {
-        if self.driver {
+        if self.driver() {
             (self.driver_fov, 0.02)
         } else {
             (self.chase_fov + self.widened, 0.1)
@@ -207,6 +214,20 @@ pub fn widening(speed: f32, amount: f32) -> f32 {
 /// The widening `now` a frame of `dt` later, following `wanted` with a lag.
 fn widen_towards(now: f32, wanted: f32, dt: f32) -> f32 {
     now + (wanted - now) * (1.0 - (-WIDEN_RATE * dt).exp())
+}
+
+/// Whether the cameras look from outside: at another player's car, or at ours flown on a
+/// quick travel.
+pub fn look_from(
+    (watched, others): (Res<Watched>, OtherCars),
+    trip: Option<Res<TripView>>,
+    mut cameras: Query<&mut ChaseCamera>,
+) {
+    let watching = watched.0.is_some_and(|entity| others.contains(entity));
+    let outside = watching || trip.is_some_and(|trip| trip.on);
+    for mut camera in &mut cameras {
+        camera.outside = outside;
+    }
 }
 
 /// Takes the fields of view from the display settings and widens the chase view with the
@@ -301,7 +322,7 @@ fn orbit(
     };
     let zoom = scrolled + buttons_zoom * BUTTON_ZOOM * time.delta_secs().min(0.1);
     for mut camera in &mut cameras {
-        if camera.driver {
+        if camera.driver() {
             if buttons.pressed(MouseButton::Left) {
                 camera.look_yaw = (camera.look_yaw - motion.delta.x * 0.005).clamp(-2.2, 2.2);
                 camera.look_pitch = (camera.look_pitch - motion.delta.y * 0.005).clamp(-0.8, 0.6);
@@ -368,7 +389,7 @@ pub fn follow(
             - std::f32::consts::PI;
         camera.yaw += delta * (1.0 - (-3.0 * time.delta_secs()).exp());
 
-        if let (Some(car), true, None, false) = (car, camera.driver, watched, trip.on) {
+        if let Some(car) = car.filter(|_| camera.driver()) {
             // Fixed to the seat: the view moves with every bump and roll of the body.
             // Looking back, the head turns all the way round, level, and leans over to the
             // centreline to see out between the seats.
@@ -463,5 +484,76 @@ mod tests {
             widen_towards(0.0, amount, 0.1),
         );
         assert!((fine - coarse).abs() < 1e-6);
+    }
+
+    /// The camera's systems on our car and another at `other`, with the camera in the
+    /// driver's seat.
+    fn seated_world() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, CameraPlugin))
+            .init_resource::<WheelInput>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<TripView>()
+            .init_resource::<crate::menu::Display>()
+            .insert_resource(Terrain::empty());
+        let car = Car::new(default(), Vec3::ZERO, Quat::IDENTITY);
+        app.world_mut().spawn((car, Transform::default()));
+        let other = app
+            .world_mut()
+            .spawn(Transform::from_xyz(50.0, 0.0, 0.0))
+            .id();
+        let mut camera = ChaseCamera::default();
+        camera.sit();
+        let perspective = Projection::Perspective(default());
+        app.world_mut()
+            .spawn((camera, Transform::default(), perspective));
+        (app, other)
+    }
+
+    /// Sat in the driver's seat, watching another player or flying by rocket shows the chase
+    /// view: dragging and zooming move that, through its lens, and the seat's look stays
+    /// as it was for coming back.
+    #[test]
+    fn the_view_from_outside_moves_with_the_driver_seated() {
+        for flying in [false, true] {
+            let (mut app, other) = seated_world();
+            let mut cameras = app.world_mut().query::<(&ChaseCamera, &Projection)>();
+            app.update();
+            let near = |projection: &Projection| match projection {
+                Projection::Perspective(p) => p.near,
+                _ => panic!("no perspective"),
+            };
+            let (camera, projection) = cameras.single(app.world()).unwrap();
+            assert!(camera.driver() && camera.seat_eye().is_some());
+            assert_eq!(near(projection), 0.02);
+            if flying {
+                app.world_mut().resource_mut::<TripView>().on = true;
+            } else {
+                app.world_mut().resource_mut::<Watched>().0 = Some(other);
+            }
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.press(MouseButton::Left);
+            app.world_mut()
+                .resource_mut::<AccumulatedMouseMotion>()
+                .delta = Vec2::new(40.0, 0.0);
+            app.world_mut()
+                .resource_mut::<AccumulatedMouseScroll>()
+                .delta = Vec2::new(0.0, 1.0);
+            app.update();
+            let (camera, projection) = cameras.single(app.world()).unwrap();
+            assert!(!camera.driver() && camera.seat_eye().is_none(), "{flying}");
+            assert_eq!(near(projection), 0.1);
+            assert!(camera.orbit_yaw != 0.0 && camera.distance < 9.0);
+            assert_eq!(camera.look_yaw, 0.0);
+            // Back in the seat when it's over.
+            app.world_mut().resource_mut::<TripView>().on = false;
+            app.world_mut().resource_mut::<Watched>().0 = None;
+            app.update();
+            let (camera, projection) = cameras.single(app.world()).unwrap();
+            assert!(camera.driver() && camera.seat_eye().is_some());
+            assert_eq!(near(projection), 0.02);
+        }
     }
 }
