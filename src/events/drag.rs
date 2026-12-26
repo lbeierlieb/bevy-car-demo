@@ -430,17 +430,18 @@ pub enum Verdict {
     BothRed,
     /// The other didn't finish (or left the round).
     Alone,
-    /// Nobody finished.
+    /// Nobody finished, or the one who'd have won left the round.
     Nobody,
 }
 
-/// Who won `lanes` (their place), and why.
+/// Who won `lanes` (their place), and why. Who left the round never wins, not even against a
+/// red light.
 pub fn judge(lanes: &[Lane]) -> (Option<u8>, Verdict) {
     let [a, b] = lanes else {
         return (None, Verdict::Solo);
     };
     let other = |lane: usize| Some(1 - lane as u8);
-    match (a.slip.red_light(), b.slip.red_light()) {
+    let (winner, verdict) = match (a.slip.red_light(), b.slip.red_light()) {
         (true, true) => {
             // The first to leave: the more negative reaction (the same green for both).
             let first = if a.slip.reaction <= b.slip.reaction {
@@ -461,6 +462,10 @@ pub fn judge(lanes: &[Lane]) -> (Option<u8>, Verdict) {
                 (None, None) => (None, Verdict::Nobody),
             }
         }
+    };
+    match winner {
+        Some(won) if lanes[usize::from(won)].left => (None, Verdict::Nobody),
+        _ => (winner, verdict),
     }
 }
 
@@ -524,6 +529,7 @@ impl Timeslip {
             (Verdict::Alone, Some(winner), Some(loser)) => {
                 format!("{} wins: {} didn't finish", name(winner), name(loser))
             }
+            _ if self.lanes.iter().any(|lane| lane.slip.total().is_some()) => "Nobody wins".into(),
             _ => "Nobody finished".into(),
         }
     }
@@ -1333,7 +1339,10 @@ pub(crate) mod tests {
             judge(&[red.clone(), redder.clone()]),
             (Some(0), Verdict::BothRed)
         );
-        assert_eq!(judge(&[redder, red]), (Some(1), Verdict::BothRed));
+        assert_eq!(
+            judge(&[redder.clone(), red.clone()]),
+            (Some(1), Verdict::BothRed)
+        );
         // One doesn't finish, or left; nobody does.
         let stuck = lane(Some(0.3), None);
         assert_eq!(
@@ -1346,6 +1355,18 @@ pub(crate) mod tests {
         };
         assert_eq!(judge(&[quick.clone(), gone]), (Some(0), Verdict::Alone));
         assert_eq!(judge(&[stuck.clone(), stuck]), (None, Verdict::Nobody));
+        // Who left never wins, not even against a red light.
+        let gone = |lane: &Lane| Lane {
+            left: true,
+            ..lane.clone()
+        };
+        assert_eq!(judge(&[red.clone(), gone(&quick)]), (None, Verdict::Nobody));
+        assert_eq!(judge(&[gone(&red), redder]), (None, Verdict::Nobody));
+        // (Their red light loses all the same.)
+        assert_eq!(
+            judge(&[gone(&red), quick.clone()]),
+            (Some(1), Verdict::RedLight)
+        );
         let slip = Timeslip {
             lanes: vec![quick.clone(), lane(Some(0.1), Some(16.0))],
             winner: Some(0),
