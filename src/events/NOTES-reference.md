@@ -1,8 +1,8 @@
 # Reference: events, races and the race editor
 
 Reference for the notes in `src/events/CLAUDE.md`, read the section a task needs: the
-ignored long test runs, the AI drivers' reference laps (to compare after a change), the
-drag AI's times, and how a bot drives in detail (before changing `ai.rs`'s driving).
+ignored long test runs, which of them print laps and times to compare before and after a
+change, and how a bot drives in detail (before changing `ai.rs`'s driving).
 
 ## The long runs (ignored tests)
 
@@ -29,7 +29,7 @@ workflow"). Everything else runs in the normal test run and is found by name.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full
   grids racing (`GRID_SECONDS` sets how long).
 - `every_car_runs_the_quarter_mile` (`dragster.rs`, ~35 s): every trim at three
-  difficulties down the repo's strip, printing the slips (the drag times below).
+  difficulties down the repo's strip, printing the slips.
 
 In the normal run, the per-route tests print what `drive_route` measures:
 `an_ai_driver_laps_the_ring`, `ai_drivers_climb_the_wasserhaeusle_hillclimb`,
@@ -39,63 +39,20 @@ pass is `a_fast_bot_passes_a_slow_one_without_touching_it`;
 and how far it leaves the road. How far a car strays from the racing line and its top
 speed aren't measured anywhere (`measure_routes` with `AI_TRACE` prints one car's).
 
-## AI drivers: reference laps
+## Laps and times to compare
 
-Skill 0.96 (hard), each car alone, flying laps (a sprint's whole run), from
-`measure_routes`; every run clean (every lap, no touch, never stuck or rescued) but as
-said. The same runs on the line kept on the road (`AI_CUT=0`) are up to 1.5 % slower on the
-short sprints and the Hillclimb, 2–5 % on the loops (the Grubenholz-Schleife 5–10 %);
-the reference car's lap on the motorways about 1 %.
+No tables are kept: run the printing test before and after a change and compare.
 
-| Route | Vireo B16 | Merrow | the other six cars |
-|---|---|---|---|
-| RING (2382 m) | 133.6 s | 115.8 s | 124.8 (Harlow) to 136.6 s (Corwin) |
-| Wasserhäusle Hillclimb (1064 m) | 65.5 s | 55.8 s | 61.2 to 65.8 s |
-| Grubenholz-Schleife (1652 m) | 84.9 s | 73.0 s | 78.9 to 86.8 s |
-| Geracher Dorfrunde (2239 m) | 118.3 s | 104.1 s | 111.2 to 121.4 s |
-| Geracher Waldrunde (4895 m) | 277.2 s | 251.6 s | 267.8 to 293.3 s |
-| Rattelsdorfer Runde (3153 m) | 158.3 s | 136.8 s | 147.5 to 161.5 s |
-| Güßbach-Mitte-Nord-Schleife (3795 m) | 148.7 s | 124.5 s | 133.2 to 147.6 s |
-| Gerach-Rattelsdorf-Sprint (12199 m) | 388.7 s | 325.8 s | 350.1 to 386.6 s |
-| Rattelsdorf-Ebing-Sprint (2258 m) | 100.3 s | 83.1 s | 90.4 to 100.1 s |
-| Autobahn Kurz (4997 m) | 112.7 s | 78.4 s | 86.8 to 109.6 s |
-| Autobahn Lang (19686 m) | 399.6 s | 281.1 s | 304.2 to 393.9 s |
-
-On Autobahn Lang's last bends (hard braking through an S) a fast car may graze a fence
-for a step or two now and then (none in these runs; the backlog). The Skerry: the
-backlog.
-
-Eight cars racing each other (`AI_TOGETHER=1`,
-`AI_CARS=Corwin,Vireo,Aldine,Tessel,Bothy,Linnet,Harlow,Merrow`, the slower drivers in
-front): clean on the Hillclimb, the Grubenholz-Schleife, the Dorfrunde, the Waldrunde,
-the Rattelsdorfer Runde and the Rattelsdorf-Ebing-Sprint; on the Güßbach loop but for
-a bump off its grid (its fourth checkpoint is where a wide junction's mouth narrows
-into a one-lane road at 120 km/h: the merge below). Off the grids on the narrow
-on-ramp of the Güßbach loop and Autobahn Kurz they bump, now and then one into the
-fence: the backlog. The RING's grid isn't made for eight (they tangle right after the
-start).
-
-The lines' build, all eleven together: ~1.5 s (`the_racing_line_leaves_the_road_where_that_is_quicker`
-prints each: 40 ms the Grubenholz-Schleife, 460 ms Autobahn Lang). A bot's step
-(`thinking_costs_little_with_a_full_grid_around`): 3.3 µs with 15 cars around, 0.6 µs
-alone; 15 bots' thinking is ~50 µs of a server step of 3.6 ms (`a_full_grid_costs`).
-
-## Drag races: the AI's times
-
-On the repo's strip (0.5 % uphill), stock cars, the elapsed time without the reaction,
-easy/medium/hard (`every_car_runs_the_quarter_mile`):
-
-- Vireo 1.6: 17.9 s at 129 km/h (60 ft 2.83 s) / 17.3–17.4 / 17.1–17.2 at 130 (60 ft
-  2.70)
-- Vireo 2.0: 17.0 / 16.5 / 16.3; Vireo 1.6R: 16.1 / 15.2 / 15.0
-- Merrow R80: 12.7 / 12.3 / 12.0 at 200 km/h (stops 197 m past the line, the farthest)
-- Tessel 2.0: 15.8 / 15.2 / 15.0; Aldine 2.0: 16.3 / 15.6 / 15.4
-- Bothy 2.4 AWD: 16.6 / 15.7 / 15.3 (60 ft 2.10)
-- Harlow 5.0: 13.4 / 12.9 / 12.6; its automatic 14.4 at every difficulty (an automatic's
-  only difference is the reaction)
-
-A player's own Vireo 1.6 by keys (automatic clutch, shifting at the redline) on flat
-ground: 17.2 s at 131 km/h, 60 ft 2.61 s.
+- The AI's laps: `measure_routes` with `AI_CARS` for the cars, `AI_CUT=0` for the line kept
+  on the road (slower by a few percent on the loops, little on the sprints and the
+  motorways), `AI_TOGETHER=1` for a full grid. The Skerry's runs aren't clean, nor a full
+  grid's off a narrow on-ramp or to the end of Autobahn Lang: see "AI drivers" in the
+  backlog. The RING's grid isn't made for eight (they tangle right after the start).
+- The drag AI's times: `every_car_runs_the_quarter_mile`. An automatic's only difference
+  between the difficulties is the reaction.
+- The lines' build: `the_racing_line_leaves_the_road_where_that_is_quicker`; a bot's step:
+  `thinking_costs_little_with_a_full_grid_around`; a server step with a grid racing:
+  `a_full_grid_costs`.
 
 ## AI drivers: how a bot drives
 
@@ -104,8 +61,8 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
 - **Speed** (`Profile`, made in `Brain::new` per bot; `speeds`): `sqrt(a_lat / k)` along
   the path, then a backward pass for braking and a forward one for pulling, each with
   what the bend leaves of the grip (a friction circle, at least `LEFT_OVER`). The grip is
-  `Grip::of(setup)` × skill × a share (`LATERAL_SHARE` 78 % of the tires' peak sideways,
-  `BRAKING_SHARE` 70 % braking) × what the ground under the line gives of asphalt's
+  `Grip::of(setup)` × skill × a share (`LATERAL_SHARE` of the tires' peak sideways,
+  `BRAKING_SHARE` braking) × what the ground under the line gives of asphalt's
   (`Going::hold`: a gravel or dirt road's own, grass where the line cuts a corner).
   Distances are those between the line's points as they are (nearer each other inside
   a cut), pulling away is less what soft ground takes (`Going::drag`), and off the road
@@ -128,7 +85,7 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
   gearbox races in S (user's decision), a converter automatic in D; the lever goes N → R by
   shifting up). In gear in the countdown's last `IN_GEAR_BEFORE`, off a reaction time
   after the green; it restarts a stalled engine.
-- **Skill and reaction** (`ai::skill`, `DIFFICULTY`): 0.78/0.88/0.96 with a small spread,
+- **Skill and reaction** (`ai::skill`, `DIFFICULTY`): with a small spread,
   hashed from the start time, event and slot.
 - **Racecraft**: `ai::Sense { others, resets, taken }` comes from `server::think` (the
   other racers of its realm within `SEE`, unless ghosts or not colliding). Others are

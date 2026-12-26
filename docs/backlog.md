@@ -926,10 +926,9 @@ Traffic, events, the rest:
   the menu closes? (the user's call).
 - Shop and event labels are painted in two passes, so a near shop label can be under a
   far event label: one sorted pass (changes the look).
-- Stale reference tables: the reference laps and drag times (`src/events/NOTES-reference.md`,
-  8 of 11 cars, before slipstream, skills not the difficulties') and the engines' heads
-  and peaks (`src/physics/engine/NOTES-reference.md`, missing T15, T16T, S36, S40,
-  S37T): refresh by the long ignored runs, or drop them for the printers.
+- Stale reference tables: the engines' heads and peaks
+  (`src/physics/engine/NOTES-reference.md`, missing T15, T16T, S36, S40, S37T): refresh,
+  or drop them for the printers.
 - A quicker full check: the whole-map tests (`scenery`, `terrain::stream`, `crops`, `rail`,
   `ambience`) share fixtures and split, none over some 30 s; or run only when the map can have changed.
 - The cost tests (`sound_cost`, `ground_in_a_car_step`) under node aren't measured as

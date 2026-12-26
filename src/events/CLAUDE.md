@@ -3,7 +3,7 @@
 Part of the repo's notes for Claude Code (conventions in the root `CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
 What each file is: the module headers (`mod.rs` lists the game's and the server's files; `view.rs`' doc comments say what each piece of a view is).
 Screenshot recipes: the `screenshots` skill's `recipes.md`.
-Reference in `src/events/NOTES-reference.md`: the ignored long test runs, the AI drivers' reference laps (compare after a change), the drag AI's times, and how a bot drives in detail (read it before changing `ai.rs`'s driving).
+Reference in `src/events/NOTES-reference.md`: the ignored long test runs, the tests that print laps and times (compare before and after a change), and how a bot drives in detail (read it before changing `ai.rs`'s driving).
 
 ## Events
 
@@ -346,7 +346,7 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
   rescued, never past that ground). `measure_routes` (ignored) does it for chosen routes
   and cars without asserting, against the line kept on the road (`AI_CUT=0`,
   `Path::on_the_road`): the before and after of a change to the line. The ignored long
-  runs and the reference laps (the numbers to compare against) are in the reference.
+  runs are in the reference.
   Tests that drive need `terrain.obstacles` built (`with_obstacles`: `Terrain::baked`
   has none).
 - Server (`rounds.rs`): `Action::Start` spawns each as a `Peer::bot` appended to
@@ -392,7 +392,7 @@ wish: where the roadside fences and the bend out of town end).
   through a practice launch (`Practice`) to learn how long the car takes out of the
   beam. Its launch has the car's traction control off (on, it shut the throttle).
   **Hard red-lights one run in 20** (chosen; the user allowed "rarely on hard"); easy
-  and medium never. Times: the reference.
+  and medium never. Times: `every_car_runs_the_quarter_mile`.
 - The road's crown pulls an unsteered car out of its lane: that's drag racing on a
   normal road, nothing to fix (user's decision).
 - The tree in the world is only drawn: cars pass through it. A lane without a car stays
