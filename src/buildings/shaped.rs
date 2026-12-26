@@ -271,14 +271,8 @@ impl<'a> Shaped<'a> {
         let mut walls = Vec::new();
         let mut shell_walls = Vec::new();
         let mut roofs = Vec::new();
-        // Whether a point is inside another building or another part.
-        let built = |p: Vec2| {
-            neighbours.built(terrain, p)
-                || (shape.parts.iter())
-                    .filter(|o| inside(&o.footprint, p))
-                    .count()
-                    > 0
-        };
+        // Whether a point is inside another building or a part (this shape's too).
+        let built = |p: Vec2| neighbours.built(terrain, p);
         // How high what stands there is; a part's own footprint in the way at any height.
         let height = |k: usize, p: Vec2| {
             if inside(&shape.parts[k].footprint, p) {
