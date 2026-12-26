@@ -11,8 +11,8 @@ use bevy::prelude::*;
 pub const MOST_REACH: f32 = 16_000.0;
 
 /// How far `distance_out` looks, in chunks (beyond it the distance is capped at this many
-/// chunk sides): enough for the barricades' line and traffic's end (`EDGE_BARRICADES` +
-/// 26 m) with 96 m chunks. The bake's too (`format.rs`).
+/// chunk sides): enough, with 96 m chunks, for the barricades' line, the traffic's end inside
+/// it (`format::edge`) and the few metres more some ask for beside that. The bake's too (`format.rs`).
 pub use super::format::LOOK;
 
 /// How far `p` is from the nearest chunk that's out (m; 0 in one), up to `LOOK` chunks

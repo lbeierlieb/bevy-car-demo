@@ -704,15 +704,10 @@ pub fn front_style(id: u64, age: u8) -> (FenceKind, f64) {
     }
 }
 
-/// How thick the game draws a kind (`fences.rs`).
+/// The room a fence of a kind takes across (m): how thick the game draws it, the thinnest a
+/// little more.
 pub fn thickness(kind: FenceKind) -> f64 {
-    match kind {
-        FenceKind::Hedge => 0.9,
-        FenceKind::Wall | FenceKind::LowWall => 0.3,
-        FenceKind::YardWall => 0.35,
-        FenceKind::Post => 0.5,
-        _ => 0.12,
-    }
+    crate::format::fence::THICK[kind as usize].max(0.12)
 }
 
 /// A side or rear border's kind and height, from a hash: a tall hedge, a low hedge, a

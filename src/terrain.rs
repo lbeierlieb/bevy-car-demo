@@ -91,7 +91,7 @@ pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
 /// every road for cars where it crosses the line this far in from the edge (m;
 /// `Terrain::edge_barricades`), and a car whose middle is past the line this far in is
 /// rescued (`Terrain::inside`).
-pub const EDGE_BARRICADES: f32 = 100.0;
+pub const EDGE_BARRICADES: f32 = format::edge::BARRICADES as f32;
 pub const EDGE_RESCUE: f32 = 20.0;
 /// A car is set down on the road (R, the rescue past the edge, spawns)
 /// at least this far inside the barricades (m), never on the stub beyond them.

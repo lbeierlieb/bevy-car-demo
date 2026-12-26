@@ -173,6 +173,21 @@ pub mod water {
 /// `grid::distance_out`, the bake's `Chunks::distance_out`).
 pub const LOOK: i32 = 2;
 
+/// The map's edge, where the roads end (the game's `terrain/edge.rs`): what the bake puts by
+/// the roads for who drives them (signs) stands only where cars get to.
+pub mod edge {
+    /// Barricades close every road for cars this far in from the edge (m).
+    pub const BARRICADES: f64 = 100.0;
+    /// The traffic's network ends this far inside the barricades (m).
+    pub const NETWORK_IN: f64 = 20.0;
+}
+
+/// How thick a fence of each kind is drawn (m; by the kind's byte: `fences::FenceKind`),
+/// where it doesn't say itself.
+pub mod fence {
+    pub const THICK: [f64; 10] = [0.12, 0.06, 0.1, 0.3, 0.9, 0.12, 0.35, 0.5, 0.1, 0.3];
+}
+
 /// The map's placed things, one list for every kind (the bake places them, the game's
 /// `things.rs` draws them and makes them solid): the things in the gardens (the bake's
 /// `things.rs`) and the objects from OSM by the roads and in the country (the bake's

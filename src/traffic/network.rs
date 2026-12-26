@@ -73,7 +73,7 @@ use crate::terrain::{EDGE_BARRICADES, Road, RoadClass, Terrain, turn};
 /// The network ends this far inside the map's edge barricades (m;
 /// `terrain::EDGE_BARRICADES`): no traffic car reaches them, turning round at a dead end
 /// or taken off at a one-way road's end short of them.
-const EDGE_IN: f32 = 20.0;
+const EDGE_IN: f32 = crate::terrain::format::edge::NETWORK_IN as f32;
 /// Roads narrower than this have no room for a lane each way (m): service roads,
 /// driveways and tracks get no traffic, other car roads a single lane (`single_lane`).
 const MIN_WIDTH: f32 = 4.0;

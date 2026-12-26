@@ -112,18 +112,7 @@ impl FenceKind {
 
     /// How thick it is (m).
     fn thickness(self) -> f32 {
-        match self {
-            Self::Rails => 0.12,
-            Self::Metal => 0.06,
-            Self::Panel => 0.1,
-            Self::Wall => 0.3,
-            Self::Hedge => 0.9,
-            Self::GuardRail => 0.12,
-            Self::YardWall => 0.35,
-            Self::Post => 0.5,
-            Self::Leaf => 0.1,
-            Self::LowWall => 0.3,
-        }
+        crate::terrain::format::fence::THICK[self as usize] as f32
     }
 }
 

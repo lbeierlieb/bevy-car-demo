@@ -44,7 +44,7 @@ const SET_BACK_STEP: f64 = 0.25;
 /// side; the small door.
 const GATE: f64 = 3.7;
 const GATE_LEAST: f64 = 2.8;
-const POST: f64 = 0.5;
+const POST: f64 = crate::format::fence::THICK[FenceKind::Post as usize];
 const DOOR: f64 = 1.0;
 /// The share of gates with one beside them, where there's room.
 const DOORS: f64 = 0.45;
@@ -55,7 +55,7 @@ const SHUT: f64 = 0.7;
 const WALL: f64 = 1.9;
 const WALL_MORE: f64 = 0.35;
 const POST_OVER: f64 = 0.35;
-const THICK: f64 = 0.35;
+const THICK: f64 = crate::format::fence::THICK[FenceKind::YardWall as usize];
 /// A car gets this far straight in through a gate at least (m), and is looked at this far.
 const STRAIGHT: f64 = 6.0;
 const LOOKED: f64 = 10.0;

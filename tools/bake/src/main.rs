@@ -2803,8 +2803,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         generated.extend(parks.fences);
         // The signs, then what stands about the villages.
         let way_tags = |r: usize| osm.ways.get(&road_ways[r]).map(|w| &w.meta.tags);
-        // (As the game's `EDGE_BARRICADES` and the network's end a little inside them.)
-        let driven = |p: Point| chunks.inside(p, 125.0);
+        // (Signs stand a little inside the traffic's end.)
+        let driven =
+            |p: Point| chunks.inside(p, format::edge::BARRICADES + format::edge::NETWORK_IN + 5.0);
         let signs = signs::signs(
             &osm,
             &frame,
