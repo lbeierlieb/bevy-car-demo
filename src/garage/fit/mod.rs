@@ -60,6 +60,16 @@ use wheels::*;
 /// The works that put springs on, and what those are, for people.
 type SpringSet = Option<(Vec<Work>, String)>;
 
+/// What springs were looked for with (`Fitter::springs`): the works they go on with, the car, and
+/// what's in its trunk and held here (a spring brought is told by its place there).
+#[derive(PartialEq)]
+struct SpringsFor {
+    works: Vec<Work>,
+    car: Item,
+    trunk: Vec<Item>,
+    held: Vec<Item>,
+}
+
 /// The window's screens, in a stack (the first the car's slots).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
@@ -121,8 +131,8 @@ pub struct Fitter {
     dest: Option<Dest>,
     /// Where on the car what the screen is about is (its slot), for looking at it.
     pub at: Option<Path>,
-    /// The springs that go on with a damper (`spring_set`), for these works on this car.
-    springs: Option<(Vec<Work>, Item, SpringSet)>,
+    /// The springs that go on with a damper (`spring_set`), and what they were looked for with.
+    springs: Option<(SpringsFor, SpringSet)>,
     /// What would hit what if the part in the dialog were fitted, as the server says.
     pub would: Vec<crate::geometry::Collision>,
     /// The part being made of tube, and how it's drawn in the car (in the body's design frame).
@@ -167,6 +177,29 @@ impl Default for Fitter {
 }
 
 impl Fitter {
+    /// The springs that go on with `works` on `car` with `trunk` in it and `held` here: looked for
+    /// with `find` when any of them changed.
+    fn springs_with(
+        &mut self,
+        works: &[Work],
+        (car, trunk, held): Tree,
+        find: impl FnOnce() -> SpringSet,
+    ) -> &SpringSet {
+        let known = (self.springs.as_ref()).is_some_and(|(of, _)| {
+            of.works == works && of.car == *car && of.trunk == trunk && of.held == held
+        });
+        if !known {
+            let of = SpringsFor {
+                works: works.to_vec(),
+                car: car.clone(),
+                trunk: trunk.to_vec(),
+                held: held.to_vec(),
+            };
+            self.springs = Some((of, find()));
+        }
+        &self.springs.as_ref().expect("just found").1
+    }
+
     /// Whether a screen past the first is open (back goes to it, not to the car).
     pub fn deeper(&self) -> bool {
         self.screens.len() > 1
@@ -1067,5 +1100,29 @@ mod tests {
                 .as_ref()
                 .is_some_and(|(why, _)| why.contains("No engine"))
         );
+    }
+
+    /// The springs offered with a damper are looked for again when what's in the trunk or held
+    /// changed: a spring brought is told by its place there.
+    #[test]
+    fn springs_offered_with_a_damper_follow_the_trunk() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap();
+        let def = crate::items::by_id(&catalogue, "harlow.spring.front").unwrap();
+        let spring = Item::new(&catalogue, def, 0);
+        let mut fitter = Fitter::default();
+        let mut found = |trunk: &[Item], held: &[Item]| {
+            let mut looked = false;
+            fitter.springs_with(&[], (&setup.car, trunk, held), || {
+                looked = true;
+                None
+            });
+            looked
+        };
+        let one = std::slice::from_ref(&spring);
+        assert!(found(one, &[]));
+        assert!(!found(one, &[]), "looked for again though nothing changed");
+        assert!(found(&[], &[]), "the spring unloaded");
+        assert!(found(&[], one), "the spring held here");
     }
 }
