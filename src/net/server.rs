@@ -232,6 +232,13 @@ pub struct Server {
     weather: crate::weather::Timeline,
 }
 
+/// Another number each time (what the standard library's hash maps are seeded with).
+fn random_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let state = std::collections::hash_map::RandomState::new();
+    state.build_hasher().finish()
+}
+
 impl Server {
     pub fn new(listener: impl Listener) -> Self {
         Self {
@@ -255,12 +262,7 @@ impl Server {
             saved: 0.0,
             refreshed: 0.0,
             asked_money: HashMap::new(),
-            stocks: super::trading::Stocks::new({
-                use std::hash::{BuildHasher, Hasher};
-                let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-                hasher.write_u8(0);
-                hasher.finish()
-            }),
+            stocks: super::trading::Stocks::new(random_seed()),
             sent: 0.0,
             map_sent: f64::NEG_INFINITY,
             pings_sent: f64::NEG_INFINITY,
@@ -285,12 +287,7 @@ impl Server {
     /// day again).
     #[cfg(not(test))]
     fn first_weather() -> crate::weather::Timeline {
-        crate::weather::Timeline::world({
-            use std::hash::{BuildHasher, Hasher};
-            let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-            hasher.write_u8(1);
-            hasher.finish()
-        })
+        crate::weather::Timeline::world(random_seed())
     }
 
     /// Tells players on another map to fetch its split files (`Terrain::split`) from
@@ -661,6 +658,16 @@ impl Peer {
     /// What they can spend (cents): what's in their wallet but for what's set aside.
     pub(super) fn wallet(&self) -> i64 {
         self.money - self.buying.unwrap_or(0)
+    }
+
+    /// Whether they can pay `price` (cents), or why not.
+    pub(super) fn affords(&self, price: i64) -> Result<(), String> {
+        let has = self.wallet();
+        if has < price {
+            let (costs, has) = (crate::trade::euros(price), crate::trade::euros(has));
+            return Err(format!("Not enough money: it's {costs}, you have {has}"));
+        }
+        Ok(())
     }
 
     /// Their wallet changed by `delta` cents (the database knows already).

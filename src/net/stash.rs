@@ -221,9 +221,7 @@ fn try_act(
             let shop = keeping(here, "unload")?;
             let part = spec.cargo.get(usize::from(item)).ok_or_else(none)?;
             if shop.kind == ShopKind::Garage {
-                if owned.parts.len() >= GARAGE_PARTS {
-                    return Err("Your garage is full".into());
-                }
+                garage_takes(owned, 0)?;
                 owned.parts.push(part.clone());
             } else {
                 let held = owned.held_at_mut(&shop.name);
@@ -258,9 +256,7 @@ fn try_act(
         }
         Stash::ShipHome { from, item } => {
             let shop = keeping(here, "ship parts to your garage")?;
-            if owned.parts.len() + coming >= GARAGE_PARTS {
-                return Err("Your garage is full".into());
-            }
+            garage_takes(owned, coming)?;
             let part = match from {
                 Source::Trunk => {
                     (spec.cargo.get(usize::from(item))).ok_or_else(none)?;
@@ -603,9 +599,7 @@ fn shipping<'s>(
         }
         if to.kind == ShopKind::Garage {
             let going = out.iter().filter(|(at, _)| at.is_none()).count();
-            if owned.parts.len() + going >= GARAGE_PARTS {
-                return Err("Your garage is full".into());
-            }
+            garage_takes(owned, going)?;
             out.push((None, part.clone()));
             continue;
         }
@@ -672,6 +666,14 @@ pub(super) fn spec_of_trim(catalogue: &Shared, trim: usize, car: &Item) -> Optio
     let (build, parts) = car.resolve(catalogue).ok()?;
     (spec.car, spec.build, spec.parts) = (car.clone(), build, parts);
     Some(spec)
+}
+
+/// Whether the garage has room for one more loose part, with `coming` on their way already.
+fn garage_takes(owned: &Owned, coming: usize) -> Result<(), String> {
+    if owned.parts.len() + coming >= GARAGE_PARTS {
+        return Err("Your garage is full".into());
+    }
+    Ok(())
 }
 
 /// A player bought a car (`spec`, in `condition`): the one they drove goes

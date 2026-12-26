@@ -234,13 +234,7 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
         Trade::BuyOffer { offer, price } => {
             let accounts = market()?;
             takes(peer)?;
-            if peer.wallet() < price {
-                return Err(format!(
-                    "Not enough money: it's {}, you have {}",
-                    trade::euros(price),
-                    trade::euros(peer.wallet())
-                ));
-            }
+            peer.affords(price)?;
             peer.buying = Some(price.max(0));
             accounts.buy_offer(peer.id, peer.account, offer as i64, price);
             peer.market_waiting += 1;
@@ -257,13 +251,7 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
                 .position(|w| w.id == ware)
                 .ok_or("Someone bought that just before you")?;
             let price = wares.parts[place].price;
-            if peer.wallet() < price {
-                return Err(format!(
-                    "Not enough money: it's {}, you have {}",
-                    trade::euros(price),
-                    trade::euros(peer.wallet())
-                ));
-            }
+            peer.affords(price)?;
             let item = wares.parts[place].item.clone();
             let into_trunk = cargo::fits(catalogue, &spec.car, &spec.cargo, &item);
             if !into_trunk && peer.owned.held_at(&shop.name).len() >= SHOP_HOLD {
@@ -330,13 +318,7 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
                 0
             };
             let price = ware.price - credit;
-            if peer.wallet() < price {
-                return Err(format!(
-                    "Not enough money: it's {}, you have {}",
-                    trade::euros(price),
-                    trade::euros(peer.wallet())
-                ));
-            }
+            peer.affords(price)?;
             let spec = spec_of_trim(catalogue, usize::from(ware.trim), &ware.car)
                 .ok_or("That car can't be built")?;
             let tank = spec.build.chassis().tank.litres * USED_TANK;
