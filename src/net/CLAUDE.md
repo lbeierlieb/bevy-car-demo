@@ -147,8 +147,11 @@ parameters, purchases).
   itself, and a new way to change a car is a request the server checks. What it does
   (each in its topic's note):
   - starts it, engine running unless it can't (user's decision: `Shadow::start`, the
-    condition applied first, then `Car::start_engine`; see "Beginner help" in the root
-    note). Don't change `Drivetrain::new` (it runs; tests and traffic count on it,
+    condition applied first, then `Car::start_engine`, the one way the server starts a
+    car), in neutral with the parking brake on: joining, a new car, out of the garage and
+    out of any shop (see "Shops"), an event's round. One that can't run (dead,
+    `Drivetrain::dead`; a dry tank, `Fuel::dry`) comes switched off. The rescue and quick
+    travel leave the engine as it was. Don't change `Drivetrain::new` (it runs; tests and traffic count on it,
     user's decision).
   - moves it (`Shadow::put`: joining, a round's start and end; the engine stays as it
     was), holds it (`Car::hold`, in the snapshot, so the release is predicted exactly),
@@ -156,6 +159,12 @@ parameters, purchases).
     `src/travel/CLAUDE.md`), and puts one whose simulation blew up back on the nearest
     road (`Shadow::recover`; the game has no such guard, it takes the server's
     next state).
+  - sets it down, rescued, at the **drive spot** (`Terrain::drive_spot_along`): the
+    right-hand lane, some way along the road either way (`rescue::ALONG_ROAD`), so a car
+    stuck on a road isn't put back into the trap. On a one-way road it faces the legal
+    way: on the motorway's carriageways on the hard shoulder (`Layout::shoulder_place`),
+    else in the through lane (`lanes::oneway_through`); `road_spawns` and
+    `paved_road_near` face the legal way too.
   - switches the engine off in a shop's scene and starts it coming out
     (`Car::in_scene`, `Car::scene` in the snapshot so the game predicts it), fills it
     (`ToServer::Fill`, only while `Shadow::refuel`), runs it on a dyno (`ToServer::Dyno`,
@@ -527,7 +536,7 @@ server's map").
     in the lanes or on a parking lot, whichever are nearest it (`car_spots`), clear of
     every shop's and event's marker (`MARKER_CLEAR`, `Server::marker_points`). An event
     puts its players back by its marker the same way (`events::marker_spot`). R stays
-    road-only (see "Beginner help").
+    road-only (see "Beginner help" in the root note).
   - The shops' and events' lists (`--shops`, `--events`) give each marker's point and
     heading exactly (user's decision: nothing snaps them to a road, on either side); the
     server reads them at startup and refuses a malformed line, a missing heading

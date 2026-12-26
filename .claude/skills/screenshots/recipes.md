@@ -354,10 +354,39 @@ off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medi
 30|off`; beside it `TIME="night@…;server@…"`. Lavapipe is Vulkan:
 WebGL 2's limits aren't tried.
 
+## Profiling (Tracy)
+
+The `profile` feature (native only) makes the game a Tracy client: bevy's spans (every
+system, render graph nodes, the GPU's passes by timestamp queries where the driver has
+them, a frame mark per presented frame) and ours (`profile_span!`, e.g. the parts of a
+chunk's build, a car step, the prediction's replay). Without the feature the spans are
+nothing, so add them freely in heavy code.
+
+- The GUI must speak the client's protocol: `tracy-client-sys` is pinned in
+  `Cargo.toml` to the release `nix/tracy.nix` builds (`nix run .#tracy`, with
+  `tracy-capture` and `tracy-csvexport` in the package). Change both together (the
+  sources the package needs are listed in that release's cmake/vendor.cmake).
+- For the user: in the dev shell `cargo run --features profile` (the release-dev
+  profile; on a server of one's own `FEATURES=profile bash tools/dev/run-local.sh`),
+  and `nix run .#tracy` beside it, Connect (localhost), drive where it
+  stutters, stop, then File, Save trace (a `.tracy` file to send). Headless:
+  `tracy-capture -o out.tracy -s 20` while the game runs.
+- In the sandbox: `FEATURES=shot,profile bash tools/dev/shot.sh …` with `tracy-capture`
+  beside it (the recipe "Measuring a drive" below);
+  `tracy-csvexport -s $'\t'` gives each zone's count, mean and longest (`-e` self
+  times, `-u` every one with its time, to line them up with long frames). Lavapipe's
+  frames take hundreds of ms, so only the CPU spans mean anything.
+- Never ship `profile`: it costs a little every frame and streams to whoever connects
+  on Tracy's port.
+- Allocations: `profile` brings `allocs` (`src/allocs.rs`, also alone and on the web): a
+  counting global allocator, Tracy plots a frame, and "ALLOCS" warning lines (allocations
+  and bytes a frame: mean, median, p99, most); `CAR_SIM_TRACY_ALLOCS=depth` gives Tracy every
+  allocation with its call stack (slow).
+
 ## Measuring a drive
 
-Baunach towards Breitengüßbach in the normal world, profiled (see "Profiling (Tracy)" in
-the root note): `FEATURES=shot,profile TRAFFIC=30 STEP=0.1 SLOWFRAMES=50
+Baunach towards Breitengüßbach in the normal world, profiled (see "Profiling (Tracy)"
+above): `FEATURES=shot,profile TRAFFIC=30 STEP=0.1 SLOWFRAMES=50
 DRIVE="20,150;645,2572;2600,4360"`, 2000 frames (some 3.5 km; half an hour on lavapipe
 with the High preset). The shot's server is built with `profile` too and takes Tracy's
 port first: the game listens on the next (`ss -ltnp`, then `tracy-capture -p port -f`).

@@ -2,7 +2,8 @@
 # usage: run-local.sh [server options…]   (e.g. --traffic 0, --day-start 21:00, --map
 #   other.terrain: a path from the repo's root)
 # FEATURES=profile (or any of the game's cargo features, comma-separated) builds the game
-#   with them, e.g. to profile it with Tracy (see "Profiling (Tracy)" in CLAUDE.md); the
+#   with them, e.g. to profile it with Tracy (see "Profiling (Tracy)" in the `screenshots`
+#   skill's recipes.md); the
 #   server is built without.
 # Plays on a server of one's own, the way the game plays on any (it has no server or map
 # of its own): builds the game and the server (`cargo run`'s profile, release-dev) if

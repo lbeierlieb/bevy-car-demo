@@ -15,7 +15,7 @@ never fogged, and a far one is drawn nearer and shrunk to look as big
 - **The rescue** is called by R under `ResetRule::Road` (a hunter's in a hunt too) and
   for a car past the rescue line near the map's edge (see "The map's edge" in
   `src/editor/CLAUDE.md`). It hooks the car, carries it over land, trees and houses and
-  sets it down at the drive spot (see "Beginner help"), where `Car::place` unhooks it.
+  sets it down at the drive spot (see "Server authority"), where `Car::place` unhooks it.
 - The car is in neutral with the parking brake on from the call and once set down. The
   engine is left as it was: running, stalled, switched off or blown (user's decision).
   So it is by the special rescue and the put-back after the simulation blew up

@@ -70,7 +70,9 @@ switching).
   factory engine's cylinder side, needs the stock maps re-baked, or
   `stock_maps_are_current` and the tests expecting baked maps fail:
   `nix develop -c bash -c 'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'`.
-  The maps are `baked/<code>.maps`, listed in `store.rs`'s `BAKED`; a new factory version
+  The maps are `baked/<code>.maps`, listed in `store.rs`'s `BAKED`: every factory engine of the
+  built-in catalogue (its `block` files), plus the W20 (`EngineHardware::default`, which tests measure
+  against) and the B16T (`EngineHardware::turbo`); a new factory version
   needs an (empty) file there first and a line in `BAKED`.
 - **Only the server bakes** (user's design: the client knows nothing of cars). The game's
   maps are shipped with it (`store.rs`; none on the web), cached (`workshop::at_hand`) or

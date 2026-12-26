@@ -237,52 +237,22 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 essentials) and the hints over the road (`Hint::ALL`).
 
 - Made to be easy to pick up (user's decision).
-- A car comes with its engine running (user's decision), in neutral with the parking
-  brake on: joining, a new car, out of the garage and out of any shop (see "Shops"), an
-  event's round. One that can't run (dead, `Drivetrain::dead`; a dry tank, `Fuel::dry`)
-  comes switched off: `Car::start_engine` is the one way the server starts a car. The
-  rescue and quick travel leave the engine as it was. The quick start keeps the
-  ignition's line for stalls.
+- A car comes with its engine running (user's decision; the rule is in "Server authority",
+  `src/net/CLAUDE.md`, "starts it"). The quick start keeps the ignition's line for stalls.
 - The rev-limiter hint shows only in first gear (user's decision).
 - R puts the car, as it is, on the nearest road for cars inside the map's edge
   barricades, never a path, carried there by the rescue helicopter (see "Helicopters" in
   `src/heli/CLAUDE.md`, "The map's edge"). No map teleport (user's decision): quick travel
   (the central menu) has a rocket fly the car to a village (see "Quick travel" in
   `src/travel/CLAUDE.md`).
-- The drive spot (`Terrain::drive_spot_along`): the right-hand lane, some way along the
-  road either way (`rescue::ALONG_ROAD`), so a car stuck on a road isn't put back into
-  the trap. On a one-way road it faces the legal way: on the motorway's carriageways on
-  the hard shoulder (`Layout::shoulder_place`), else in the through lane
-  (`lanes::oneway_through`); `road_spawns` and `paved_road_near` face the legal way too.
 
 ## Profiling (Tracy)
 
-The `profile` feature (native only) makes the game a Tracy client: bevy's spans (every
-system, render graph nodes, the GPU's passes by timestamp queries where the driver has
-them, a frame mark per presented frame) and ours (`profile_span!`, e.g. the parts of a
-chunk's build, a car step, the prediction's replay). Without the feature the spans are
-nothing, so add them freely in heavy code.
-
-- The GUI must speak the client's protocol: `tracy-client-sys` is pinned in
-  `Cargo.toml` to the release `nix/tracy.nix` builds (`nix run .#tracy`, with
-  `tracy-capture` and `tracy-csvexport` in the package). Change both together (the
-  sources the package needs are listed in that release's cmake/vendor.cmake).
-- For the user: in the dev shell `cargo run --features profile` (the release-dev
-  profile; on a server of one's own `FEATURES=profile bash tools/dev/run-local.sh`),
-  and `nix run .#tracy` beside it, Connect (localhost), drive where it
-  stutters, stop, then File, Save trace (a `.tracy` file to send). Headless:
-  `tracy-capture -o out.tracy -s 20` while the game runs.
-- In the sandbox: `FEATURES=shot,profile bash tools/dev/shot.sh …` with `tracy-capture`
-  beside it (the recipe "Measuring a drive" in the `screenshots` skill);
-  `tracy-csvexport -s $'\t'` gives each zone's count, mean and longest (`-e` self
-  times, `-u` every one with its time, to line them up with long frames). Lavapipe's
-  frames take hundreds of ms, so only the CPU spans mean anything.
-- Never ship `profile`: it costs a little every frame and streams to whoever connects
-  on Tracy's port.
-- Allocations: `profile` brings `allocs` (`src/allocs.rs`, also alone and on the web): a
-  counting global allocator, Tracy plots a frame, and "ALLOCS" warning lines (allocations
-  and bytes a frame: mean, median, p99, most); `CAR_SIM_TRACY_ALLOCS=depth` gives Tracy every
-  allocation with its call stack (slow).
+The `profile` feature (native only) makes the game a Tracy client. Without it our spans
+(`profile_span!`) are nothing, so add them freely in heavy code. Never ship `profile`: it
+costs a little every frame and streams to whoever connects on Tracy's port. How to use it
+(the user too), its versions and the allocations' counts: "Profiling (Tracy)" in the
+`screenshots` skill's `recipes.md`.
 
 ## Sandbox workflow
 
@@ -343,11 +313,7 @@ nothing, so add them freely in heavy code.
   startup (the game streams the server's map, see "Apps"), so a re-bake needs a restarted
   server, no recompile; tests use the embedded copy (`Terrain::baked`). Commit the
   re-baked file.
-- Stock engine maps: every factory engine of the built-in catalogue
-  (its `block` files), plus the W20 (`EngineHardware::default`, which tests
-  measure against) and the B16T (`EngineHardware::turbo`), are baked into
-  `src/physics/engine/baked/<code>.maps`, listed in `engine/store.rs`'s `BAKED`. Re-bake
-  all of them (the rule is in "Cross-cutting rules") with `nix develop -c bash -c
-  'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev
-  bake_stock_maps -- --ignored'`, or `stock_maps_are_current` fails. A new factory
-  version needs an (empty) file there first, for `include_str!`, and a line in `BAKED`.
+- Stock engine maps: re-bake all of them (the rule is in "Cross-cutting rules") with `nix
+  develop -c bash -c 'CARGO_TARGET_DIR=$PWD/target/sandbox cargo test --profile release-dev
+  bake_stock_maps -- --ignored'`, or `stock_maps_are_current` fails. Which there are and how
+  one is added: "Re-bake rule" in `src/physics/engine/CLAUDE.md`.
