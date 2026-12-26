@@ -101,13 +101,14 @@ each topic note's head says what's in it. Put new material of that kind there.
 Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 
 Code flat in `src/` loads no note: before changing one of the files listed, read its
-topic's note (and put new code of a topic in its folder where it has one).
+topic's note (and put new code of a topic in its folder where it has one). A listed file's
+folder of the same name goes with it (`src/scenery/` with `scenery.rs`).
 
 | Topic | Note | Flat `src/` files it covers |
 |---|---|---|
-| Server catalogue, Owning cars and parts | `src/catalogue/CLAUDE.md` | `items.rs`, `fitting.rs`, `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`, `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`, `cluster.rs` |
+| Server catalogue, Owning cars and parts | `src/catalogue/CLAUDE.md` | `items.rs`, `fitting.rs`, `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`, `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`, `cluster.rs`, `swaps.rs` |
 | Geometry and fit | `src/geometry/CLAUDE.md` | `geometry.rs`; `catalogue/geometry.rs`, `catalogue/files/geometry.rs`, `tools/models/space.py` |
-| Cars | `src/physics/CLAUDE.md` | `car.rs`, `wheels.rs`, `obstacles.rs` |
+| Cars | `src/physics/CLAUDE.md` | `car.rs`, `wheels.rs`, `obstacles.rs`, `rims.rs`, `springs.rs` |
 | Engine model | `src/physics/engine/CLAUDE.md` | `spec.rs`, `tunes.rs`, `ecu_ui.rs`, `workshop.rs` |
 | Handling | `src/sim/CLAUDE.md` | |
 | Shops | `src/garage/CLAUDE.md` | `shops.rs`, `gas.rs`, `paint.rs`, `alignment.rs`, `scene.rs`, `dyno/` |
@@ -134,7 +135,8 @@ topic's note (and put new code of a topic in its folder where it has one).
 - No note of their own (their module docs say what they do): `debug.rs` (the gizmos),
   `local_time.rs` (the wall clock and time zone, no time zone crate; natively the C
   library's, on the web the browser's),
-  `hud.rs`.
+  `hud.rs`, `maths.rs` (see "Server authority" for the rule), `allocs.rs` (counting
+  allocations).
 - Lanes: the rules are in the headers of `src/lanes.rs` (the lane layout),
   `src/markings.rs` and `src/traffic/network.rs`; the lane tags are in "Road markings"
   (`src/editor/CLAUDE.md`).
