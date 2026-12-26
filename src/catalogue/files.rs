@@ -954,8 +954,8 @@ impl Sort for Damper {
     }
 }
 
-/// An axle's anti-roll bars, made for a chassis: solid ones, by their diameters (mm; 0:
-/// none at all).
+/// An axle's anti-roll bars, made for a chassis: solid ones, by their diameters (mm).
+/// An axle without any has an empty slot.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AntiRollBar {
@@ -988,7 +988,7 @@ impl Sort for AntiRollBar {
     }
 
     fn wrong_size(size: &u8) -> Option<String> {
-        (*size > 60).then(|| format!("a bar of {size} mm"))
+        (!(1..=60).contains(size)).then(|| format!("a bar of {size} mm"))
     }
 }
 

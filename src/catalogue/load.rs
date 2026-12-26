@@ -387,6 +387,7 @@ mod tests {
         const HEAD: &str = "b-series/head/b16.ron";
         const SPACE: &str = "vireo/space.ron";
         const TIRES: &str = "shops/tire.ron";
+        const BAR: &str = "vireo/anti-roll-bar/front.ron";
         // The block with a geometry in its file.
         let geometry = |text: &str, says: &str| {
             text.replacen(
@@ -413,6 +414,10 @@ mod tests {
         };
         let mut wrong = Vec::new();
         for (files, words) in [
+            (
+                with(BAR, edit("size: 20", "size: 0")),
+                [BAR, "a bar of 0 mm"],
+            ),
             (
                 with(STREET, edit("tires-road", "nobody")),
                 [STREET, "maker \"nobody\""],
