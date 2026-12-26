@@ -207,20 +207,14 @@ settled with the user.
 - The Pipit's new body, still weak: the A pillar hides more from the driver's seat than its old body's
   did (`SCREEN`, `DAYLIGHT` in `tools/models/pipit.py`; as the Vireo's), and the light over the rear bumper's
   corner is a little blotchy.
-- Pipits 1.5 kept from before the wide body came have no roof spoiler (they can be bought one).
 - With the front bumper off, the other remade cars (all but the Harlow and the Pipit) also lack the floor between the
   wheels: `surface.underneath` counts it to the bumper there. Its `keep` leaves it to the shell; turning it
   on changes their models, so it waits for the next change to them.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
-- Car models: only the Corwin's, the Vireo's, the Aldine's, the Shrike's, the Tessel's, the Harlow's and the Pipit's skins are welded; the others' insides crack
-  along bent quads (thin lines of light seen from the cabin) and their pieces meet with
-  T-junctions: remake them as one sheet ("A body of one sheet" in `tools/models/CLAUDE.md`).
 - The Tessel, still weak: the front bumper's crease is a little ragged at its corners; the fuel flap has eight
   corners; the 2.0R with every part on is just under the 12,000 triangles, so nothing can be added.
-- 2.0R Tessels bought before it had its own bumpers and skirts keep the plain ones (they can be bought);
-  so do 5.0 Drifts with the plain body.
 - The Harlow 5.0 Drift's wide body was drawn for 285/35 and 315/35 R19 on tracks of 1.735 and 1.755 m; on its
   present wheels the tires stand 11 cm inside the front lips and 7 cm inside the rear ones. Wider wheels
   barely change how it drifts, but the front ones then touch the well at full lock: the user's decision, as are its wing's height and its black skirts.
@@ -564,7 +558,8 @@ Map, water, scenery:
   the boot's floor through the gap); other players' cars show the glass's flat tone.
 - Car glass mirrors one colour of sky (the fog's): no houses, trees, other cars or the
   blue overhead, and the sky also inside tunnels or under bridges (visuals skill, "Cars' meshes").
-- Water: no wheel term in the wading drag (physics notes, "Wading").
+- Water: the wading drag pushes the body only, nothing brakes the wheels' own turning
+  (physics notes, "Wading").
 - Wading: the wake lies flat where it was left, isn't cut at the shore nor carried by a
   stream; a car's body doesn't push water (visuals skill, "Wading: wake, wet cars").
 - Wading: the wet look is one line per car, the windows and lamps never get wet, no
@@ -577,7 +572,7 @@ Map, water, scenery:
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
 - Widebody fenders and rear flares have model pieces only on the Shrike, the Vireo, the
-  Aldine, the Corwin, the Tessel and the Harlow; the other models draw a widebody fender as the stock one and no flares ("Car
+  Aldine, the Bothy, the Corwin, the Tessel and the Harlow; the other models draw a widebody fender as the stock one and no flares ("Car
   models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
   `tools/models/CLAUDE.md`).
 
@@ -643,7 +638,7 @@ Engines and parts:
 - The factory exhausts' layouts are Claude's guesses (one line or two, where they run, the crossovers, the
   silencers' places: `src/geometry/exhaust/cars.rs`), and so are the parts' masses, the same for every car. The Shrike's silencers still show
   below its bumper: its model's underside is flat there, so they can't go higher without hitting it
-  (a new body comes later).
+  (not looked at again since it has its new body).
 - Exhausts: how a crossover sounds, a leak at a joint, heat on what a pipe goes by, pipes swinging on
   their hangers, wear; the volume (`Line::volume`) is worked out and used by nothing.
 - The factory intakes' layouts are Claude's guesses too (`src/geometry/intake/laying.rs` lays them): where a
@@ -694,8 +689,8 @@ Engines and parts:
   which misfits a car has had is in memory (`Fitting::known`).
 - The fitting dialogs' sets (a brake, a clutch, an engine's crank) don't say what they cost, only the
   part alone does: all is free now.
-- An engine drawn in a car isn't squeezed under a low bonnet any more: how high each bay lets one
-  be is still the bay's own `height` for `Chassis::fit_in`, beside the geometry; the two could be one.
+- How high an engine a bay takes is its own `height` for `Chassis::fit_in`, beside what the geometry
+  says of the bonnet: the two could be one.
 - A dialog that fits a part with what goes with it (a brake, an engine on its mounts, a coilover with
   its springs, a clutch) says what the part alone would hit, not what the set would: that's refused
   when it's asked for (`Connection::try_out` tries one thing at a time).
@@ -741,7 +736,7 @@ Engines and parts:
   cranks, rods, turbos, manifolds, intercoolers, radiators, intake and exhaust parts).
 - Injectors: short pulses aren't linear, no wear or clogging; the dyno's injector flow
   only steps on the arrows; knock control is one retard for the engine; fuel pressure
-  as a sensor and regulator part, a bigger fuel pump than the factory's, a baffled or surge tank, a
+  as a sensor and regulator part, a baffled or surge tank, a
   fuel cell ("Engine model").
 - Fuel system: the pumps' flows, the tanks' masses and shapes are guesses (the Shrike's stands over its front axle, but
   its fuel still weighs lower down); the Corwin has an electric
@@ -753,21 +748,17 @@ Engines and parts:
 - Carburettors: no choke or cold start, no accelerator pump, no altitude or temperature
   richening; the ECU's idle control and rev limiter stand in for an idle screw and the
   valves' own limit; never meets boost ("Engine model").
-- Engine: electronic boost control, launch control, anti-lag; a boost knob for
-  superchargers at the dyno, supercharger wear ("Parts with physics").
+- Engine: anti-lag; a boost knob for superchargers at the dyno, supercharger wear ("Parts with physics").
 - Engines: with direct injection the T16T, D23T and S37T make up to a tenth more power than
   planned and the first two a tenth less torque: their springs hold the boost to the top, where
   the real ones' falls off with the revs. Boost control from the factory (a solenoid and targets by
-  rpm) would give them both; and settle the D23T again once the exhaust work is done
-  (flow-dependent heat loss to the turbine, thermal mass, the turbine's limits). The T16T's boost
+  rpm) would give them both. The T16T's boost
   ripples a little where the wastegate just opens ("The cars and engines",
   `the_triples_make_their_numbers`).
-- The factory turbos are matched to gas hotter than the manifold now lets reach them:
-  they spool later than they were set to (the B16T at 3000 rpm 190 N·m and 0.28 bar,
-  not 212 and 0.47; the T16T's and D23T's onsets; the R80's single turbo on the 10-into-1
-  no longer creeps past its wastegate nor bursts at 1.8 bar, only runs past its limit;
-  the Harlow 2.3 T automatic slower in D); their tests hold what they do now. Match them
-  again (turbine areas, wastegates) once the exhaust work is done, with the D23T's.
+- The factory turbos are due to be matched again (turbine areas, wastegates; the D23T's setup with
+  them): they were matched to hotter gas than the manifolds let reach them, so they spool later than
+  meant (the B16T, the T16T, the D23T, the Harlow 2.3 T automatic in D), and the R80's single turbo on
+  the 10-into-1 runs past its limit. It changes how these cars drive; their tests hold what they do now.
 - A knife-edge handling test that flips on any small change in the engines: the Vireo 2.0 off the
   edge held on keys snaps back 7-13° by the speed (bound 9°). Make the scene or the car decide
   clearly, as the Harlow's lift-off does (`lift_off_margins`).
@@ -788,7 +779,7 @@ Engines and parts:
 - Catalogue: engine parts' masses are placeholders, one per kind (in their files),
   so `car::lacking_mass` splits roughly; what's in a gearbox isn't counted ("Parts with
   physics").
-- Car tree: ports for drive and exhaust (`items::driveline` walks known places), arms
+- Car tree: ports for the drive (`items::driveline` walks known places), arms
   as a slot, unsprung masses from subframes and arms (`Chassis::arms`), factory gearbox and engines only in the trims ("Owning cars and parts").
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
   parts ("Fitting at shops").
@@ -805,7 +796,7 @@ Engines and parts:
 
 Cars and handling:
 
-- Cars: other suspension types; turbo kits limited by bay room; gearbox and clutch
+- Cars: other suspension types; gearbox and clutch
   damage (they only wear); body damage; hollow anti-roll bars; ballast; a car parked
   without a driver ("Cars", "The driver").
 - Shops: corner weighting at the alignment shop (needs ride height per corner instead of
@@ -819,8 +810,7 @@ Cars and handling:
 - Tires that pop: no punctures, shredding or slow leaks; a flat's carcass doesn't bottom
   out on the rim ("Tires that pop" in "Handling").
 - Brakes: the Corwin's drums fade like the other brakes ("Parts with physics").
-- Cars: axle tramp doesn't emerge from the live axle's leaf wind-up (`LEAF_WINDUP`); the
-  live axle is drawn as arms (`visuals.rs`) ("Cars").
+- Cars: axle tramp doesn't emerge from the live axle's leaf wind-up (`LEAF_WINDUP`) ("Cars").
 - Automatic gearbox: no high-stall converters, no transmission temperature, no launch
   control or line lock on a converter; only the Harlow and the Corwin have one; S could
   hold its gear off the pedal for longer than `LIFT_HOLD` (it climbs to the top coasting);
