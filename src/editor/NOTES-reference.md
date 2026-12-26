@@ -3,9 +3,46 @@
 Reference for the notes in `src/editor/CLAUDE.md`. Read "Roads" before changing road
 geometry in the bake (`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game
 (`src/terrain/`); "The land" before tuning the diagonal rule or the bake's filter; what the
-map takes in memory ("The map in memory"), the
+map takes in memory ("The map in memory"); "Streaming: how it works inside" before changing
+`src/terrain/stream/`; "What the bake lays out: details" beside a bake module's header; the bake's commands; the
 mapping guide (which OSM tags the bake reads and what each does) and the map editor's
 keys when the user asks how to map something or which key does what.
+
+## The bake's commands
+
+`tools/bake` turns the map file and the survey's lidar into the baked map (from the repo's root;
+wrong arguments print the usage):
+
+```sh
+cd tools/bake; nix develop ../.. -c cargo build --release
+./target/release/bake ../../map/gerach.osm 50.0118569 10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain
+./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
+./target/release/bake import <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../map/<name>.osm
+./target/release/bake retag ../../map/<name>.osm [<extract.osm>]
+./target/release/bake retag ../../map/<name>.osm <lat> <lon> <map.chunks>
+./target/release/bake detail ../../map/<name>.osm <lat> <lon> <map.chunks>
+./target/release/bake route ../../map/<name>.osm <lat> <lon> <map.chunks> <relation id>
+./target/release/bake tiles <lat> <lon> <map.chunks>
+./target/release/bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
+./target/release/bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
+./target/release/bake photo <east_km>_<north_km> <out.png>
+./target/release/bake parcels <east>_<north> <out.png>
+./target/release/bake parcels ../../map/<name>.parcels
+```
+
+- The second line is Gerach's bake, which the map editor's F5 does the same. With a chunk list, `import`
+  fetches OpenStreetMap for the listed chunks the map file has nothing for yet and the bake bakes exactly the
+  listed chunks; with a size, both take a rectangle round the centre.
+- `route` adds a train route relation of OpenStreetMap and its tracks on the map's chunks (the line a
+  train runs on). `detail` adds the smaller things OpenStreetMap has (power lines, wayside crosses, bus
+  stops …) to chunks imported before `import` fetched them. `retag` adds the keys in `RETAG` that elements
+  lack.
+- `tiles` and `fetch` list and download the Bavarian survey's tiles the bake reads. `canopy` draws what the
+  bake finds of trees and hedges in a survey tile, `photo` what it takes of a tile's aerial photo, `parcels`
+  the property lines traced from the parcel map over the photo (with the list of tiles: how good each trace is).
+- The bake fetches the parcel map where `map/<name>.parcels` lists its tiles (villages whose streets, yards
+  and fences follow the property lines); without the file it does without.
+- Only Bavaria and Saxony have a lidar source.
 
 ## The land
 
@@ -97,20 +134,15 @@ stays the grid's triangles) and the outlines (`add_constraint_and_split`). Piece
 centroid is inside a ribbon segment are dropped, those inside a corner fan are the
 corner (road colour); a point on a ribbon outline gets the drawn ribbon's height, else
 on a corner outline the corner's, else inside a corner its surface, else the grid's.
-- The ribbon segment is shared code (`Strip`), so outline and ribbon agree exactly; its
+- A ribbon segment's (`Strip`)
   last row is exactly the next segment's first.
-- Spade asserts on degenerate input (an outline added twice once split): outlines are
-  deduplicated, and a road's end row isn't one where it runs on into another road's end.
-  `every_chunk_is_cut` cuts the whole map (the web build aborts on a panic; natively a
-  failed chunk stays uncut).
+- A road's end row isn't an outline where it runs on into another road's end.
 - Tests: the ground is closed up to the outlines, nothing uncovered from above (sample
   points within ~1 mm: the mesh is f32, a quarter millimetre apart at x 3000);
   `rays_never_pass_under_the_roads` casts low rays over junction blocks
   (`rays_at_many_junctions`, ignored, every hundredth junction); slits under 1 cm don't
   count (where two overlapping roads' edges cross a few mm apart in height, the ground
   can meet only one).
-- Not cut: bridges, waterways. The physics' `land` is still the grid's triangles, so
-  right beside a road the drawn ground differs from it by the edge's mismatch.
 
 **No two ribbons on top of each other**: `RoadRibbons::mesh` clips each ribbon triangle
 against the better roads' ribbons over it (`Strip::covered`, `outranks`: kind as
@@ -119,8 +151,61 @@ against the better roads' ribbons over it (`Strip::covered`, `outranks`: kind as
 ribbons' union is the same); the physics' surface is the best covering road's.
 `where_roads_overlap_only_the_best_is_drawn` checks three chunks by colour.
 
+## The wheels' ground
+
+- **The wheels look among their own roads**: once a chassis step each wheel gathers
+  the segments and corners that can be under it (`Terrain::ground_near`, the box round
+  its hub's places at the substeps, `sim::HUB_REACH` for the suspension's motion), and
+  its lookups (`ground_in`, `height_under_in`) take only those: the road grid cell's
+  entries are among them, in the same order (by road, then segment), so the answers are
+  the grid's to the bit (`the_wheels_ground_near_is_the_grids`; in the tests every such
+  lookup asserts it's in its box). Ties between a road's segments go to the lower
+  segment, never to the order they're met in. The four `GroundNear`s are refilled in place each
+  step (`sim::GROUNDS`, one set a thread): a car step allocates nothing for them.
+- **`Terrain::ground` is the physics' hot path**: six lookups a wheel a substep, most of
+  a car step (`ground_in_a_car_step`, ignored, measures its share in the Baunach
+  drive, natively or built for the web under node as `sim::same_bits` is). The cell's entries go run by run (`RoadGrid::runs_near`), a
+  road's nearest box first; a segment is passed over by its box (beyond the road's
+  edge, or `JOIN_REACH` past it only for a road meeting others, or no further over the
+  point than one found before) before the exact reckoning (`SURE` covers the rounding),
+  which is kept (`Reach`) for the height; ties keep the first in the cell's order. Only
+  roads weighing anything get their height and relief, the waves are summed side by side
+  (`Waves::at`) and only inside the road's edge, and the ribs and the body's box ask for
+  no surface (`height_under`, `ground_under`). The ribs (most lookups) ask for the height
+  alone: no slope, each wave's cosine alone (`Waves::height`, `relief::cos_turns`), the
+  same bits as the full lookup's height (held by the same test). Its answers are
+  held to the bit by `the_ground_is_what_it_was_to_the_bit` against the lookup as it was
+  (`ground_and_roads_before` in `src/terrain/ground_before.rs`, tests only): a change
+  meant to give other answers changes that copy alike, one meant to be quicker leaves it.
+
+## Underpasses
+
+**Underpasses** (`tools/bake/src/underpass.rs`, its header has the rules): OSM maps
+one with only the lower way, in a `tunnel` (or on a lower `layer`), the road over it
+untagged and crossing it without a shared node. Laid as mapped, the two were tied
+into one surface (`tie_overlaps`): the road over it (the motorway too) dipped down to
+it, and the lower one's traffic crossed it at grade. So the bake splits the stretch
+over it off as a bridge (between new nodes, ids from `underpass::NODES`), roads,
+paths and rails alike; to everything after it is a mapped bridge. The lower way lies
+on the ground. A tunnel longer than `UNDERPASS` is a real one (none on Gerach): a
+road's lies on the ground as mapped with nothing over it bridged, a path's is left
+out. A deck never reaches a junction (a node shared with another road, path or rail,
+but for a plain continuation): where it would cover one or end within `MIN_GROUND` of
+one, and for a path over a path, there's no deck, and the road is kept out of the tie
+with the lower way instead (`roads::profiles`' `apart`), each on its own lidar; but a
+path's tunnel under a road for cars that gets no deck is left out (`unbridged`; user's
+decision for the one at (2232, 4293), whose cutting bent the road above). Culverts
+are never lower ways. Tests: the bake's `a_road_over_a_tunnel_keeps_its_level`,
+`a_deck_stops_short_of_a_junction`, Gerach's
+`the_motorway_keeps_its_level_over_what_passes_under`,
+`nothing_crosses_the_motorway_at_grade` and `no_bridge_ends_at_a_junction`.
+
 ## Road markings
 
+- How lanes are read from the tags: slight and sharp turns are folded into left and right. A one-way road's
+  plain lists are its own way's; a two-way road's plain `change:lanes` lists the lanes against its points
+  first, as seen along them; `lanes=2` with `change:lanes=no|no` is one lane each way that may not cross.
+  Motorways and their links are one way unless `oneway=no`.
 - Two tests print measurements of Gerach: `the_whole_map_is_painted_on_the_ribbons`
   (paint triangles, build times) and `gerachs_centre_lines_are_solid_where_blind` (how
   much centre line is solid, and the roads with the most).
@@ -158,8 +243,27 @@ yellow; houses not masked there).
 - Gerach (one bake): 171 tiles, about 520,000 crowns on the map, about 400,000 of them
   in forest or scrub (the game's own trees there); about 43,000 trees and 5,800 bushes
   placed, 2,000 of the trees conifers; 11,700 hedge lines found (900 more left out as
-  rows), 3,150 placed (29 km; the old generated field hedges were 109 km). The cache is about 7 MB; boiling all
+  rows), 3,150 placed (29 km). The cache is about 7 MB; boiling all
   tiles takes about a minute on 8 threads, below the bake's peak memory (about 8 GB).
+
+### Placing them
+
+- **Trees** (`country.rs`): a pointed narrow top is a `Conifer`, in an orchard `Fruit`, by a stream `Bank`,
+  else `Broadleaf`; the crown's radius is in the terrain file (`Plant::crown`). Crowns under `BUSH_TALLEST`
+  are bushes.
+- **Hedges** become `FenceKind::Hedge` fences of their own height and width (`Fence::width`), solid, among
+  the bake's generated fences (lantern and object gaps apply). A real hedge along a mapped barrier is cut there.
+- **Walls and panel fences**: a line whose top isn't green in the photo (NDVI read along
+  it at its top, laid along the roofs' lean: `country::wall`) is a wall or a panel
+  fence of its measured height (`country::walls`), kept off the survey's footprints
+  too (blurred roof edges stand up beside them) and only straight and 6 m long: few
+  survive (narrow walls barely show at 20 cm, and the canopy's `LOWEST` is 1 m). They
+  win over the bake's own fences as hedges do; the map's barriers win over them.
+- **Keep-outs** (`Country::why_not`): the map's edge, water, forest and scrub, roads for
+  cars (`ROAD_EDGE`; `JUNCTION_EDGE` within `JUNCTION` of a junction), paths, bridges,
+  houses, drives and paths to doors, things and objects, pitches, cemeteries, solar
+  parks, fences, the grid spots, checkpoints and drag strip starts of the `events.cfg`
+  beside the output (`race_points`).
 
 ## The aerial photo
 
@@ -175,10 +279,7 @@ find on Gerach (the rules and constants are in their headers; see "Fields").
   12.7 million of 28.4 million cells masked (most of them forest and its shadows), all
   but 64,000 filled; 2,484 farmland polygons, 445 of them with no cells left (other land
   uses over them), 53 split into strips, 2,098 strips; cells ripe grain 0.89 million,
-  stubble 4.17 million, ploughed 0.49 million, green crop 2.54 million (before, about a
-  quarter each); 2 meadows marked as looking ploughed. The tint is 45 MB raw; the file
-  grew from 32.1 to 45.5 MiB (the bake's time 2:08 to 2:16, its peak memory 7.4 to
-  7.7 GB). A chunk's ground builds about 2 % slower with the tint (`chunk_build_costs`:
+  stubble 4.17 million, ploughed 0.49 million, green crop 2.54 million; 2 meadows marked as looking ploughed. The tint is 45 MB raw, some 13 MiB of the file. A chunk's ground builds about 2 % slower with the tint (`chunk_build_costs`:
   4.2 ms mean, 10.0 ms longest; 4.1 and 9.5 with `CAR_SIM_TINT=off`).
 
 ## The survey's buildings
@@ -201,8 +302,7 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
   box; 134 shapes were dropped for roads running into them (166 have a road reaching
   in; the conflicts file lists 372 roads in buildings, 146 without the shapes) and 969
   for reaching past the OSM outline near a road. 7,557 shapes (9,200 parts, 91,500
-  faces) are 8 MB raw in the terrain file, 1.4 MB compressed (the file grew from 30.0
-  to 32.1 MiB).
+  faces) are 8 MB raw in the terrain file, 1.4 MB compressed.
 - The survey's roof type (`bldg:roofType`) against its own roof faces: they agree on
   nearly all gables and most else, but the code calls a roof hipped at one end only
   hipped, calls slopes up to 9° flat and some gabled roofs sloping one way; so
@@ -214,10 +314,228 @@ What `tools/bake/src/lod2.rs` reads of the LoD2 CityGML and how `shapes.rs` matc
   metal; 1,342 of them taken from their neighbours.
 - The survey's ground lies within 0.34 m of the game's mean ground under a house
   (median; 99 % within 1.9 m). The collision boxes: about 15 a part, half of them the
-  walls' (142,000; the map's obstacles grew 8 %, their build at startup from 1.1 to
-  1.5 s); a few parts need more than 64 slabs at `COVER` and get coarser ones.
+  walls' (142,000); a few parts need more than 64 slabs at `COVER` and get coarser ones.
 - Costs (`densest_chunk`, ignored): the densest chunk's houses build in about 0.4 ms
   (simple) and 1.2 ms (detailed), the box houses' in 0.2 and 0.9 ms.
+
+## What the bake lays out: details
+
+What the modules' headers in `tools/bake/src/` don't say. The rules others rely on are in the notes.
+
+### The buildings
+
+- **Matching** (`shapes.rs`) by footprint overlap, whole OSM outlines (all their split
+  pieces); several survey buildings make one shape of several parts; an OSM building
+  covered by another's shape is merged into it (draws nothing, no collision of its own).
+- **The boxes' roofs**: form, ridge's way, eaves and ridge are the survey's where it has a building at the
+  outline; the rest keep the game's guess.
+- **Solid**: one box along each wall and slabs within `buildings::COVER` of the footprint (an L's yard stays
+  free).
+- **Purpose**: the survey's "business" is one code for barns, workshops, sheds, shops and inns; `business`
+  tells them apart by size, eave, pitch, industrial land, an address, and whether a home stands beside it
+  outside an old core (a small one is its garage). The survey's barns and halls go with the nearest house's
+  plot; `plots::FARM_BARNS` of them make it a farm. A gate's wall is chosen by the room before it, its drive,
+  hard ground in the photo, its home and the road; none where no wall will do.
+- **Roofs' tones**: the flights differ in haze and white balance; an unsure roof takes its
+  building's or its neighbours' tone (`settle`).
+- Old homes' front gardens often have a low wall under their fence (`FenceKind::LowWall`,
+  `plots::front_style`). Hedges are drawn with a rounded top and a height and width that wander a little
+  along them (`fences::hedge`), solid as a box all the same.
+
+### The parcel map
+
+- Each 500 m tile is one picture of the state's Parzellarkarte (a map service, no vector data), fetched once
+  into the folder parcels of the bake's cache and boiled down to lines (`parcels::VERSION`). `bake parcels`
+  prints how far the lines are off the picture's and draws them over the photo.
+- Tiles side by side are laid as one piece, so what's far apart costs no memory in between.
+  Parcels go on over a tile's edge where most of their cells there meet (`parcels::same`):
+  one cell doesn't join two.
+- The street's parcels are the white ones a road for cars runs in (white building plots
+  aren't). Everything beside the carriageway there is paved (file: the villages' layer),
+  but real verges, and any green the photo shows well away from it (`VERGE_FAR`: greens,
+  playgrounds and dykes are white parcels too). Railway land is white as well, but no
+  street (`Parcels::streets`).
+- Edgings: a row of setts along the carriageway's edge where it's paved beside it, a narrow kerb on the
+  property line between paving and green, none where paving meets paving.
+- Green in the street space has its edge evened out as the yards' patches have, but a
+  narrow strip well away from the carriageway stays (`VERGE_FAR`).
+- Under a house's edge the ground goes on as outside its wall (`UNDER_WALL`), or a strip of
+  whatever is under the house shows along it.
+- A retaining wall's step isn't a bank (`yards::bank`), nor a slope right beside a house.
+- A village green (a parcel with no home, mapped as grass; mapped grass in the street
+  space; built-up land round it; `GREEN_MOST`) is lawn wherever the photo doesn't clearly
+  show paving: its trees' shade looks like asphalt. It's traced like the yards, however
+  far from a house.
+- The ground's borders there are lines, not cells' steps (`tools/bake/src/outlines.rs`,
+  `terrain::village::Border`): exactly the property line where
+  they run along one, else straight pieces with rounded corners, up to the walls and the
+  drives' slabs. Only drawn; the wheels go by the cells, which go by the lines.
+- Dry grass is told from soil and paving there by its yellowish green (`DRY_GREEN` in
+  `surfaces.rs`, `Sight::traced`), elsewhere not (the plots' rules were set without it).
+- Drives over a yard that's paved anyway have no slab of their own (`DriveKind::Yard`);
+  a drive runs on over it far enough for a car to stand off the road (`YARD_REACH`). A
+  barn's paved ground is the farm's `YARD`, where parked cars stand. Bits of raised
+  sidewalk that houses broke up go (`yards::sidewalk_bit`), others stay as mapped.
+
+### Plots, drives, lanterns
+
+- **Following the photo**: hard ground is paved or gravel (`plots::hard`; soil is left out: a lawn dried up
+  in high summer looks like it). Border pieces with the same hard ground both sides go (one yard), pieces
+  between lawn and hard ground move onto the edge where it's near and straight, the rest stays. Moves are
+  rare: the edge must be seen straight along 6 m, and much of the ground by the borders is hidden. A big hard
+  yard against a barn among several buildings, or in a mapped `landuse=farmyard`, is a farmyard
+  (`farmyards`): its buildings' plots are farms.
+- Plots overlapping are cut along one line both share. Towards fields a border is a hedge or a wire fence.
+- **No stubs, no doubles**: a border's stretch under `SHORTEST` is dropped; borders alongside each other nearer
+  than `SAME_BORDER` are one (the front fences too); a side or rear border whose ends meet nothing is dropped.
+- **A drive** goes from the road's edge to the plot's garage (a mapped one, or a small
+  untagged building beside the house facing the road, which the bake then makes a
+  garage), else beside the house, else in front of it; a plot a mapped driveway reaches
+  into keeps that one (a road as any).
+- Old cores have many houses at the road with neighbours wall to wall: no room for a
+  drive there, as in reality.
+- **Lanterns** stand on the verge or just behind the sidewalk, in a front fence's line with a gap round the
+  pole, or on a house's wall at the verge (no pole, nothing solid). A second pass fills any stretch still
+  without one within `SPACING` (the roads are taken
+  one by one, so a street's middle piece could find its ends lit and no room while due).
+- A front garden's lawn is the whole plot where it's built-up land, not over a wood, field or green in it. A
+  farm gets a gravel yard and no fence (but maybe a wall and gate: "Closed farmyards").
+
+### Things by the way
+
+- **Left out**: objects off the map's chunks, shrines on trees, plaques and things on walls, bus shelters
+  mapped as buildings.
+- **Power lines**: supports are raised by up to `RAISE_MOST` till every span's lowest wire keeps `AIM_HV` or
+  `AIM_MINOR`. A minor line's span over `LONGEST_MINOR` gets the poles the map misses. Supports beyond the
+  chunks are kept while the one before lies within `BEYOND` of the map, drawn as far copies seen near too, so a
+  line runs on into the fog. The game's forest keeps a corridor clear under every span.
+- **Graves** keep off the outline (its wall), chapels, paths, roads and trees; among each other they stand in
+  rows (`Placer::why_not_among`), as solar tables do (measured from their box: its `long`). A cemetery's
+  chunk is the densest.
+- **Road signs**: a give-way or stop sign stands only at a mapped line, not one nearer the other end of its
+  leg (traffic doesn't know those), priority signs only where another leg has a sign, a 30 zone only where the
+  game's own limit is 30; none beyond the edge barricades.
+- A fountain by rule keeps to open ground of nobody's plot. A fire station has red bay doors to the road, no
+  other door, the word over them.
+
+## Streaming: how it works inside
+
+The rules are in the notes' "Streaming the map".
+
+- **A map read whole** (`into_groups`): the file read whole
+  (`Terrain::parse_whole`, used only to split it and by the tests to check against), split
+  in memory (each group what `split` writes into its file: the same `carried`, the same
+  roads in its blocks; nothing encoded, the chunks and lakes not copied) and put together
+  as the game puts groups that came (the road grid, each group's obstacles' tile, made on
+  up to `THREADS` threads). It answers as the split's files all here and as the map read
+  whole. Its lists are the file's own (every thing in its place; the groups carry none), so
+  `stream::Changing` refuses a change.
+- **Split**, of the map read whole, so it never disagrees with the file, into
+  `DIR/<fingerprint in hex>-<the files' version>/` (`stream::folder`: an older layout is never read from a cache):
+  the layer (`stream::LAYER`: the rectangle, the chunks' steps, roads with their features,
+  junction lines and zebras, corners as settled, lots, rails, power lines, patches, the
+  lowest ground on the outline, how far things reach, the overview) and a file per group
+  (`stream::group_file`: its chunks as the whole map holds them after the parse, the sides
+  already shared and the splits found, their lakes; the roads and corners reaching into
+  their blocks of the road grid; every house, shape, fence, plant, thing, lantern, drive
+  and gate reaching within `stream::MARGIN` of its chunks, each with its place in the whole
+  map's list, and what they refer to). All zlib.
+- **Obstacles** are made per group as it comes (`obstacles::each` with `Which::Group`),
+  each thing only if all ground it stands on is here (else left out, the group marked
+  partial and made again when a group beside it comes), keyed by their place in the
+  whole map's order (`obstacles::Key`), into a tile of the group's own (of a fence only the
+  pieces reaching within `MARGIN` of its chunks: `Terrain::reaches_group`); every map's
+  obstacles are the tiles (`Obstacles::tiled`; a made-up map's all in one,
+  `obstacles::build`), `near` giving their boxes in key order,
+  each once (a box two groups carry is in both tiles): any box there is the whole map's,
+  in its order, so contacts come in the same order as the server's. `near` is a set of
+  candidates (the tiles' cells): what filters them exactly (contacts, `any` with a
+  distance test) answers the same on any tiling; what takes them raw (the rescue's cable,
+  the highest top among them) depends on the tiles. The layer's
+  (parapets, piers, barricades) only on chunks here, a tile made again with every change
+  (`Streamed::layer_tile`). Rebuilding keeps the parked cars' grid
+  (`Obstacles::keeping_parked`). A group's tile is `Boxed` (in `Streamed::boxes`, apart
+  from the group: with whether it's partial and the revision it was made at); it's
+  current (`Terrain::boxes_current`) unless partial with a group beside it that came
+  since (`Group::came`). `Changing::new` (`change_groups`: the tests, the builder's map)
+  makes them as groups come; **the game's** (`Changing::elsewhere`) doesn't: the
+  chunks' builder makes the groups' near our car (`Terrain::group_boxes`, user's
+  decision; see "The fetcher" in `src/net/CLAUDE.md`), put in with `put_boxes`, dropped
+  with `drop_boxes`, carried over a batch by `keep_boxes_of`
+  (`the_builders_collision_boxes_are_the_maps_own`: each tile the main thread's to the
+  bit). `Terrain::settled` asks for the boxes too (`ground_settled` doesn't).
+- The tree mask (`trees::RoadMask`) can be a window of the whole lattice
+  (`Forest::within`, worked out on the whole lattice's cells; a streamed map's
+  `Forest::new` is the window round the chunks here); a chunk's trees may stand up to a
+  lattice cell past its side. A group's obstacles make its window's forest a few roads at
+  a time (`Forest::making`, `trees::MakingForest`), then each chunk's trees a piece:
+  a window per chunk would cost more in all (every road and plant looked at each time).
+- **The overview** (`stream::Overview`, in the layer, worked out from the whole map by
+  the consumers' own functions, so a streamed map's are the whole map's: the map view's
+  image bytes and houses, the tall things with their ground, the churches, the houses'
+  middles (where roads are built up: the markings' village rules), the clearances beside
+  the roads with lines (`markings::clearances`: the ground beside all of a road), the
+  traffic lights' heads and cycles, the parking spots; the power supports' ground goes
+  into the layer's lines). The scenery's road markings are made once, from the layer, so
+  nothing they need may come from the groups
+  (`a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps` checks every chunk spawned). A consumer that needs the whole map asks `Terrain::overview` and, on a
+  whole map, works it out itself (`map::houses`, `things::tall::list`,
+  `audio::ambience::churches`, `lights::Signalling`, `traffic::parked`'s `spots_of`)
+- **The game's side** (which groups, when, fetched how, the car held where they aren't
+  here): `net::map_stream`, see "The fetcher" in `src/net/CLAUDE.md`. It changes a clone
+  of the map a few steps a frame on the main thread, on every platform (user's decision:
+  one path, no thread), and puts it in place (`stream::put_changed`); the builder of the chunk meshes (natively a thread, on the web
+  the Worker) gets the same files into a map of its own (`Terrain::drawn_only`; see "The map's chunks" in the
+  `visuals` skill).
+- **Groups coming and going**: `stream::change_groups` (the world's terrain's
+  `Terrain::change_groups`, evicting and adding at once, then the parked cars put back
+  by `traffic::parked::park`), or `put_changed` with a clone changed elsewhere. A change
+  costs about what came, not what's here: a group brings its blocks of the road grid
+  (`ribbons::Blocks`, put together by `RoadGrid::assemble`) and its obstacles' tile; the
+  chunks and lists are gathered from the groups again (no deep copy of the lists twice);
+  what looks at a window of the map passes the roads far off by (`Terrain::road_bounds`,
+  the layer's: the tree mask); the edge barricades are found once, from the layer.
+  `stream::Changing` takes a change a step at a time (a file inflated a piece at a time,
+  read, its blocks of the road grid, the chunks, each list, the road grid, a group's
+  obstacles a piece at a time, the obstacles together; `change_costs`, ignored, times
+  them), for a frame to take a few (see "The fetcher" in `src/net/CLAUDE.md`): keep every
+  step and piece well under 2 ms (`Changing::next_step` names each kind for the frame's
+  guard); `change_groups` takes them one after another, and must stay
+  equal to all the groups at once (`groups_coming_and_going_in_any_order_are_as_all_at_once`).
+  Only the collision boxes are the builder's: the other steps need the group itself on
+  the main thread (its chunks, lakes, road blocks and things, for the ground and the
+  physics), so the builder would hand every group back whole to be gathered here all the
+  same.
+  Everything else made of the chunks here follows
+  `Terrain::revision` (0 on a whole map, up by one with every change), **only what came
+  and went** (user's decision): `stream::Following` says which groups came and went since
+  a consumer last looked (`stream/follow.rs`; a group gone and come again is both, by the
+  revision it came at), and each item made of the map is made again only when a group
+  its making may look at (`stream::ByGroup`, a box round it: a superset) came while it
+  was left out or went while it was made (`stream::to_redo`), so the result is what
+  making them all at once with the groups here gives. So: the edge barricades
+  (`edge::draw_barricades`), the parked cars, their grid and those drawn (by spot), the
+  level crossings (`rail::keep_railway`, per segment of the line), crops' tuft tiles
+  (`stream_tufts`); the ambience's places keep the houses by `Terrain::id`
+  (`audio::ambience`); the scenery's chunks of groups gone despawned (its `Parts` are
+  made again in the builder, off the main thread, sharing the road-only parts); the
+  shops' and events' markers set down where their ground was missing set down again once
+  the ground under them is here (`shops::Missed`: only those), event objects likewise; the
+  lanterns' lights keep their lantern by `Terrain::id` (`place_of` back). Each has a
+  test of groups coming and going in made-up orders against all at once
+  (`stream::tests::comings_and_goings`, e.g.
+  `the_edge_barricades_follow_the_groups_as_drawn_all_at_once`). Nothing follows
+  `is_changed` on `Terrain`: anything that changes it (the fetcher's boxes, the parked
+  cars) would make it all again every frame.
+- `a_streamed_drive_through_baunach_has_no_long_frames` and its motorway twin print the longest frame along
+  those drives and `Stats::stepped` (its steps); `LONGEST_FRAME` is a few times what they take: a
+  batch's work landing on one frame shows. Putting every shop again on every batch (each a scan of all the
+  map's roads) was such a frame.
+- **Made watched** are: a chunk's build (`scenery::Built::missed`: a build looks about a
+  chunk round, so with only its own group here a group's middle chunks build), the
+  piers', track's and delineator posts' places (`Parts::ready`: their chunks are
+  unsure), the parked cars, the barricades, markers, event objects, crops' tuft tiles
+  (`a_streamed_maps_chunks_come_and_go_with_its_groups`).
 
 ## The map in memory
 
@@ -233,7 +551,7 @@ that keeps every answer keeps the sum.
 | `Terrain::parse_whole` (inflating as it reads) | 239 MiB | 317 MiB | 1.82 s |
 | of it: heights 50, classes 22, tint 44, splits 3; lakes 16; the road grid 28 (12.7 M entries in 1.3 M runs); roads, buildings and the rest 73 | | | |
 | `into_groups` (`Terrain::parse`'s rest: the groups, their obstacles on 4 threads) | 102 MiB | 120 MiB | 1.62 s |
-| of it: the obstacles' tiles 82 (1.92 M boxes in 861 tiles, 1.73 M once each); the road grid 28 as before (the groups' blocks) | | | |
+| of it: the obstacles' tiles 82 (1.92 M boxes in 861 tiles, 1.73 M once each); the road grid 28 (the groups' blocks) | | | |
 | (`obstacles::build`, a made-up map's: all in one tile) | 87 MiB | 140 MiB | 1.42 s |
 | `Network::new` | 11 MiB | 34 MiB | 0.27 s |
 | The scenery's `Parts::new` (the builder's) | 25 MiB | 43 MiB | 0.53 s |
@@ -264,7 +582,7 @@ Files: 861 groups, median 52 KB, the largest 324 KB, together 51.7 MiB (152 MiB
 inflated); the layer 7.2 MiB (15.3 MiB inflated), of it the overview 0.56 MiB (3.8 MiB
 inflated: the map view's image 3.2 MiB of bytes, 10 885 houses, 350 tall things, 46
 churches, the houses' middles, the lined roads' clearances, 68 light heads, 916 parking
-spots); before the overview 6.6 MiB.
+spots).
 
 The whole map file (version 46, 45.5 MiB, 148 MiB inflated) by section, inflated →
 compressed alone: chunks' heights and classes 68.4 → 17.6 MiB, tint 44.3 → 13.4, lakes
@@ -317,6 +635,7 @@ about 18), 4.8 MB handed back. The main thread keeps no `Parts` (some 12 MiB and
 more per group). A chunk as arrays (`a_chunk_written_as_arrays_reads_back_the_same`,
 every 40th group's chunks): 1.3 MB on average, written in 0.5 ms, read in 0.15 ms (on
 the main thread, besides copying it in from the transferred buffer).
+
 ## Mapping guide: the tags the bake reads
 
 `bake import` keeps only the tags in `KEEP` (`src/osm.rs`); our own (`ele`,
@@ -361,7 +680,7 @@ the main thread, besides copying it in from the transferred buffer).
   bridge), a 4.4 m bed of ballast (`tools/bake/src/rails.rs`); `type=route` +
   `route=train` relations are the lines a train runs on: their member ways (role empty)
   in order, stops the member nodes whose role starts with `stop`. `bake route` adds one
-  from OSM (README).
+  from OSM ("The bake's commands").
 - **Water**: `waterway=river` 6 m, `stream` and `canal` 1.5 m, `drain` and `ditch`
   0.8 m (culverts left out), drawn downstream; `natural=water`,
   `landuse=basin|reservoir` for lakes. All at most 0.5 m deep with gentle banks, so a

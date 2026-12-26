@@ -314,6 +314,7 @@ settled with the user.
   (`Network::stranded`, "Lanes, narrow parts and one-way roads"), rather than routed
   through the service roads and back; cars still come out of their exits, giving way
   where one joins with no merge lane mapped (`motorway::join`).
+- A house over `BIG_HOUSE` (`tools/bake/src/plots.rs`: a block of flats) gets a plot without a drive.
 
 ## Known bugs
 
