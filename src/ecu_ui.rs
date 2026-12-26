@@ -1153,7 +1153,7 @@ fn saved_tunes(
         };
         panel.status = match tunes::clean_name(&name) {
             None => "That name won't do.".to_string(),
-            Some(_) if !saved.contains(&name) && saved.len() >= tunes::MOST_TUNES => {
+            Some(name) if !saved.contains(&name) && saved.len() >= tunes::MOST_TUNES => {
                 format!("{} tunes at most: delete one first.", tunes::MOST_TUNES)
             }
             Some(name) => {
