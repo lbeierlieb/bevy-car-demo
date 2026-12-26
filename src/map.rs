@@ -16,7 +16,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::buildings::Footprint;
 use crate::car::Car;
-use crate::input::WheelInput;
+use crate::input::{Action, Input, Profile, WheelConfig, WheelInput, input_label};
 use crate::menu::nav::{Device, MenuInput};
 use crate::terrain::{self, RoadKind, Terrain};
 
@@ -140,7 +140,8 @@ pub struct MapView {
     pub open: bool,
     /// What a click does, for the help line; clicks only count with one.
     pub click: Option<&'static str>,
-    /// The key that opens and closes it (K in the driving apps).
+    /// The key that opens and closes it where there are no controls (the editor; elsewhere the
+    /// profile's bindings do).
     pub key: KeyCode,
     /// Map point in the middle of the screen (x east, z south).
     center: Vec2,
@@ -614,6 +615,68 @@ pub(crate) fn toggle(
     }
 }
 
+/// The map's help line: what moves, zooms and closes it on this `device`, by the `profile` in use
+/// (without one, in the editor, by its `key`); `click` and `pointer`: what a click does and where
+/// the pointer is, for the mouse.
+fn help(
+    device: Device,
+    profile: Option<&Profile>,
+    key: KeyCode,
+    click: &str,
+    pointer: &str,
+) -> String {
+    let bound = |action| profile.map_or_else(Vec::new, |profile| profile.labels(action));
+    let named = |actions: &[Action]| {
+        let names: Vec<String> = actions.iter().flat_map(|&action| bound(action)).collect();
+        names.join(" ")
+    };
+    let zoom = [Action::MapZoomIn, Action::MapZoomOut];
+    if !matches!(device, Device::Pad | Device::Wheel) {
+        // (The default keys are a German keyboard's + and -.)
+        let keys = [KeyCode::BracketRight, KeyCode::Slash].map(|key| input_label(Input::Key(key)));
+        let zoom = match named(&zoom) {
+            _ if profile.is_none() => " or + -".to_string(),
+            zoom if zoom == keys.join(" ") => " or + -".to_string(),
+            zoom if zoom.is_empty() => zoom,
+            zoom => format!(" or {zoom}"),
+        };
+        let close = match profile {
+            None => input_label(Input::Key(key)),
+            Some(_) => named(&[Action::MapClose]),
+        };
+        let close = match close.is_empty() {
+            true => "Esc".to_string(),
+            false => format!("{close} / Esc"),
+        };
+        return format!(
+            "Drag or arrows: move    Scroll{zoom}: zoom    {click}{close}: close{pointer}"
+        );
+    }
+    let moves = [
+        Action::MapUp,
+        Action::MapDown,
+        Action::MapLeft,
+        Action::MapRight,
+    ];
+    let moves = match named(&moves) {
+        // (Not bound, a pad's D-pad and the menu buttons do it.)
+        names if names.is_empty() && device == Device::Pad => "D-pad".to_string(),
+        names if names.is_empty() => "Menu buttons".to_string(),
+        names if names == "DPadUp DPadDown DPadLeft DPadRight" => "D-pad".to_string(),
+        names => names,
+    };
+    [
+        (moves, "move"),
+        (named(&zoom), "zoom"),
+        (named(&[Action::MapClose]), "close"),
+    ]
+    .into_iter()
+    .filter(|(names, _)| !names.is_empty())
+    .map(|(names, what)| format!("{names}: {what}"))
+    .collect::<Vec<_>>()
+    .join("    ")
+}
+
 /// While the map is open, the arrow keys always move it (whatever the bindings, as in the
 /// menus): it takes them before the driving reads the keys, so they don't drive the car
 /// (whatever else isn't bound in the Map mode still drives).
@@ -668,7 +731,7 @@ fn draw(
     (marks, lines, legend, others): (Res<MapMarks>, Res<MapLines>, Res<MapLegend>, Res<MapCars>),
     (mut view, mut clicks): (ResMut<MapView>, MessageWriter<MapClicked>),
     (time, nav): (Res<Time<Real>>, Option<Res<MenuInput>>),
-    wheel: Option<Res<WheelInput>>,
+    (wheel, config): (Option<Res<WheelInput>>, Option<Res<WheelConfig>>),
 ) -> Result {
     let view = &mut *view;
     let ctx = contexts.ctx_mut()?;
@@ -819,23 +882,19 @@ fn draw(
             let click = view
                 .click
                 .map_or(String::new(), |c| format!("Click: {c}    "));
-            let key = format!("{:?}", view.key);
-            let key = key.trim_start_matches("Key");
             // Where the pointer is, in map metres (as the server's lists have places).
             let pointer = response.hover_pos().map_or(String::new(), |p| {
                 let at =
                     center + Vec2::new(p.x - screen.center().x, p.y - screen.center().y) * scale;
                 format!("    x {:.0}  z {:.0}", at.x, at.y)
             });
-            let help = match crate::menu::nav::device(ui.ctx()) {
-                Device::Pad => format!("Stick: move    Triggers or A: zoom    {key} / B: close"),
-                Device::Wheel => {
-                    format!("Menu buttons: move    Choose: zoom    {key} / Back: close")
-                }
-                _ => format!(
-                    "Drag or arrows: move    Scroll or + -: zoom    {click}{key} / Esc: close{pointer}"
-                ),
-            };
+            let help = help(
+                crate::menu::nav::device(ui.ctx()),
+                config.as_deref().map(WheelConfig::profile),
+                view.key,
+                &click,
+                &pointer,
+            );
             label(
                 &painter,
                 screen.left_bottom() + vec2(12.0, -12.0),
@@ -1028,5 +1087,32 @@ mod tests {
                 best(|r| r.1),
             );
         }
+    }
+
+    /// The help line names what the profile in use has bound: the Xbox controller's A closes the
+    /// map and its shoulder buttons zoom.
+    #[test]
+    fn the_help_line_goes_by_the_bindings() {
+        let said = |device, profile: Option<&Profile>| help(device, profile, KeyCode::KeyM, "", "");
+        assert_eq!(
+            said(Device::Pad, Some(&Profile::xbox())),
+            "D-pad: move    RightTrigger LeftTrigger: zoom    South: close"
+        );
+        let usual = "Drag or arrows: move    Scroll or + -: zoom    M / Esc: close";
+        assert_eq!(said(Device::Mouse, Some(&Profile::keyboard())), usual);
+        assert_eq!(said(Device::Mouse, None), usual);
+        let mut own = Profile::keyboard();
+        let binding = |key| crate::input::Binding::key(key);
+        own.bind(Action::MapClose, binding(KeyCode::KeyX));
+        own.bind(Action::MapZoomIn, binding(KeyCode::KeyU));
+        own.unbind(Action::MapZoomOut);
+        assert_eq!(
+            said(Device::Keyboard, Some(&own)),
+            "Drag or arrows: move    Scroll or U: zoom    X / Esc: close"
+        );
+        assert_eq!(
+            said(Device::Wheel, Some(&Profile::default())),
+            "Menu buttons: move"
+        );
     }
 }
