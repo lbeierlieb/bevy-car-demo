@@ -964,8 +964,9 @@ fn near_parts(
 }
 
 /// A car whose finish changes (it becomes a ghost or stops being one, gets wetter or
-/// dries a step) gets that finish's materials, and so does one whose meshes are new.
-#[allow(clippy::type_complexity)]
+/// dries a step) gets that finish's materials, and so does one whose meshes are new; a rig
+/// likewise (as wet as the rain makes it: it never wades).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn refinish(
     mut commands: Commands,
     cars: Query<
@@ -979,6 +980,11 @@ fn refinish(
         With<Looks>,
     >,
     mut meshes: Query<(&mut MeshMaterial3d<CarMaterial>, Option<&Part>), CarMeshes>,
+    rigs: Query<(Entity, Option<&Finish>, &Children), (With<Rig>, Without<Looks>)>,
+    mut rig_meshes: Query<
+        (&mut MeshMaterial3d<CarMaterial>, Option<&RigWheel>),
+        (With<RigMesh>, Without<Body>, Without<Part>),
+    >,
     mut shared: ResMut<Shared>,
     mut materials: ResMut<Assets<CarMaterial>>,
     weather: Option<Res<crate::weather::look::Shown>>,
@@ -998,6 +1004,19 @@ fn refinish(
         for &child in children {
             if let Ok((mut material, part)) = meshes.get_mut(child) {
                 material.0 = m.of(part.map(|part| part.kind)).clone();
+            }
+        }
+        commands.entity(entity).insert(finish);
+    }
+    let finish = Finish::of(false, None, rained);
+    for (entity, had, children) in &rigs {
+        if had == Some(&finish) {
+            continue;
+        }
+        let m = shared.materials(&mut materials, finish);
+        for &child in children {
+            if let Ok((mut material, wheel)) = rig_meshes.get_mut(child) {
+                material.0 = m.of(wheel.map(|wheel| wheel.kind)).clone();
             }
         }
         commands.entity(entity).insert(finish);
@@ -1070,9 +1089,11 @@ fn add_rig_meshes(
             (mesh, glow.lamps.clone())
         });
         let (wheel, bar) = (shared.wheel.clone(), shared.bar.clone());
+        // (Dressed for the weather by `refinish`.)
         let m = shared.materials(&mut materials, Finish::default());
         commands
             .entity(entity)
+            .remove::<Finish>()
             .insert(Visibility::default())
             .with_children(|parent| {
                 let mut shell = parent.spawn((
@@ -1917,5 +1938,40 @@ mod tests {
         assert!(look.x == 1.0 && look.y < 1.0 && look.z >= 0.5, "{look}");
         let ghost = Finish::of(true, Some(&wade), 0.5).looks().0;
         assert_eq!((ghost.x, ghost.z), (0.0, 0.0));
+    }
+
+    /// A lorry or a tractor is as wet in the rain as a car, its body and its wheels, also
+    /// once drawn anew; and dry again after.
+    #[test]
+    fn rigs_get_wet_in_the_rain() {
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<CarMaterial>>();
+        let mut shown = crate::weather::look::Shown::default();
+        shown.0.rain = 1.0;
+        world.insert_resource(shown);
+        let rig = world.spawn(crate::traffic::a_rig()).id();
+        let mut draw = Schedule::default();
+        draw.add_systems((add_rig_meshes, refinish).chain());
+        let wet = |world: &mut World| -> Vec<f32> {
+            let mut meshes = world.query::<&MeshMaterial3d<CarMaterial>>();
+            let materials = world.resource::<Assets<CarMaterial>>();
+            (meshes.iter(world))
+                .map(|m| materials.get(&m.0).unwrap().extension.look.x)
+                .collect()
+        };
+        for _ in 0..2 {
+            draw.run(&mut world);
+            let looks = wet(&mut world);
+            assert!(
+                looks.len() > 4 && looks.iter().all(|&w| w > 0.5),
+                "{looks:?}"
+            );
+            world.get_mut::<Rig>(rig).unwrap().set_changed();
+        }
+        world.resource_mut::<crate::weather::look::Shown>().0.rain = 0.0;
+        draw.run(&mut world);
+        assert!(wet(&mut world).iter().all(|&w| w == 0.0));
     }
 }

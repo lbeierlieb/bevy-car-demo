@@ -433,7 +433,8 @@ before a server has told its weather, there's none of it.
   ground and roads are prepared again then (as the trees for the wind, rarely).
 - **Spray**: on a wet road the treads throw off water's puffs and drops (`spray`'s
   `wet_spray`, by speed and wetness), every car the spray takes, traffic too.
-- **Wet cars**: in rain every car is wet all over (`visuals::rained`, the finish's line
+- **Wet cars**: in rain every car, lorry and tractor is wet all over
+  (`visuals::rained`, the finish's line
   `RAINED`), a little while the roads dry; the wading finishes' sets, so no new
   material a car.
 - **Drops on the windscreen** (`screen::ScreenPlugin`, `shaders/drops.wesl`): our car's
