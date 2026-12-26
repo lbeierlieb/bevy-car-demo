@@ -4,7 +4,8 @@
 //! of its own: its players' entities get its `Realm` (so they see only each other and its
 //! traffic), and the traffic has the round's density there (none without traffic).
 //! A race's AI drivers (`race::Settings::ai`, set in the lobby) are spawned at its start
-//! as players of their own (`Peer::bot`), on the grid after the players, and despawned
+//! as players of their own (`Peer::bot`), on the grid where the host has them
+//! (`race::Settings::grid_order`; after the players unless set otherwise), and despawned
 //! once it's over. A race set to one trim for everyone (`race::Settings::cars`) lends
 //! the players a stock car of it at the start, as a hunt and a time trial can, and gives
 //! them their own back once it's over for them.
@@ -282,6 +283,7 @@ impl Rounds {
     }
 
     /// The view `player` was last sent, if they're in a round.
+    #[cfg(test)]
     pub fn view_sent(&self, player: PlayerId) -> Option<&View> {
         self.views.get(&player)
     }
