@@ -3666,7 +3666,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     write_markers(&report, &markers, &frame)?;
 
     // Write (all little-endian, and the whole file compressed with zlib): b"CSTR", version
-    // u32, cell size f32, chunk cells u32, the lowest point's height above sea level f32
+    // u32 (`format::VERSION`), cell size f32, chunk cells u32, the lowest point's height above sea level f32
     // (heights are above it), the frame (`osm::Frame`): the centre's latitude and longitude
     // f64 as given and the UTM zone u8 (x east, z south, from the centre rounded to whole
     // metres in that zone), the chunk grid's origin (the corner of its chunk (0, 0)) x, z
@@ -3829,7 +3829,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&55u32.to_le_bytes());
+    put(&format::VERSION.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());

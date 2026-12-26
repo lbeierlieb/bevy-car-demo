@@ -471,7 +471,7 @@ pub struct Terrain {
     /// Shared by clones (it never changes once built; a map made anew builds its own).
     road_grid: std::sync::Arc<RoadGrid>,
     pub buildings: Shared<Building>,
-    /// The buildings' real shapes from the survey (`Building::shape`; file version 45).
+    /// The buildings' real shapes from the survey (`Building::shape`).
     /// Shared by clones.
     pub shapes: std::sync::Arc<Vec<Shape>>,
     /// Fences, walls, hedges and guard rails.
@@ -604,16 +604,14 @@ struct Chunk {
     /// grid's triangles asks `splits_bc`, so the physics drives on what is drawn.
     splits: Vec<u64>,
     /// Per cell at its resolution (as `classes`), the aerial photo's tint over its class's
-    /// colour: brightness and greenness (`format::tint`; empty for a map without, or
-    /// older than version 46).
+    /// colour: brightness and greenness (`format::tint`; empty for a map without).
     tint: Vec<[i8; 2]>,
     /// The villages' ground at half a metre (`format::village`: its cells packed two a
-    /// byte; empty where it has none, and for a map older than version 47).
+    /// byte; empty where it has none).
     village: Vec<u8>,
-    /// The lines of its borders where the parcel map is traced (by the cell; none in a map
-    /// older than version 50).
+    /// The lines of its borders where the parcel map is traced (by the cell).
     borders: Vec<village::Border>,
-    /// The edgings on it (none in a map older than version 49).
+    /// The edgings on it.
     edgings: Vec<edging::Edging>,
 }
 

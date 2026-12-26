@@ -3,6 +3,10 @@
 //! crate, no other file of the game). Lengths are `f64` as the bake computes; the game's
 //! constants are these as `f32` (`lanes.rs`, `water.rs`).
 
+/// The map file's version: the bake writes it, the game reads no other. It goes up with any
+/// change to the format (described in the bake's `main.rs`).
+pub const VERSION: u32 = 55;
+
 /// Land use classes, a byte per cell of the terrain file (0 is unmapped, drawn as grass).
 pub mod class {
     pub const RESIDENTIAL: u8 = 1;
@@ -65,7 +69,7 @@ pub mod village {
     /// to where on the rim.
     pub const BORDER: usize = 5;
 
-    /// A layer's borders as the files have them (file version 54): each byte of all of them
+    /// A layer's borders as the files have them: each byte of all of them
     /// together, the cells (in order) as the steps between them. Alike bytes side by side
     /// pack to two thirds.
     pub fn packed(borders: &[[u8; BORDER]]) -> Vec<u8> {

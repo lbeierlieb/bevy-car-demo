@@ -95,14 +95,11 @@ impl Terrain {
             return Err("not a baked terrain file".into());
         }
         let version = r.u32()?;
-        // (A map of version 40 has no power lines, one of 41 no patches, one of 42 no
-        // roofs with solar panels, one of 43 no crowns' and hedges' widths, one of 44 no
-        // buildings' shapes, one of 45 no ground tint, one of 46 no villages' ground, one
-        // of 47 no roofs' tones and no parts' kinds, one of 48 no edgings, one of 49 no
-        // borders' lines, one of 50 no homes' ages, one of 51 no place-name signs, one of 53
-        // the borders one after the other.)
-        if !(40..=55).contains(&version) {
-            return Err(format!("unsupported terrain version {version}"));
+        if version != format::VERSION {
+            return Err(format!(
+                "the map file is of version {version}, only {} is read: it must be baked anew",
+                format::VERSION
+            ));
         }
         let cell = r.f32()?;
         let chunk_cells = r.u32()? as usize;
@@ -390,106 +387,68 @@ impl Terrain {
                 Ok(crate::lanterns::Lantern { at, angle, wall })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let power = if version >= 41 {
-            power_lines(&mut r, &layout)?
-        } else {
-            Default::default()
-        };
-        let patches = if version >= 42 {
-            patches(&mut r, &layout)?
-        } else {
-            Vec::new()
-        };
-        if version >= 43 {
-            solar_roofs(&mut r, &mut buildings)?;
+        let power = power_lines(&mut r, &layout)?;
+        let patches = patches(&mut r, &layout)?;
+        solar_roofs(&mut r, &mut buildings)?;
+        widths(&mut r, &mut plants, &mut fences)?;
+        let mut shapes = shapes(&mut r, &layout, &mut buildings)?;
+        // The ground's tint.
+        for chunk in &mut chunks {
+            let m = chunk_cells / chunk.step;
+            let bytes = r.take(2 * m * m)?;
+            let (light, green) = bytes.split_at(m * m);
+            chunk.tint = (light.iter().zip(green))
+                .map(|(&l, &g)| [l as i8, g as i8])
+                .collect();
         }
-        if version >= 44 {
-            widths(&mut r, &mut plants, &mut fences)?;
-        }
-        let mut shapes = if version >= 45 {
-            shapes(&mut r, &layout, &mut buildings)?
-        } else {
-            Vec::new()
-        };
-        if version >= 46 {
-            for chunk in &mut chunks {
-                let m = chunk_cells / chunk.step;
-                let bytes = r.take(2 * m * m)?;
-                let (light, green) = bytes.split_at(m * m);
-                chunk.tint = (light.iter().zip(green))
-                    .map(|(&l, &g)| [l as i8, g as i8])
-                    .collect();
+        // The villages' ground, where a chunk has any.
+        for chunk in &mut chunks {
+            if r.u8()? == 0 {
+                continue;
             }
-        }
-        if version >= 47 {
-            for chunk in &mut chunks {
-                if r.u8()? == 0 {
-                    continue;
-                }
-                if chunk.step != 1 {
-                    return Err(format!(
-                        "a coarse chunk {} with a village layer",
-                        chunk.index
-                    ));
-                }
-                chunk.village =
-                    super::village::checked(r.take(super::village::layer_bytes(chunk_cells))?)?;
+            if chunk.step != 1 {
+                return Err(format!(
+                    "a coarse chunk {} with a village layer",
+                    chunk.index
+                ));
             }
+            chunk.village =
+                super::village::checked(r.take(super::village::layer_bytes(chunk_cells))?)?;
         }
-        if version >= 48 {
-            looks(&mut r, &mut buildings, &mut shapes)?;
+        looks(&mut r, &mut buildings, &mut shapes)?;
+        // The edgings, each with the chunk it's on, by its place in the file.
+        for _ in 0..r.count(4 + 1 + 4 + 2 * 8)? {
+            let k = r.u32()? as usize;
+            let edging = r.edging(&layout)?;
+            (chunks.get_mut(k))
+                .ok_or_else(|| format!("an edging on chunk {k}"))?
+                .edgings
+                .push(edging);
         }
-        if version >= 49 {
-            // (Each with the chunk it's on, by its place in the file.)
-            for _ in 0..r.count(4 + 1 + 4 + 2 * 8)? {
-                let k = r.u32()? as usize;
-                let edging = r.edging(&layout)?;
-                (chunks.get_mut(k))
-                    .ok_or_else(|| format!("an edging on chunk {k}"))?
-                    .edgings
-                    .push(edging);
-            }
+        // The borders' lines of the villages' layers, by the chunk as the edgings.
+        for _ in 0..r.count(4 + 4)? {
+            let k = r.u32()? as usize;
+            let count = r.count(super::village::Border::BYTES)?;
+            let bytes = r.take(count * super::village::Border::BYTES)?;
+            let borders = super::format::village::unpacked(bytes);
+            let chunk = (chunks.get_mut(k))
+                .filter(|c| !c.village.is_empty())
+                .ok_or_else(|| format!("borders on chunk {k} without a village layer"))?;
+            chunk.borders = super::village::Border::checked(&borders, 2 * chunk.village.len())?;
         }
-        if version >= 50 {
-            // The borders' lines of the villages' layers, by the chunk as the edgings.
-            for _ in 0..r.count(4 + 4)? {
-                let k = r.u32()? as usize;
-                let count = r.count(super::village::Border::BYTES)?;
-                let bytes = r.take(count * super::village::Border::BYTES)?;
-                let borders = if version >= 54 {
-                    super::format::village::unpacked(bytes)
-                } else {
-                    bytes.as_chunks().0.to_vec()
-                };
-                let chunk = (chunks.get_mut(k))
-                    .filter(|c| !c.village.is_empty())
-                    .ok_or_else(|| format!("borders on chunk {k} without a village layer"))?;
-                chunk.borders = super::village::Border::checked(&borders, 2 * chunk.village.len())?;
-            }
+        for building in &mut buildings {
+            building.age = age(&mut r)?;
         }
-        if version >= 51 {
-            for building in &mut buildings {
-                building.age = age(&mut r)?;
-            }
+        let boards = boards(&mut r, &layout)?;
+        for _ in 0..r.count(4 + 2 + 2 * 2 + 2)? {
+            let index = r.u32()? as usize;
+            let roof = survey_roof(&mut r)?;
+            (buildings.get_mut(index))
+                .ok_or_else(|| format!("no building {index} for a roof"))?
+                .survey = Some(roof);
         }
-        let boards = if version >= 52 {
-            boards(&mut r, &layout)?
-        } else {
-            Vec::new()
-        };
-        if version >= 53 {
-            for _ in 0..r.count(4 + 2 + 2 * 2 + 2)? {
-                let index = r.u32()? as usize;
-                let roof = survey_roof(&mut r)?;
-                (buildings.get_mut(index))
-                    .ok_or_else(|| format!("no building {index} for a roof"))?
-                    .survey = Some(roof);
-            }
-        }
-        if version >= 55 {
-            for fence in fences.iter_mut().filter(|f| f.kind.owned()) {
-                fence.home = Some(home(&mut r)?);
-            }
+        for fence in fences.iter_mut().filter(|f| f.kind.owned()) {
+            fence.home = Some(home(&mut r)?);
         }
         // (What follows is never read, but a file damaged there is damaged.)
         r.finish()?;
@@ -1459,8 +1418,8 @@ pub(super) mod tests {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things, lanterns, power lines,
-        // patches, roofs with solar panels, widths, shapes or tint.
-        out.truncate(out.len() - 84 - 8);
+        // patches, roofs with solar panels, widths, shapes, tint and what follows it.
+        out.truncate(out.len() - 84 - 8 - 20);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -1642,14 +1601,11 @@ pub(super) mod tests {
             out.extend_from_slice(&cm.to_le_bytes());
         }
         out.extend_from_slice(&[255, 0]);
-        out[4..8].copy_from_slice(&54u32.to_le_bytes());
         out
     }
 
     /// The roofs' tones, the homes' ages, the survey's roofs and the parts' kinds and gates
-    /// read as written, by a player given the map in pieces too, and a file of version 52 (no
-    /// roofs of the survey), 50 (no ages) or 47 (none) still reads: the part is what its
-    /// building is.
+    /// read as written, by a player given the map in pieces too.
     #[test]
     fn a_buildings_looks_are_read() {
         let content = tiny_map_with_everything();
@@ -1674,19 +1630,6 @@ pub(super) mod tests {
             whole.shapes[0].parts[0].way,
             streamed.shapes[0].parts[0].way
         );
-        let mut old = content;
-        old[4..8].copy_from_slice(&52u32.to_le_bytes());
-        let before = miniz_oxide::deflate::compress_to_vec_zlib(&old, 1);
-        assert_eq!(Terrain::parse(&before).unwrap().buildings[0].survey, None);
-        old.pop();
-        old[4..8].copy_from_slice(&50u32.to_le_bytes());
-        let before = miniz_oxide::deflate::compress_to_vec_zlib(&old, 1);
-        assert_eq!(Terrain::parse(&before).unwrap().buildings[0].age, None);
-        old[4..8].copy_from_slice(&47u32.to_le_bytes());
-        old.truncate(old.len() - 4 - 29 - 4);
-        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
-        assert_eq!(old.buildings[0].tone, None);
-        assert_eq!(old.shapes[0].parts[0].kind, BuildingKind::House);
     }
 
     /// Whose an old yard's wall is, read as written, by a player given the map in pieces too.
@@ -1706,7 +1649,6 @@ pub(super) mod tests {
         content.extend_from_slice(&77u64.to_le_bytes());
         content.extend_from_slice(&78u64.to_le_bytes());
         content.push(0x80 | format::looks::TIMBERED);
-        content[4..8].copy_from_slice(&55u32.to_le_bytes());
         let file = miniz_oxide::deflate::compress_to_vec_zlib(&content, 1);
         let whole = Terrain::parse_whole(&file).unwrap();
         let split = whole.split().unwrap();
@@ -1728,7 +1670,7 @@ pub(super) mod tests {
     }
 
     /// The edgings read as written, by a player given the map in pieces too, and are laid
-    /// on the ground of their chunk; a file of version 48 has none.
+    /// on the ground of their chunk.
     #[test]
     fn the_edgings_are_read() {
         let content = tiny_map_with_everything();
@@ -1758,11 +1700,6 @@ pub(super) mod tests {
             .sum();
         let wide = format::edging::WIDTH[usize::from(format::edging::SETTS)] as f32;
         assert!((area - 10.0 * wide).abs() < 1e-3, "{area}");
-        let mut old = content;
-        old[4..8].copy_from_slice(&48u32.to_le_bytes());
-        old.truncate(old.len() - 29 - 4 - 1);
-        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
-        assert!(old.chunk(0).unwrap().edgings.is_empty());
     }
 
     /// A building's survey shape reads as written: the building takes it, its part's
@@ -1779,16 +1716,10 @@ pub(super) mod tests {
         assert!(part.faces[0].roof && !part.faces[1].roof);
         assert_eq!(part.faces[0].points[2], Vec3::new(30.0, 9.0, 25.0));
         assert_eq!(part.faces[0].triangles, [[0, 1, 2], [0, 2, 3]]);
-        // A file of version 44 (no shapes, no tint) still reads.
-        let mut old = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        old[4..8].copy_from_slice(&44u32.to_le_bytes());
-        old.truncate(old.len() - 4 - 8);
-        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
-        assert!(old.shapes.is_empty());
     }
 
     /// The ground's tint reads as written, a brightness and a greenness per cell at the
-    /// chunk's resolution, and a file of version 45 (none) still reads without.
+    /// chunk's resolution.
     #[test]
     fn the_grounds_tint_is_read() {
         let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
@@ -1797,11 +1728,6 @@ pub(super) mod tests {
             .map(|c| terrain.chunk(c).unwrap().tint.clone())
             .collect();
         assert_eq!(tints, [[[-3, 5]], [[127, -128]], [[0, 0]], [[1, -1]]]);
-        let mut old = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        old[4..8].copy_from_slice(&45u32.to_le_bytes());
-        old.truncate(old.len() - 8);
-        let old = Terrain::parse(&miniz_oxide::deflate::compress_to_vec_zlib(&old, 1)).unwrap();
-        assert!((0..4).all(|c| old.chunk(c).unwrap().tint.is_empty()));
     }
 
     /// A drive reads as written: paved land use on it, its own surface, its house; and the
@@ -1899,6 +1825,21 @@ pub(super) mod tests {
         crate::traffic::network::Network::new(&terrain);
         crate::markings::Markings::new(&terrain);
         Ok(())
+    }
+
+    /// A map file of another version than the bake writes is refused, saying which it is and
+    /// which is read.
+    #[test]
+    fn a_map_file_of_another_version_is_refused() {
+        let mut content = tiny_map_with_everything();
+        for version in [format::VERSION - 1, format::VERSION + 1] {
+            content[4..8].copy_from_slice(&version.to_le_bytes());
+            let why = read_as_a_server_map(&content).unwrap_err();
+            assert!(
+                why.contains(&format!("version {version}, only {} ", format::VERSION)),
+                "{why}"
+            );
+        }
     }
 
     /// A map file that isn't whole, isn't a map, or is damaged anywhere (a server may send

@@ -106,7 +106,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        out.extend_from_slice(&46u32.to_le_bytes());
+        out.extend_from_slice(&format::VERSION.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());
@@ -153,9 +153,12 @@ impl Terrain {
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things in gardens, lanterns, power
         // lines' supports or spans, patches, roofs with solar panels, plants' and fences'
-        // widths, buildings' shapes; no tint (a brightness and a greenness per chunk).
+        // widths, buildings' shapes; no tint (a brightness and a greenness per chunk); no
+        // chunk with a layer of the villages' ground (a byte each), no edgings, borders'
+        // lines, place-name signs or roofs of the survey.
         out.extend_from_slice(&[0; 84]);
         out.extend_from_slice(&[0; 8]);
+        out.extend_from_slice(&[0; 4 + 4 * 4]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
