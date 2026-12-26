@@ -1,6 +1,5 @@
 // What's made for the S-series engines goes on these.
 [
-    (name: "s-series air filter", is: Pattern),
     (name: "s-series cam phasers", is: Pattern),
     (name: "s-series camshafts", is: Pattern),
     (name: "s-series clutch", is: Pattern),

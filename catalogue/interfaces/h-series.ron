@@ -1,6 +1,5 @@
 // What's made for the H-series engines goes on these.
 [
-    (name: "h-series air filter", is: Pattern),
     (name: "h-series cam phasers", is: Pattern),
     (name: "h-series camshafts", is: Pattern),
     (name: "h-series clutch", is: Pattern),

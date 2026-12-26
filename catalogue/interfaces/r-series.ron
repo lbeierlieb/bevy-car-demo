@@ -1,6 +1,5 @@
 // What's made for the R-series engines goes on these.
 [
-    (name: "r-series air filter", is: Pattern),
     (name: "r-series cam phasers", is: Pattern),
     (name: "r-series camshafts", is: Pattern),
     (name: "r-series clutch", is: Pattern),

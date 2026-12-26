@@ -1,6 +1,5 @@
 // What's made for the T-series engines goes on these.
 [
-    (name: "t-series air filter", is: Pattern),
     (name: "t-series cam phasers", is: Pattern),
     (name: "t-series camshafts", is: Pattern),
     (name: "t-series clutch", is: Pattern),

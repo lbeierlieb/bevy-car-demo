@@ -1,6 +1,5 @@
 // What's made for the N-series engines goes on these.
 [
-    (name: "n-series air filter", is: Pattern),
     (name: "n-series cam phasers", is: Pattern),
     (name: "n-series camshafts", is: Pattern),
     (name: "n-series clutch", is: Pattern),

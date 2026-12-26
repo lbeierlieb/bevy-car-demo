@@ -1,6 +1,5 @@
 // What's made for the K-series engines goes on these.
 [
-    (name: "k-series air filter", is: Pattern),
     (name: "k-series cam phasers", is: Pattern),
     (name: "k-series camshafts", is: Pattern),
     (name: "k-series clutch", is: Pattern),

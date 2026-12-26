@@ -1,6 +1,5 @@
 // What's made for the D-series engines goes on these.
 [
-    (name: "d-series air filter", is: Pattern),
     (name: "d-series cam phasers", is: Pattern),
     (name: "d-series camshafts", is: Pattern),
     (name: "d-series clutch", is: Pattern),
