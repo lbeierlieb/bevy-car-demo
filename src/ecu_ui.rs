@@ -24,6 +24,8 @@ const LAMBDA_OFF: f32 = 0.03;
 #[derive(Default)]
 pub struct EcuPanel {
     map: MapKind,
+    /// The map the grid showed last and whether its second cam profile's (see `shows`).
+    shown: (MapKind, bool),
     /// Editing the second cam profile's fuel, λ and spark maps.
     high_cam: bool,
     /// Selected cells: two corners of the block, as (rpm, manifold pressure) indices.
@@ -125,6 +127,21 @@ impl EcuPanel {
     /// cells), and stops selecting: the block stays selected.
     fn settle(&mut self) {
         self.mode = Mode::Browse;
+    }
+
+    /// The grid shows `table` now, the map `kind` on the second cam profile if `high`: the
+    /// cells selected are dropped if that's another map or they aren't all on it (the axes
+    /// changed, say with a tune loaded), an edit under way ends on another cam profile too.
+    fn shows(&mut self, kind: MapKind, high: bool, table: &Table) {
+        let (columns, rows) = (table.axis(0).len(), table.axis(1).len());
+        let on_it = (self.selection.iter().flatten()).all(|&(i, j)| i < columns && j < rows);
+        if self.shown.0 != kind || !on_it {
+            self.selection = None;
+        }
+        if self.shown != (kind, high) || !on_it {
+            self.settle();
+            self.shown = (kind, high);
+        }
     }
 
     /// One press on `table` (`columns` × `rows` cells, shown as `kind`).
@@ -1257,6 +1274,7 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     let profile = car.drivetrain.engine.actuators.cam_profile;
     let target = ecu.maps_on(profile).1.get(&[rpm, map]);
     let table = kind.table(ecu, high_cam);
+    panel.shows(kind, high_cam, table);
     let (low, high) = kind.range();
 
     let operating = match kind {
@@ -1663,5 +1681,68 @@ mod tests {
         assert_eq!(fraction(&axis, 750.0), 1.5);
         assert_eq!(fraction(&axis, -10.0), 0.0);
         assert_eq!(fraction(&axis, 5000.0), 2.0);
+    }
+
+    /// A car on an ECU with boost control and a turbo engine, for all its maps.
+    fn boosted() -> Car {
+        use crate::physics::engine::EngineBuild;
+        let model = EcuModel {
+            boost: true,
+            flex: true,
+            ..EcuModel::PROGRAMMABLE
+        };
+        let mut setup = crate::car::CarSetup::default();
+        setup.engine.build = EngineBuild::new(EngineHardware::turbo(), model);
+        Car::new(setup, Vec3::ZERO, Quat::IDENTITY)
+    }
+
+    /// The map editor, one pass.
+    fn draw(ctx: &egui::Context, panel: &mut EcuPanel, car: &mut Car) {
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| map_editor(ui, panel, car));
+    }
+
+    /// Cells picked on a big map aren't cells of a smaller one: another map starts with
+    /// nothing picked, and so does a map whose axes no longer reach them (another tune).
+    #[test]
+    fn a_selection_stays_on_its_map() {
+        let (ctx, mut car) = (egui::Context::default(), boosted());
+        crate::menu::style(&ctx);
+        crate::menu::nav::hook(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut panel = EcuPanel::default();
+        draw(&ctx, &mut panel, &mut car);
+        let picked = Some([(15, 12), (15, 12)]);
+        for kind in [MapKind::Boost, MapKind::Flex, MapKind::Lambda] {
+            panel.map = MapKind::Fuel;
+            draw(&ctx, &mut panel, &mut car);
+            panel.selection = picked;
+            draw(&ctx, &mut panel, &mut car);
+            assert_eq!(panel.selection, picked, "still on the fuel map");
+            panel.map = kind;
+            draw(&ctx, &mut panel, &mut car);
+            assert_eq!(panel.selection, None, "{}", kind.name());
+        }
+        panel.map = MapKind::Fuel;
+        draw(&ctx, &mut panel, &mut car);
+        panel.selection = picked;
+        car.setup.engine.build.ecu.ve = spark_table();
+        draw(&ctx, &mut panel, &mut car);
+        assert_eq!(panel.selection, None);
+    }
+
+    /// The fuel map's first cam profile and its second have the same cells: the block stays
+    /// for both, but an edit under way ends (its cells were the first one's).
+    #[test]
+    fn a_selection_stays_for_the_other_cam_profile() {
+        let mut panel = EcuPanel::default();
+        let table = spark_table();
+        panel.shows(MapKind::Fuel, false, &table);
+        panel.selection = Some([(1, 1), (2, 2)]);
+        panel.mode = Mode::Editing { was: Vec::new() };
+        panel.shows(MapKind::Fuel, false, &table);
+        assert!(panel.editing());
+        panel.shows(MapKind::Fuel, true, &table);
+        assert!(!panel.editing());
+        assert_eq!(panel.selection, Some([(1, 1), (2, 2)]));
     }
 }
