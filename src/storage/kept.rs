@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 /// The most the cache keeps, packed (in memory too, as the web reads it whole at the
 /// start): all the models and every factory engine's maps take under a quarter of it.
-pub const CAP: usize = 8 << 20;
+pub const CAP: usize = 12 << 20;
 
 /// A file packed (zlib, as the server sends models and maps).
 pub fn pack(text: &str) -> Vec<u8> {

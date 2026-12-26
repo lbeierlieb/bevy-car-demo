@@ -236,9 +236,6 @@ settled with the user.
   short of the drawn tail (`hull_overhang` in `catalogue/bothy/chassis.ron`): whether it can move wasn't tried.
 - The Bothy's bumpers are cladding and bright metal: painting one (the paint shop, a spare of another colour) shows
   only on its towing eye's cover and its inner edge.
-- The web's store (`the_cap_holds_all_models_and_stock_maps_four_times`, `CAP` in `storage/kept.rs`) has room for
-  some small additions, not for another car: a thirteenth body or larger models need the bound raised (the user's
-  decision). What lay hidden inside the bodies is already laid coarse (`INNER` in the cars' scripts).
 - The Drift's wing, lip and diffuser do nothing to the air yet, and its flares and skirts weigh nothing.
 - Car models: the user's review of the Merrow; night lamps and mechanicals
   checked on every model.
