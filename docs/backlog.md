@@ -230,11 +230,17 @@ settled with the user.
 - The Linnet's new body, still weak: its left windscreen pillar stands nearer the middle of the view from the seat than the
   old one's and has the quarter window's post beside it (as on the real car; the pillar itself is thinner), and
   its drawn nose is 3.5 cm behind the box it collides with (`hull_overhang`).
-- The web's store is full to its bound with the Linnet's new body (`the_cap_holds_all_models_and_stock_maps_four_times`,
-  `CAP` in `storage/kept.rs`): the Bothy's new body won't go in at a remade car's size. Raise the bound, or lay the other
-  cars' shell insides coarser as the Linnet's (`INNER` in `linnet.py`); the user's decision.
+- The Bothy's new body, still weak: from the seat its left windscreen pillar takes about twice the angle the old one's
+  did, and the windscreen's upper edge sits lower; the cladding's patches at the rear bumper's corners are a
+  little uneven under a low sun; the bumper box starts 7.6 cm ahead of the drawn nose and ends as far
+  short of the drawn tail (`hull_overhang` in `catalogue/bothy/chassis.ron`): whether it can move wasn't tried.
+- The Bothy's bumpers are cladding and bright metal: painting one (the paint shop, a spare of another colour) shows
+  only on its towing eye's cover and its inner edge.
+- The web's store (`the_cap_holds_all_models_and_stock_maps_four_times`, `CAP` in `storage/kept.rs`) has room for
+  some small additions, not for another car: a thirteenth body or larger models need the bound raised (the user's
+  decision). What lay hidden inside the bodies is already laid coarse (`INNER` in the cars' scripts).
 - The Drift's wing, lip and diffuser do nothing to the air yet, and its flares and skirts weigh nothing.
-- Car models: the user's review of the Merrow and Bothy; night lamps and mechanicals
+- Car models: the user's review of the Merrow; night lamps and mechanicals
   checked on every model.
 - The Corwin's new body, still weak: the head lamps' ribs only show from near; a radiator support's
   corners come within millimetres of the nose's skin behind the bumper (`cooling` in
@@ -557,8 +563,7 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors: all but the Bothy have them (it keeps the cockpit's grey block, no view, until its
-  model is remade) ("Mirrors" in `tools/models/CLAUDE.md`); no shadows in them; past
+- Mirrors ("Mirrors" in `tools/models/CLAUDE.md`): no shadows in them; past
   `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
   the boot's floor through the gap); other players' cars show the glass's flat tone.
@@ -662,8 +667,7 @@ Engines and parts:
 - Seats and mirrors ("Seats and mirrors" in `src/catalogue/CLAUDE.md`): a bucket looks as the car's own seat
   does and isn't checked for room (a tall driver under a low roof neither); the seat drawn follows neither
   the sliders nor the passenger's setting; the window has no key of its own; the race car's
-  seat can be adjusted like a road car's. The Bothy has no mirror glass to
-  aim until its new body comes; its knobs show nothing. How far a mirror and a seat go is guessed.
+  seat can be adjusted like a road car's. How far a mirror and a seat go is guessed.
   From a low bucket the steering wheel, which stays, hides some of the road and the dials (the steering wheel
   is no part yet). The catalogue viewer has no picture of a seat.
 - For step 6: buckets with brackets for the other cars, and panels in carbon, fibreglass and aluminium
@@ -905,8 +909,8 @@ Traffic, events, the rest:
   browser's `DecompressionStream` has none (the `wasm` package's install step in
   `flake.nix`, `web/index.html`).
 
-- Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): only the
-  Bothy doesn't mark them: its lamps are still cut by the game (`Model::cut_lamps`), which goes once it is remade. Lenses are drawn whether or not
+- Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): the lorry and the
+  tractors don't mark them, so the game still cuts theirs (`Model::cut_lamps`); it goes once they do. Lenses are drawn whether or not
   their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a
   switch for the fog lamps (they light in fog only), each side's head lamps one beam.

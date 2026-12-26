@@ -53,6 +53,9 @@ must bake maps for a few seconds later).
   `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`.
   The rear glass's frame from the driver's seat: the cockpit recipe with keys `cb` (looking
   back); the vent post `LOOK=35,-2`.
+- All cars in a row on a country road (each chassis with each factory engine, `LINEUP`'s first and count):
+  `TRAFFIC=0 LINEUP=0,24 CARCAM="-9,3.2,34"`, 300 frames. Traffic close up in the village:
+  `STEP=0.05 TRAFFIC=60 TRAFFICCAM="9,2.2,-4"`, 140 to 420 frames, several with `ALSO`: which cars come is chance.
 - The Linnet: `PARKED=1 TRIM=8,0`, `CARCAM="-4.2,1.6,3.2"` (front three-quarter),
   `"-4.2,1.8,-3.6"` (rear), `"-1.6,1.3,2.6,1.9"` (the nose close), its bay `UNFIT=Bonnet
   CARCAM="-1.0,1.9,1.4,1.3"`; in the game `CAR=8`.

@@ -120,7 +120,7 @@ Each must be right before the next begins. Commit each.
 
 ## Bringing a draft into the game
 
-A draft (a branch with a built car nobody has seen in the game) goes in like this, as every car but the Bothy did. An open single-seater: read
+A draft (a branch with a built car nobody has seen in the game) goes in like this, as all twelve did. An open single-seater: read
 "An open single-seater" below too.
 
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
@@ -133,11 +133,16 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    comes out twice as thick from the seat; moving it later moves the glass, the door and the wipers. The
    firewall must reach the fenders' insides, with a shelf over it to the glass's foot (`Trim`, 1 to 2 cm
    under the glass), or the paint's back shows as a ragged edge beside the dash.
+   Look at the bonnet from ahead and above with the sun behind it too (another player's car in the game shows it): a
+   soft fold whose angle passes through the smooth angle on its way looks crumpled; well under it (the Bothy's
+   `RAISED`) or well over it all along.
    Then the bonnet and the flanks as `stripes`: what the form itself has wrong (a hollow beside a fold that
    comes back up) no net cures.
    And count (stock, every bolt-on, widebody and bolt-ons together, the hot version's too): the widebody
    adds some 800 to 1,000. What pays for it, unseen: rows of corners another part covers, the insides of lamps'
    and grilles' floors and of the glass's black edges, a plain lining behind the tail lamps for their insides.
+   Insides laid coarse (`INNER`, `carving.lay_skin`) are quick savings, but look from the seat after each: the
+   paint's back comes through where the skin bends hard beside a window.
    How open the windscreen is, told exactly: cast rays from the eye at the old and the new model, up in the
    middle and to both sides at a few heights, and compare the angles where the frame begins and ends; the
    pictures only show that something is thick.
@@ -190,6 +195,9 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
      tail lamps, the door's rear edge cut as a line along the pillar (a piece's
      border where no line of the mesh runs leaves teeth). Look at `sheet --without
      Bonnet,Fender,FrontBumper,Door` and `--without Hatch,RearBumper`.
+     Look back from the seat and into the boot with the lid off as well: ground or sky seen beside a tail lamp's lining or
+     over a rear wheel's box is a hole (the box must cover the whole opening, not only a narrower well);
+   - a flare on stepped cladding: its feet stay a little proud, or they fade under the steps in rags.
 4. **The chassis' figures** (`chassis.ron`): the script's `FRONT_OVERHANG` and `EYE` first (if they are the
    chassis' already, nothing of the rest of this paragraph is needed). The eye
    moves with the overhang, or the seats' weight moves; make `eye -
@@ -219,7 +227,7 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    Anything else is the model's fault: mend the script. What it was the last times: details on one side only
    move the model's middle (a round fuel flap with many corners: balance it with a towing eye's cover);
    a sliver by an arch counted as the shell's; the floor rising ahead of where the exhaust does (`PAN`);
-   a painted piece with too few inside faces. A trim with new parts of its own needs its saved car anew:
+   a painted piece with too few inside faces, or an unpainted bumper without any (a painted edge on its back). A trim with new parts of its own needs its saved car anew:
    empty `testdata/saved/<trim>.car`, then `write_saved_cars`. New parts that mustn't change how it drives take
    their mass out of the panel they hang on (another `made` of it, `like`), so each place weighs what it did.
 7. **Pipes** stay as they are while the tests say they fit, even with the tip a few cm further under
@@ -229,7 +237,8 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    as the opening moves more easily than the pipe.
    - The game's own things under a lower skin (`mechanicals.rs`: the battery in the front left corner, the front strut towers' lids, the rear bench's
      back, the dash) come through as dark specks or wedges (the dash at the windscreen's
-     lower corners: `measure`'s "dash block"; begin `cabin` some cm further back): no sheet and no test shows them, the first shots do.
+     lower corners: `measure`'s "dash block"; begin `cabin` some cm further back; or the cockpit's
+     own dash above it: `dash_depth` in `chassis.ron`): no sheet and no test shows them, the first shots do.
 8. **Look, in the game** (the `screenshots` skill), old and new with the same cameras: the old
    game, server and `catalogue` are what `target/sandbox/release-dev` holds before the first change (if newer
    than the sources): copy them away (new ones too, by `mv` over the old: a running server's file is busy), and take the whole old set while modelling, as it doesn't change. First three or four pictures (front and rear
@@ -242,6 +251,7 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    most, minutes each: one round, with several frames each (`ALSO`), as the other's car comes and goes when the VM is slow. Judge lamps here, not in the sheets. Red tail glass is lost in
    red paint by day without a wide black field round it: look at the car in red. Blinking lamps need
    three frames 0.2 s apart: two may both fall into the dark half.
+   The sheets look from the chassis' `eye`: after the overhang moved, change `chassis.ron` before judging the seat views.
 9. Commit the tools, the model with its figures, and the refits apart; `check.sh host` at the end.
 
 ### An open single-seater

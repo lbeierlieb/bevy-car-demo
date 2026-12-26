@@ -14,10 +14,10 @@ the emissive of `scenery::WindowGlow`.
   child of each car's body with `night::Lenses`. None until the car's model has come
   (`visuals` and `night::lights` draw again then).
 - Which lens is which: a model marking each lamp's job (the lamp tones, "Lamps" in
-  `tools/models/CLAUDE.md`; every car's but the Bothy's) has a lens on each such face
-  (`Model::marked_lamps`); an older one has its `Lamp` and `TailLamp` faces cut
+  `tools/models/CLAUDE.md`; every car's) has a lens on each such face
+  (`Model::marked_lamps`); one that doesn't (the lorry, the tractors) has its `Lamp` and `TailLamp` faces cut
   (`Model::cut_lamps`, below), pinned to the bit by
-  `old_models_lamps_are_cut_as_they_always_were` until every model is remade.
+  `old_models_lamps_are_cut_as_they_always_were`.
 - One material for all of them (`night::LampMaterial`, `shaders/lamps.wesl`): the
   shader picks each lens's look (base colour and glow from `LampLooks`) by the lens and
   the mesh's `MeshTag`, which says what the car's lamps show (`lamp_tag`: parked,
@@ -39,7 +39,7 @@ the emissive of `scenery::WindowGlow`.
   tail's night glow (`rear` in the shader). The brake and reverse glow
   blend from a day value (bright enough in the sun) to a night one (`BRAKE_GLOW`,
   `REVERSE_GLOW`).
-- Indicators on the older models (no amber lenses or side repeaters of their own): the
+- Indicators on the lorry and the tractors (no amber lenses or side repeaters of their own): the
   outer part of each head lamp and tail lamp is cut off the same way (`INDICATOR_SHARE`, `split_heads`,
   `split_tail`, all cuts by `cuts`), a lens per corner (`Lamps::indicators`). Each is amber while lit in the
   blink, else looks as the lamp it's part of. The blink
