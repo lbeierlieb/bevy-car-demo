@@ -5,8 +5,8 @@ description: How to make or remake a car's body model in tools/models so it look
 
 # Car modelling
 
-The process. The technical rules (names, tones, welding, limits, the two ways to make a
-skin) are in `tools/models/CLAUDE.md`: read it first, then the script nearest your car.
+The process. The technical rules (names, tones, welding, limits, how a skin is
+made) are in `tools/models/CLAUDE.md`: read it first, then the script nearest your car.
 Take the sheet method, laid on formulas (`surface.py`, "A body of one sheet" there;
 `vireo.py`, a hatch, `corwin.py`, a fastback with chrome, and `aldine.py`, a saloon, are the examples;
 `shrike.py`, a rear-engined coupé, is a sheet typed row by row).
@@ -20,9 +20,8 @@ details drawn on it.
 
 `tools/models/look.sh <command> --help` says every option. A model is a car's name, a name
 at a revision (`vireo@HEAD`) or a `.model` file. They read the built `.model`, what the
-game draws; `--build` runs `build.sh` first (a loft some 3 s, a sheet some 15 to 80 s). A car
-whose old body stays in the catalogue until the new one is done is built beside it: name
-a `.model` file (`look.sh sheet target/look/new/vireo.model --build`).
+game draws; `--build` runs `build.sh` first (a rig some 5 s, a car one to two
+minutes). A body made again is built beside the old one until it's done: name a `.model` file (`look.sh sheet target/look/new/vireo.model --build`).
 Pictures go to `target/look/<car>/` (`-o` elsewhere).
 
 | When | Command | Look for |
@@ -126,7 +125,7 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
 1. **Take the files over**, don't merge: only the car's own `<car>.py` and `<car>_form.py`, and what
    its shared tools have that ours haven't. What a draft imports from another car's script goes into
    `curves.py` or `carving.py` first. Then the built `.model` must be the draft's but for
-   what our shared tools do better since (say what: e.g. the lined rear wells), and every other remade
+   what our shared tools do better since (say what: e.g. the lined rear wells), and every other
    car's byte for byte ours (`build.sh <car> --out FILE`, `cmp`). Its
    paragraphs in the notes come with it.
 2. **Sit in it** before anything else, old and new: the four seat views side by side. An A pillar drawn from outside
@@ -174,7 +173,7 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
      lining, which has fewer corners. Find what a line is by casting rays from the eye at the model before mending
      (a slit with its lining a few mm behind is a back face, which `look.py` draws and the game doesn't);
    - `way` in `pieces.face` is in Blender's frame (forward is +y): a panel seen from the seat faces (0, -1, 0);
-   - with the engine behind: the bulkhead where the old model had it, walls beside it over the wells in
+   - with the engine behind: the bulkhead across the shell, walls beside it over the wells in
      `Carpet` (`space.py` minds `Inside` and `Trim`), one hanging from the rear glass's foot, something
      behind the light bar; the tail's skin clear of the charge pipes. `space.py` lays one plane under each
      stretch of the tail, so at a round corner a few mm of shape move its wall by cm, either way:
@@ -217,8 +216,8 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    the build in one command: waiting for a line in the build's log finds the last build's.
 6. **Tests**: `cargo test --profile release-dev -- body:: geometry:: catalogue:: mechanicals:: car::
    adjust:: cargo:: items:: sim:: wire_bytes storage::` (the last: all models packed have a bound). Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
-   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
-   mirrors, widebody pieces, plan outlines), where the car joins.
+   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached; `remade_models_mirrors_face_their_drivers` wants a new
+   car's `CONVEX` stated.
    A part that goes away takes the trim's saved car (`src/catalogue/testdata/saved`) with it: write it anew. Print the driving figures of the old car before the
    first change (`balance_by_speed`, `road_car_balance`, `coast_turn_ins`, `pedal_steps`).
    `every_swap_that_drives_goes_in` belongs to the room as much as `every_factory_car_fits`: run both right after
@@ -310,8 +309,7 @@ the overlay, and before beside after.
   the photographs (the shoulder, the bonnet's edge, a bumper's lower lip, the arches' lips)
   and give each its own edge: a B-spline rounds everything over some two spaces of its net,
   so either rows a centimetre or two apart (a bumper's crease), or a push along a line after
-  it (`surface.Fold`, and `surface.Step` for a panel standing out of its surroundings, as a
-  bonnet's), or two sheets. The mesh's corners must lie on the edge, or it's soft again:
+  it (`surface.Fold`), or two sheets. The mesh's corners must lie on the edge, or it's soft again:
   draw it along a column or row of the net.
 - **A pinched, lumpy corner that patching never cured** (the Tessel's rear quarter, two
   rounds): too many hand-typed points on one calm surface. Say the surface by a few smooth

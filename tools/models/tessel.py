@@ -915,7 +915,6 @@ def roof_spoiler(pieces, back, drop):
 def build():
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     ours, plain = body(pieces)
     details(pieces, plain)
     front_details(pieces, SHEET)

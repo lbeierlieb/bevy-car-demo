@@ -1000,7 +1000,6 @@ PARTS = (seams, head_lamps, lamp_carriers, tail_lamps, fogs, grille, front_detai
 def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     w = carving.Work(pieces, body(pieces, laid(form.Form()), grid), P)
     for part in PARTS:
         part(w)

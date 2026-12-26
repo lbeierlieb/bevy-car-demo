@@ -595,11 +595,9 @@ class Body(carving.Body):
         """(piece, tone, inside) of the triangles whose middles (flat) these are."""
         base = self.plain(np.array([self.skin.unflat(c) for c in middles]))
         x, a, z = base.T
-        t = form.outside(x, a)[1]
-        facts = zip(middles, base, t, form.cladding(x, a, z))
-        return [self.kind(*fact) for fact in facts]
+        return [self.kind(*fact) for fact in zip(middles, base, form.cladding(x, a, z))]
 
-    def kind(self, c, p, t, into):
+    def kind(self, c, p, into):
         within = lambda name: self.skin.within(name, c)  # noqa: E731
         x, a, z = p
         cabin = "Trim" if WALL < x < 4.2 else "Inside"
@@ -644,7 +642,7 @@ class Body(carving.Body):
             if z > 0.90 and a > 0.60 and into < GAP / 2:
                 return "Fender.R", "Paint", cabin
             return "FrontBumper", CLAD, None
-        if 0.4 < x < 1.32 and (z > 0.479 or x < AXLES[0]) and self.wing(x, a, z):
+        if 0.4 < x < 1.32 and (z > 0.479 or x < AXLES[0]) and self.wing(x, z):
             return "Fender.R", "Dark" if within("gap0") else "Paint" if into < GAP / 2 else CLAD, cabin
         if x > 3.0 and z > 1.02:
             if z > EAVES:
@@ -668,7 +666,7 @@ class Body(carving.Body):
         return x < np.interp(z, [q[1] for q in line], [q[0] for q in line])
 
     @staticmethod
-    def wing(x, a, z):
+    def wing(x, z):
         """Whether it is under the pillar's foot."""
         return z < np.interp(x, (1.150, 1.210, 1.2745), (1.139, 1.153, 1.165)) or x < 1.14
 
@@ -1151,7 +1149,6 @@ class Traced:
 def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     w = Work(pieces, body(pieces, laid(form.Form()), grid))
     for part in PARTS:
         part(w)

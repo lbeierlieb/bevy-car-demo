@@ -728,7 +728,6 @@ LAID = (seams, louvres, details, suspension)
 def build(arms=False):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (laid out for smooth shading: nothing merged)
     for part in PARTS[:1] + PARTS[4:5]:
         part(pieces)
     lay = Lay(pieces)

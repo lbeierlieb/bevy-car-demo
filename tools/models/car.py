@@ -7,7 +7,6 @@ Objects named after a body piece are written to the file; others (names starting
 "_", e.g. the preview wheels) only show in renders.
 """
 
-import bisect
 import copy
 import math
 import os
@@ -210,10 +209,10 @@ class Mesh:
         out.offsets = self.offsets + [(flip(p), flip(n)) for p, n in self.offsets]
         return out
 
-    def object(self, name, flat=math.radians(0.5)):
+    def object(self, name):
         """A Blender object of these faces: doubled vertices merged, neighbouring faces of
-        the same tones that meet flatter than `flat` (radians; 0: never) merged into one
-        (cheaper, the same look when flat shaded), then the insides added."""
+        the same tones that lie flat merged into one (cheaper, the same look), then the
+        insides added."""
         pairs = sorted(set(zip(self.tones, (i or "" for i in self.insides))))
         slot = {pair: k for k, pair in enumerate(pairs)}
         mesh = bpy.data.meshes.new(name)
@@ -228,14 +227,13 @@ class Mesh:
         skin = bm.faces.layers.int.get("skin")
         on_skin = (lambda f: f[skin] == 1) if welded else (lambda f: False)  # noqa: E731
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-        if flat > 0:
-            # (A welded skin is triangles already, its T-junctions mended: left as it is.)
-            bmesh.ops.dissolve_limit(
-                bm, angle_limit=flat, use_dissolve_boundaries=False,
-                verts=[v for v in bm.verts if not any(on_skin(f) for f in v.link_faces)],
-                edges=[e for e in bm.edges if not any(on_skin(f) for f in e.link_faces)],
-                delimit={"MATERIAL"},
-            )
+        # (A welded skin is triangles already, its T-junctions mended: left as it is.)
+        bmesh.ops.dissolve_limit(
+            bm, angle_limit=math.radians(0.5), use_dissolve_boundaries=False,
+            verts=[v for v in bm.verts if not any(on_skin(f) for f in v.link_faces)],
+            edges=[e for e in bm.edges if not any(on_skin(f) for f in e.link_faces)],
+            delimit={"MATERIAL"},
+        )
         # Triangles before the insides: a bent quad and its turned copy would be split
         # along different diagonals and cross.
         bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
@@ -323,7 +321,6 @@ class Pieces:
         self.wholes = {}
         self.stand_ins = {}
         self.others = {}
-        self.flat = math.radians(0.5)  # `weld` merges the skin's faces flatter than this
 
     def mesh(self, name):
         return self.halves.setdefault(name, Mesh())
@@ -360,7 +357,7 @@ class Pieces:
     def _weld_others(self, others, before):
         """Welds the other makes: in their pieces' places in the skin as it was `before` the
         weld. Along the edges their insides lie where the welded skin's do."""
-        weld({**{name: half for name, half in before.items() if name not in self.others.values()}, **others}, self.flat)
+        weld({**{name: half for name, half in before.items() if name not in self.others.values()}, **others})
         key = lambda p: tuple(round(c * 1000) for c in p)  # noqa: E731
         fixed = {key(p): n for name, half in self.halves.items() if name not in self.others.values() for p, n in half.offsets}
         for name, half in others.items():
@@ -368,7 +365,7 @@ class Pieces:
             self.halves[name] = half
 
     def bvh(self, names=None):
-        """A BVH tree of the right halves (of `names`, else all), for `decal`."""
+        """A BVH tree of the right halves (of `names`, else all)."""
         verts, polys = [], []
         for name, mesh in self.halves.items():
             if names is not None and name not in names:
@@ -383,7 +380,7 @@ class Pieces:
         others = {name: self.halves.pop(name) for name in self.others}
         before = copy.deepcopy(self.halves) if others else {}
         if any(any(half.skins) for half in self.halves.values()):
-            weld(self.halves, self.flat)
+            weld(self.halves)
         if others:
             self._weld_others(others, before)
         for name, own in stand_ins.items():
@@ -430,19 +427,6 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def strip(points, width):
-    """A thin polygon along a 2D polyline."""
-    left, right = [], []
-    for i, p in enumerate(points):
-        q0, q1 = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
-        dx, dy = q1[0] - q0[0], q1[1] - q0[1]
-        n = math.hypot(dx, dy) or 1.0
-        ox, oy = -dy / n * width / 2, dx / n * width / 2
-        left.append((p[0] + ox, p[1] + oy))
-        right.append((p[0] - ox, p[1] - oy))
-    return left + list(reversed(right))
-
-
 class Frame:
     """The building frame of a car's script: x behind the nose (a station), a across to the
     right, z up; `P` turns a point into Blender's (the origin midway between the axles)."""
@@ -453,15 +437,6 @@ class Frame:
     def P(self, x, a, z):
         """Blender's (X, Y, Z) of a point x behind the nose, a right of the middle, z up."""
         return (a, self.front_overhang + self.wheelbase / 2 - x, z)
-
-    def side_y(self, x):
-        return self.P(x, 0, 0)[1]
-
-    def outline(self, x0, x1, lower, upper, steps=12):
-        """A polygon in the side view (Blender Y, z) between stations x0 and x1, from the
-        curves lower(x) and upper(x)."""
-        xs = [lerp(x0, x1, i / steps) for i in range(steps + 1)]
-        return [(self.side_y(x), lower(x)) for x in xs] + [(self.side_y(x), upper(x)) for x in reversed(xs)]
 
     def section(self, x, a, z, profile):
         """A ring of Blender points across the car at `a`: `profile` as (along, up) offsets
@@ -650,79 +625,6 @@ def flare(mesh, P, side_at, centre, r, section, under, foot, rivets, ends=1.0, s
         mesh.box(point(s, z, n, out, side), (size, size, size), tone)
 
 
-class End:
-    """An end of the car in plan (as `corwin.py`'s): `low` and `top`, the outlines of the
-    bumper and of the body over it (how far behind the tip the outline is at a across; the
-    top's starts `ledge` behind, the bumper's top between), each followed by the rings' bow
-    out to `a0`; beyond, the bow goes on at `slope` and the rings are cut to the outline, out to `half`
-    (the body's half-width there).
-    The bow fades out over `reach` behind the ledge's station. Top points change from the
-    bumper's bow to the body's over the bumper's top, from `blend` behind the tip."""
-
-    def __init__(self, low, top, ledge, blend, reach, half):
-        self.ledge, self.blend, self.width = ledge, blend, half
-        self.levels = []
-        for (points, a0, slope), far in zip((low, top), reach):
-            plan = Curve(points)
-            self.levels.append((plan, a0, slope, far, self._outline(plan, a0, slope, far)))
-
-    def _bow(self, level, a):
-        plan, a0, slope, _, _ = self.levels[level][:5]
-        return plan(min(a, a0)) - plan(0.0) + slope * max(a - a0, 0.0)
-
-    def fade(self, level, d):
-        far = self.levels[level][3]
-        return 1.0 if d <= self.ledge else clamp(1 - (d - self.ledge) / far) ** 2
-
-    def _outline(self, plan, a0, slope, far):
-        """(behind the tip, half-width) of the rings' cut, from a0 out."""
-        bow = lambda a: plan(min(a, a0)) - plan(0.0) + slope * max(a - a0, 0.0)  # noqa: E731
-        fade = lambda d: 1.0 if d <= self.ledge else clamp(1 - (d - self.ledge) / far) ** 2  # noqa: E731
-        table = []
-        for i in range(201):
-            a = lerp(a0, self.width, i / 200)
-            lo, hi = 0.0, 3.0
-            for _ in range(60):
-                mid = (lo + hi) / 2
-                lo, hi = (mid, hi) if mid + bow(a) * fade(mid) < plan(a) else (lo, mid)
-            table.append((max(lo, table[-1][0] if table else 0.0), a))
-        return table
-
-    def half(self, level, d):
-        """The half-width of the rings' cut at `d` behind the tip."""
-        table = self.levels[level][4]
-        if d <= table[0][0]:
-            return table[0][1]
-        for (d0, a0), (d1, a1) in zip(table, table[1:]):
-            if d <= d1:
-                return a0 if d1 <= d0 else lerp(a0, a1, (d - d0) / (d1 - d0))
-        return self.width
-
-    def shear(self, level, d, a):
-        """How far behind its station a side point at `a` across sits."""
-        return self._bow(level, a) * self.fade(level, d)
-
-    def lam(self, d):
-        """0 on the bumper's face and top, 1 from the ledge's inner edge."""
-        return smooth((d - self.blend) / (self.ledge - self.blend))
-
-    def top_half(self, d):
-        """The half-width the top's points span."""
-        if d >= self.ledge:
-            return self.half(1, d)
-        return lerp(self.half(0, d), self.levels[1][1], self.lam(d))
-
-    def top_shear(self, d, a):
-        """As `shear`, for the top's points."""
-        if d >= self.ledge:
-            return self.shear(1, d, a)
-        return lerp(self._bow(0, a), self._bow(1, a), self.lam(d))
-
-    def plan(self, level, a):
-        """How far behind the tip the outline is at `a` across."""
-        return self.levels[level][0](a)
-
-
 def rounded(x0, x1, z0, z1, radii, n=4):
     """A rectangle in a view's plane with rounded corners: `radii` at (x0, z0), (x1, z0),
     (x1, z1), (x0, z1); counter-clockwise."""
@@ -739,198 +641,16 @@ def rounded(x0, x1, z0, z1, radii, n=4):
     return out
 
 
-def cut(polygon, p, q, left):
-    """`polygon` (2D) cut along the line from p to q: its part on the line's left (seen
-    going from p to q), or on its right."""
-    side = lambda m: ((q[0] - p[0]) * (m[1] - p[1]) - (q[1] - p[1]) * (m[0] - p[0])) * (1 if left else -1)  # noqa: E731
-    out = []
-    for m, n in zip(polygon, polygon[1:] + polygon[:1]):
-        dm, dn = side(m), side(n)
-        if dm >= 0:
-            out.append(m)
-        if (dm >= 0) != (dn >= 0):
-            t = dm / (dm - dn)
-            out.append((m[0] + t * (n[0] - m[0]), m[1] + t * (n[1] - m[1])))
-    return out
-
-
-def left_only(pieces, bvh, name, polygon, view, tone, other, lift, cell):
-    """A decal in `tone` on the left half only and in `other` on the right, on the whole
-    piece `name` (a lamp on one side, see "Lamps" in CLAUDE.md): cast on the right, where
-    the BVH is, and mirrored, so the model stays mirrored."""
-    cast = Mesh()
-    decal(cast, bvh, polygon, *view, tone, cell=cell, lift=lift)
-    for face in cast.faces:
-        pieces.whole(name).face([cast.verts[i] for i in face], other)
-        pieces.whole(name).face([(-cast.verts[i].x, cast.verts[i].y, cast.verts[i].z) for i in reversed(face)], tone)
-
-
-def loft(pieces, rings, xs, classify, weld=False, patches=()):
-    """The body's faces: the quads between neighbouring `rings` (Blender points, at stations
-    `xs`), each band k (ring points k, k + 1) going to the piece `classify(k, xm)` says
-    (piece, outside tone, inside tone; xm the station between). `weld`: the faces are one
-    welded skin (see "Welded skins"). `patches` (`Patch`): parts of the loft drawn as tiles
-    of their own in place of the quads (a window's rounded corner, a raked post)."""
-    for patch in patches:
-        # (On the stations, which a script may have rounded.)
-        for end in ("x0", "x1"):
-            x = min(xs, key=lambda s: abs(s - getattr(patch, end)))
-            if abs(x - getattr(patch, end)) > 1e-6:
-                sys.exit(f"a patch's end {getattr(patch, end)} must be a station of the loft")
-            setattr(patch, end, x)
-    for i in range(len(xs) - 1):
-        xm = (xs[i] + xs[i + 1]) / 2
-        a, b = rings[i], rings[i + 1]
-        for k in range(len(a) - 1):
-            patch = next((p for p in patches if p.x0 < xm < p.x1 and p.u0 <= k < p.u1), None)
-            if patch:
-                patch.cell(pieces, a, b, xs[i], xs[i + 1], k, weld)
-                continue
-            quad = [a[k], a[k + 1], b[k + 1], b[k]]
-            if normal(quad).length < 1e-9:
-                continue
-            name, tone, inside = classify(k, xm)
-            pieces.mesh(name).face(quad, tone, inside, skin=weld)
-
-
-# Patches: shapes that cross a loft's bands
-#
-# A loft's pieces and tones change only along its stations and ring points, so its window
-# frames are bands with straight ends. A round-cornered window, a raked post or anything
-# else whose edge runs across the bands is a `Patch`: a region of the loft between two
-# stations (x0, x1) and two ring points (u0, u1), tiled in the loft's own coordinates
-# (x the station, u the place along the ring: between ring points floor(u) and the next).
-# `loft` cuts every tile to each of the region's cells and puts the pieces on the cell's
-# bilinear surface, so they lie on the loft as its quads do, and a tile's corner on a
-# cell's edge lies on that edge exactly: a welded skin takes them as it takes the quads
-# (`weld` mends the T-junctions with the cells round the region). Tiles go on as skin
-# faces of their own piece and tones, an inside's tone too (a frame's dark trim seen from
-# the cabin), so the shape is part of the body seen from inside as well, never a decal
-# over glass. `rounded_corner` makes the tiles of a window's rounded corner.
-
-
-class Patch:
-    """A region of a loft (stations x0 < x1, both stations of the loft; ring points
-    u0 < u1, whole numbers) drawn as `tiles` instead of its quads: each (polygon of (x, u)
-    points, piece, tone, inside tone or None), convex, together covering the region
-    exactly (see "Patches")."""
-
-    def __init__(self, x0, x1, u0, u1, tiles):
-        self.x0, self.x1, self.u0, self.u1, self.tiles = x0, x1, u0, u1, tiles
-
-    def cell(self, pieces, a, b, x0, x1, k, weld):
-        """The tiles' parts in the cell between rings a (at station x0) and b (at x1),
-        ring points k and k + 1, as faces on the cell's bilinear surface."""
-
-        def at(x, u):
-            s, t = (x - x0) / (x1 - x0), u - k
-            p = Vector(a[k]).lerp(Vector(a[k + 1]), t)
-            q = Vector(b[k]).lerp(Vector(b[k + 1]), t)
-            return tuple(p.lerp(q, s))
-
-        for polygon, name, tone, inside in self.tiles:
-            piece = list(polygon)
-            for axis, value, above in [(0, x0, True), (0, x1, False), (1, k, True), (1, k + 1, False)]:
-                piece = _clip(piece, axis, value, above)
-                if len(piece) < 3:
-                    break
-            piece = [p for j, p in enumerate(piece) if abs(p[0] - piece[j - 1][0]) + abs(p[1] - piece[j - 1][1]) > 1e-9]
-            if len(piece) < 3:
-                continue
-            # Round as the loft's quads go: clockwise in (x, u).
-            area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(piece, piece[1:] + piece[:1]))
-            if area > 0:
-                piece.reverse()
-            points = [at(*p) for p in piece]
-            if normal(points).length < 1e-9:
-                continue
-            pieces.mesh(name).face(points, tone, inside, skin=weld)
-
-
-def rounded_corner(surface, x, u, sx, su, rx, rd, x_far, u_far, layers, fill, n=8):
-    """The `Patch` of an opening's rounded corner (a window's glass in its frame) on a
-    loft. The opening's straight edges meet at the corner (station x, ring point u); it
-    lies towards `sx` (+1 or -1: on along the stations, or back) and `su` (along the ring,
-    up or down its points). The corner is rounded as a quarter ellipse, `rx` along the
-    stations and `rd` along the ring (metres on the surface). The patch reaches on to the
-    station `x_far` (at least `rx` on) and along the ring to the ring point `u_far`
-    (further than `rd`), the bands carried on straight, so the round's ends need no
-    station or ring point of their own (a station costs a whole ring of faces).
-    `layers`, from the edge in: ((width along the stations, width along the ring),
-    (piece, tone, inside)) for each band round the opening (the frame), the last
-    (None, (piece, tone, inside)) the opening's middle (the glass); `fill` (piece, tone,
-    inside) the body's surface the rounding takes from the corner. `surface(x, u)`: the
-    loft's point (a `Wrap`'s `surface`), for measuring along the ring. Beyond the patch
-    the bands are the loft's own: a ring point on the frame's inner edge along the ring
-    (its width in from the edge, so the two meet), the frame across the opening's other
-    ends another patch or a station."""
-
-    def along(xx, d):
-        """The place along the ring d metres from u at station xx."""
-        if d <= 0:
-            return float(u)
-        walked, j = 0.0, 0
-        while True:
-            p, q = surface(xx, u + su * j), surface(xx, u + su * (j + 1))
-            step = (q - p).length
-            if walked + step >= d and step > 0:
-                return u + su * (j + (d - walked) / step)
-            walked += step
-            j += 1
-            if j >= abs(u_far - u):
-                sys.exit(f"rounded_corner: {rd} m along the ring at {xx} is past its point {u_far}")
-
-    def place(X, D):
-        """(x, u) of a point X along the stations and D along the ring into the opening."""
-        xx = x + sx * X
-        return (xx, float(u_far) if D is None else along(xx, D))
-
-    widths = [w for w, _ in layers[:-1]]
-    cum = [(0.0, 0.0)]
-    for wx, wd in widths:
-        cum.append((cum[-1][0] + wx, cum[-1][1] + wd))
-    if cum[-1][0] >= rx or cum[-1][1] >= rd:
-        sys.exit("rounded_corner: the bands are wider than the corner's round")
-    angles = [math.pi / 2 * i / n for i in range(n + 1)]
-    arcs = [[place(rx - (rx - cx) * math.cos(t), rd - (rd - cd) * math.sin(t)) for t in angles] for cx, cd in cum]
-    tiles = []
-    k = place(0.0, 0.0)
-    tiles += [([k, p, q], *fill) for p, q in zip(arcs[0], arcs[0][1:])]
-    for (_, kind), outer, inner in zip(layers, arcs, arcs[1:]):
-        tiles += [([p, q, s, r], *kind) for p, q, r, s in zip(outer, outer[1:], inner, inner[1:])]
-    centre = place(rx, rd)
-    tiles += [([centre, p, q], *layers[-1][1]) for p, q in zip(arcs[-1], arcs[-1][1:])]
-    # Beyond the round, on along the ring to u_far: each band straight across.
-    edges = [c[0] for c in cum] + [rx]
-    for (_, kind), e0, e1 in zip(layers, edges, edges[1:]):
-        tiles.append(([place(e0, rd), place(e1, rd), place(e1, None), place(e0, None)], *kind))
-    # And on along the stations to x_far: each band straight along.
-    reach = abs(x_far - x)
-    if reach < rx - 1e-9:
-        sys.exit(f"rounded_corner: the station {x_far} is short of the round's end")
-    if reach > rx + 1e-9:
-        edges = [c[1] for c in cum] + [None]
-        for j, ((_, kind), e0, e1) in enumerate(zip(layers, edges, edges[1:])):
-            tile = [place(rx, e0), place(reach, e0), place(reach, e1), place(rx, e1)]
-            if e1 is None:
-                tile.append(place(rx, rd))  # (the round's centre, a corner of its tiles)
-            tiles.append((tile, *kind))
-    return Patch(min(x, x_far), max(x, x_far), min(u, u_far), max(u, u_far), tiles)
-
-
 # Welded skins
 #
-# A loft's bands go to different pieces (shell, doors, bonnet...) and tones (paint, glass,
-# chrome frames), each piece its own object. Made with `loft(..., weld=True)` they are one
-# skin all the same, closed over the whole car, so no light shows through anywhere:
+# A sheet's pieces (shell, doors, bonnet...) and tones (paint, glass, black frames) are faces of
+# their own objects. Made with `skin=True` they are one skin all the same, closed over the whole
+# car, so no light shows through anywhere:
 #
-# - Every corner is a ring point, shared by the faces round it whatever piece or tone they
-#   are: two pieces meet on the same corners, never edge to edge on corners of their own.
-#   Where a band narrows to nothing (two ring points at one place, e.g. a frame's band
-#   where there's no glass) its faces are left out; its neighbours share the points.
-# - No T-junctions: where one side of an edge has a corner the other hasn't (the ends,
-#   where a ring shrinks to a line and the top's and the floor's points lie on it at
-#   different places), `weld` puts that corner into the other side's face too.
+# - Every corner is shared by the faces round it whatever piece or tone they are: two pieces meet
+#   on the same corners, never edge to edge on corners of their own.
+# - No T-junctions: where one side of an edge has a corner the other hasn't (where the floor and
+#   the wells meet the sheet's edge), `weld` puts that corner into the other side's face too.
 # - The skin is cut into triangles by `weld` (`triangulate`: never a sliver of three
 #   corners in a line, which the game drops), and `Mesh.object` leaves them as they are
 #   (no merging of flat faces over a skin).
@@ -942,9 +662,8 @@ def rounded_corner(surface, x, u, sx, su, rx, rd, x_far, u_far, layers, fill, n=
 # - `export` checks it (`check_skin`): the skin closed (every edge between exactly two
 #   faces, wound alike), insides meeting their neighbours', at the file's millimetres.
 #
-# Decals stay what they are, details lifted off the skin (lamps, shut lines, a vent post
-# on the glass); anything the eye sees as part of the body's surface (a pillar, a window's
-# frame) is a band of the loft instead, with ring points or stations on its edges.
+# Details stay what they are, faces lifted off the skin (lamps, shut lines); anything the eye
+# sees as part of the body's surface (a pillar, a window's frame) is a region of the sheet.
 
 
 # Twice the least area (m²) a triangle on the millimetres' grid can have, halved: a
@@ -999,91 +718,10 @@ def triangulate(points):
     return out
 
 
-def _merge_flat(polygons, places, flat):
-    """`polygons` (mesh, face number, corner ids, tone, inside) with neighbours of one
-    mesh and tones that lie within `flat` (radians) of a first one merged into one polygon
-    (cheaper; corners inside such a patch go, those on its edge all stay, so its
-    neighbours keep theirs). A patch that would have a hole or touch itself at a corner
-    stays as it was. Returns the polygons, merged ones in their first's place (the
-    others' corner lists empty)."""
-    normals = []
-    for _, _, loop, _, _ in polygons:
-        n = normal([places[v] for v in loop])
-        normals.append(n.normalized() if n.length > GRAIN else None)
-    owner = {}
-    for i, (_, _, loop, _, _) in enumerate(polygons):
-        for j in range(len(loop)):
-            owner[(loop[j - 1], loop[j])] = i
-    group = lambda i: (id(polygons[i][0]), polygons[i][3], polygons[i][4])  # noqa: E731
-    cos = math.cos(flat)
-    done = [False] * len(polygons)
-    out = [list(p) for p in polygons]
-    for seed in range(len(polygons)):
-        if done[seed] or normals[seed] is None:
-            continue
-        patch, todo = [seed], [seed]
-        done[seed] = True
-        while todo:
-            i = todo.pop()
-            loop = polygons[i][2]
-            for j in range(len(loop)):
-                other = owner.get((loop[j], loop[j - 1]))
-                if (
-                    other is None or done[other] or normals[other] is None
-                    or group(other) != group(seed) or normals[other].dot(normals[i]) < cos
-                ):
-                    continue
-                done[other] = True
-                patch.append(other)
-                todo.append(other)
-        if len(patch) == 1:
-            continue
-        # The patch's edge: the edges not shared within it, one loop round it.
-        edges = {(polygons[i][2][j - 1], polygons[i][2][j]) for i in patch for j in range(len(polygons[i][2]))}
-        rim = {a: b for a, b in edges if (b, a) not in edges}
-        rim_count = sum(1 for a, b in edges if (b, a) not in edges)
-        start = next(iter(rim))
-        loop, v = [start], rim[start]
-        while v != start and len(loop) <= len(rim):
-            loop.append(v)
-            v = rim.get(v)
-        if rim_count != len(rim) or len(loop) != len(rim) or v != start:
-            for i in patch[1:]:
-                done[i] = False  # (a hole or a pinch: left as they are, seeds of their own)
-            continue
-        out[seed][2] = loop
-        for i in patch[1:]:
-            out[i][2] = []
-    # Corners on a straight edge between two patches (two neighbours, in a line within
-    # `flat`) go, from both sides at once.
-    neighbours, uses = {}, {}
-    for i, (_, _, loop, _, _) in enumerate(out):
-        for j in range(len(loop)):
-            a, b = loop[j - 1], loop[j]
-            neighbours.setdefault(a, set()).add(b)
-            neighbours.setdefault(b, set()).add(a)
-            uses.setdefault(b, []).append(i)
-    for v in sorted(neighbours):
-        if len(neighbours[v]) != 2:
-            continue
-        u, w = sorted(neighbours[v])
-        if (places[v] - places[u]).angle(places[w] - places[v], math.pi) > flat:
-            continue
-        if any(normal([places[c] for c in out[i][2] if c != v]).length < GRAIN for i in uses[v]):
-            continue  # (it would leave a face of three corners in a line)
-        for i in uses[v]:
-            out[i][2].remove(v)
-        for a, b in ((u, w), (w, u)):
-            neighbours[a].discard(v)
-            neighbours[a].add(b)
-    return out
-
-
-def weld(halves, flat=math.radians(0.5)):
+def weld(halves):
     """Makes the skin faces of `halves` (a `Pieces`' right halves) one welded skin: the
-    T-junctions mended, faces of one piece and tones that lie flatter than `flat` merged
-    (as `Mesh.object` does for the rest), cut into triangles, each corner's inside
-    direction worked out (see "Welded skins")."""
+    T-junctions mended, cut into triangles, each corner's inside direction worked out (see
+    "Welded skins")."""
     # The corners, numbered by place, put on the file's millimetres (`export`'s): corners
     # nearer than that are one in the file, so they must be one here, with one inside.
     ids, places = {}, []
@@ -1142,8 +780,6 @@ def weld(halves, flat=math.radians(0.5)):
     # Triangles, and each corner's direction in: the angle-weighted normals of the
     # triangles round it, whatever their piece (on the centreline the mirror's cancel
     # across).
-    if flat > 0:
-        polygons = _merge_flat(polygons, places, flat)
     sums = [Vector((0.0, 0.0, 0.0)) for _ in places]
     cut = {}
     for mesh, k, loop, _, _ in polygons:
@@ -1249,152 +885,6 @@ def _check_skin(leave_out, variant):
         print("\n".join(flaws[:40]))
         sys.exit(f"the welded skin{variant} has {len(flaws)} flaws (see above; Blender's frame, mm)")
     print(f"welded skin{variant}: {len(tris)} triangles, closed, insides welded")
-
-
-# Views for decals: (origin, right, up) of the plane they're drawn in.
-SIDE = ((0, 0, 0), (0, 1, 0), (0, 0, 1))  # from the right: (Blender Y, z)
-FRONT = ((0, 0, 0), (-1, 0, 0), (0, 0, 1))  # from ahead: (-a, z)
-REAR = ((0, 0, 0), (1, 0, 0), (0, 0, 1))  # from behind: (a, z)
-TOP = ((0, 0, 0), (1, 0, 0), (0, 1, 0))  # from above: (a, Blender Y)
-
-
-def _clip(polygon, axis, value, keep_above):
-    """Sutherland-Hodgman: `polygon` (2D) clipped to one side of the line axis = value."""
-    out = []
-    for p, q in zip(polygon, polygon[1:] + polygon[:1]):
-        pin = (p[axis] >= value) == keep_above
-        qin = (q[axis] >= value) == keep_above
-        if pin:
-            out.append(p)
-        if pin != qin:
-            t = (value - p[axis]) / (q[axis] - p[axis])
-            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
-    return out
-
-
-def decal(mesh, bvh, polygon, origin, u, v, tone, cell=0.06, lift=0.004):
-    """Paints `polygon` onto a surface: its 2D points (s, t) are the points origin + s u + t v
-    of a plane, cast along u x v (so u, v are the decal's right and up seen from where it's
-    looked at) onto the surface in `bvh` and lifted `lift` back towards the viewer. Cut
-    into cells of `cell` so it follows the surface's curve. Triangles whose rays miss are
-    left out, so keep the polygon inside the surface's outline."""
-    origin, u, v = Vector(origin), Vector(u), Vector(v)
-    direction = u.cross(v).normalized() * -1  # from the viewer into the surface
-    xs = [p[0] for p in polygon]
-    ys = [p[1] for p in polygon]
-    hits = {}
-
-    def project(s, t):
-        key = (round(s, 6), round(t, 6))
-        if key not in hits:
-            start = origin + s * u + t * v - direction * 5.0
-            hit = bvh.ray_cast(start, direction, 10.0)[0]
-            hits[key] = None if hit is None else hit - direction * lift
-        return hits[key]
-
-    nx = max(1, math.ceil((max(xs) - min(xs)) / cell))
-    ny = max(1, math.ceil((max(ys) - min(ys)) / cell))
-    for i in range(nx):
-        for j in range(ny):
-            x0 = min(xs) + (max(xs) - min(xs)) * i / nx
-            x1 = min(xs) + (max(xs) - min(xs)) * (i + 1) / nx
-            y0 = min(ys) + (max(ys) - min(ys)) * j / ny
-            y1 = min(ys) + (max(ys) - min(ys)) * (j + 1) / ny
-            piece = list(polygon)
-            for axis, value, above in [(0, x0, True), (0, x1, False), (1, y0, True), (1, y1, False)]:
-                piece = _clip(piece, axis, value, above)
-                if len(piece) < 3:
-                    break
-            if len(piece) < 3:
-                continue
-            flat = [Vector((p[0], p[1], 0.0)) for p in piece]
-            for tri in geometry.tessellate_polygon([flat]):
-                points = [project(*piece[k]) for k in tri]
-                if any(p is None for p in points):
-                    continue
-                if normal(points).dot(direction) > 0:
-                    points.reverse()
-                if normal(points).length > 1e-10:
-                    mesh.face(points, tone)
-
-
-def _cuts(lo, hi, fixed, most):
-    """Cut places from lo to hi: the `fixed` ones between, and more where they're further
-    apart than `most`."""
-    marks = [lo] + [v for v in fixed if lo < v < hi] + [hi]
-    out = []
-    for p, q in zip(marks, marks[1:]):
-        n = max(1, math.ceil((q - p) / most - 1e-9))
-        out += [lerp(p, q, k / n) for k in range(n)]
-    return out + [hi]
-
-
-class Wrap:
-    """Painting straight onto a loft's faces: the rings (building points (x, a, z), the
-    same count each) at stations `xs`, `P` turning a building point into Blender's. Made
-    on first use by `make()` (xs, rings)."""
-
-    def __init__(self, P, make):
-        self.P, self.make = P, make
-        self.xs = self.rings = None
-
-    def surface(self, x, u):
-        """The loft's point at station x and place u along the ring (between ring points
-        floor(u) and the next), in Blender's frame: on its faces, between the stations
-        around x."""
-        if self.xs is None:
-            self.xs, self.rings = self.make()
-        xs, rings = self.xs, self.rings
-        j = max(1, min(bisect.bisect_right(xs, x), len(xs) - 1))
-        s = clamp((x - xs[j - 1]) / (xs[j] - xs[j - 1]))
-        i = max(0, min(int(u), len(rings[0]) - 2))
-        t = u - i
-        corner = lambda r, k: Vector(self.P(*r[k]))  # noqa: E731
-        a = corner(rings[j - 1], i).lerp(corner(rings[j - 1], i + 1), t)
-        b = corner(rings[j], i).lerp(corner(rings[j], i + 1), t)
-        return a.lerp(b, s)
-
-    def paint(self, mesh, polygon, tone, lift=0.005, cell=(0.05, 1.0)):
-        """Paints `polygon`, given as (station, place along the ring) points, straight onto
-        the loft's faces: unlike `decal` it follows the surface round a corner (the nose's,
-        the tail's) without stretching. Cut along the loft's stations and ring points (and
-        `cell` apart at most), lifted `lift` along the surface's normal."""
-        xs, us = [p[0] for p in polygon], [p[1] for p in polygon]
-        memo = {}
-        surface = self.surface
-
-        def lifted(x, u):
-            key = (round(x, 6), round(u, 6))
-            if key not in memo:
-                e = 1e-4
-                du = surface(x, u + e) - surface(x, u - e)
-                dx = surface(x + e, u) - surface(x - e, u)
-                n = du.cross(dx)
-                n = n.normalized() if n.length > 1e-14 else Vector((0, 0, 1))
-                memo[key] = (surface(x, u) + n * lift, n)
-            return memo[key]
-
-        surface(0, 0)
-        xcuts = _cuts(min(xs), max(xs), self.xs, cell[0])
-        ucuts = _cuts(min(us), max(us), range(len(self.rings[0])), cell[1])
-        for x0, x1 in zip(xcuts, xcuts[1:]):
-            for u0, u1 in zip(ucuts, ucuts[1:]):
-                piece = list(polygon)
-                for axis, value, above in [(0, x0, True), (0, x1, False), (1, u0, True), (1, u1, False)]:
-                    piece = _clip(piece, axis, value, above)
-                    if len(piece) < 3:
-                        break
-                if len(piece) < 3:
-                    continue
-                flat = [Vector((p[0], p[1], 0.0)) for p in piece]
-                for tri in geometry.tessellate_polygon([flat]):
-                    points = [lifted(*piece[k]) for k in tri]
-                    corners = [p for p, _ in points]
-                    out = sum((n for _, n in points), Vector((0, 0, 0)))
-                    if normal(corners).dot(out) < 0:
-                        corners.reverse()
-                    if normal(corners).length > 1e-10:
-                        mesh.face(corners, tone)
 
 
 def export(path, smooth=0, convex=None, pieces=PIECES):
@@ -1559,7 +1049,7 @@ SMOOTH_ANGLE = 30.0
 def shade_smooth(angle):
     """For the renders only: every piece smooth shaded, sharp where its faces meet at more
     than `angle` degrees or two tones meet (frames, lamps, glass). Works on copies of the
-    meshes, so what `export` writes stays as built (it merges the decals' and lofts'
+    meshes, so what `export` writes stays as built (it merges the details'
     touching corners, which the file keeps apart)."""
     for obj in bpy.data.objects:
         if obj.type != "MESH" or obj.name.startswith("_"):
@@ -1581,7 +1071,7 @@ def shade_smooth(angle):
         bm.free()
 
 
-def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), wide=False, smooth=None):
+def render(folder, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), wide=False, smooth=None):
     """Renders the model from each of `views` (names in `VIEWS` or `EXTRA_VIEWS`; all of
     `VIEWS` if none) into `folder` (Cycles, on the CPU), the stock pieces only unless
     `add_ons`; with `wide` the widebody pieces (`WIDE`) in the stock fenders' place.
@@ -1602,9 +1092,9 @@ def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale
         if name in bpy.data.objects and "WideFender.R" in bpy.data.objects:
             bpy.data.objects[name].hide_render = (name in WIDE) != wide
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = samples
+    scene.cycles.samples = 24
     scene.cycles.device = "CPU"
-    scene.render.resolution_x, scene.render.resolution_y = size
+    scene.render.resolution_x, scene.render.resolution_y = 960, 540
     scene.render.film_transparent = False
     world = bpy.data.worlds.new("world")
     world.use_nodes = True

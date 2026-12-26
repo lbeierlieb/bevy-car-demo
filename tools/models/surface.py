@@ -1,7 +1,7 @@
 """A body as one smooth sheet draped over the car, cut along drawn lines: for a car whose
-looks are its surfaces (the Shrike).
+looks are its surfaces (all but the Skerry).
 
-The other scripts loft straight-edged bands; here the right half is a bicubic B-spline
+The right half is a bicubic B-spline
 through a net of points (`Sheet`): rows across the car (the first along the front bumper's
 lower edge, on over the bonnet and roof, the last along the rear bumper's lower edge),
 columns from the middle outwards and down to the sill. Its curvature is continuous
@@ -23,7 +23,7 @@ import sys
 
 import car
 import numpy as np
-from mathutils import Vector, geometry, kdtree
+from mathutils import Vector, geometry
 
 
 def curve(points, step, closed=False, turn=19):
@@ -111,14 +111,13 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 
-def ellipse(cx, cy, rx, ry, turn=0.0, n=24, power=2.0):
-    """A (super)ellipse turned by `turn` degrees."""
+def ellipse(cx, cy, rx, ry, turn=0.0, n=24):
+    """An ellipse turned by `turn` degrees."""
     out = []
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     for i in range(n):
         t = 2 * math.pi * i / n
-        u = rx * math.copysign(abs(math.cos(t)) ** (2 / power), math.cos(t))
-        v = ry * math.copysign(abs(math.sin(t)) ** (2 / power), math.sin(t))
+        u, v = rx * math.cos(t), ry * math.sin(t)
         out.append((cx + u * c - v * s, cy + u * s + v * c))
     return out
 
@@ -204,11 +203,11 @@ REAR = ((0, 1, 0), (0, 0, 1), (1, 0, 0))  # (a, z)
 
 
 class Sheet:
-    def __init__(self, rows, mods=(), fit=1, form=None, fine=3):
+    def __init__(self, rows, mods=(), fit=1, form=None):
         """`rows`: the net, each row the same count of (x, a, z), the first point on the
         middle. The sheet passes through them but for a little rounding (`fit` times
         drawn closer). `mods`: functions (points, normals) -> points bending it after.
-        `form` (points, places) -> points lays the net, `fine` times as close, onto a shape
+        `form` (points, places) -> points lays the net, three times as close, onto a shape
         said by formulas (`vireo_form.py`): the rows then only say where its lines run.
         Places go on counting the rows given."""
         self.net = np.array(rows, float)
@@ -216,11 +215,11 @@ class Sheet:
         given = self.net.shape[:2]
         if form:
             base = Sheet(rows, fit=fit)
-            u, v = (np.linspace(0, k - 1, (k - 1) * fine + 1) for k in given)
+            u, v = (np.linspace(0, k - 1, (k - 1) * 3 + 1) for k in given)
             places = np.array([(a, b) for a in u for b in v])
             self.net = form(base(places), places).reshape(len(u), len(v), 3)
             self.net[:, 0, 1] = 0.0
-            self.fine = fine
+            self.fine = 3
         self.mods = list(mods)
         self.shape = self.net.shape[:2]
         target = self.net.copy()
@@ -331,46 +330,6 @@ class Fold:
         return points + self.height * near[:, None] * self.way
 
 
-class Step:
-    """A `mods` entry: a region raised (or sunk) behind an edge of its own, a bonnet's panel
-    say: from the line `foot` to the line `ridge` inside it, both drawn in `view`, open or
-    not, the sheet rises along its normal, and further in the rise fades out within `fade`
-    metres (0: the whole region is raised)."""
-
-    def __init__(self, view, foot, ridge, height, fade=0.0):
-        """`height`: metres, or (place along the view's right, metres) to interpolate."""
-        self.view = tuple(np.array(d, float) for d in view)
-        self.foot, self.ridge = (np.array(curve(line, 0.02)) for line in (foot, ridge))
-        self.height, self.fade = height, fade
-
-    @staticmethod
-    def _off(line, q):
-        """How far each point is from the line, and whether it is on its right hand."""
-        a, way = line[:-1], np.diff(line, axis=0)
-        d = q[:, None] - a[None]
-        t = np.clip((d * way).sum(-1) / (way * way).sum(-1), 0, 1)
-        far = np.linalg.norm(d - t[..., None] * way, axis=2)
-        near = far.argmin(axis=1)
-        rows = np.arange(len(q))
-        side = way[near, 0] * d[rows, near, 1] - way[near, 1] * d[rows, near, 0]
-        return far[rows, near], side
-
-    def __call__(self, points, normals):
-        right, up, out = self.view
-        q = np.stack([points @ right, points @ up], axis=1)
-        q[:, 1] = np.abs(q[:, 1]) if abs(up[1]) else q[:, 1]
-        f, side = self._off(self.foot, q)
-        g, beyond = self._off(self.ridge, q)
-        turn = np.sign(self._off(self.foot, self.ridge[len(self.ridge) // 2][None])[1][0])  # (inwards)
-        t = np.where(beyond * turn > 0, 1.0, f / np.maximum(f + g, 1e-9))
-        t = np.where(side * turn > 0, t, 0.0)
-        t = 0.7 * t + 0.3 * t * t * (3 - 2 * t)  # (nearly straight: it folds at both lines)
-        if self.fade:
-            t = t * np.where(beyond * turn > 0, np.clip(1 - g / self.fade, 0, 1) ** 2, 1.0)
-        high = self.height if np.isscalar(self.height) else np.interp(q[:, 0], *np.array(self.height, float).T)
-        return points + (high * t * np.clip(2 * (normals @ out) + 0.6, 0, 1))[:, None] * normals
-
-
 class Skin:
     """The sheet's mesh: lines cut into it (`cut`), regions pressed in or out (`press`)."""
 
@@ -468,12 +427,13 @@ class Skin:
                 out.append(i)
         return [tuple(places[i]) for i in out] + [tuple(places[-1])]
 
-    def triangles(self, keep=0.62, clear=0.5):
+    def triangles(self):
         """The mesh: corners (sheet places, points) and triangles, cut along the lines. Its
         corners between them lie on the net's lines and their quarters, as thinly as the
         sheet's bend allows: two are neighbours at `most` metres on the flat, or where the
         sheet turns by `turn` degrees (so along a round sill they lie far apart, across it
         near); `keep` of that at least between any two, `clear` of it from the lines."""
+        keep, clear = 0.62, 0.5
         sheet, most, spots = self.sheet, self.most, self.spots
         n, m = sheet.shape
 
@@ -530,7 +490,7 @@ class Skin:
             area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
             if abs(area) > 1e-9:
                 tris.append(tuple(f) if area > 0 else (f[0], f[2], f[1]))
-        tris = self._flip(tris, flat, uv, where, fixed)
+        tris = self._flip(tris, flat, where, fixed)
         normals = sheet.normal(uv)
         for region, how in self.presses:
             grown = inset(region, -2e-4)
@@ -540,12 +500,13 @@ class Skin:
         self.fixed, self.uv, self.normals = fixed, uv, normals
         return [tuple(p) for p in flat], where, tris
 
-    def relax(self, rounds=8, space=0.030, **how):
-        """Evens out the corners `triangles` (its options: `how`) would put between the lines, for
+    def relax(self):
+        """Evens out the corners `triangles` would put between the lines, for
         well-shaped triangles: each to the middle of its neighbours, a few times over, those that
         come nearer a line than `space` metres (or `space / 2` another) left out. They become the
         `lattice`."""
-        flat, _, tris = self.triangles(**how)
+        rounds, space = 8, 0.030
+        flat, _, tris = self.triangles()
         lines = {i for e in self.fixed for i in e}
         point, uv = np.array(flat), self.uv.copy()
         n, m = self.sheet.shape
@@ -574,81 +535,12 @@ class Skin:
             taken = np.vstack([taken, p])
         self.lattice = kept + [(float(uv[i][0]), 0.0) for i in sorted({*rim, *middle})]
 
-    def polish(self, flat, where, tris, groups):
-        """Turns edges so that the smooth shading comes nearer the sheet's own normals:
-        `groups[i]` is what triangle `i` is shaded with (its piece and tone), as the game
-        works a corner's normal out from the triangles of its group round it, weighted by
-        their angles. Returns the triangles and the shading's error (degrees) by corner."""
-        tris = [list(t) for t in tris]
-        moved = {i for region, _ in self.presses for i, p in enumerate(flat) if inside(inset(region, -2e-4), p)}
-        cross = lambda a, b, c: (flat[b][0] - flat[a][0]) * (flat[c][1] - flat[a][1]) - (flat[c][0] - flat[a][0]) * (flat[b][1] - flat[a][1])  # noqa: E731
-        point = [Vector(p) for p in np.round(where, 3)]
-        want = [Vector(n) for n in self.normals]
-        parts = {}
-
-        def part(t):
-            """A triangle's share in each corner's normal, by the corner."""
-            t = tuple(t)
-            if t not in parts:
-                p = [point[v] for v in t]
-                n = (p[1] - p[0]).cross(p[2] - p[0])
-                n = n.normalized() if n.length > 1e-9 else Vector((0, 0, 0))
-                parts[t] = {t[c]: n * (p[(c + 1) % 3] - p[c]).angle(p[(c + 2) % 3] - p[c], 0.0) for c in range(3)}
-            return parts[t]
-
-        sums = {}
-        for t, g in zip(tris, groups):
-            for v, share in part(t).items():
-                sums[(v, g)] = sums.get((v, g), Vector((0, 0, 0))) + share
-
-        def error(v, total):
-            return 0.0 if v in moved else total.angle(want[v], 0.0) ** 2
-
-        def slim(t):
-            p = [point[v] for v in t]
-            sides = sorted((p[c] - p[c - 1]).length for c in range(3))
-            area = (p[1] - p[0]).cross(p[2] - p[0]).length
-            return area / max(sides[2] ** 2, 1e-12)
-
-        for _ in range(10):
-            owner = {(t[j], t[(j + 1) % 3]): i for i, t in enumerate(tris) for j in range(3)}
-            touched, turned = set(), 0
-            for (a, b), i in list(owner.items()):
-                k = owner.get((b, a))
-                if k is None or a > b or (a, b) in self.fixed or i in touched or k in touched or groups[i] != groups[k]:
-                    continue
-                c = next(v for v in tris[i] if v not in (a, b))
-                d = next(v for v in tris[k] if v not in (a, b))
-                if cross(c, a, d) < 1e-6 or cross(d, b, c) < 1e-6:
-                    continue
-                new = ([c, a, d], [d, b, c])
-                if min(slim(t) for t in new) < 0.12:
-                    continue
-                g = groups[i]
-                change = {v: sums[(v, g)].copy() for v in (a, b, c, d)}
-                before = sum(error(v, s) for v, s in change.items())
-                for t, sign in ((tris[i], -1), (tris[k], -1), (new[0], 1), (new[1], 1)):
-                    for v, share in part(t).items():
-                        change[v] += share * sign
-                if sum(error(v, s) for v, s in change.items()) < before - 2e-6:
-                    tris[i], tris[k] = new
-                    for v, s in change.items():
-                        sums[(v, g)] = s
-                    touched |= {i, k}
-                    turned += 1
-            if not turned:
-                break
-        off = {}
-        for (v, g), s in sums.items():
-            off[(v, g)] = math.degrees(error(v, s) ** 0.5)
-        return [tuple(t) for t in tris], off
-
-    def fit(self, flat, where, tris, groups, angle, hold=(), inwards=2.5, outwards=0.8):
-        """What `polish` does, for a sheet with folds: turns edges, and moves corners along the
-        sheet's normal (up to so many mm in or out), until each triangle's corner is shaded as
-        the sheet is just inside that triangle, by the game's rule: averaged with its
-        neighbours of one group over edges bent less than `angle` degrees only. (`polish`
-        averages over a fold, and spoils the mesh beside it.) `hold`: corners that stay.
+    def fit(self, flat, where, tris, groups, angle, hold=()):
+        """Turns edges so that the smooth shading comes nearer the sheet's own normals, and moves
+        corners along the sheet's normal (up to 2.5 mm in or 0.8 out), until each triangle's
+        corner is shaded as the sheet is just inside that triangle, by the game's rule: averaged
+        with its neighbours of one group (`groups[i]`: triangle `i`'s piece and tone) over edges
+        bent less than `angle` degrees only. `hold`: corners that stay.
         Returns the corners, the triangles and the shading's mean error by corner (degrees)."""
         cos = math.cos(math.radians(angle))
         tris = [tuple(t) for t in tris]
@@ -779,7 +671,7 @@ class Skin:
                 n = self.normals[v] * ((1, 0, 1) if v in middle else 1)
                 best, least = point[v], sum(map(error, near))
                 start = least
-                for k in np.arange(-inwards, outwards + 0.01, 0.5):
+                for k in np.arange(-2.5, 0.8 + 0.01, 0.5):
                     q = tuple(np.round(np.array(home[v]) + n * k * 1e-3, 3))
                     if q == best:
                         continue
@@ -803,7 +695,7 @@ class Skin:
         used = [v for v in range(len(point)) if around[v]]
         return np.array(point), tris, {v: math.degrees(error(v, True)) for v in used}
 
-    def _flip(self, tris, flat, uv, where, fixed):
+    def _flip(self, tris, flat, where, fixed):
         """Turns edges between two triangles where the other diagonal lies nearer the
         sheet, or (both near it) makes them rounder."""
         tris = [list(t) for t in tris]
@@ -866,7 +758,7 @@ class Skin:
         return [tuple(t) for t in tris]
 
 
-def arch(sheet, centre, radius, n=22, off_by=0.0022):
+def arch(sheet, centre, radius, off_by=0.0022):
     """A wheel's opening on the sheet, a circle seen from the side round `centre` (x, z):
     from the sheet's lower edge over the wheel and down to it again, its corners as far apart as
     the straight edges between them stay within `off_by` (m) of it."""
@@ -878,13 +770,13 @@ def arch(sheet, centre, radius, n=22, off_by=0.0022):
         p = sheet([uv])[0]
         return uv, math.hypot(p[0] - q[0], p[2] - q[1]) < 1e-5
 
-    ends = []
+    ends, n = [], 132
     for t, out in ((0.0, -1.2), (math.pi, math.pi + 1.2)):
         for _ in range(30):  # (where the circle leaves the sheet)
             mid = (t + out) / 2
             t, out = (mid, out) if place(mid)[1] else (t, mid)
         ends.append(t)
-    fine = [place(lerp(*ends, i / (6 * n)))[0] for i in range(6 * n + 1)]
+    fine = [place(lerp(*ends, i / n))[0] for i in range(n + 1)]
 
     def off(p, q):
         """How far the mesh's edge from p to q runs off the circle."""
@@ -893,8 +785,8 @@ def arch(sheet, centre, radius, n=22, off_by=0.0022):
 
     # (More corners where the net's rows crowd together: the edge would cut across.)
     out, i = [fine[0]], 0
-    while i < 6 * n:
-        j = next((j for j in range(min(i + 6, 6 * n), i + 1, -1) if off(fine[i], fine[j]) < off_by), i + 1)
+    while i < n:
+        j = next((j for j in range(min(i + 6, n), i + 1, -1) if off(fine[i], fine[j]) < off_by), i + 1)
         out.append(fine[j])
         i = j
     return out
@@ -908,8 +800,8 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, 
     sheet's edge: the chassis' `floor`, what the game hangs its pipes and engines by; a point with
     a third figure is at that height instead, a fold across the floor there. `lips`: per opening the mesh the first 15 mm of
     its well go to (the wing's own lip: with the wing off, the shell stays behind it; or what says it for a piece from a point to the next) or None.
-    `keep`: the floor between the wheels stays the shell's (without it, it goes with the front bumper,
-    as on the five cars made before that was seen: see the backlog). `liner`: (radius, how far behind the
+    `keep`: the floor between the wheels stays the shell's (without it, it goes with the front bumper:
+    see the backlog). `liner`: (radius, how far behind the
     lip): the wells narrower than their openings, a ring round behind the lips closing the gap, in `Trim` (`space.py` takes the `Dark` for the well). `lined`: the last wells have an
     inside of their own (else the car lays something simpler before them, and the lips' insides are the cabin's)."""
     follow = {}
@@ -1050,13 +942,3 @@ def plate(sheet, P, mesh, view, z0, z1, half, stand, near):
     end = ring(half)
     mesh.face(end if way < 0 else end[::-1], "Dark")
 
-
-def tube(P, mesh, x0, x1, a, z, r, n=10, tone="Metal"):
-    """A tailpipe with its dark inside, open to the rear at `x1`."""
-    ring = lambda x, q: [P(x, a + q * math.cos(2 * math.pi * i / n), z + q * math.sin(2 * math.pi * i / n)) for i in range(n)]  # noqa: E731
-    steps = [ring(x0, r), ring(x1, r), ring(x1, r * 0.86), ring(x1 - 0.05, r * 0.82)]
-    for k, (p, q) in enumerate(zip(steps, steps[1:])):
-        for i in range(n):
-            j = (i + 1) % n
-            mesh.face([p[i], p[j], q[j], q[i]], tone if k < 2 else "Dark")
-    mesh.face(steps[-1], "Dark")

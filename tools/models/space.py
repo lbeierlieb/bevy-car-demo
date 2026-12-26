@@ -24,7 +24,7 @@ import sys
 MODELS = "src/catalogue/models"
 CATALOGUE = "catalogue"
 # The model's tones (`car.TONES`).
-INSIDE, DARK, METAL, TRIM, CARPET = 1, 2, 6, 7, 8
+INSIDE, DARK, METAL, TRIM = 1, 2, 6, 7
 ADD_ONS = {"RearWing", "RearSpoiler", "FrontLip", "Diffuser", "SideSkirt.L", "SideSkirt.R",
            "WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"}
 # A hot version's bumpers, measured as the plain ones are, as parts of their own (".sport").
@@ -272,8 +272,8 @@ def tile(name, x0, x1, z0, z1, y0, y1, facing):
                 margin=MARGIN if facing < 0 else 0.0)
 
 
-def number(text, field, nth=0):
-    return float(re.findall(rf"\b{field}: \(?(-?[\d.]+)", text)[nth])
+def number(text, field):
+    return float(re.findall(rf"\b{field}: \(?(-?[\d.]+)", text)[0])
 
 
 def measure(car):

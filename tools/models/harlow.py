@@ -939,7 +939,7 @@ def deck_spoiler(w, mesh, gap=0.022):
     edge = []
     for t in np.linspace(form.END, form.END - 1.1, 120):  # (the edge in plan, from the middle out)
         q, n = (v[0] for v in form.on_plan(np.array([t])))
-        edge.append(q - n * float(form.inset(np.array([t]), q[:1], np.array([0.985]))[0]))
+        edge.append(q - n * float(form.inset(np.array([t]), np.array([0.985]))[0]))
     edge = np.array(edge)
     top = lambda x, a: float(w.sheet(w.sheet.trace(TOP, [(x, a)], (4.0, 4.75)))[0][2])  # noqa: E731
     at = lambda a: float(np.interp(a, edge[:, 1], edge[:, 0]))  # noqa: E731
@@ -1037,7 +1037,6 @@ def add_ons(w):
 def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     sheet = laid(form.Form())
     w = carving.Work(pieces, body(pieces, sheet, grid), P)
     for part in (seams, head_lamps, fogs, grille, tail_lamps, lamp_carriers, rear_details, handles, bonnet_details, mirrors, wide_body, add_ons):

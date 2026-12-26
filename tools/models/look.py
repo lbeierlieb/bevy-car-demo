@@ -13,7 +13,6 @@ import ast
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import time
@@ -184,14 +183,14 @@ def wheels(d, wide=False):
     """The preview wheels: a tyre and a plain rim disc each: (corners, tones)."""
     corners, tones = [], []
     track, radius, width = (d.get("WIDE_" + k, d[k2]) if wide else d[k2] for k, k2 in (("TRACK", "TRACK"), ("RADIUS", "RADIUS"), ("TIRE", "TIRE_WIDTH")))
-    n, up = 32, d.get("WIDE_LOWERED", 0.0) if wide else 0.0  # (a lower body: its wheels sit higher in it)
+    n = 32
     for axle, x in enumerate((d["FRONT_OVERHANG"], d["FRONT_OVERHANG"] + d["WHEELBASE"])):
         r, half = radius[axle], width[axle] / 2
         rim = r * 0.70
         # From the outside in: (out from the wheel's middle, radius, tone of the band to the next).
         profile = [(half - 0.05, 0.0, RIM), (half - 0.03, rim * 0.93, RIM), (half - 0.004, rim, TYRE), (half, (rim + r) / 2, TYRE), (half - 0.025, r, TYRE), (-half + 0.025, r, TYRE), (-half, rim, TYRE), (-half + 0.03, 0.0, TYRE)]
         for side in (1, -1):
-            ring = lambda o, q: [(x + q * math.cos(2 * math.pi * i / n), side * (track[axle] / 2 + o), up + r + q * math.sin(2 * math.pi * i / n)) for i in range(n)]  # noqa: E731, B023
+            ring = lambda o, q: [(x + q * math.cos(2 * math.pi * i / n), side * (track[axle] / 2 + o), r + q * math.sin(2 * math.pi * i / n)) for i in range(n)]  # noqa: E731, B023
             rings = [ring(o, q) for o, q, _ in profile]
             for (_, _, tone), a, b in zip(profile, rings, rings[1:]):
                 for i in range(n):
@@ -325,7 +324,6 @@ class Scene:
                 f /= np.maximum(np.linalg.norm(f, axis=1), 1e-12)[:, None]
                 parts[i] = (c, np.repeat(f[:, None], 3, axis=1), *parts[i][2:])
         self.corners, self.normals, self.tones, self.owner = (np.concatenate([p[i] for p in parts]) for i in range(4))
-        self.ground = model.dims.get("WIDE_LOWERED", 0.0) if wide else 0.0
         colors = np.concatenate([COLORS, EXTRA])
         base = PAINTS["grey"] if how != "paint" else PAINTS[paint or "red"]
         colors[TONES.index("Paint")] = base
@@ -337,7 +335,7 @@ class Scene:
                     colors[i] = (0.20, 0.21, 0.22) if name == "Glass" else (0.05, 0.05, 0.05) if name in ("Dark", "Trim") else (0.32, 0.32, 0.32)
         self.colors = colors
 
-    def draw(self, view, ground=True, clear=False):
+    def draw(self, view, clear=False):
         """The picture (h, w, 3), sRGB; `clear`: no ground nor sky, and the mask of what
         is drawn too."""
         big = view.bigger(2)
@@ -375,12 +373,12 @@ class Scene:
             out[:] = np.interp(rays[..., 2:3], (-0.001, 0.0, 0.35), (0.0, 0.62, 0.50))
             down = rays[..., 2] < -1e-3
             out[down] = 0.115
-        if ground and not clear and (not view.ortho or abs(view.out[2]) < 0.5):
+        if not clear and (not view.ortho or abs(view.out[2]) < 0.5):
             # The shadow on the ground, straight along the sun's rays.
             flat = self.corners.copy()
-            flat[..., 0] -= (flat[..., 2] - self.ground) * SUN[0] / SUN[2]
-            flat[..., 1] -= (flat[..., 2] - self.ground) * SUN[1] / SUN[2]
-            flat[..., 2] = self.ground
+            flat[..., 0] -= flat[..., 2] * SUN[0] / SUN[2]
+            flat[..., 1] -= flat[..., 2] * SUN[1] / SUN[2]
+            flat[..., 2] = 0.0
             if not view.ortho:
                 out[(raster(big, flat, cull=False)[0] >= 0)] = 0.045
         out[hit] = lit
@@ -566,12 +564,12 @@ def out_path(args, model_car, name):
     return os.path.join(os.environ.get("LOOK_FROM", "."), args.o) if args.o else os.path.join(REPO, "target/look", model_car, name)
 
 
-def draw_sheet(model, args, how=None):
+def draw_sheet(model, args):
     import measure
 
     boxes = measure.stand_ins(model) if getattr(args, "inside", False) else ()
     marks = measure.worst(model) if getattr(args, "marks", False) else ()
-    scene = Scene(model, how or args.how, args.paint, args.add_ons, args.wide, getattr(args, "inside", False), args.without.split(",") if args.without else (), marks, boxes, args.sport)
+    scene = Scene(model, args.how, args.paint, args.add_ons, args.wide, getattr(args, "inside", False), args.without.split(",") if args.without else (), marks, boxes, args.sport)
     views = args.views.split(",") if args.views else SHEET
     with ThreadPoolExecutor(4) as pool:  # (numpy works beside itself in threads)
         return views, list(pool.map(lambda v: scene.draw(view(v, model, cell(v, args.size), args.close)), views))

@@ -707,7 +707,7 @@ def bead(w, piece, places, width=0.012, high=0.007, tone="Metal", near=0.002, en
         w.face(mesh, [c[i], b[i], b[i + 1], c[i + 1]], tone, n[i] - side[i] / width)
 
 
-def rail(w, mesh, line, profile, tone="Metal", whole=True):
+def rail(mesh, line, profile):
     """A bright rail in plan, from the middle out: `line`: places (x, a, z, its height's share of the
     `profile`'s upper and lower half), `profile`: (out, up) corners round it."""
     p = np.array([q[:2] for q in line])
@@ -720,7 +720,7 @@ def rail(w, mesh, line, profile, tone="Metal", whole=True):
     rings = []
     for (x, a, z, over, under), (nx, na) in zip(line, n):
         rings.append([P(x + nx * out, a + na * out, z + up * (over if up > 0 else under)) for out, up in profile])
-    (across_car if whole else car.solid)(mesh, rings, tone)
+    across_car(mesh, rings, "Metal")
 
 
 def full(w, line):
@@ -778,7 +778,7 @@ BAR_PROFILE = [(-0.024, 0.029), (-0.007, 0.029), (0.0, 0.008), (-0.006, -0.027),
 def bumpers(w):
     """The slim bright bumpers standing off the body, the overriders under them."""
     for piece, line in (("FrontBumper", FRONT_BAR), ("RearBumper", REAR_BAR)):
-        rail(w, w.pieces.whole(piece), line, BAR_PROFILE)
+        rail(w.pieces.whole(piece), line, BAR_PROFILE)
     # (Down from the bumper along the apron: at each height where its face is, how wide it is.)
     front = ((0.512, 0.0200, 0.0125), (0.494, 0.0030, 0.0135), (0.420, 0.0480, 0.0125), (0.350, 0.0680, 0.0080))
     rear = ((0.530, 4.5880, 0.0125), (0.508, 4.6050, 0.0135), (0.420, 4.5880, 0.0125), (0.352, 4.5620, 0.0080))
@@ -1050,7 +1050,6 @@ PARTS = (seams, bumpers, head_lamps, lamp_carriers, tail_lamps, front_details, r
 def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     w = carving.Work(pieces, body(pieces, laid(form.Form()), grid), P)
     for part in PARTS:
         part(w)

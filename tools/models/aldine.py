@@ -368,9 +368,9 @@ class Body(carving.Body):
             cut("", places, closed=False)
             return places
 
-        def slanted(line, shift=0.0):
+        def slanted(line):
             (x0, z0), (x1, z1) = line
-            return [(car.lerp(x0, x1, t) + shift, car.lerp(z0, z1, t)) for t in np.linspace(-0.15, 1.15, 6)]
+            return [(car.lerp(x0, x1, t), car.lerp(z0, z1, t)) for t in np.linspace(-0.15, 1.15, 6)]
 
         for axle in (0, 1):
             x, z = AXLES[axle], HUB
@@ -621,7 +621,6 @@ def body(pieces, sheet, grid):
 # --- Details -----------------------------------------------------------------------------------
 
 
-REAR_CORNER = ((-0.7071, 0.7071, 0), (0, 0, 1), (0.7071, 0.7071, 0))
 
 
 def seams(w):
@@ -952,7 +951,6 @@ PARTS = (seams, head_lamps, lamp_carriers, tail_lamps, front_details, rear_detai
 def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     w = carving.Work(pieces, body(pieces, laid(form.Form()), grid), P)
     for part in PARTS:
         part(w)

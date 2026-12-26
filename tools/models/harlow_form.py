@@ -72,7 +72,7 @@ SHELF = 0.462
 PLATE = [(0, 0.638, 0), (0.275, 0.638, 0.020), (0.400, 0.482, 0.012), (0, 0.482, 0)]
 
 
-def folds(t, x, a, z):
+def folds(x, a, z):
     """The drawn edges, as more inset: too sharp for the sheet's net, so they are laid on its
     points after (`Form.folded`), and lines of the mesh run along them."""
     out = np.zeros(len(x))
@@ -107,7 +107,7 @@ def folds(t, x, a, z):
 FINE_SCOOP = rounded(SCOOP)
 
 
-def inset(t, x, z):
+def inset(t, z):
     """How far in from the plan the wall is, `t` along it."""
     of = np.stack([curve(z) for curve in _CURVES], axis=-1)
     return (of * _BLEND(t)).sum(-1)
@@ -166,7 +166,7 @@ def glass(x, z):
 def brink(x, a, z):
     """0 along the deck's sharp rear edge, over it negative, down the face behind positive (m)."""
     off, t = outside(x, a)
-    return off + inset(t, x, z) - (z - top(x, np.abs(a)))
+    return off + inset(t, z) - (z - top(x, np.abs(a)))
 
 
 class Form(Shape):
@@ -179,8 +179,8 @@ class Form(Shape):
         x, a, z = p.T
         off, t = outside(x, a)
         e = 1e-3
-        steep = (inset(t, x, z + e) - inset(t, x, z - e)) / (2 * e)
-        return (off + inset(t, x, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
+        steep = (inset(t, z + e) - inset(t, z - e)) / (2 * e)
+        return (off + inset(t, z)) / np.sqrt(1 + np.minimum(steep**2, 9)), t
 
     def body(self, p):
         x, a, z = p.T
@@ -205,11 +205,11 @@ class Form(Shape):
         n = on_plan(t)[1]
         level = np.clip(2 * np.hypot(normals[:, 0], normals[:, 1]), 0, 1)
         out = points.copy()
-        out[:, :2] -= n * (folds(t, x, np.abs(a), z) * level)[:, None]
+        out[:, :2] -= n * (folds(x, np.abs(a), z) * level)[:, None]
         out[:, 2] -= ridge(x, a) * np.clip(2 * normals[:, 2], 0, 1)
         lid = (x > 4.35) & (z > 0.90) & (np.abs(a) < 0.76)
         if lid.any():
-            wall, over = off[lid] + inset(t[lid], x[lid], z[lid]), z[lid] - top(x[lid], a[lid])
+            wall, over = off[lid] + inset(t[lid], z[lid]), z[lid] - top(x[lid], a[lid])
             some = (1 - smooth((np.abs(a[lid]) - 0.56) / 0.18)) * smooth((x[lid] - 4.38) / 0.1)
             # (Out to the face, up to the deck; within the rounding to both the more the nearer
             # its middle is, which goes into the very corner: else the sheet jumps over it.)
@@ -223,11 +223,11 @@ class Form(Shape):
         """The wall's half-width at `x` along the side and `z`."""
         t = at(x)
         q, n = on_plan(t)
-        return q[..., 1] - inset(np.atleast_1d(t), np.atleast_1d(x), np.atleast_1d(z)).reshape(np.shape(x))
+        return q[..., 1] - inset(np.atleast_1d(t), np.atleast_1d(z)).reshape(np.shape(x))
 
     def round(self, t, z):
         """The wall's points `t` along the plan at the heights `z`."""
         q, n = on_plan(t)
-        d = inset(t, q[:, 0], z)[:, None]
+        d = inset(t, z)[:, None]
         p = q - n * d
         return np.stack([p[:, 0], p[:, 1], z], axis=1)

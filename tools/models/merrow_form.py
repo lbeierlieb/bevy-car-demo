@@ -14,7 +14,7 @@ side vent and the sill's shelf are folds laid on after (`Form.folded`). Coordina
 
 import numpy as np
 
-from curves import Curve, Line, Shape, fades, join, meet, smooth  # noqa: F401
+from curves import Curve, Line, Shape, fades, join, meet, smooth
 from curves import slope as _slope
 
 # --- The wall ---------------------------------------------------------------------------------
@@ -167,7 +167,6 @@ def off_edge(s, u):
 # The sill: its line under the doors, how far its shelf stands out from the body there, and its face.
 SILL = 0.312
 SILL_OUT = Curve([(0.085, -0.030), (0.10, -0.010), (0.115, 0.012), (0.13, 0.022), (0.16, 0.027), (0.20, 0.029), (0.24, 0.028), (0.262, 0.024), (0.285, 0.015), (0.302, 0.006), (0.32, 0.0)], flat=True)
-SILL_IN = (1.10, 1.24, 3.00, 3.10)
 
 
 def folds(x, a, z):

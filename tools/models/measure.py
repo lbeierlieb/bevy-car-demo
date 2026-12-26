@@ -235,13 +235,9 @@ def within(skin, p):
     return votes >= 2
 
 
-def windows(model, sheets):
-    """The hollows in the side windows' outlines (frame and all) as they show in the
-    standard views: [(depth in mm, view, place)], the deepest of each. An outline bulges
-    everywhere; a stretch running inside the straight line between its neighbours is a
-    hollow (a raked rear edge or a kinked belt may be meant)."""
-    dark = sheets.skin & np.isin(sheets.tones, [TONE["Glass"], TONE["Dark"]]) & (sheets.corners[..., 1].min(1) > 0.25)
-    edges = sheets.edges(dark)
+def joined(edges):
+    """The connected parts of triangles that share `edges` (`Sheets.edges`): a function giving, for
+    a triangle, the one its part is known by."""
     up = {}
 
     def root(i):
@@ -252,6 +248,17 @@ def windows(model, sheets):
     for uses in edges.values():
         for t, _ in uses[1:]:
             up[root(t)] = root(uses[0][0])
+    return root
+
+
+def windows(model, sheets):
+    """The hollows in the side windows' outlines (frame and all) as they show in the
+    standard views: [(depth in mm, view, place)], the deepest of each. An outline bulges
+    everywhere; a stretch running inside the straight line between its neighbours is a
+    hollow (a raked rear edge or a kinked belt may be meant)."""
+    dark = sheets.skin & np.isin(sheets.tones, [TONE["Glass"], TONE["Dark"]]) & (sheets.corners[..., 1].min(1) > 0.25)
+    edges = sheets.edges(dark)
+    root = joined(edges)
     glass = (sheets.tones == TONE["Glass"]) & (np.abs(sheets.faces[:, 1]) > 0.55)
     size = {}
     for t in np.flatnonzero(dark):
@@ -310,12 +317,10 @@ class Sections:
         mirror = [i for i, p in enumerate(model.pieces) if p.startswith("Mirror")]
         self.body = ~np.isin(model.owner[model.picked()], mirror)
 
-    def top(self, x, a=0.0, tones=None):
+    def top(self, x, a=0.0):
         """The highest triangle over (x, a), and its tone."""
         c = self.c
         near = (c[..., 0].min(1) <= x) & (c[..., 0].max(1) >= x) & (c[..., 1].min(1) <= a + 1e-9) & (c[..., 1].max(1) >= a - 1e-9)
-        if tones is not None:
-            near &= np.isin(self.tones, tones)
         i = np.flatnonzero(near)
         p, q, r = c[i, 0], c[i, 1], c[i, 2]
         d = (q[:, 1] - p[:, 1]) * (r[:, 0] - p[:, 0]) - (r[:, 1] - p[:, 1]) * (q[:, 0] - p[:, 0])
@@ -349,16 +354,7 @@ class Sections:
 def rims(sheets, of):
     """The connected parts of the triangles `of`, each with the points of its edges (n, 2, 3)."""
     edges = sheets.edges(of)
-    up = {}
-
-    def root(i):
-        while up.setdefault(i, i) != i:
-            i = up[i]
-        return i
-
-    for uses in edges.values():
-        for t, _ in uses[1:]:
-            up[root(t)] = root(uses[0][0])
+    root = joined(edges)
     out = {}
     for (a, b), uses in edges.items():
         if len(uses) == 1:

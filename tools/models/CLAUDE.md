@@ -7,9 +7,9 @@ the technical rules. Open items: `docs/backlog.md`.
 
 ## What they are
 
-Every chassis' body is a model made in Blender: low-poly, flat shaded (or smooth, see
-"Smooth shading" below), vertex colours by tone, no textures, in the game's own text
-format. `Body::model` is the model's
+Every chassis' body is a model made in Blender: low-poly, smooth shaded ("Smooth
+shading" below; the rigs and the train flat), vertex colours by tone, no textures, in the
+game's own text format. `Body::model` is the model's
 fingerprint (`model::fingerprint`); `src/body/model.rs` reads it, draws it with the
 `Dress` (`Model::mesh`) and finds its lamps (`Model::lamps`). The chassis' outlines
 (`src/body.rs`) stay for everything that isn't drawing (collision box, engine room,
@@ -31,23 +31,21 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   source; `car.py` holds what all share. Move anything a second car needs into `car.py`
   rather than copying, and rebuild the others: their `.model` must stay byte for byte
   the same (`git diff` empty).
-- **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
-  Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
-  saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the
-  first-generation pony car's 1965–66 fastback, the Linnet the first-generation small
-  Japanese roadster, the Pipit the three-door supermini of the twenty-twenties built
-  for rallying, the Shrike the rear-engined 2+2 sports coupé of 2020), from public dimensions and photos (which stay out of the repo),
-  with a nose, tail, lamps, grille and details of its own and a made-up name. Never
+- **Shapes** (user's decision): each car resembles a real one of its kind closely, nose,
+  tail and lamps included, from public dimensions and photos (which stay out of the repo): the
+  Vireo the European 1992–95 hatch (EG), the Tessel the later hot hatch (EP), the Merrow the 1992–95
+  Viper RT/10, the Aldine the seventh-generation Accord saloon, the Bothy the 2003–06 Element, the
+  Harlow the 2015–17 pony car, the Corwin the first pony car's 1965 fastback, the Linnet the
+  1989–97 small Japanese roadster, the Pipit the 2020–23 three-door supermini built for
+  rallying, the Shrike the rear-engined 2+2 sports coupé of 2020, the Skerry a junior-series
+  car of the mid nineties. Always a made-up name, no badges, no lettering, no copied wheels. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
-  - The remade cars (so far the Vireo, the European 1992–95 car, the Corwin, the 1965 fastback, the Aldine, the Shrike, the Tessel, the Harlow, the 2015–17 car, the Pipit, the 2020–23 one, the Skerry, a junior-series car of the mid nineties, the Merrow, the 1992–95 car, the Linnet, the 1989–97 one, and the Bothy, the 2003–06 one: all twelve) resemble their real models
-    closely, nose, tail and lamps included; still a made-up name, no badges, no lettering, no
-    copied wheels.
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
   wheel sizes (the physics stays as it is). Where its proportions need other outlines
   (a higher bonnet), the chassis' outlines change in the same commit, with the tests
   that pin them.
 - **Building**: `tools/models/build.sh <car> [--render DIR [--add-ons] [--smooth] [--views a,b]]`
-  runs Blender headless (from nixpkgs; the first run fetches it) and writes
+  runs Blender headless (from nixpkgs; the first run fetches it; a rig some 5 s, a car one to two minutes) and writes
   `src/catalogue/models/<car>.model`, committed with the script. The build is
   deterministic. A new model needs a line in `catalogue/models.rs`'s `MODELS` and
   the chassis' file naming it (`model: "<car>"`). A rebuilt model has a new fingerprint, so players fetch it
@@ -65,28 +63,23 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   there may need one here.
 - **Renders** (`build.sh --render`, `car.render`): Cycles on the CPU only (Workbench and
   EEVEE need OpenGL, which the sandbox hasn't got); orthographic views, more in
-  `car.EXTRA_VIEWS`. Back faces render transparent, as the game culls them. Flat shaded as
-  the game draws them; `--smooth` (`car.shade_smooth`) shades smooth with sharp edges where
-  faces meet at more than `car.SMOOTH_ANGLE` or two tones meet (a model made for it keeps
-  crisp edges over that angle, soft ones well under). It works on copies of the meshes
-  after `export`, so the file stays the same. The rigs' way to be seen; for cars
-  `look.sh sheet --fine` is the better picture.
-- **Smooth shading** (user's decision): a model made for it (every car:
-  its script's `SMOOTH`) is drawn smooth in the game too. The script passes its angle
-  to `car.export` (`smooth`), which writes the line "smooth <degrees>" after the header
-  (still "carmodel 1"; without the line the file is byte for byte as before and the
-  model flat). The game works the normals out as it reads the model
-  (`model::shade`, once per model): what `car.shade_smooth` does, per piece (as
+  `car.EXTRA_VIEWS`. Back faces render transparent, as the game culls them. The cars' are
+  smooth as the game draws them (`car.shade_smooth`, on copies of the meshes after `export`, so the
+  file stays the same), the rigs' and the train's flat, as they are in the game (`--smooth`: smooth
+  all the same). The rigs' way to be seen; for cars `look.sh sheet --fine` is the better picture, and
+  the only one of the widebody (`--wide`).
+- **Smooth shading** (user's decision): every car is drawn smooth. Its script passes its angle
+  (`SMOOTH`) to `car.export`, which writes the line "smooth <degrees>" after the header; a
+  model without the line is flat (the rigs, the train). The game works the normals out as it
+  reads the model (`model::shade`, once per model): what `car.shade_smooth` does, per piece (as
   Blender per object), corners merged at the file's millimetres, an edge sharp over the
   angle, between two tones, where it isn't two triangles wound alike; each corner the
   angle-weighted normal of its fan. The game and the smooth renders must agree: change
   both together. A flat model is the same code at angle 0
-  (`flat_models_are_drawn_as_they_always_were`). Decals are their own faces lifted off
-  the body, so they shade smooth among themselves, sharp at their edges (as in the
-  renders). The lamps' lenses (`Model::lamps`) stay flat. To turn it on for a car: give
-  its script a `SMOOTH`, pass it to `export` and `render` as `vireo.py` does, make its
-  crisp edges meet at more than the angle, and check the renders and the game. An old
-  game can't read the line: a smooth model's first build goes with a `PROTOCOL` bump.
+  (`flat_models_are_drawn_as_they_always_were`). A model keeps its crisp edges well over the angle, its soft ones
+  well under. Details are their own faces lifted off the body, so they shade smooth among
+  themselves, sharp at their edges. The lamps' lenses (`Model::lamps`) shade as the faces under
+  them.
 - **Rigs** (traffic that isn't a catalogue car: the lorry, `lorry.py`; the tractor,
   `tractor.py`, and with its cultivator, `tractor_cultivator.py`): a model of the
   `Shell` alone, drawn whole in the rig's paint, listed in `catalogue/models.rs`'
@@ -94,7 +87,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   `the_rigs_models_read_and_fit_their_boxes` checks each against `traffic::rigs`). Its
   origin is where its traffic file puts it (`traffic/lorry.rs`, `traffic/tractor.rs`),
   its axles are that file's: change both together. Parts are convex hulls of their
-  corners (`car.Hulls`), not lofts; `car.rig_wheels` puts wheels in the renders only.
+  corners (`car.Hulls`); `car.rig_wheels` puts wheels in the renders only.
   The game draws its wheels. The `ToClient.Rig` wire sample carries the lorry's
   fingerprint: re-record the wire bytes after a rebuild of it.
 - **The train** (`train.py`, see "Railway" in `src/rail/CLAUDE.md`): a rig-like model of
@@ -118,11 +111,7 @@ of one sheet" below: the blueprint for new models), `bothy.py` a tall box with u
 fastback, `merrow.py` an open car with a hoop of one sheet, `linnet.py` an open car without one, `skerry.py` a formula car on
 regular grids). What they don't say, or what is easy to get wrong:
 
-- **One loft**: rings of the right half's cross-section at stations from nose to tail,
-  heights from side-view profiles (`car.Curve`, which never overshoots; a kink is two
-  close points). Pieces are cut along bands and stations (`classify`), so put a station
-  on every cut line.
-- **A body of one sheet** (`surface.py`, its header first; the Vireo, its shape in
+- **A body of one sheet** (every car's but the Skerry's; `surface.py`, its header first; the Vireo, its shape in
   `vireo_form.py`, the Aldine in `aldine_form.py`; the Shrike's is typed row by row, `ROWS`, its ripples taken out by `surface.fair`; the Tessel's both, its rows laid onto `tessel_form.py`; the rows of the Harlow, the Pipit, the Merrow, the Linnet
   and the Bothy are worked out from their `_form.py`): the car's whole skin is one B-spline sheet (`Sheet`) laid onto a shape said
   by formulas (`form`: an upright section carried along the car's plan, a top, a cabin, joined
@@ -130,15 +119,14 @@ regular grids). What they don't say, or what is easy to get wrong:
   arches and lamps are 2D outlines in a view, traced onto it (`Sheet.trace`) and cut into the
   mesh as its edges (`Skin.cut`), so they needn't follow the net; regions are pressed in or out
   (`Skin.press`). `carving.py` has what the cars share of it: the `Skin`, lines crossing lines
-  (`crossed`, `followed`), solids across the car (`across_car`). It goes through `weld` and
-  `check_skin` as a loft does.
+  (`crossed`, `followed`), solids across the car (`across_car`). Its faces are a welded
+  skin (below).
   - The mesh spends its triangles where the sheet bends (`GRID`; `build.sh <car> --grid 0.35`
     builds a fine one, to judge the sheet's shape apart from the mesh). Large plain sides show
     every uneven triangle, so corners lie in regular rows where nothing is cut: along the sides
     (`FLANK`), round the bumpers' corners, across a bend (`BENDS`), beside a fold (`FOLDS`).
   - `Skin.fit` finishes it by the game's shading rule and moves corners a little along the
-    normal; slivers along a line are what usually spoils the highlights. `Skin.polish` is for a
-    sheet without folds (it averages normals over them, which the game doesn't).
+    normal; slivers along a line are what usually spoils the highlights.
   - Drawn edges (the Harlow's crease, its bonnet's ridges) are folds laid on after the net
     (`Form.folded`, functions of the distance from a line), with lines of the mesh at a few distances from
     each (`Body.level`): sharp whatever the net does. A shut line crossing one needs a corner exactly on
@@ -194,52 +182,35 @@ regular grids). What they don't say, or what is easy to get wrong:
 - **Insides**: `Mesh.object` triangulates, then adds each inside as its own turned
   triangle a little way in. Triangulate first: a bent quad and its turned copy split
   along different diagonals and cross. Never share a face's vertices with its turned
-  copy (bmesh drops the duplicate). Without a welded skin each inside moves along its
+  copy (bmesh drops the duplicate). Outside a welded skin each inside moves along its
   own face's normal, so a bent quad's two insides part along their diagonal and the
-  sky shows through from the cabin as thin lines (the older models still do).
-- **A welded skin** (every car's but the Skerry's, part of the blueprint; a sheet's is
-  "A body of one sheet", a loft's `car.loft`'s `weld`, no car's any more): the loft's faces of every piece and tone are one closed skin, welded at the
+  sky shows through from the cabin as thin lines.
+- **A welded skin** (every car's but the Skerry's): the sheet's faces of every piece and
+  tone, with the floor and the wells (`surface.underneath`), are one closed skin, welded at the
   file's millimetres, with welded insides; "Welded skins" in `car.py` says how `weld`
-  does it (T-junctions mended, flat patches merged and their straight edges' corners
-  dropped on both sides at once, its own triangulation, each corner's inside along its
+  does it (T-junctions mended, its own triangulation, each corner's inside along its
   own normal). `export` checks it (`check_skin`) and stops the build with the flaws'
   places (Blender's frame, mm): open edges, T-junctions, edges in more than two
   triangles, triangles of three corners in a line, insides apart. What the eye takes for
-  the body's surface (pillars, window frames) is a band of the loft, not a decal over
-  it: ring points on a frame's inner edge, on the glass's edge where there's no frame
-  (the band's faces are then left out), and stations at its ends (`pipit.py`'s
-  `frames`). A decal over glass is culled from the cabin with the glass,
-  so the driver sees through it. Decals stay for details lifted off the skin.
-- **Shapes across the bands** of a loft (a window's rounded corners, a raked post): a `car.Patch` passed to `car.loft` (`patches`; "Patches" in `car.py`), a
-  region between two stations and two ring points tiled in the loft's own (station,
-  place along the ring) coordinates; `loft` cuts the tiles to its cells and lays them on
-  the cells' surface as skin faces with insides, so the weld and `check_skin` take them
-  like the quads. Round corners: `car.rounded_corner` (a quarter ellipse, metres along
-  the stations and along the ring; the frame's bands round it, the glass inside, the
-  body's paint filling the corner outside), reaching to an existing station and ring
-  point so the round's ends cost no station; the frame's straight run along the ring is
-  a ring point on its inner edge, its run across the glass the corner's patch reaching to
-  the middle. (No car uses patches now: the new ones are sheets.) Stations near the arches are thinned out
-  (the arch's own keep the lip round): keep a window's stations there explicitly.
+  the body's surface (pillars, window frames) is a region of the sheet, not a detail over
+  it: something laid over glass is culled from the cabin with the glass,
+  so the driver sees through it. Details lifted off the skin are for the rest.
 - **Mirrored**: a whole piece's halves that meet flat at the middle merge into one
   n-gon across it, triangulated unevenly, and `bodies_are_closed_and_within_their_size`
-  (the mean x of all corners at 0) fails. Give a crown a little peak in the middle so the halves meet at more than the merge limit
-  (`dissolve_limit`).
-- **Glass is single-sided** (no inside) and real body faces, not a decal over paint:
+  (the mean x of all corners at 0) fails. Give a crown a little peak in the middle so the halves meet at more than
+  the merge limit (`dissolve_limit` in `Mesh.object`; a welded skin's faces aren't merged).
+- **Glass is single-sided** (no inside) and real body faces, not a detail over paint:
   the driver looks out through it, and an inside face would block the view. The game
   draws the `Glass` tone as glass (smooth, mirroring the sky: "Cars' meshes" in the
   `visuals` skill), so anything meant to look like glass takes that tone.
-- **Decals** (`car.decal`: lamps, frames, shut lines): a polygon in a view plane, cast
-  onto the body and lifted a few mm.
-  - Keep it inside the surface's outline: rays that miss drop triangles.
-  - Split one at a piece's edge (`car._clip`), so each half goes with its piece.
-  - Near a rounded corner, where the side turns away, a decal is stretched far back or
-    torn: keep front and rear decals a few cm inside the corner's outline, or paint
-    round the corner on the loft's own faces (`car.Wrap`).
-    Lamps on a sloping nose take a tilted view.
-  - The BVH covers the right halves only: a decal on a whole, unmirrored piece
-    (`pieces.whole(name)`, the Bothy's rear wiper) is drawn on the right (+X).
-  - A closed `strip`'s sharp corners leave spikes: make each edge its own strip.
+- **Details laid on the skin** (lamps, trims, shut lines): `surface.patch` lays a polygon drawn in
+  a view on the sheet, `surface.seam` a thin strip along a line, both lifted a few mm (`carving.Work`
+  has them by the piece's name).
+  - Split one at a piece's edge, so each half goes with its piece.
+  - Near a rounded corner, where the side turns away, a polygon drawn from ahead or behind is stretched
+    far back: draw it in a view turned with the corner (the Linnet's `CORNER`).
+  - The halves are the right ones (+X), mirrored as they become objects; what is on one side only
+    goes onto the whole piece (`pieces.whole`).
 - **The game draws the interior** (seats, dashboard, steering wheel, roof lining:
   `mechanicals.rs`, `cockpit.rs`); a model has none of it. The dashboard is one for
   every car: a block across the cabin, a binnacle and a hood round the standard slot
@@ -301,7 +272,7 @@ regular grids). What they don't say, or what is easy to get wrong:
   `models_follow_their_outlines` interpolates linearly and cuts the triangles itself,
   so the model's stations don't matter.
 - Dark wedges on a sloping nose in the game under a low sun (not in the renders) are
-  the game's lighting of a faceted nose, not the decals: a smooth sheet has none. A small black wedge that
+  the game's lighting of a faceted nose: a smooth sheet has none. A small black wedge that
   stays the same in any light is a part of the game's own under the skin (`mechanicals.rs`).
 
 ## What a new body must bring for its parts
@@ -341,9 +312,7 @@ catalogue's files stay.
   the wide trims come with them; the Pipit has none, its one body is wide: user's decision):
   `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
   one, and `RearFlare.L`/`.R`, drawn over the shell when flares are welded on. Without
-  them a widebody fender is drawn as the stock one. Make them after the decals: the
-  decals' BVH takes every half there is, and would cast onto them. `build.sh <car>
-  --render DIR --wide` renders them.
+  them a widebody fender is drawn as the stock one. `look.sh sheet <car> --wide` shows them.
   - The blueprint (`corwin.py`'s `wide_body`): the widebody fender is a stand-in
     (`Pieces.stand_in`), the stock fender's welded skin as it is (faces, insides) with
     the flare on top, so swapping fenders never opens a seam; `check_skin` checks the
@@ -372,7 +341,7 @@ catalogue's files stay.
   darker) follow the piece's paint; the rest are fixed (`Cladding`: unpainted grey plastic, lighter
   than `Trim`). The lamps: see "Lamps".
 - **Lamps** (part of the blueprint, user's decision: a model says where each lamp is).
-  Each lens is a decal in the tone of its job; the game puts a lens over each such face
+  Each lens is a face in the tone of its job; the game puts a lens over each such face
   (`Model::lamps`, `body::model::Lens`) and lights it by what the car does:
   - `HeadLamp` (white, lit at night and in rain and fog; our car's beams start at each
     side's head lamps' centre), `FogLamp` (in front, lit in fog), `RearFog` (red,
@@ -389,9 +358,8 @@ catalogue's files stay.
   is gone without it, `Model::lamps_off`; the beams still start where they did). A lamp's side is its triangles' centres', so a lens across the middle (a
   third brake lamp) is fine, but a reverse lamp there gives one light only. Give each
   lens a `Dark` or `Metal` housing under it (lifted less). A lamp
-  on one side only (a rear fog lamp) is cast on the right, where the decals' BVH is, and
-  mirrored onto the whole piece, with a reflector like it (`TailLamp`) on the other side
-  (`car.left_only`): the model stays mirrored, as
+  on one side only (a rear fog lamp) has a reflector like it (`TailLamp`) on the other, both on
+  the whole piece: the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
   - Models with none of these tones (the lorry, the tractors) mark only `Lamp`
     (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
@@ -424,8 +392,6 @@ catalogue's files stay.
     middle, the eye 0.36 m to the left) that the whole of it shows from the seat at the
     default driver's field of view in a 16:9 window. Nearer (under the roof's edge) it is
     cut off at the picture's right edge. Check it with the cockpit recipe.
-  - Old games can't read the tone or the line: a model's first mirrors go with a
-    `PROTOCOL` bump.
 - **Hollow**: painted panels have inside faces (`Inside` in the bay, `Trim` in the
   cabin), the floor `Carpet` on top, so a missing piece shows the bay or cabin
   (`the_shell_is_open_where_a_piece_is_missing`). Faces point out
@@ -439,16 +405,11 @@ catalogue's files stay.
 - **Built around the factory wheels** (the chassis' `wheelbase`, `track`, tire radius
   and width, copied into the script): wider wheels fitted later don't move the arches.
 - **Size**: under the triangle limit of `bodies_are_closed_and_within_their_size` (the
-  stock pieces; aim to keep the widebody with every add-on under it too). Every station costs a whole ring of faces:
-  let patches reach to stations already there rather than adding their own.
-- **Details** are decals in tones, each on the piece it goes with: plate recesses in
-  `Inside`, lamp housings `Dark` under the lenses (lifted less than them), a pillar's
-  rake `Paint` over glass (on a welded skin, bands and patches of the loft instead). Mounted solids (mirror pod, wing, skirts, diffuser) are
-  `Mesh.solid` lofts: rings counter-clockwise seen from where the loft goes
+  stock pieces; aim to keep the widebody with every add-on under it too). What to save on is in the skill ("Thinning the mesh last").
+- **Details** go with the piece they are on: plate recesses in
+  `Inside`, lamp housings `Dark` under the lenses (lifted less than them). Mounted solids (mirror pod, wing, skirts, diffuser) are
+  `Mesh.solid`s: rings counter-clockwise seen from where the loft goes
   (`car.Frame.section` for rings across the car).
-- **Pieces at the ends**: the bonnet's front edge is a station; lamps between it and
-  the bumper's top are on the `Shell`, so move the bonnet's edge back (`BONNET[0]`) for
-  taller lamps. Below the bumper's tip the surface faces down: keep intakes above it.
-- **A quarter window's foot** (the Tessel's kick-up): paint over the side glass band
-  under a curve rising from the belt, glass over the pillar's paint below the rake; the
-  band and the outlines' belt stay smooth.
+- **Pieces at the ends**: lamps between the bonnet's front edge and the bumper's top are on the
+  `Shell`, so move that edge back for taller lamps. Below the bumper's tip the surface faces down:
+  keep intakes above it.

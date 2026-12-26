@@ -8,7 +8,7 @@ slot under a long arc), intakes, dark lower tail and wheels are its own.
 
     tools/models/build.sh shrike [--render DIR [--add-ons] [--wide] [--views ...]]  (renders smooth always)
 
-How it is made: unlike the lofted cars, the whole outer skin is one smooth sheet draped
+How it is made: the whole outer skin is one smooth sheet draped
 over the car (`surface.py`, read its header first): `ROWS` is its net. What one sees on it
 is drawn as lines in the side, top, front or rear view (`Body`), cut into the sheet as
 edges of its mesh, and each region gets its piece and tone (`Body.kind`). Openings are
@@ -560,7 +560,7 @@ def details(pieces, made):
     seam(hatch, made.lid_side)
     seam(shell, made.lip, 0.005)
     front_details(pieces)
-    rear_details(pieces, made)
+    rear_details(pieces)
     # The door's flush handle: a pull in a shallow dark bowl.
     for tone, grow, lift in (("Dark", 0.005, 0.0015), ("Paint", -0.002, 0.007)):
         x0, x1, z0, z1 = 2.555 - grow, 2.735 + grow, 0.740 - grow, 0.762 + grow
@@ -597,7 +597,7 @@ def front_details(pieces):
     bar(mesh, FRONT, 0.742, 0.808, 0.4093, 0.4223, "Indicator", 0.004, 0.045, 1)
 
 
-def rear_details(pieces, made):
+def rear_details(pieces):
     """The engine lid's fins, the exhausts, the third brake lamp."""
     hatch = pieces.mesh("Hatch")
     for i in range(11):
@@ -746,7 +746,6 @@ def add_ons(pieces):
 def build(wide_wheels=False, grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     made = body(pieces, grid)
     details(pieces, made)
     wide(pieces)

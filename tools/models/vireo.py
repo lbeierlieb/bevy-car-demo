@@ -578,7 +578,7 @@ def rough(uv):
     if 4 < v < 6.6 and 37 < u < 52:  # (the side glass)
         return 1.35
     if (19 < u < 35 and 5 < v < 13) or (50 < u < 72 and 4 < v < 14) or (3 < u < 12 and 5 < v < 12):
-        return 0.68 if u < 50 else 0.68
+        return 0.68
     return 1.0
 
 
@@ -889,7 +889,6 @@ PARTS = (seams, rub_strips, head_lamps, lamp_carriers, tail_lamps, front_details
 def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    pieces.flat = 0  # (its triangles are laid out for smooth shading: none merged)
     w = carving.Work(pieces, body(pieces, laid(form.Form()), grid), P)
     for part in PARTS:
         part(w)

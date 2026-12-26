@@ -67,7 +67,7 @@ def nose_s(z):
     return 0.55 + 0.5 * (z - EAVES) / (ROOF - EAVES)
 
 
-def section(s, z_lo, z_hi, half, step=0.08):
+def section(s, z_lo, z_hi, half):
     """The corners of a slice of the body at s from z_lo to z_hi, `half` wide."""
     return [(s, a, z) for a in (-half, half) for z in (z_lo, z_hi)]
 
