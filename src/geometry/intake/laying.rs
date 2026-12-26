@@ -822,7 +822,7 @@ fn laid_by(catalogue: &Shared, trim: &str, luck: u64) -> Made {
                 share,
                 &bay.solids,
             );
-            hots.0.max(0.0).powi(2) + colds.0.max(0.0).powi(2)
+            crate::maths::powi(hots.0.max(0.0), 2) + crate::maths::powi(colds.0.max(0.0), 2)
         };
         let on_hot_one = (1..=9)
             .map(|tenths| tenths as f32 / 10.0)
