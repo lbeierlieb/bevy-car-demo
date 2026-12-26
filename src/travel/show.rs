@@ -594,6 +594,5 @@ fn forget(
 
 /// 0 below 0, 1 above 1, eased between.
 fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
+    crate::maths::smoothstep((0.0, 1.0), x)
 }

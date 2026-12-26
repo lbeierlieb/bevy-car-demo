@@ -43,6 +43,7 @@ use bevy::prelude::*;
 
 use super::{EngineAudio, Resonator, SAMPLE_RATE, pan, read, store};
 use crate::car::{Car, ReverseRefused, Spectating};
+use crate::maths::smoothstep;
 use crate::physics::surface::Surface;
 
 /// The squeal's pitch (Hz) at the peak slip, its overtones (times the pitch, gain) and
@@ -413,12 +414,6 @@ pub(super) fn start(mut commands: Commands, listening: Res<super::Listening>) {
     });
 }
 
-/// Smooth step from 0 at `from` to 1 at `to`.
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// How loud a tire squeals (0..1) and the pitch it squeals at (times its own), from its
 /// slip relative to the peak, how fast its tread slides over the road (m/s), its load
 /// relative to the design load, and the ground.
@@ -428,7 +423,7 @@ fn squeal(slip: f32, sliding: f32, load: f32, surface: Surface) -> (f32, f32) {
         Surface::Cobbles => 0.5,
         _ => 0.0,
     };
-    let level = smoothstep(SQUEAL_FROM, SQUEAL_FULL, slip)
+    let level = smoothstep((SQUEAL_FROM, SQUEAL_FULL), slip)
         * (sliding / SQUEAL_SLIDE).clamp(0.0, 1.0)
         * load.clamp(0.0, 1.5).sqrt()
         * ground;

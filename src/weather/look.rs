@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use super::{Conditions, Kind, Source, Timeline};
 use crate::grade::Look;
 use crate::graphics::Graphics;
+use crate::maths::smoothstep;
 
 pub struct WeatherLookPlugin;
 
@@ -163,12 +164,12 @@ fn greyed(v: Vec3, k: f32) -> Vec3 {
 
 /// Whether the cars' head and tail lamps are on by day: in rain and fog (0..1).
 pub fn lamps_on(c: &Conditions) -> f32 {
-    smooth(0.0, 0.06, c.rain).max(smooth(0.25, 0.5, c.fog))
+    smoothstep((0.0, 0.06), c.rain).max(smoothstep((0.25, 0.5), c.fog))
 }
 
 /// How much the fog lamps are on (0 … 1): in fog only, day or night.
 pub fn fog_lamps_on(c: &Conditions) -> f32 {
-    smooth(0.25, 0.5, c.fog)
+    smoothstep((0.25, 0.5), c.fog)
 }
 
 /// How dark it is for the lamps: rain and fog bring them on a little by day.
@@ -196,18 +197,17 @@ pub fn haze(c: &Conditions) -> Vec3 {
 pub fn sky_look(c: &Conditions) -> (Vec4, f32) {
     let cover = c.cover.clamp(0.0, 1.0);
     let rain = c.rain.clamp(0.0, 1.0);
-    let dark = 0.45 * smooth(0.6, 1.0, cover) + 0.55 * rain;
+    let dark = 0.45 * smoothstep((0.6, 1.0), cover) + 0.55 * rain;
     let clouds = Vec4::new(
         0.64 - 0.56 * cover,
         dark.min(1.0),
         1.0 - clouded(c),
         c.fog.clamp(0.0, 1.0),
     );
-    (clouds, smooth(0.45, 0.95, cover).max(c.fog.clamp(0.0, 1.0)))
-}
-
-fn smooth(from: f32, to: f32, x: f32) -> f32 {
-    crate::maths::smoothstep((from, to), x)
+    (
+        clouds,
+        smoothstep((0.45, 0.95), cover).max(c.fog.clamp(0.0, 1.0)),
+    )
 }
 
 /// The fog: it ends at the view distance's end or the weather's visibility, whichever is

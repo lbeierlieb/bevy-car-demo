@@ -755,7 +755,7 @@ fn line_up(
 }
 
 /// TRIM="chassis,option": the driven car is that stock car of the server's catalogue
-/// (`TRIM=1` the first chassis' second engine), dressed as below. UNFIT="Bonnet,Door":
+/// (`TRIM=0,1` the first chassis' second engine), dressed as below. UNFIT="Bonnet,Door":
 /// without those body parts; FIT="FrontLip,SideSkirt" with those (in paint FITPAINT, a
 /// place in the catalogue's paints, else the car's); FITIDS by the parts' ids (see
 /// `dress_up`). Once the server gave a car, the wanted one is put in its place
@@ -777,10 +777,8 @@ fn dress(
     let catalogue = car.setup.build.catalogue.clone();
     let mut tree = match std::env::var("TRIM") {
         Ok(trim) => {
-            let (chassis, option) = match trim.split_once(',') {
-                Some((c, o)) => (c.parse().unwrap(), o.parse().unwrap()),
-                None => (0, 1),
-            };
+            let (chassis, option) = trim.split_once(',').expect("TRIM: chassis,option");
+            let (chassis, option) = (chassis.parse().unwrap(), option.parse().unwrap());
             let trim = crate::items::trim_of(&catalogue, chassis, option).expect("TRIM: a trim");
             trim.car.clone()
         }
