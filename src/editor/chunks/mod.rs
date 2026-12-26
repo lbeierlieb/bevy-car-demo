@@ -153,9 +153,10 @@ impl ChunkView {
     }
 }
 
-/// C opens the view (not over the map, M).
+/// C opens the view (not over the map, M, nor Ctrl+C).
 fn toggle(keys: Res<ButtonInput<KeyCode>>, map: Res<MapView>, mut view: ResMut<ChunkView>) {
-    if !view.open && !map.open && keys.just_pressed(KeyCode::KeyC) {
+    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    if !view.open && !map.open && !ctrl && keys.just_pressed(KeyCode::KeyC) {
         view.open();
     }
 }
@@ -271,4 +272,28 @@ fn work_out(
     view.narrow = narrow;
     view.islands = islands;
     view.worked_out = Some(key);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// C opens the view, Ctrl+C doesn't.
+    #[test]
+    fn only_c_alone_opens_the_view() {
+        for (ctrl, opens) in [(true, false), (false, true)] {
+            let mut keys = ButtonInput::default();
+            if ctrl {
+                keys.press(KeyCode::ControlLeft);
+            }
+            keys.press(KeyCode::KeyC);
+            let mut app = App::new();
+            app.insert_resource(keys)
+                .init_resource::<MapView>()
+                .insert_resource(ChunkView::load(&Terrain::flat(), &MapFiles::gerach()))
+                .add_systems(Update, toggle);
+            app.update();
+            assert_eq!(app.world().resource::<ChunkView>().open, opens, "{ctrl}");
+        }
+    }
 }
