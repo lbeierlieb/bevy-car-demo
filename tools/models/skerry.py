@@ -745,6 +745,8 @@ def build(arms=False):
 
 if __name__ == "__main__":
     args = car.args()
+    if args["grid"] != 1:
+        sys.exit("the skerry has no sheet to mesh finer: --grid isn't for it")
     build(bool(args.get("arms")))
     if args["out"]:
         car.export(args["out"], smooth=SMOOTH, convex=CONVEX)

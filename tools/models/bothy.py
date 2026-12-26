@@ -993,7 +993,7 @@ def slab(w, piece, view, outline, stand, tone, near, side=None):
     """A low raised plate on the skin: an outline drawn in `view`, its top `stand` high."""
     sheet = w.plain
     places = sheet.trace(view, outline, near)
-    p, n = w.sheet(places), sheet.normal(places)
+    p = w.sheet(places)
     mesh = w.pieces.mesh(piece)
     w.lay(mesh, view, inset(outline, min(stand, 0.004)), tone, stand, near)
     inner = sheet.trace(view, inset(outline, min(stand, 0.004)), near)

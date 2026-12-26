@@ -17,7 +17,7 @@ lines run. What one sees is drawn as lines in a view and cut into it (`Body`), a
 does, whose helpers for strips along bends and folds it uses.
 
 The body is the real car's in width; `TRACK` is the 1.5's, the 1.6 R4's wheels are the pictures'
-`--wide` ones.
+(`look.sh sheet pipit --wide`).
 
 Coordinates while building: x from the nose, a across to the right, z up; `P` turns them
 into Blender's.

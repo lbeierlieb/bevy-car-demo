@@ -1035,8 +1035,7 @@ EXTRA_VIEWS = {
 
 # The body parts a stock car hasn't got (hidden in renders unless asked for).
 ADD_ONS = ["FrontLip", "SideSkirt.L", "SideSkirt.R", "RearSpoiler", "RearWing", "Diffuser"]
-# The widebody pieces: shown instead of the stock fenders, and over the shell, with
-# `render`'s `wide`.
+# The widebody pieces: they'd lie over the stock fenders and the shell (hidden in renders).
 WIDE = ["WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"]
 # Another make of a piece, drawn in its place (hidden in renders; `look.py`'s `--sport`).
 SPORT = ["SportFrontBumper", "SportRearBumper"]
@@ -1071,10 +1070,10 @@ def shade_smooth(angle):
         bm.free()
 
 
-def render(folder, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), wide=False, smooth=None):
+def render(folder, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), smooth=None):
     """Renders the model from each of `views` (names in `VIEWS` or `EXTRA_VIEWS`; all of
     `VIEWS` if none) into `folder` (Cycles, on the CPU), the stock pieces only unless
-    `add_ons`; with `wide` the widebody pieces (`WIDE`) in the stock fenders' place.
+    `add_ons`; never the widebody pieces (`look.sh sheet --wide` shows them).
     `scale`: the width the orthographic views show (m), round `target`. Flat shaded as
     the game draws it, or with `smooth` (an angle, see `shade_smooth`) smooth shaded with
     sharp edges, to judge a shape's lines. Call it after `export` (it may be called again
@@ -1085,12 +1084,9 @@ def render(folder, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65)
     for name in ADD_ONS:
         if name in bpy.data.objects:
             bpy.data.objects[name].hide_render = not add_ons
-    for name in SPORT:
+    for name in WIDE + SPORT:
         if name in bpy.data.objects:
             bpy.data.objects[name].hide_render = True
-    for name in WIDE + ["Fender.L", "Fender.R"]:
-        if name in bpy.data.objects and "WideFender.R" in bpy.data.objects:
-            bpy.data.objects[name].hide_render = (name in WIDE) != wide
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 24
     scene.cycles.device = "CPU"
@@ -1136,15 +1132,15 @@ def render(folder, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65)
 
 def args():
     """The script's own arguments (after Blender's "--"): --out FILE, --render DIR,
-    --add-ons (render the add-on parts too), --wide (render the widebody pieces), --views
-    a,b (which views, see `render`), --smooth (render smooth shaded, `SMOOTH_ANGLE`),
-    --grid K (a sheet's mesh K times as coarse: 0.35 shows the sheet's own shape, where a
-    script passes it on)."""
+    --add-ons (render the add-on parts too), --views a,b
+    (which views, see `render`), --smooth (render smooth shaded, `SMOOTH_ANGLE`), --grid K
+    (a sheet's mesh K times as coarse: 0.35 shows the sheet's own shape, without the
+    mesh's flaws)."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    out = {"out": None, "render": None, "add-ons": False, "wide": False, "views": None, "smooth": None, "grid": 1.0}
+    out = {"out": None, "render": None, "add-ons": False, "views": None, "smooth": None, "grid": 1.0}
     while argv:
         key = argv.pop(0).lstrip("-")
-        out[key] = True if key in ("add-ons", "wide") else SMOOTH_ANGLE if key == "smooth" else argv.pop(0)
+        out[key] = True if key == "add-ons" else SMOOTH_ANGLE if key == "smooth" else argv.pop(0)
     if out["views"]:
         out["views"] = out["views"].split(",")
     out["grid"] = float(out["grid"])

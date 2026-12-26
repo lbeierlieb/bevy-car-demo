@@ -274,8 +274,8 @@ class Body:
     """The skin with every line cut into it, and what each of its regions is. `sheet`: the
     version's; `shared`: the plain car's `Body`, whose lines another version takes."""
 
-    def __init__(self, sheet, shared=None):
-        self.skin = skin = surface.Skin(sheet, *GRID)
+    def __init__(self, sheet, grid=1.0, shared=None):
+        self.skin = skin = surface.Skin(sheet, *(grid * g for g in GRID))
         base = shared.skin.sheet if shared else sheet
         if shared:  # (the same places in the plane it is triangulated in)
             skin.U, skin.V = shared.skin.U, shared.skin.V
@@ -611,7 +611,7 @@ def sport_details(pieces, sheet):
     roof_spoiler(pieces, 0.205, -0.002)
 
 
-def meshed(made):
+def meshed(made, grid):
     """The skin's corners, its triangles and what each is."""
     skin = made.skin
     flat, where, tris = skin.triangles()
@@ -622,7 +622,8 @@ def meshed(made):
     for i, ((x, _, z), (u, v)) in enumerate(zip(where, skin.uv)):
         if u < 1e-6 or u > last - 1e-6 or v > side_ - 1e-6 or min(abs(math.hypot(x - AXLES[k], z - RADIUS[k] - ARCH_UP) - ARCH_R[k]) for k in (0, 1)) < 2e-3:
             hold.append(i)
-    where, tris, _ = skin.fit(flat, where, tris, [kind and kind[:2] for kind in kinds], SMOOTH, hold)
+    if grid >= 1:  # (a fine mesh, to judge the sheet by, stays as it is)
+        where, tris, _ = skin.fit(flat, where, tris, [kind and kind[:2] for kind in kinds], SMOOTH, hold)
     keep = [i for i, kind in enumerate(kinds) if kind]
     return flat, where, [tris[i] for i in keep], [kinds[i] for i in keep]
 
@@ -634,14 +635,14 @@ BUMPERS = ("FrontBumper", "RearBumper")
 INNER = {("FrontBumper", "Inside"): 0.050, ("RearBumper", "Trim"): 0.050, ("Bonnet", "Inside"): 0.014, ("Door.R", "Trim"): 0.012, ("Fender.R", "Inside"): 0.024, ("Hatch", "Trim"): 0.016, ("Shell", "Trim"): 0.015, ("Shell", "Headliner"): 0.015, ("FrontBumper", "Trim"): 0.030, ("Fender.R", "Trim"): 0.016}
 
 
-def body(pieces):
+def body(pieces, grid):
     """The skin, and the 2.0R's bumpers in it: their corners on the shared edges are the plain
     car's."""
-    plain = Body(SHEET)
-    flat, where, tris, kinds = meshed(plain)
+    plain = Body(SHEET, grid)
+    flat, where, tris, kinds = meshed(plain, grid)
     carving.lay_skin(pieces, P, flat, where, tris, kinds, INNER)
-    ours = Sport(sport_sheet(), plain)
-    flat2, where2, tris2, kinds2 = meshed(ours)
+    ours = Sport(sport_sheet(), grid, plain)
+    flat2, where2, tris2, kinds2 = meshed(ours, grid)
     # (The same places of the sheet: found by where they lie in it.)
     shell = {i for t, k in zip(tris, kinds) if k[0] not in BUMPERS for i in t}
     at = {(round(flat[i][0], 4), round(flat[i][1], 4)): i for i in shell}
@@ -912,10 +913,10 @@ def roof_spoiler(pieces, back, drop):
     roof_edge(pieces.whole("RearSpoiler"), 0.500, back, drop, 0.036, [(0.570, 1.262), (0.592, 1.205)])
 
 
-def build():
+def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
-    ours, plain = body(pieces)
+    ours, plain = body(pieces, grid)
     details(pieces, plain)
     front_details(pieces, SHEET)
     # The towing eye's cover, on the right of the plain rear bumper.
@@ -935,7 +936,7 @@ def build():
 
 if __name__ == "__main__":
     args = car.args()
-    build()
+    build(args["grid"])
     if args["out"]:
         car.export(args["out"], smooth=SMOOTH, convex=CONVEX)
     if args["render"]:

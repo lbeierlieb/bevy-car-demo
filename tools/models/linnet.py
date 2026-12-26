@@ -643,7 +643,6 @@ COVER_FRONT = [(2.800, 0.0), (2.800, 0.20), (2.796, 0.38), (2.772, 0.50), (2.715
 
 def folded_top(w):
     mesh = w.pieces.mesh("Shell")
-    sheet = w.sheet
     front = np.array(curve(COVER_FRONT, 0.075))
     back = np.array(RIM_BACK(len(front)))
     ts = (0.0, 0.05, 0.14, 0.27, 0.42, 0.57, 0.71, 0.84, 0.94, 1.0)

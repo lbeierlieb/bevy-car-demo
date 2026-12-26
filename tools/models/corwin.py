@@ -866,7 +866,6 @@ def tail_lamps(w):
 
 def front_details(w):
     mesh = w.pieces.mesh("Shell")
-    on = lambda line, back: w.at(FRONT, line, NOSE, BEHIND, back)  # noqa: E731
     # The mouth's bright surround.
     line = w.made.grille_line
     # (The opening was cut before the folds moved it: the surround goes where it went.)

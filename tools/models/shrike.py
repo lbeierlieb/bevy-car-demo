@@ -6,7 +6,7 @@ waist between the wheels and wide haunches, one light bar across the tail, big w
 filling their openings. No badges, lettering or real car's details: its lamps' light (a
 slot under a long arc), intakes, dark lower tail and wheels are its own.
 
-    tools/models/build.sh shrike [--render DIR [--add-ons] [--wide] [--views ...]]  (renders smooth always)
+    tools/models/build.sh shrike [--render DIR [--add-ons] [--views ...]]  (renders smooth always)
 
 How it is made: the whole outer skin is one smooth sheet draped
 over the car (`surface.py`, read its header first): `ROWS` is its net. What one sees on it
@@ -50,7 +50,7 @@ WHEELBASE = 2.45
 TRACK = (1.59, 1.56)
 RADIUS = (0.3353, 0.3455)  # 235/40 R19, 305/30 R20
 TIRE_WIDTH = (0.235, 0.305)
-# The wide trims' wheels (for the renders with --wide).
+# The wide trims' wheels (for `look.sh sheet shrike --wide`).
 WIDE_TRACK = (1.61, 1.61)
 WIDE_RADIUS = (0.3433, 0.3515)
 WIDE_TIRE = (0.255, 0.325)
@@ -743,7 +743,7 @@ def add_ons(pieces):
         solid(mesh, [section(x0, a + d, z0, strake) for d in (-0.004, 0.004)], "Dark")
 
 
-def build(wide_wheels=False, grid=1.0):
+def build(grid=1.0):
     car.reset()
     pieces = car.Pieces()
     made = body(pieces, grid)
@@ -753,16 +753,13 @@ def build(wide_wheels=False, grid=1.0):
     mirrors(pieces)
     add_ons(pieces)
     pieces.objects()
-    if wide_wheels:
-        car.preview_wheels(WHEELBASE, WIDE_TRACK, WIDE_RADIUS, WIDE_TIRE)
-    else:
-        car.preview_wheels(WHEELBASE, TRACK, RADIUS, TIRE_WIDTH)
+    car.preview_wheels(WHEELBASE, TRACK, RADIUS, TIRE_WIDTH)
 
 
 if __name__ == "__main__":
     args = car.args()
-    build(args["wide"], args["grid"])
+    build(args["grid"])
     if args["out"]:
         car.export(args["out"], smooth=SMOOTH, convex=CONVEX)
     if args["render"]:
-        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], wide=args["wide"], smooth=SMOOTH)
+        car.render(args["render"], add_ons=args["add-ons"], views=args["views"], smooth=SMOOTH)

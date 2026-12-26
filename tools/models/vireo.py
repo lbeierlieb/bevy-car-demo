@@ -443,7 +443,7 @@ class Body(carving.Body):
         front[0] = nearest(self.daylight, front[0])
         back[-1] = nearest(self.daylight, back[-1])
         self.door = (open_(true(front)), open_([front[-1], *low[1:-1], back[0]]), open_(true(back)))
-        a, b = self.daylight.index(front[0]), self.daylight.index(back[-1])
+        a = self.daylight.index(front[0])
         ring = self.daylight[a:] + self.daylight[:a]
         k = ring.index(back[-1])
         under = [ring[0], *ring[:k:-1]] if len(ring) - k < k else ring[:k]
