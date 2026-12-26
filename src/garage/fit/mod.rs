@@ -1125,4 +1125,13 @@ mod tests {
         assert!(found(&[], &[]), "the spring unloaded");
         assert!(found(&[], one), "the spring held here");
     }
+
+    #[test]
+    fn several_parts_coming_off_are_counted_by_where_they_go() {
+        use super::dialog::where_to;
+        assert_eq!(where_to([1, 0, 0]), "It goes into the trunk.");
+        assert_eq!(where_to([4, 0, 0]), "They go into the trunk.");
+        let split = where_to([2, 1, 0]);
+        assert_eq!(split, "Of them: 2 in the trunk, 1 held here for you.");
+    }
 }

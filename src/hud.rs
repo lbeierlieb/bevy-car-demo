@@ -145,6 +145,7 @@ fn hud(
     time: Res<Time>,
     mut needles: Local<Needles>,
     connection: Option<Res<crate::net::Connection>>,
+    config: Option<Res<crate::input::WheelConfig>>,
 ) -> Result {
     // None while we watch another player (ours stands parked meanwhile).
     if connection.is_some_and(|c| c.following.is_some()) {
@@ -245,22 +246,32 @@ fn hud(
             let failure = car.drivetrain.engine.damage.failures(cylinders).pop();
             if !car.drivetrain.running {
                 let blown = car.drivetrain.engine.blown(&engine.build.hardware);
+                // The starter's input in the profile in use.
+                let starter = || {
+                    let bound = config.as_deref().map_or_else(Vec::new, |config| {
+                        config.profile().labels(crate::input::Action::Ignition)
+                    });
+                    bound
+                        .first()
+                        .map_or(String::new(), |input| format!(" (hold {input})"))
+                };
+                let state = |what: &str| what.to_string();
                 painter.text(
                     center + vec2(0.0, RADIUS + 4.0),
                     Align2::CENTER_CENTER,
                     // (One lacking a part only turns over on the starter, never starting.)
                     if engine.parts.fitted == Fitted::Absent {
-                        "NO ENGINE"
+                        state("NO ENGINE")
                     } else if !engine.can_run() {
-                        "ENGINE INCOMPLETE"
+                        state("ENGINE INCOMPLETE")
                     } else if blown {
-                        "ENGINE BLOWN (R)"
+                        state("ENGINE BLOWN")
                     } else if car.drivetrain.cranking() {
-                        "STARTING"
+                        state("STARTING")
                     } else if car.drivetrain.switched_off() {
-                        "ENGINE OFF (hold I)"
+                        state("ENGINE OFF") + &starter()
                     } else {
-                        "STALLED (hold I)"
+                        state("STALLED") + &starter()
                     },
                     FontId::proportional(10.0),
                     RED,

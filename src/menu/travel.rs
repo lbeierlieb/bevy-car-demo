@@ -137,6 +137,10 @@ fn window(
         Some("You have no car to fly.")
     } else if away.0 {
         Some("Not from inside a shop.")
+    } else if connection.following.is_some() {
+        Some("Not while you watch another player.")
+    } else if carried && connection.trip_from.is_some() {
+        Some("The rocket has your car already.")
     } else if carried {
         Some("The helicopter has your car already.")
     } else if connection.in_private_round() {
@@ -261,7 +265,7 @@ fn window(
                 } else if let Some(why) = connection.refusal(now) {
                     kit::warning(ui, why);
                 } else if travel.asked {
-                    kit::note(ui, "Calling the helicopter…");
+                    kit::note(ui, "Calling the rocket…");
                 }
             });
             kit::scoped(ui, "places", |ui| {

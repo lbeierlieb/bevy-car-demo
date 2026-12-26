@@ -793,15 +793,47 @@ pub(super) fn listing(catalogue: &Catalogue, items: &[Item]) -> String {
     }
 }
 
-/// Where a part coming off goes (as `fitting::Bench` puts it).
-pub(super) fn goes(bench: &Bench, item: &Item) -> &'static str {
+/// Where the parts coming off go, one after the other (as `fitting::Bench` puts them).
+fn go(bench: &Bench, items: &[&Item]) -> String {
     let car = &bench.car.setup;
-    if crate::cargo::fits(bench.catalogue, &car.car, &car.cargo, item) {
-        "It goes into the trunk."
-    } else if bench.held.len() < crate::owned::SHOP_HOLD {
-        "It doesn't fit in the trunk: it's held here for you."
-    } else {
-        "There's no room for it in the trunk or here: it's thrown away."
+    let (mut cargo, mut held) = (car.cargo.clone(), bench.held.len());
+    // Into the trunk, held here, thrown away.
+    let mut counts = [0; 3];
+    for &item in items {
+        if crate::cargo::fits(bench.catalogue, &car.car, &cargo, item) {
+            cargo.push(item.clone());
+            counts[0] += 1;
+        } else if held < crate::owned::SHOP_HOLD {
+            held += 1;
+            counts[1] += 1;
+        } else {
+            counts[2] += 1;
+        }
+    }
+    where_to(counts)
+}
+
+/// What `go` says of so many parts going into the trunk, held here and thrown away.
+pub(super) fn where_to(counts: [usize; 3]) -> String {
+    match counts {
+        [1, 0, 0] => "It goes into the trunk.".into(),
+        [0, 1, 0] => "It doesn't fit in the trunk: it's held here for you.".into(),
+        [0, 0, 1] => "There's no room for it in the trunk or here: it's thrown away.".into(),
+        [_, 0, 0] => "They go into the trunk.".into(),
+        [0, _, 0] => "They don't fit in the trunk: they're held here for you.".into(),
+        [0, 0, _] => "There's no room for them in the trunk or here: they're thrown away.".into(),
+        [trunk, held, away] => {
+            let some = [
+                (trunk, "in the trunk"),
+                (held, "held here for you"),
+                (away, "thrown away for want of room"),
+            ];
+            let some: Vec<String> = (some.iter())
+                .filter(|(n, _)| *n > 0)
+                .map(|(n, how)| format!("{n} {how}"))
+                .collect();
+            format!("Of them: {}.", some.join(", "))
+        }
     }
 }
 
@@ -842,7 +874,7 @@ pub(super) fn old_rows(
         };
         kit::note(
             ui,
-            &format!("Coming off: {what}{more}. {}", goes(bench, old)),
+            &format!("Coming off: {what}{more}. {}", go(bench, &olds)),
         );
     };
     if on_it.is_empty() {
