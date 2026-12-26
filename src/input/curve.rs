@@ -11,6 +11,9 @@ const STEPS: usize = 256;
 pub const MOST_POINTS: usize = 9;
 /// The least distance between two points' pushes.
 pub const MIN_GAP: f32 = 0.02;
+/// Points nearer each other than this are one: a little under `MIN_GAP`, which two points
+/// pushed together miss by rounding.
+const SAME_POINT: f32 = 0.99 * MIN_GAP;
 
 /// A curve: points from push 0 to push 1, and the table baked from them.
 #[derive(Clone)]
@@ -29,7 +32,7 @@ impl Curve {
             .map(|&[x, y]| [x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)])
             .collect();
         points.sort_by(|a, b| a[0].total_cmp(&b[0]));
-        points.dedup_by(|b, a| b[0] - a[0] < MIN_GAP);
+        points.dedup_by(|b, a| b[0] - a[0] < SAME_POINT);
         points.truncate(MOST_POINTS);
         if points.len() < 2 {
             points = vec![[0.0, 0.0], [1.0, 1.0]];
@@ -38,10 +41,10 @@ impl Curve {
         let last = points.len() - 1;
         points[last][0] = 1.0;
         // Moving the ends may have squeezed their neighbours.
-        if points.len() > 2 && (points[last][0] - points[last - 1][0] < MIN_GAP) {
+        if points.len() > 2 && (points[last][0] - points[last - 1][0] < SAME_POINT) {
             points.remove(last - 1);
         }
-        if points.len() > 2 && (points[1][0] < MIN_GAP) {
+        if points.len() > 2 && (points[1][0] < SAME_POINT) {
             points.remove(1);
         }
         let table = bake(&points);
@@ -87,10 +90,10 @@ impl Curve {
         let x = if i == 0 || i == last {
             old[0]
         } else {
-            x.clamp(
-                self.points[i - 1][0] + MIN_GAP,
-                self.points[i + 1][0] - MIN_GAP,
-            )
+            // (Not `clamp`: between two squeezed neighbours rounding can put the lower bound
+            // above the upper one.)
+            x.max(self.points[i - 1][0] + MIN_GAP)
+                .min(self.points[i + 1][0] - MIN_GAP)
         };
         self.points[i] = [x, y.clamp(0.0, 1.0)];
         self.table = bake(&self.points);
@@ -328,5 +331,30 @@ mod tests {
         // Never more than the most points.
         while curve.split_widest().is_some() {}
         assert_eq!(curve.points().len(), MOST_POINTS);
+    }
+
+    /// A middle point squeezed between its neighbours can be moved like any other, and none
+    /// of the three is lost when the curve is read back.
+    #[test]
+    fn squeezed_points_can_be_moved_and_are_kept() {
+        for k in 100..900 {
+            let left = k as f32 / 1000.0;
+            let points = [
+                [0.0, 0.0],
+                [left, 0.4],
+                [left + 0.05, 0.5],
+                [left + 0.09, 0.6],
+            ];
+            let mut curve = Curve::new(&[&points[..], &[[1.0, 1.0]]].concat());
+            curve.set_point(2, [0.0, 0.5]);
+            curve.set_point(3, [0.0, 0.6]);
+            for x in [0.0, curve.points()[2][0], 1.0] {
+                curve.set_point(2, [x, 0.55]);
+                let xs: Vec<f32> = curve.points().iter().map(|p| p[0]).collect();
+                assert!(xs.is_sorted_by(|a, b| b - a > MIN_GAP * 0.9), "{xs:?}");
+                let back = Curve::from_words(curve.to_text().split_whitespace()).unwrap();
+                assert_eq!(back, curve);
+            }
+        }
     }
 }
