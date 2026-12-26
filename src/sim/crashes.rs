@@ -1,6 +1,8 @@
 //! Hard crashes: into a house, head-on, on the roof against a wall, wedged between cars.
 //! A contact must never leave the bodies with more kinetic energy than before.
 
+use std::sync::LazyLock;
+
 use bevy::prelude::*;
 
 use super::{STEP, collide_cars, step_car};
@@ -11,7 +13,7 @@ use crate::terrain::Terrain;
 /// What a crash did: the most energy one `resolve` made (J, and as a share of what the
 /// bodies had), the most a step made besides (J: kinetic and height, less what the
 /// contacts made), and the fastest spin (rad/s) and speed (m/s) any car had.
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Crash {
     gained: f32,
     share: f32,
@@ -199,13 +201,14 @@ fn thrown(throws: usize) -> Crash {
 /// into a house, a car comes off at 15.4 rad/s, thrown at random at up to 38.
 #[test]
 fn after_a_hard_hit_the_spin_is_held() {
-    let mut worst = thrown(100);
-    for (_, crash) in crashes() {
-        worst.worst(crash);
+    let mut worst = *THROWN;
+    for (_, crash) in &*CRASHES {
+        worst.worst(*crash);
     }
     assert!(worst.caps.hard_hits > 0 && worst.caps.spin > 0, "{worst:?}");
     assert!(worst.held <= MAX_SPIN + 1e-3, "{worst:?}");
-    let house = into_a_house(0.0, 0.0);
+    let (name, house) = &CRASHES[0];
+    assert_eq!(*name, "house, straight");
     assert!(house.spin <= MAX_SPIN + 1e-3, "{house:?}");
 }
 
@@ -268,8 +271,8 @@ fn free_tumble(spin: Vec3) -> (f32, f32) {
     (before, body.kinetic_energy())
 }
 
-/// The crashes, by name.
-fn crashes() -> [(&'static str, Crash); 8] {
+/// The crashes, by name: driven once for the tests of what they do.
+static CRASHES: LazyLock<[(&str, Crash); 8]> = LazyLock::new(|| {
     [
         ("house, straight", into_a_house(0.0, 0.0)),
         ("house, askew at its corner", into_a_house(0.1, -4.0)),
@@ -286,13 +289,16 @@ fn crashes() -> [(&'static str, Crash); 8] {
         ("wedged, driven into", wedged(25.0)),
         ("wedged, overlapping", wedged(0.0)),
     ]
-}
+});
+
+/// The worst of 200 cars thrown, the same.
+static THROWN: LazyLock<Crash> = LazyLock::new(|| thrown(200));
 
 /// No contact leaves the bodies with more energy than they had, beyond rounding: overlaps
 /// aren't pushed out as speed, and the gyroscopic term adds none.
 #[test]
 fn hard_crashes_make_no_energy() {
-    for (name, crash) in crashes() {
+    for (name, crash) in &*CRASHES {
         assert!(
             crash.gained < 1.0 && crash.share < 1e-5,
             "{name}: {crash:?}"
@@ -302,7 +308,7 @@ fn hard_crashes_make_no_energy() {
 
 #[test]
 fn cars_thrown_at_a_house_make_no_energy() {
-    let crash = thrown(200);
+    let crash = *THROWN;
     assert!(crash.gained < 2.0 && crash.share < 1e-5, "{crash:?}");
     assert!(crash.spin < 50.0 && crash.speed < 41.0, "{crash:?}");
 }
@@ -314,7 +320,7 @@ fn hard_crashes_report() {
     for spin in [Vec3::new(-3.5, -3.3, -28.5), Vec3::new(1.0, 6.0, 0.5)] {
         println!("tumbling freely at {spin}: {:?}", free_tumble(spin));
     }
-    for (name, crash) in crashes().into_iter().chain([("thrown", thrown(200))]) {
+    for (name, crash) in CRASHES.iter().chain([&("thrown", *THROWN)]) {
         println!("{name}: {crash:?}");
     }
 }
