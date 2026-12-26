@@ -265,7 +265,7 @@
           wasm = wasmBuild false;
 
           # The game for Windows (x86_64), cross-compiled with mingw: `car-sim.exe` stands
-          # alone (the map, fonts, shops and events are compiled in; no DLLs), and
+          # alone (the fonts and the stock engine maps are compiled in; no DLLs), and
           # `car-sim-windows.zip` holds it with a README and the font's licence. A toolchain
           # of its own, so the other packages' dependencies aren't built again for it.
           mingw = pkgs.pkgsCross.mingwW64;
@@ -283,7 +283,7 @@
             CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${mingwBin}cc";
             # Rust links `libpthread.a` statically (no libwinpthread DLL to ship).
             CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-L native=${mingw.windows.pthreads}/lib";
-            # For the C in ring and SQLite, and the icon (`build.rs`).
+            # For the C in ring, and the icon (`build.rs`).
             CC_x86_64_pc_windows_gnu = "${mingwBin}cc";
             AR_x86_64_pc_windows_gnu = "${mingwBin}ar";
             WINDRES = "${mingwBin}windres";
@@ -304,8 +304,8 @@
 
             It plays on a server: give your name and the server's address.
 
-            Settings are kept in %APPDATA%\car-sim, worked out engine maps in
-            %LOCALAPPDATA%\car-sim (can be deleted).
+            Settings are kept in %APPDATA%\car-sim, what servers sent (car models, engine
+            maps) in %LOCALAPPDATA%\car-sim (can be deleted).
 
             The menus' font is Ubuntu, under the Ubuntu Font Licence
             (UBUNTU-FONT-LICENCE.txt).

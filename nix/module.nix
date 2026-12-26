@@ -276,7 +276,7 @@ in
       example = lib.literalExpression ''"''${car-sim}/assets/travel.cfg"'';
       description = ''
         A file saying where quick travel goes (lines of the point's x, z and heading, and
-        name, as in the repo's assets/travel.cfg: the rescue helicopter flies a player's
+        name, as in the repo's assets/travel.cfg: a rocket flies a player's
         car there and sets it down exactly at the point). Null: no quick travel.
       '';
     };

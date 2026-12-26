@@ -272,7 +272,7 @@ fn window(
             });
             kit::note(
                 ui,
-                "The rescue helicopter flies your car there and sets it down, in neutral \
+                "A rocket flies your car there and sets it down, in neutral \
                  with the parking brake on. Stop first; not during an event.",
             );
         });
