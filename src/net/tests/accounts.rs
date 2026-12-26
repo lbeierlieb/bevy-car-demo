@@ -393,11 +393,23 @@ fn a_used_car_dealer_sells_worn_cars() {
     let _ = std::fs::remove_file(file);
 }
 
-/// Runs a while with the database answering on its thread.
+/// Runs until the database (on its thread, in real time) has done all that `apps` (the server
+/// first) asked for till now, and what follows from it, and everyone's been told.
 fn settle(apps: &mut [&mut App]) {
-    for _ in 0..40 {
+    // (What was asked reaches the server.)
+    run(apps, 20);
+    let started = std::time::Instant::now();
+    loop {
+        let server = apps[0].world().resource::<Server>();
+        let accounts = server.accounts.as_ref().expect("a server with accounts");
+        assert!(accounts.flush(DATABASE_WAIT), "the database never answered");
         run(apps, 1);
-        std::thread::sleep(Duration::from_millis(2));
+        let world = apps[0].world_mut();
+        let mut peers = world.query::<&crate::net::server::Peer>();
+        if peers.iter(world).all(|peer| peer.market_waiting == 0) {
+            break;
+        }
+        assert!(started.elapsed() < DATABASE_WAIT, "never settled");
     }
     run(apps, 20);
 }

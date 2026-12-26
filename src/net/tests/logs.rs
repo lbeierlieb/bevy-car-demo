@@ -92,16 +92,17 @@ fn with_ecu_shop(server: &mut App) {
     server.insert_resource(with.with_shops(vec![shop]));
 }
 
-/// Runs until `done` or `frames` frames have gone.
-fn run_for(apps: &mut [&mut App], frames: usize, mut done: impl FnMut(&mut App) -> bool) {
-    for _ in 0..frames {
+/// Runs until `done` (the database may take its time).
+fn run_until(apps: &mut [&mut App], mut done: impl FnMut(&mut App) -> bool) {
+    let started = std::time::Instant::now();
+    loop {
         run(apps, 1);
         if done(apps[apps.len() - 1]) {
             return;
         }
+        assert!(started.elapsed() < DATABASE_WAIT, "never done");
         std::thread::sleep(Duration::from_millis(1));
     }
-    panic!("not done in {frames} frames");
 }
 
 /// A log of `samples` samples of every channel `player`'s car has, rpm counting up.
@@ -121,7 +122,7 @@ fn made_log(player: &mut App, samples: usize) -> crate::logs::Log {
 /// The player's saved log `id`, fetched in pieces.
 fn fetch_log(server: &mut App, player: &mut App, id: i64) -> crate::logs::Log {
     crate::logs::fetch::open(&mut player.world_mut().resource_mut::<Connection>(), id);
-    run_for(&mut [server, player], 300, |p| {
+    run_until(&mut [server, player], |p| {
         connection(p).log_fetched.is_some()
     });
     let (got, log) = player
@@ -252,7 +253,7 @@ fn an_accounts_logs_are_kept_between_sessions() {
             note: "Kept".into(),
         },
     );
-    run_for(&mut [&mut server, &mut anna], 300, |anna| {
+    run_until(&mut [&mut server, &mut anna], |anna| {
         connection(anna).logging.saved.len() == 1
     });
     anna.world_mut().resource_mut::<Connection>().close();
@@ -268,7 +269,7 @@ fn an_accounts_logs_are_kept_between_sessions() {
     assert_eq!((saved[0].note.as_str(), saved[0].dyno), ("Kept", true));
     assert_eq!(fetch_log(&mut server, &mut back, saved[0].id), big);
     ask_log(&mut back, LogAsk::Delete { id: saved[0].id });
-    run_for(&mut [&mut server, &mut back], 300, |back| {
+    run_until(&mut [&mut server, &mut back], |back| {
         connection(back).logging.saved.is_empty()
     });
     let _ = std::fs::remove_file(file);

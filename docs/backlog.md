@@ -317,8 +317,6 @@ settled with the user.
 
 ## Known bugs
 
-- `players_trade_at_the_marketplace` (`src/net/tests/accounts.rs`) fails now and then on a
-  loaded machine (the host's full check too): `settle` waits a fixed time, not for the answer (a login's, probably).
 - The map (M): the first time it opens in a session it centres on the map's middle, not
   the car; a held arrow key moves it once, then only with the system's key repeat (check
   the Map mode's held move buttons too) ("Navigation" in `src/menu/CLAUDE.md`).

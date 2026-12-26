@@ -358,15 +358,20 @@ fn account_driver(listener: &LoopbackListener, name: &str, password: &str) -> Ap
     app
 }
 
+/// How long the tests wait for the database (in real time) before giving up.
+const DATABASE_WAIT: Duration = Duration::from_secs(60);
+
 /// Runs until the player's joined or refused (the database answers on a thread of
 /// its own), then a while longer.
 #[cfg(not(target_arch = "wasm32"))]
 fn log_in(server: &mut App, player: &mut App) -> Status {
-    for _ in 0..500 {
+    let started = std::time::Instant::now();
+    loop {
         run(&mut [&mut *server, &mut *player], 1);
         if !matches!(connection(player).status, Status::Joining) {
             break;
         }
+        assert!(started.elapsed() < DATABASE_WAIT, "never let in");
         std::thread::sleep(Duration::from_millis(2));
     }
     run(&mut [server, player], 60);
