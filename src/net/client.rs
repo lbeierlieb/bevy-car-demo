@@ -763,8 +763,11 @@ impl Connection {
     /// down there (`Yours::taken`).
     pub fn travel_to(&mut self, to: u16) {
         self.refused = None;
-        self.trip = self.travel.get(usize::from(to)).map(|point| point.at);
-        (self.trip_from, self.trip_ready) = (None, false);
+        // (Not while flying: the server refuses it, and the trip under way goes on.)
+        if self.trip.is_none() || self.trip_from.is_none() {
+            self.trip = self.travel.get(usize::from(to)).map(|point| point.at);
+            (self.trip_from, self.trip_ready) = (None, false);
+        }
         self.say(&ToServer::Travel { to });
     }
 
@@ -1637,7 +1640,10 @@ fn receive(
             }
             ToClient::TravelRefused(why) => {
                 connection.refused = Some((why, now));
-                connection.trip = None;
+                // (Refused as the rocket has the car already: that trip goes on.)
+                if connection.trip_from.is_none() {
+                    connection.trip = None;
+                }
             }
             ToClient::EventView(view) => {
                 let connection = &mut *connection;

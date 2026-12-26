@@ -62,9 +62,18 @@ pub struct QuickTravel {
 }
 
 impl QuickTravel {
+    /// (One asked for and not answered yet stays asked.)
     pub fn show(&mut self) {
         self.open = true;
-        self.asked = false;
+    }
+
+    /// Asks to be flown to the travel point `to`, unless a trip is asked for already: the
+    /// server's word on that one comes first.
+    pub(crate) fn ask(&mut self, connection: &mut Connection, to: u16) {
+        if !self.asked {
+            connection.travel_to(to);
+            self.asked = true;
+        }
     }
 }
 
@@ -77,7 +86,7 @@ pub(crate) fn back(mut input: ResMut<MenuInput>, mut travel: ResMut<QuickTravel>
 
 /// The trip taken up (the server has the car): the window closes. Set down, the map is no
 /// longer fetched round where it went (`Connection::trip`).
-fn follow(
+pub(crate) fn follow(
     mut travel: ResMut<QuickTravel>,
     connection: Option<ResMut<Connection>>,
     spectating: Option<Res<Spectating>>,
@@ -278,8 +287,7 @@ fn window(
         });
     travel.focus = focus;
     if let Some(i) = go {
-        connection.travel_to(i as u16);
-        travel.asked = true;
+        travel.ask(&mut connection, i as u16);
     }
     Ok(())
 }

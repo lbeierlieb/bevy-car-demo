@@ -190,3 +190,78 @@ fn quick_travel_is_refused_while_moving_and_in_an_event() {
     run(&mut [&mut server, &mut anna], 20);
     assert!(notice(&anna).is_some_and(|n| n.contains("Faraway")));
 }
+
+/// Anna's game with the quick travel window's side of it, once she's in.
+fn traveller(listener: &LoopbackListener, server: &mut App) -> App {
+    use crate::menu::travel::{QuickTravel, follow};
+    let mut anna = player(listener, "Anna", 0.0);
+    anna.init_resource::<QuickTravel>()
+        .add_systems(Update, follow);
+    run(&mut [server, &mut anna], 60);
+    anna
+}
+
+/// Chooses the travel point in the window.
+fn choose(anna: &mut App) {
+    use crate::menu::travel::QuickTravel;
+    let world = anna.world_mut();
+    world.resource_scope(|world, mut travel: Mut<QuickTravel>| {
+        travel.ask(&mut world.resource_mut::<Connection>(), 0);
+    });
+}
+
+/// Runs until she's in the air, then until she's down again: how long that took (s).
+fn fly(server: &mut App, anna: &mut App) -> f32 {
+    let mut frames = 0;
+    while notice(anna).is_none() {
+        run(&mut [server, anna], 1);
+        frames += 1;
+        assert!(frames < 60, "not taken up");
+    }
+    while notice(anna).is_some() {
+        run(&mut [server, anna], 1);
+        frames += 1;
+        assert!(frames < 60 * 40, "still in the air");
+    }
+    frames as f32 * FRAME as f32
+}
+
+/// A point chosen twice before the server's word is one trip, and so is one asked for again
+/// while the rocket flies: it lands as soon as it can, not only once it's tired of waiting for
+/// the map (`flight::MOST_HOLD`).
+#[test]
+fn a_trip_asked_for_twice_still_lands() {
+    let listener = LoopbackListener::default();
+    let mut server = travel_server(&listener);
+    let mut anna = traveller(&listener, &mut server);
+    choose(&mut anna);
+    anna.update();
+    choose(&mut anna);
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(connection(&anna).trip, Some(FAR));
+    // (Refused: the rocket has the car.)
+    anna.world_mut().resource_mut::<Connection>().travel_to(0);
+    run(&mut [&mut server, &mut anna], 5);
+    assert!(refused(&anna).is_some());
+    assert_eq!(connection(&anna).trip, Some(FAR));
+    let took = fly(&mut server, &mut anna);
+    assert!(took < TRIP + 0.3, "{took} s, {TRIP} s wanted");
+    run(&mut [&mut server, &mut anna], 5);
+    assert_eq!(connection(&anna).trip, None);
+}
+
+/// The window closed and opened again before the server takes the car: the trip is still
+/// followed, and over once the car is set down (the map is fetched round the car again).
+#[test]
+fn a_trip_is_over_though_the_window_was_opened_again() {
+    let listener = LoopbackListener::default();
+    let mut server = travel_server(&listener);
+    let mut anna = traveller(&listener, &mut server);
+    choose(&mut anna);
+    let mut travel = (anna.world_mut()).resource_mut::<crate::menu::travel::QuickTravel>();
+    travel.open = false;
+    travel.show();
+    fly(&mut server, &mut anna);
+    run(&mut [&mut server, &mut anna], 5);
+    assert_eq!(connection(&anna).trip, None);
+}
