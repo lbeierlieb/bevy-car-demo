@@ -583,8 +583,8 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   (`stream::LAYER`: roads, rails, power lines …, the overview), and a file per group (`stream::group_file`:
   its chunks, and everything reaching within `stream::MARGIN` of them). Reading either never panics
   (`damaged_layer_and_group_files_are_errors`).
-- **A streamed `Terrain`**: `Terrain::from_layer`, then `add_groups` / `add_group` and
-  `evict_group`. Its lists hold the groups' things once each, in the whole map's order,
+- **A streamed `Terrain`**: `Terrain::from_layer`, then `change_groups` (the tests also `add_groups`,
+  `evict_group`). Its lists hold the groups' things once each, in the whole map's order,
   cross references (`Building::shape`, `Shape::building`, `Drive::house`) as places in
   them. **Anything hashed by an item's place hashes by `Terrain::id`** (the whole map's
   place; a plant's looks, a thing's), or a streamed chunk looks different.

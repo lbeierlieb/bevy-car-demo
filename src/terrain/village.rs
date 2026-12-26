@@ -117,6 +117,7 @@ impl Chunk {
 impl Terrain {
     /// The villages' ground's class at (x, z) (`format::village`): `NONE` where its chunk
     /// has no layer (or isn't here).
+    #[cfg(test)]
     pub fn village_class(&self, x: f32, z: f32) -> u8 {
         match self.locate(x, z) {
             Some((chunk, gx, gz)) => {
@@ -191,13 +192,6 @@ impl Terrain {
     /// A layer's cells a chunk's side.
     pub fn village_side(&self) -> usize {
         self.chunk_cells * SUB
-    }
-
-    /// Whether any chunk here has a layer of the villages' ground.
-    pub fn has_village_ground(&self) -> bool {
-        (0..self.chunk_count())
-            .filter_map(|c| self.chunk(c))
-            .any(|c| !c.village.is_empty())
     }
 }
 

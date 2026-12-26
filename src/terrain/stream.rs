@@ -2,7 +2,7 @@
 //! `src/editor/CLAUDE.md`): the whole map file split into a whole-map layer and a file per
 //! group of `GROUP` × `GROUP` chunks (`Terrain::split`), and a `Terrain` made from the
 //! layer with any groups here, added and evicted as the game goes (`Terrain::from_layer`,
-//! `add_group`, `evict_group`); a map read whole is split in memory with every group here
+//! `change_groups`); a map read whole is split in memory with every group here
 //! (`whole.rs`, `Terrain::parse`).
 //!
 //! What a streamed map answers on the chunks here is what the whole map answers there, to
@@ -295,11 +295,13 @@ impl Terrain {
 
     /// The groups with chunks on the map within `radius` of `p` (the ground drawn there
     /// past the map's edge counts: the nearest chunk's).
+    #[cfg(test)]
     pub fn groups_near(&self, p: Vec2, radius: f32) -> Vec<UVec2> {
         self.groups_in(p - radius, p + radius)
     }
 
-    /// `groups_near`'s groups into `out`, in place of what was in it (its room kept).
+    /// The groups with chunks on the map within `radius` of `p` (as `groups_in`) into `out`,
+    /// in place of what was in it (its room kept).
     pub fn groups_near_into(&self, p: Vec2, radius: f32, out: &mut Vec<UVec2>) {
         self.groups_in_into(p - radius, p + radius, out);
     }
@@ -407,12 +409,8 @@ impl Terrain {
             })
     }
 
-    /// The groups whose collision boxes are here (current or not).
-    pub fn groups_boxed(&self) -> Vec<UVec2> {
-        self.each_group_boxed().collect()
-    }
-
-    /// The same one by one (gathered only on a whole map).
+    /// The groups whose collision boxes are here (current or not), one by one (gathered only
+    /// on a whole map).
     pub fn each_group_boxed(&self) -> impl Iterator<Item = UVec2> + '_ {
         let whole = self.stream.is_none().then(|| self.groups());
         let streamed = (self.stream.iter()).flat_map(|stream| {
@@ -525,19 +523,22 @@ impl Terrain {
     /// replaced): its chunks, area things, road grid and obstacles. Returns which group it
     /// was. A damaged file (or one of another map) is an error, never a panic, and changes
     /// nothing.
+    #[cfg(test)]
     pub fn add_group(&mut self, file: &[u8]) -> Result<UVec2, String> {
         self.add_groups(&[file]).map(|groups| groups[0])
     }
 
     /// Adds several groups' files at once (as `add_group`, putting things together once):
     /// all of them, or none if one is damaged.
+    #[cfg(test)]
     pub fn add_groups(&mut self, files: &[&[u8]]) -> Result<Vec<UVec2>, String> {
         self.change_groups(files, &[])
     }
 
-    /// Takes the groups `evict` away and adds the groups' files `files`, putting things
-    /// together once (as `evict_group` and `add_groups`): all of it, or nothing if a file
-    /// is damaged. Returns which groups came. (The game calls `stream::change_groups`,
+    /// Takes the groups `evict` away from a streamed map and adds the groups' files `files`
+    /// (`Terrain::split`'s; one already here is replaced), putting things together once: all
+    /// of it, or nothing if a file is damaged (or one of another map: an error, never a
+    /// panic). Returns which groups came. (The game calls `stream::change_groups`,
     /// which puts the parked cars back too.) The same as `Changing`'s steps one after
     /// another.
     pub fn change_groups(
@@ -554,6 +555,7 @@ impl Terrain {
     }
 
     /// Takes group `g` away from a streamed map (nothing if it isn't here).
+    #[cfg(test)]
     pub fn evict_group(&mut self, g: UVec2) {
         let _ = self.change_groups(&[], &[g]);
     }

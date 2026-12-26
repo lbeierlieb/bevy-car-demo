@@ -762,9 +762,9 @@ impl Builders {
         }
     }
 
-    /// Natively, a builder on a thread of its own (as the scenery starts: tests without
-    /// it that stream the map).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Natively, a builder on a thread of its own (as the scenery starts it), for tests
+    /// without the scenery that stream the map.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn on_thread() -> Self {
         native::start()
     }
