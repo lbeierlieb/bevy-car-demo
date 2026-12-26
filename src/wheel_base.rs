@@ -212,6 +212,8 @@ pub struct ForceFeedback {
     pub test: f32,
     fade: f32,
     feel: Feel,
+    /// The device last looked for: the profile in use steers with it.
+    wanted: Option<String>,
     /// Time until looking for a device again.
     retry: f32,
 }
@@ -301,7 +303,19 @@ fn force_feedback(
     let device = (config.binding(Action::Steer))
         .filter(|b| !b.any_pad())
         .map(|b| b.device.clone());
+    if ffb.wanted != device {
+        // Looked for at once, so the wheel is the wheel the moment its profile is back.
+        ffb.wanted = device.clone();
+        ffb.retry = 0.0;
+    }
     if ffb.device != device {
+        // Another wheel, or none (another profile): the force stops on the one it's on.
+        if ffb.device.take().is_some() {
+            #[cfg(target_os = "linux")]
+            {
+                ffb.output = None;
+            }
+        }
         ffb.retry -= dt;
         if ffb.retry <= 0.0 {
             ffb.retry = 2.0;
@@ -622,5 +636,47 @@ mod tests {
         assert_eq!(base.range(&config), 1080.0);
         base.actual = Some(2520.0);
         assert_eq!(base.range(&config), 2520.0);
+    }
+
+    /// The force goes only to the wheel the profile in use steers with: another profile lets
+    /// go of it at once, and its force isn't faded in again and again meanwhile.
+    #[test]
+    fn another_profile_lets_go_of_the_wheel() {
+        use crate::input::{Binding, Input, Profile};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::input::gamepad::{GamepadAxis, GamepadInput};
+        let on = |device: &str| Binding {
+            device: device.into(),
+            input: Input::Pad(GamepadInput::Axis(GamepadAxis::LeftStickX)),
+            rest: 0.0,
+            full: -1.0,
+        };
+        let mut steered = Profile::default();
+        steered.bind(Action::Steer, on("No Such Pad"));
+        for profile in [Profile::keyboard(), Profile::xbox(), steered] {
+            let mut world = World::new();
+            let mut config = WheelConfig::default();
+            *config.profile_mut() = profile;
+            world.insert_resource(config);
+            world.init_resource::<WheelInput>();
+            world.init_resource::<WheelBase>();
+            world.insert_resource(ForceFeedback {
+                device: Some("FANATEC Wheel".into()),
+                fade: 1.0,
+                ..default()
+            });
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(8));
+            world.insert_resource(time);
+            world.run_system_once(force_feedback).unwrap();
+            assert_eq!(world.resource::<ForceFeedback>().device, None);
+            // Its profile back, it's looked for at once (there's none here).
+            let steered = on("Gone Wheel");
+            let mut config = world.resource_mut::<WheelConfig>();
+            config.profile_mut().bind(Action::Steer, steered);
+            world.resource_mut::<ForceFeedback>().problem = None;
+            world.run_system_once(force_feedback).unwrap();
+            assert!(world.resource::<ForceFeedback>().problem.is_some());
+        }
     }
 }
