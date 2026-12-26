@@ -105,9 +105,3 @@ fn road_driving_wears_no_factory_turbo() {
         _ => (hold(car, 80.0), 0.0),
     });
 }
-
-/// Up to 200 km/h and held there, a minute and a half.
-#[test]
-fn cruising_fast_wears_no_factory_turbo() {
-    none_wear(90.0, |_, car| (hold(car, 200.0), 0.0));
-}

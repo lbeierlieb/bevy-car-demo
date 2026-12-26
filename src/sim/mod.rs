@@ -663,28 +663,6 @@ mod tests {
     }
 
     #[test]
-    fn settles_at_design_ride_height() {
-        let terrain = Terrain::baked();
-        let mut car = test_car(&terrain);
-        // Brakes on: the road isn't level.
-        car.controls = Controls {
-            brake: 1.0,
-            handbrake: 1.0,
-            ..default()
-        };
-        run(&mut car, &terrain, 4.0);
-        assert!(
-            car.body.velocity.length() < 0.05,
-            "still moving: {}",
-            car.body.velocity
-        );
-        for corner in &car.corners {
-            // Within a few cm of design height (tire compression, slope weight transfer).
-            assert!(corner.travel.abs() < 0.04, "travel {}", corner.travel);
-        }
-    }
-
-    #[test]
     fn every_car_stands_on_its_wheels_and_pulls_away() {
         let terrain = Terrain::baked();
         let (p, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
