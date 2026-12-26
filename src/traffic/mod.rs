@@ -1122,9 +1122,7 @@ fn step(
                 continue;
             }
             if let Some(contact) = hulls[i].contact(&hulls[j]) {
-                crash(a);
-                crash(b);
-                collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
+                collide(a, b, &contact, dt);
                 hulls[i] = a.placed_hull();
                 hulls[j] = b.placed_hull();
             }
@@ -1183,6 +1181,16 @@ fn crash(car: &mut TrafficCar) {
     car.broken = false;
     car.crashed = true;
     car.still = 0.0;
+}
+
+/// Two traffic cars touch: both crash. (Wrecks lying against each other already have: they
+/// settle, `tumble`, unless the knock moves them.)
+fn collide(a: &mut TrafficCar, b: &mut TrafficCar, contact: &Contact, dt: f32) {
+    if !(a.crashed && b.crashed) {
+        crash(a);
+        crash(b);
+    }
+    collision::resolve(&mut a.body, Some(&mut b.body), &[*contact], OBSTACLE, dt);
 }
 
 /// A crashed car: a loose body on its box, against the ground, houses and trees.

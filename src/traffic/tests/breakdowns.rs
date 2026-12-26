@@ -193,3 +193,36 @@ fn a_car_breaks_down_on_the_motorways_shoulder() {
     assert!(seen.is_some(), "a car broke down");
     assert!(near.len() >= 2, "{} cars went by it", near.len());
 }
+
+/// Two wrecks lying against each other come to rest, and aren't simulated from then on.
+#[test]
+fn wrecks_against_each_other_settle() {
+    let terrain = Terrain::flat();
+    let wreck = |x: f32| {
+        let mut car = tractor::tractor([90; 3], false);
+        car.body.position = Vec3::new(x, 0.1, 0.0);
+        car.body.rotation = Quat::IDENTITY;
+        crash(&mut car);
+        car
+    };
+    let mut a = wreck(0.0);
+    // Side by side, a little into each other.
+    let mut b = wreck(2.0 * a.hull.half.x - 0.01);
+    assert!(a.placed_hull().contact(&b.placed_hull()).is_some());
+    let mut contacts = Vec::new();
+    let dt = 1.0 / 120.0;
+    let mut touching = 0;
+    for _ in 0..20 * 120 {
+        tumble(&mut a, &terrain, &mut contacts, dt);
+        tumble(&mut b, &terrain, &mut contacts, dt);
+        if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
+            collide(&mut a, &mut b, &contact, dt);
+            touching += 1;
+        }
+    }
+    println!(
+        "touching {touching} steps, still {} s, {} s",
+        a.still, b.still
+    );
+    assert!(a.still > SETTLE_TIME && b.still > SETTLE_TIME);
+}
