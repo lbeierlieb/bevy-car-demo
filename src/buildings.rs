@@ -954,7 +954,7 @@ impl<'a> House<'a> {
             }
         }
         if shell.kind == BuildingKind::Church {
-            self.tower(mesh, false);
+            self.tower(mesh, detailed);
         }
         if self.pitched_house() {
             self.dormers(mesh);
@@ -1327,9 +1327,6 @@ impl<'a> House<'a> {
     /// What the detailed level adds.
     fn details(&self, mesh: &mut HouseMesh) {
         self.facades.details(mesh);
-        if self.shell.kind == BuildingKind::Church {
-            self.tower(mesh, true);
-        }
         let trim = self.look().trim(roll(self.building, 25));
         for (face, normal) in &self.faces {
             face.edges(mesh, *normal, trim);
@@ -2334,5 +2331,28 @@ mod tests {
         let highest = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
         let ridge = house.shell.top + house.shell.roof_rise();
         assert!(highest > ridge + 8.0, "tower top {highest}, ridge {ridge}");
+        // Drawn once: no face of the detailed mesh lies on another, and its dome isn't
+        // inside the plain one (some churches have a spire, some a dome).
+        for id in 0..12 {
+            let b = building(BuildingKind::Church, &rect(30.0, 12.0), id);
+            let house = House::of(&terrain, &b, &|_| None).unwrap();
+            let count = |detailed| {
+                let mut m = HouseMesh::default();
+                house.tower(&mut m, detailed);
+                m.triangles()
+            };
+            let mut m = HouseMesh::default();
+            house.shell(&mut m, true);
+            house.details(&mut m);
+            let above = |m: &HouseMesh| {
+                (m.positions.chunks(3))
+                    .filter(|t| t.iter().all(|p| p[1] > ridge + 1.0))
+                    .count()
+            };
+            let mut tower = HouseMesh::default();
+            house.tower(&mut tower, true);
+            assert!(count(true) > count(false));
+            assert_eq!(above(&m), above(&tower), "church {id}");
+        }
     }
 }
