@@ -30,9 +30,8 @@ TONES = {
     "Trim": (0.1, 0.1, 0.11),
     "Carpet": (0.06, 0.06, 0.065),
     "Headliner": (0.42, 0.42, 0.4),
-    # The lamps, one tone per job (see "Lamps" in CLAUDE.md): a model with any of these
-    # has its lenses where they are; one with none has `Lamp` and `TailLamp` cut by the
-    # game (the lorry, the tractors).
+    # The lamps, one tone per job (see "Lamps" in CLAUDE.md): the game puts its lenses where
+    # these are (`Lamp` and `TailLamp` are colours only).
     "HeadLamp": (0.95, 0.93, 0.8),
     "TailLight": (0.6, 0.03, 0.03),  # lit at night only
     "BrakeLamp": (0.75, 0.04, 0.03),  # lit braking only (e.g. high up in the middle)

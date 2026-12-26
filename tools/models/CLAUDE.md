@@ -361,12 +361,7 @@ catalogue's files stay.
   on one side only (a rear fog lamp) has a reflector like it (`TailLamp`) on the other, both on
   the whole piece: the model stays mirrored, as
   `bodies_are_closed_and_within_their_size` wants it.
-  - Models with none of these tones (the lorry, the tractors) mark only `Lamp`
-    (in the front half: the head lamps) and `TailLamp`, and the game cuts them the same
-    way for all: the outer third of each the indicator, the tail lamps' inner third the
-    reverse lamp (`split_heads`, `split_tail`;
-    `old_models_lamps_are_cut_as_they_always_were` pins them to the bit). In a model with the job tones, `Lamp` and
-    `TailLamp` are only colours (no lens): a plate lamp, a reflector.
+  - `Lamp` and `TailLamp` are only colours (no lens): a plate lamp, a reflector.
 - **Mirrors** (part of the blueprint; every car's): the reflecting glass of
   each mirror is a face in the `Mirror` tone (of `car.TONES`), and the game
   draws the world on it (see "Mirrors" in the `visuals` skill): on `Mirror.L`/`.R` the

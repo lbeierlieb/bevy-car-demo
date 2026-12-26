@@ -66,9 +66,8 @@ def bonnet(mesh):
         ]
     part(mesh, corners, "Paint")
     block(mesh, (BONNET[0] - 0.012, BONNET[0] + 0.02), (-0.34, 0.34), (0.95, 1.5), "Dark")
-    for a in (-1, 1):
-        block(mesh, (BONNET[0] - 0.02, BONNET[0] + 0.02), sorted((a * 0.12, a * 0.3)),
-              (1.52, 1.6), "Lamp")
+    for a, tone in (((0.12, 0.24), "HeadLamp"), ((0.24, 0.3), "Indicator")):
+        both(mesh, (BONNET[0] - 0.02, BONNET[0] + 0.02), a, (1.52, 1.6), tone)
     for k in range(5):
         s = 0.7 + 0.25 * k
         both(mesh, (s, s + 0.12), (BONNET_HALF, BONNET_HALF + 0.006), (1.2, 1.5), "Dark")
@@ -158,9 +157,9 @@ def rear(mesh, tail_lamps):
     block(mesh, (REAR + 0.3, BACK), (-0.05, 0.05), (1.1, 1.18), "Dark")
     if tail_lamps:
         # The tail lamps on brackets behind the mudguards.
-        for a in (-1, 1):
-            block(mesh, (REAR + 0.85, REAR + 0.9), sorted((a * 0.75, a * 0.95)), (1.25, 1.35), "Dark")
-            block(mesh, (REAR + 0.9, REAR + 0.912), sorted((a * 0.75, a * 0.95)), (1.22, 1.38), "TailLamp")
+        both(mesh, (REAR + 0.85, REAR + 0.9), (0.683, 0.95), (1.25, 1.35), "Dark")
+        for a, tone in (((0.683, 0.75), "ReverseLamp"), ((0.75, 0.883), "TailBrake"), ((0.883, 0.95), "Indicator")):
+            both(mesh, (REAR + 0.9, REAR + 0.912), a, (1.22, 1.38), tone)
 
 
 def cultivator(mesh):
@@ -187,8 +186,8 @@ def cultivator(mesh):
     part(mesh, [(s, a, z) for s, z in ring for a in (-1.4, 1.4)], "Dark")
     # The lamp board with the tail lamps.
     block(mesh, (s1 - 0.05, s1), (-1.5, 1.5), (0.95, 1.12), "Metal")
-    for a in (-1, 1):
-        block(mesh, (s1, s1 + 0.012), sorted((a * 1.1, a * 1.45)), (0.98, 1.09), "TailLamp")
+    for a, tone in (((0.983, 1.1), "ReverseLamp"), ((1.1, 1.333), "TailBrake"), ((1.333, 1.45), "Indicator")):
+        both(mesh, (s1, s1 + 0.012), a, (0.98, 1.09), tone)
 
 
 def build(implement=False):

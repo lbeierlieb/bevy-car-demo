@@ -899,9 +899,6 @@ Traffic, events, the rest:
   browser's `DecompressionStream` has none (the `wasm` package's install step in
   `flake.nix`, `web/index.html`).
 
-- Lamps by job (`car.py`'s lamp tones, "Lamps" in `tools/models/CLAUDE.md`): the lorry and the
-  tractors don't mark them, so the game still cuts theirs (`Model::cut_lamps`); it goes once they do. Lenses are drawn whether or not
-  their piece is fitted (the Corwin's indicators on a missing front bumper float).
 - Lamps not yet modelled: side marker lamps (late-sixties American cars had them), a
   switch for the fog lamps (they light in fog only), each side's head lamps one beam.
 

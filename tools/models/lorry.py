@@ -100,8 +100,8 @@ def cab(mesh):
         block(mesh, (1.62, 1.66), (x, x + a * 0.008), (1.12, 3.2), "Dark")
     # The bumper with its head lamps; the steps under the doors behind the wheels.
     block(mesh, (0.0, 0.48), (-CAB_HALF, CAB_HALF), (0.42, CAB_FLOOR + 0.02), "Dark")
-    for a in (-1, 1):
-        block(mesh, (-0.012, -0.002), sorted((a * 0.72, a * 1.16)), (0.72, 0.9), "Lamp")
+    for a, tone in (((0.72, 1.013), "HeadLamp"), ((1.013, 1.16), "Indicator")):
+        both(mesh, (-0.012, -0.002), a, (0.72, 0.9), tone)
     both(mesh, (1.98, 2.3), (0.95, CAB_HALF - 0.02), (0.45, CAB_FLOOR), "Dark")
     # The mirrors: an arm out and a head.
     both(mesh, (0.42, 0.5), (CAB_HALF - 0.02, 1.42), (2.88, 2.94), "Dark")
@@ -143,8 +143,8 @@ def trailer(mesh):
     for a in (-0.95, -0.35, 0.35, 0.95):
         block(mesh, (end, end + 0.03), (a - 0.02, a + 0.02), (BOX_FLOOR + 0.1, BOX_TOP - 0.1), "Metal")
     block(mesh, (end - 0.25, end), (-BOX_HALF + 0.02, BOX_HALF - 0.02), (0.95, 1.2), "Dark")
-    for a in (-1, 1):
-        block(mesh, (end, end + 0.012), sorted((a * 0.7, a * 1.2)), (1.0, 1.15), "TailLamp")
+    for a, tone in (((0.533, 0.7), "ReverseLamp"), ((0.7, 1.033), "TailBrake"), ((1.033, 1.2), "Indicator")):
+        both(mesh, (end, end + 0.012), a, (1.0, 1.15), tone)
     block(mesh, (end - 0.2, end - 0.05), (-1.15, 1.15), (0.42, 0.56), "Dark")
     both(mesh, (end - 0.35, end - 0.2), (0.55, 0.65), (0.5, 0.95), "Dark")
 

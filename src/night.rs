@@ -6,9 +6,7 @@
 //! lamps while it's in reverse (`looks::Lamps`), its indicators blink while they're on
 //! (amber, or its red tail lamps flashing where the model has them so), and its fog lamps
 //! light in fog; at night our car reversing lights the ground behind it. Which lens is
-//! which comes from the model (`body::model::Lens`): a model marking each lamp's job has
-//! them where it says, an older one has its head and tail lamps cut (the outer part of
-//! each the indicator, the tail lamps' inner part the reverse lamp). Bloom (on the camera
+//! which comes from the model, which marks each lamp's job (`body::model::Lens`). Bloom (on the camera
 //! with post-processing, `grade`) makes them shine.
 //! Purely local and cosmetic: braking, reversing and the indicators come with each car's
 //! `Motion`; the blinking is each game's own.
@@ -100,8 +98,8 @@ pub struct LampLooks {
 
 /// What a lens looks like (its place in `LampLooks`): the head lamps' glow, the tail
 /// lamps', braking, reversing, an indicator lit in its blink, the fog lamps' in front and
-/// behind. A parked car's lenses look as their lamp without any glow; so do a model's
-/// lenses marked by job while their lamp is off (`body::model::Lens`).
+/// behind. A lens whose lamp is off looks as it without any glow; so do all of a parked
+/// car's.
 #[derive(Clone, Copy)]
 enum Look {
     Head,
