@@ -29,6 +29,9 @@ use crate::trade::{
 /// What a server without a database is told at the marketplace.
 const NO_MARKET: &str = "This server keeps no marketplace (it has no database)";
 
+/// What a player is told who asks for more while an offer bought or taken back isn't answered.
+const BUSY: &str = "The marketplace is still seeing to what you asked last: try again in a moment";
+
 /// How full a used car's tank is (a share).
 const USED_TANK: f32 = 0.3;
 
@@ -141,6 +144,17 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
             .ok_or_else(|| format!("{} isn't a marketplace", shop.name))?;
         desk.accounts.ok_or_else(|| NO_MARKET.to_string())
     };
+    // An offer bought or taken back goes into the garage, one at a time: until the database has
+    // answered, its money isn't spent yet, nor is it in the garage.
+    let takes = |peer: &Peer| {
+        if peer.buying.is_some() {
+            Err(BUSY)
+        } else if peer.owned.cars.len() >= GARAGE_CARS || peer.owned.parts.len() >= GARAGE_PARTS {
+            Err("Your garage is full")
+        } else {
+            Ok(())
+        }
+    };
     match asked {
         Trade::Look if shop.kind == ShopKind::Market => {
             market()?.offers(peer.id);
@@ -161,6 +175,10 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
             }
             if peer.shadow.lent() {
                 return Err("Not while you drive a lent car".into());
+            }
+            // (It's saved with what they own, which hasn't what they're buying yet.)
+            if peer.buying.is_some() {
+                return Err(BUSY.into());
             }
             let gone = || "That's gone already".to_string();
             let (kind, text, pending) = match what {
@@ -207,22 +225,23 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
         Trade::Withdraw { offer } => {
             let accounts = market()?;
             let account = peer.account.ok_or("A guest has no offers")?;
+            takes(peer)?;
+            peer.buying = Some(0);
             accounts.withdraw(peer.id, account, offer as i64);
             peer.market_waiting += 1;
             Ok(())
         }
         Trade::BuyOffer { offer, price } => {
             let accounts = market()?;
-            if peer.money < price {
+            takes(peer)?;
+            if peer.wallet() < price {
                 return Err(format!(
                     "Not enough money: it's {}, you have {}",
                     trade::euros(price),
-                    trade::euros(peer.money)
+                    trade::euros(peer.wallet())
                 ));
             }
-            if peer.owned.cars.len() >= GARAGE_CARS || peer.owned.parts.len() >= GARAGE_PARTS {
-                return Err("Your garage is full".into());
-            }
+            peer.buying = Some(price.max(0));
             accounts.buy_offer(peer.id, peer.account, offer as i64, price);
             peer.market_waiting += 1;
             Ok(())
@@ -238,11 +257,11 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
                 .position(|w| w.id == ware)
                 .ok_or("Someone bought that just before you")?;
             let price = wares.parts[place].price;
-            if peer.money < price {
+            if peer.wallet() < price {
                 return Err(format!(
                     "Not enough money: it's {}, you have {}",
                     trade::euros(price),
-                    trade::euros(peer.money)
+                    trade::euros(peer.wallet())
                 ));
             }
             let item = wares.parts[place].item.clone();
@@ -311,11 +330,11 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
                 0
             };
             let price = ware.price - credit;
-            if peer.money < price {
+            if peer.wallet() < price {
                 return Err(format!(
                     "Not enough money: it's {}, you have {}",
                     trade::euros(price),
-                    trade::euros(peer.money)
+                    trade::euros(peer.wallet())
                 ));
             }
             let spec = spec_of_trim(catalogue, usize::from(ware.trim), &ware.car)
@@ -397,6 +416,9 @@ pub(super) fn answered(
     catalogue: &Shared,
 ) -> Option<Sold> {
     peer.market_waiting = peer.market_waiting.saturating_sub(1);
+    if let MarketReply::Withdrawn(_) | MarketReply::Bought(_) = &reply {
+        peer.buying = None;
+    }
     let mut sold = None;
     let why = match reply {
         MarketReply::Offers(Ok(rows)) => {

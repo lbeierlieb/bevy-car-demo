@@ -499,6 +499,10 @@ pub struct Peer {
     /// meanwhile (in case it's refused).
     pub(super) market_waiting: u32,
     pub(super) offering: VecDeque<super::trading::Pending>,
+    /// What an offer at the marketplace that they're buying (or taking back, for nothing)
+    /// costs, until the database has answered: one at a time, its money and its place in the
+    /// garage set aside.
+    pub(super) buying: Option<i64>,
     /// An AI driver's brain (the player is one): no connection, nothing saved or told.
     pub bot: Option<crate::events::ai::Bot>,
     /// Their car's clock down a drag strip, while they're in a drag race under way
@@ -574,6 +578,7 @@ impl Peer {
             fuel_owed: 0.0,
             tunes: Default::default(),
             market_waiting: 0,
+            buying: None,
             offering: VecDeque::new(),
             clock_told: f64::NEG_INFINITY,
             weather_told: None,
@@ -628,7 +633,7 @@ impl Peer {
         accounts: Option<&Accounts>,
         catalogue: &Catalogue,
     ) {
-        let litres = litres.min(sold.affords(self.money, self.fuel_owed));
+        let litres = litres.min(sold.affords(self.wallet(), self.fuel_owed));
         let filled = self.shadow.fill(litres, sold.fuel);
         if sold.price > 0 && filled > 0.0 {
             self.fuel_owed += filled * sold.price as f32;
@@ -638,6 +643,11 @@ impl Peer {
                 self.pay(-(cents as i64), accounts, catalogue);
             }
         }
+    }
+
+    /// What they can spend (cents): what's in their wallet but for what's set aside.
+    pub(super) fn wallet(&self) -> i64 {
+        self.money - self.buying.unwrap_or(0)
     }
 
     /// Their wallet changed by `delta` cents (the database knows already).
@@ -849,6 +859,7 @@ fn accept(
             fuel_owed: 0.0,
             tunes: Default::default(),
             market_waiting: 0,
+            buying: None,
             offering: VecDeque::new(),
             clock_told: f64::NEG_INFINITY,
             weather_told: None,

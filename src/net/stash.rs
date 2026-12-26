@@ -213,6 +213,8 @@ fn try_act(
     let none = || "That's gone already".to_string();
     let garage =
         |here: Option<(usize, &Shop)>| here.is_some_and(|(_, shop)| shop.kind == ShopKind::Garage);
+    // (One more is on its way from the marketplace.)
+    let coming = usize::from(peer.buying.is_some());
     let owned = &mut peer.owned;
     match stash {
         Stash::Unload { item } => {
@@ -256,7 +258,7 @@ fn try_act(
         }
         Stash::ShipHome { from, item } => {
             let shop = keeping(here, "ship parts to your garage")?;
-            if owned.parts.len() >= GARAGE_PARTS {
+            if owned.parts.len() + coming >= GARAGE_PARTS {
                 return Err("Your garage is full".into());
             }
             let part = match from {
@@ -546,8 +548,8 @@ fn worked_out<'s>(
     }
     let done = bench.finish()?;
     let price = crate::fitting::price(catalogue, &shop.kind, works);
-    if price > peer.money {
-        let (costs, has) = (euros(price), euros(peer.money));
+    if price > peer.wallet() {
+        let (costs, has) = (euros(price), euros(peer.wallet()));
         return Err(format!("That costs {costs}, and there's {has} in your wallet").into());
     }
     // Nothing new may be in anything's way. (What already is stays, and stays drivable: a change

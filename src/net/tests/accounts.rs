@@ -596,6 +596,79 @@ fn players_trade_at_the_marketplace() {
     let _ = std::fs::remove_file(file);
 }
 
+/// A guest asking for two offers at once, each worth more than half of what's in their wallet,
+/// gets the first: the money is spent once. Two asked for at once into a garage with room for one
+/// more part likewise; and an offer taken back needs room there too.
+#[test]
+fn two_offers_bought_at_once_are_paid_and_stored_for_both() {
+    use crate::owned::GARAGE_PARTS;
+    use crate::shops::ShopKind;
+    use crate::trade::{Offering, Origin, START_MONEY, Trade};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, true);
+    with_shop(&mut server, ShopKind::Market);
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    log_in(&mut server, &mut anna);
+    let mut cleo = account_driver(&listener, "Cleo", "");
+    log_in(&mut server, &mut cleo);
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    let clutch = (catalogue.defs.iter())
+        .position(|def| def.id == "clutch.b-series")
+        .unwrap();
+    let part = crate::items::Item::new(&catalogue, clutch, 0);
+    let ask = |player: &mut App, trade: Trade| {
+        (player.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::Trade(trade));
+    };
+    let offer = |server: &mut App, anna: &mut App, price| {
+        let mut peer = peer_mut(server, "Anna");
+        peer.owned.parts.insert(0, part.clone());
+        peer.owned.touch();
+        let what = Offering::Part {
+            from: Origin::Garage,
+            item: 0,
+        };
+        ask(anna, Trade::Offer { what, price });
+        settle(&mut [server, anna]);
+        let offers = &connection(anna).market.as_ref().unwrap().offers;
+        offers.iter().map(|offer| offer.id).max().unwrap()
+    };
+    let price = START_MONEY / 5 * 3;
+    let dear = [0, 1].map(|_| offer(&mut server, &mut anna, price));
+    for offer in dear {
+        ask(&mut cleo, Trade::BuyOffer { offer, price });
+    }
+    settle(&mut [&mut server, &mut anna, &mut cleo]);
+    assert_eq!(connection(&cleo).owned.money, START_MONEY - price);
+    assert_eq!(connection(&cleo).owned.parts.len(), 1);
+    assert_eq!(connection(&anna).owned.money, START_MONEY + price);
+    // Room for one more part.
+    let cheap = [0, 1].map(|_| offer(&mut server, &mut anna, 100));
+    let mut peer = peer_mut(&mut server, "Cleo");
+    peer.owned.parts = vec![part.clone(); GARAGE_PARTS - 1];
+    for offer in cheap {
+        ask(&mut cleo, Trade::BuyOffer { offer, price: 100 });
+    }
+    settle(&mut [&mut server, &mut anna, &mut cleo]);
+    assert_eq!(
+        peer_mut(&mut server, "Cleo").owned.parts.len(),
+        GARAGE_PARTS
+    );
+    // Anna's garage full, her offer stays up; with room it's back.
+    let mut peer = peer_mut(&mut server, "Anna");
+    let had = std::mem::replace(&mut peer.owned.parts, vec![part.clone(); GARAGE_PARTS]);
+    let back = Trade::Withdraw { offer: dear[1] };
+    ask(&mut anna, back);
+    settle(&mut [&mut server, &mut anna]);
+    let mut peer = peer_mut(&mut server, "Anna");
+    assert_eq!(peer.owned.parts.len(), GARAGE_PARTS);
+    let parts = had.len();
+    peer.owned.parts = had;
+    ask(&mut anna, back);
+    settle(&mut [&mut server, &mut anna]);
+    assert_eq!(peer_mut(&mut server, "Anna").owned.parts.len(), parts + 1);
+    let _ = std::fs::remove_file(file);
+}
+
 /// The peer called `name` on `server`, to look at or change.
 fn peer_mut<'a>(server: &'a mut App, name: &str) -> Mut<'a, crate::net::server::Peer> {
     let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
