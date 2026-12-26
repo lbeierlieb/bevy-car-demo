@@ -484,9 +484,10 @@ impl Around<'_> {
 }
 
 impl Around<'_> {
-    /// Field tractors (`fields.rs`): round a player for whom one is due (`fields::due`, by
-    /// the time `now`, the server's `hour`) with none working round them, one starts on a
-    /// plot by a spot in the ring cars appear in, out of everyone's sight.
+    /// Field tractors (`fields.rs`): round the first player for whom one is due
+    /// (`fields::due`, by the time `now`, the server's `hour`) with none working round them
+    /// and a plot by a spot in the ring cars appear in, one starts there, out of everyone's
+    /// sight.
     fn work_fields(
         &self,
         commands: &mut Commands,
@@ -499,47 +500,57 @@ impl Around<'_> {
         let centres = self.centres;
         let nearest =
             |p: Vec2| (centres.iter().map(|c| c.distance(p))).fold(f32::INFINITY, f32::min);
-        let Some(&center) = centres.iter().find(|&&c| {
-            let cell = (
-                (c / 1000.0).floor().as_ivec2().x,
-                (c / 1000.0).floor().as_ivec2().y,
-            );
-            (spawner.fields_always || fields::due(now, cell, hour))
-                && !(self.cars.iter()).any(|(_, car)| {
-                    car.work.is_some() && car.body.position.xz().distance(c) <= DESPAWN
-                })
-        }) else {
+        let due: Vec<Vec2> = (centres.iter())
+            .filter(|&&c| {
+                let cell = (
+                    (c / 1000.0).floor().as_ivec2().x,
+                    (c / 1000.0).floor().as_ivec2().y,
+                );
+                (spawner.fields_always || fields::due(now, cell, hour))
+                    && !(self.cars.iter()).any(|(_, car)| {
+                        car.work.is_some() && car.body.position.xz().distance(c) <= DESPAWN
+                    })
+            })
+            .copied()
+            .collect();
+        if due.is_empty() {
             return;
-        };
-        // The spots in the ring, their plots found once each (a few new ones a try).
+        }
+        // The spots in the ring, their plots found once each (a few new ones a try, for all
+        // the players together).
         let fences = (spawner.fences.take()).unwrap_or_else(|| fields::FenceGrid::new(terrain));
         let mut new = 0;
         let mut plots = Vec::new();
-        let ring: Vec<usize> = (spawner.near(center, SPAWN_FAR))
-            .filter(|&i| nearest(spawner.spots[i].2) > SPAWN_NEAR)
-            .collect();
-        for i in ring {
-            let plot = match spawner.plots.get(&(i as u32)) {
-                Some(plot) => *plot,
-                None if new < 40 => {
-                    new += 1;
-                    let (leg, s, _) = spawner.spots[i];
-                    let plot = fields::plot(network, terrain, &fences, leg, s);
-                    spawner.plots.insert(i as u32, plot);
-                    plot
+        for center in due {
+            let ring: Vec<usize> = (spawner.near(center, SPAWN_FAR))
+                .filter(|&i| nearest(spawner.spots[i].2) > SPAWN_NEAR)
+                .collect();
+            for i in ring {
+                let plot = match spawner.plots.get(&(i as u32)) {
+                    Some(plot) => *plot,
+                    None if new < 40 => {
+                        new += 1;
+                        let (leg, s, _) = spawner.spots[i];
+                        let plot = fields::plot(network, terrain, &fences, leg, s);
+                        spawner.plots.insert(i as u32, plot);
+                        plot
+                    }
+                    None => continue,
+                };
+                if let Some(plot) = plot.filter(|plot| {
+                    let middle = plot.middle();
+                    nearest(middle) > SPAWN_NEAR
+                        && (self.cars.iter()).all(|(_, car)| {
+                            car.work
+                                .as_ref()
+                                .is_none_or(|w| w.plot.middle().distance(middle) > 100.0)
+                        })
+                }) {
+                    plots.push(plot);
                 }
-                None => continue,
-            };
-            if let Some(plot) = plot.filter(|plot| {
-                let middle = plot.middle();
-                nearest(middle) > SPAWN_NEAR
-                    && (self.cars.iter()).all(|(_, car)| {
-                        car.work
-                            .as_ref()
-                            .is_none_or(|w| w.plot.middle().distance(middle) > 100.0)
-                    })
-            }) {
-                plots.push(plot);
+            }
+            if !plots.is_empty() {
+                break;
             }
         }
         spawner.fences = Some(fences);

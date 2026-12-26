@@ -440,3 +440,41 @@ fn finding_plots_costs() {
         all / costs.len() as f64,
     );
 }
+
+/// Two players a field tractor is due for: the first with no field near (off the roads)
+/// doesn't keep it from the second.
+#[test]
+fn a_player_without_fields_doesnt_keep_the_tractors_from_another() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let spawner = Spawner::new(&network);
+    let fences = fields::FenceGrid::new(&terrain);
+    let field = (spawner.spots.iter().step_by(3))
+        .find(|&&(leg, s, _)| fields::plot(&network, &terrain, &fences, leg, s).is_some())
+        .expect("a plot")
+        .2;
+    // So that the plot is in the ring cars appear in.
+    let by = field + Vec2::X * (SPAWN_NEAR + SPAWN_FAR) / 2.0;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(1.0 / 30.0),
+        ))
+        .insert_resource(terrain.clone())
+        .add_plugins(TrafficPlugin);
+    let nowhere = terrain.bounds().1 + 5000.0;
+    for at in [nowhere, by] {
+        app.world_mut()
+            .spawn((Transform::from_xyz(at.x, 0.0, at.y), Anchor));
+    }
+    app.update();
+    app.world_mut().resource_mut::<Spawner>().fields_always = true;
+    for _ in 0..60 * 30 {
+        app.update();
+        let mut cars = app.world_mut().query::<&TrafficCar>();
+        if cars.iter(app.world()).any(|car| car.work.is_some()) {
+            return;
+        }
+    }
+    panic!("no field tractor in a minute");
+}
