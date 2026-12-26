@@ -608,7 +608,8 @@ header has the rules.
   `globals.time`), so a mark's look never needs the mesh changed, nor the material
   (written once: the time's wrap period and `FADE`). Times laid are bevy's wrapped
   (`Time::elapsed_secs_wrapped`); an age below zero is a wrap (`tire_marks::age`,
-  the shader likewise).
+  the shader likewise), so a block whose marks have all faded is cleared (`Block::left`),
+  or they'd come back a wrap later.
 - `Graphics::particles` sets how many blocks (off: none, all marks gone); changing it
   clears them (`Marks::resize`).
 - Lie `LIFT` over the physics' ground (over the asphalt's ribbon and its paint) with a

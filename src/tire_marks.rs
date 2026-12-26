@@ -212,6 +212,23 @@ impl Block {
             changed: true,
         }
     }
+
+    /// Whether marks are left at `now` (see `age`). Once the newest has faded all are made
+    /// clear for good: a wrap later they'd count as just laid.
+    fn left(&mut self, now: f32, wrap: f32) -> bool {
+        let Some(newest) = self.newest else {
+            return false;
+        };
+        if fade(age(now, newest, wrap)) > 0.0 {
+            return true;
+        }
+        for color in &mut self.colors {
+            color[3] = 0.0;
+        }
+        self.newest = None;
+        self.changed = true;
+        false
+    }
 }
 
 /// Every mark laid, and the wheels laying them.
@@ -478,11 +495,8 @@ fn draw(
     };
     let (clock, wrap) = (marks.clock, marks.wrap);
     for (i, (entity, handle)) in drawn.meshes.iter().enumerate() {
-        let block = marks.blocks.get_mut(i);
-        let shown = block
-            .as_ref()
-            .and_then(|b| b.newest)
-            .is_some_and(|newest| fade(age(clock, newest, wrap)) > 0.0);
+        let mut block = marks.blocks.get_mut(i);
+        let shown = (block.as_mut()).is_some_and(|block| block.left(clock, wrap));
         if let Ok(mut visibility) = visibilities.get_mut(*entity) {
             visibility.set_if_neq(if shown {
                 Visibility::Inherited
@@ -523,6 +537,8 @@ fn refill<T: Copy>(to: &mut Vec<T>, from: &[T]) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
 
     fn ground(surface: Surface) -> Ground {
@@ -635,5 +651,49 @@ mod tests {
         // Laid just before bevy's time wrapped: as old as it is.
         assert_eq!(age(2.0, 3598.0, 3600.0), 4.0);
         assert_eq!(age(10.0, 4.0, 3600.0), 6.0);
+    }
+
+    /// Marks that have faded stay gone: an hour later, when bevy's time has wrapped, they
+    /// don't count as just laid.
+    #[test]
+    fn faded_marks_dont_come_back_when_the_time_wraps() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        ));
+        let entity = world.spawn(Visibility::Hidden).id();
+        world.insert_resource(Drawn {
+            meshes: vec![(entity, mesh.clone())],
+        });
+        let mut marks = marks(1);
+        (marks.clock, marks.wrap) = (100.0, 3600.0);
+        drive(&mut marks, Surface::Asphalt, 12.0);
+        world.insert_resource(marks);
+        let mut shown_at = |clock: f32| {
+            world.resource_mut::<Marks>().clock = clock;
+            world.run_system_once(draw).unwrap();
+            let shown = *world.get::<Visibility>(entity).unwrap() == Visibility::Inherited;
+            let mesh = world.resource::<Assets<Mesh>>().get(&mesh).unwrap();
+            let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) =
+                mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+            else {
+                panic!("coloured");
+            };
+            (shown, colors.iter().any(|c| c[3] > 0.0))
+        };
+        assert_eq!(shown_at(102.0), (true, true));
+        assert_eq!(shown_at(101.0 + FADE.1), (false, false));
+        assert_eq!(shown_at(102.0), (false, false), "an hour later");
+        // Marks laid then in the same mesh don't bring the old ones back.
+        let mut marks = world.resource_mut::<Marks>();
+        let old = marks.next;
+        drive(&mut marks, Surface::Asphalt, 12.0);
+        let clock = marks.clock;
+        world.run_system_once(draw).unwrap();
+        let marks = world.resource::<Marks>();
+        assert!(fade(age(clock, marks.blocks[0].newest.unwrap(), 3600.0)) > 0.0);
+        assert!((marks.blocks[0].colors[..old * 4].iter()).all(|c| c[3] == 0.0));
     }
 }
