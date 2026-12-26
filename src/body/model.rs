@@ -572,8 +572,9 @@ impl Model {
     }
 
     /// Whether the shell has an interior mirror (glass in the `Mirror` tone near its
-    /// middle), drawn in place of the cockpit's stand-in.
-    pub(crate) fn has_interior_mirror(&self) -> bool {
+    /// middle).
+    #[cfg(test)]
+    fn has_interior_mirror(&self) -> bool {
         (self.pieces.iter().filter(|p| p.part == Part::Shell))
             .flat_map(|p| &p.triangles)
             .any(|(t, tone)| {

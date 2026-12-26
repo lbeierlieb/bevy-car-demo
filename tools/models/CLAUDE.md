@@ -386,7 +386,6 @@ catalogue's files stay.
   - Door mirrors are slightly convex: `car.export(convex=(left %, right %))` writes
     the line "convex <left> <right>" after the header, how much wider each side's
     picture is than flat glass of its outline would show (`Model::convex`).
-  - An interior mirror hides the cockpit's stand-in block (`cockpit::StandIn`).
   - The interior mirror (`car.interior_mirror`) hangs from the windscreen's glass on a
     stem and a pad just under the glass, far enough ahead of the eye (some 0.58 m in the
     middle, the eye 0.36 m to the left) that the whole of it shows from the seat at the
