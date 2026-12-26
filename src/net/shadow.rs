@@ -304,22 +304,18 @@ impl Shadow {
         self.car.as_mut()
     }
 
-    /// The player's car is built of `spec` from now on.
+    /// The player's car is built of `spec` from now on, as worn and as full as it is.
     pub fn set_spec(&mut self, spec: CarSpec, baked: &mut BakedMaps) {
         if self.spec() == Some(&spec) {
             return;
         }
-        let kept = self.pending.is_some() || self.car.is_none();
-        let condition = self.whole().filter(|_| kept).map(|(_, now)| now);
+        let condition = self.whole().map(|(_, now)| now);
         self.replace(spec, condition, false, baked);
     }
 
     /// The player's car, worked on: built of `spec` (its parts with their wear) from now on,
     /// in `condition`.
     pub fn worked(&mut self, spec: CarSpec, condition: Condition, baked: &mut BakedMaps) {
-        if self.spec() == Some(&spec) {
-            return;
-        }
         self.replace(spec, Some(condition), false, baked);
     }
 
@@ -1494,6 +1490,22 @@ mod tests {
             ..Condition::of(&car)
         };
         assert!(started_in(Some(low)).latest().unwrap().drivetrain.running);
+    }
+
+    /// A worn part swapped for a new one just like it (the old one kept by the shop): what the
+    /// car is built of is the same, how worn it is isn't.
+    #[test]
+    fn a_part_swapped_for_the_same_one_new_is_new() {
+        let spec = CarSpec::of(&CarSetup::default());
+        let new = Condition::of(&Car::new(CarSetup::default(), Vec3::ZERO, Quat::IDENTITY));
+        let mut worn = new.clone();
+        worn.damage.turbo = 0.5;
+        let mut shadow = started_in(Some(worn));
+        let mut baked = BakedMaps::default();
+        shadow.worked(spec, new, &mut baked);
+        shadow.update(&Terrain::flat(), &mut baked, (0, 0.0), 0.0, "Anna");
+        let car = shadow.latest().expect("started");
+        assert_eq!(car.drivetrain.engine.damage.turbo, 0.0);
     }
 
     #[test]

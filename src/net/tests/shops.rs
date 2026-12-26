@@ -203,3 +203,39 @@ fn a_shops_work_is_paid_for() {
     assert_eq!((gone, money), (false, left));
     assert!(why.unwrap().starts_with("That costs "));
 }
+
+/// Loose parts put into the trunk and taken out leave the car as worn and as full as it was.
+#[test]
+fn parts_loaded_and_unloaded_leave_the_car_as_worn_and_as_full() {
+    use crate::owned::Stash;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    with_shop(&mut server, crate::shops::ShopKind::Garage);
+    let mut anna = driver(&listener, "Anna");
+    teleport(&mut anna, |car| {
+        car.drivetrain.engine.damage.head_gasket = 0.5;
+        car.corners[0].tread.wear[2] = 0.3;
+        let tank = car.setup.tank.litres;
+        car.refuel(7.0 / tank);
+    });
+    run(&mut [&mut server, &mut anna], 60);
+    let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
+    let mut peer = peers.single_mut(server.world_mut()).unwrap();
+    let catalogue = peer.shadow.spec().unwrap().build.catalogue.clone();
+    let clutch = (catalogue.defs.iter())
+        .position(|def| def.id == "clutch.b-series")
+        .unwrap();
+    (peer.owned.parts).push(crate::items::Item::new(&catalogue, clutch, 0));
+    for (stash, carried) in [(Stash::Load { item: 0 }, 1), (Stash::Unload { item: 0 }, 0)] {
+        (anna.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::Stash(stash));
+        run(&mut [&mut server, &mut anna], 60);
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        let car = (peers.single(server.world()).unwrap().shadow.latest()).unwrap();
+        assert_eq!(car.setup.cargo.len(), carried);
+        let gasket = car.drivetrain.engine.damage.head_gasket;
+        let worn = (gasket, car.corners[0].tread.wear[2]);
+        assert!(worn.0 >= 0.5 && worn.1 >= 0.3, "{stash:?}: {worn:?}");
+        let litres = car.fuel.litres();
+        assert!((6.8..=7.0).contains(&litres), "{stash:?}: {litres} L");
+    }
+}

@@ -182,6 +182,9 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     );
     run(&mut [&mut server, &mut anna], 10);
     assert!(connection(&anna).refused.is_some());
+    // Filled up.
+    teleport(&mut anna, |car| car.refuel(1.0));
+    run(&mut [&mut server, &mut anna], 10);
     // A new car (where the garage was, a car dealer for a moment): the sport clutch
     // one goes into the garage.
     let mut dealer = shops.clone();
