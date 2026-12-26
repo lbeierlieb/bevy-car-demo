@@ -170,7 +170,7 @@ settled with the user.
   dual-clutches and the 6-speed manual, the 3.6 on sport tires with a limited slip (its
   lift-off oversteer), its springs, bars and camber, its traffic share, its model
   (`tools/models/shrike.py`) and the light sound deadening's share are Claude's picks
-  ("Shrike" in `src/catalogue/CLAUDE.md`).
+  ("Shrike" in `src/catalogue/NOTES-reference.md`).
 - The Shrike R and TT's forgiving setup (the wide trims' 245/345 stagger, the large
   brakes' balance, the TT's controlled coupling) is Claude's, from the probes in
   `sim/spins.rs`, not tuned by driving. Left there: the 3.6 still spins on a full stick
