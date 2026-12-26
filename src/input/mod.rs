@@ -12,8 +12,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::input::ButtonState;
 use bevy::input::gamepad::{
-    AxisSettings, ButtonAxisSettings, GamepadInput, GamepadSettings, RawGamepadAxisChangedEvent,
-    RawGamepadButtonChangedEvent,
+    AxisSettings, ButtonAxisSettings, GamepadInput, GamepadSettings, RawGamepadEvent,
 };
 use bevy::input::keyboard::KeyboardInput;
 use bevy::platform::collections::HashMap;
@@ -1431,7 +1430,7 @@ fn unfilter_gamepads(mut gamepads: Query<&mut GamepadSettings, Added<GamepadSett
     }
 }
 
-/// Inputs each gamepad has sent a value for since it connected, with the first value each
+/// Inputs each gamepad has sent a value for since it (last) connected, with the first value each
 /// sent. Bevy starts every axis at 0, which for a pedal resting at -1 reads as half
 /// pressed, so an input only counts once it has reported a value of its own. A device
 /// reports only changes, so an untouched pedal first reports when it's pressed: that first
@@ -1448,20 +1447,25 @@ impl Reported {
     }
 }
 
-fn track_reported(
-    mut reported: ResMut<Reported>,
-    mut axes: MessageReader<RawGamepadAxisChangedEvent>,
-    mut buttons: MessageReader<RawGamepadButtonChangedEvent>,
-) {
-    for event in axes.read() {
-        (reported.0)
-            .entry((event.gamepad, GamepadInput::Axis(event.axis)))
-            .or_insert(event.value);
-    }
-    for event in buttons.read() {
-        (reported.0)
-            .entry((event.gamepad, GamepadInput::Button(event.button)))
-            .or_insert(event.value);
+/// (From the messages of every kind in the order they came: a device that connects again can
+/// get its old entity, and what it reported before then says nothing about now.)
+fn track_reported(mut reported: ResMut<Reported>, mut events: MessageReader<RawGamepadEvent>) {
+    for event in events.read() {
+        let (gamepad, input, value) = match event {
+            RawGamepadEvent::Connection(event) => {
+                reported.0.retain(|(pad, _), _| *pad != event.gamepad);
+                continue;
+            }
+            RawGamepadEvent::Axis(event) => {
+                (event.gamepad, GamepadInput::Axis(event.axis), event.value)
+            }
+            RawGamepadEvent::Button(event) => (
+                event.gamepad,
+                GamepadInput::Button(event.button),
+                event.value,
+            ),
+        };
+        reported.0.entry((gamepad, input)).or_insert(value);
     }
 }
 
@@ -3430,5 +3434,75 @@ bind gate_1 button:West 0 1 Fake Wheel\n\
                 "{action:?}"
             );
         }
+    }
+
+    /// A device that connects again starts afresh: an axis pedal resting at 1 is unknown (not
+    /// half pressed) until it reports, though the entity is the one it had before.
+    #[test]
+    fn a_reconnected_pedal_rests_until_it_reports() {
+        use bevy::input::gamepad::{
+            GamepadConnection, GamepadConnectionEvent, RawGamepadAxisChangedEvent,
+        };
+        let mut config = WheelConfig::default();
+        let pedal = GamepadAxis::LeftStickY;
+        *config.profile_mut() = Profile {
+            curves: Curves::linear(),
+            ..default()
+        };
+        config.deadzone = 0.0;
+        config.bind(Action::Throttle, pad(GamepadInput::Axis(pedal), 1.0, -1.0));
+        let mut world = wheel_world(config);
+        world.init_resource::<Messages<RawGamepadEvent>>();
+        let device = world.spawn_empty().id();
+        // (As bevy_gilrs and bevy_input do it: the messages, then the component.)
+        let connect = |world: &mut World, on: bool| {
+            let connection = match on {
+                true => GamepadConnection::Connected {
+                    name: "FANATEC CSL DD".into(),
+                    vendor_id: None,
+                    product_id: None,
+                },
+                false => GamepadConnection::Disconnected,
+            };
+            world.write_message(RawGamepadEvent::from(GamepadConnectionEvent {
+                gamepad: device,
+                connection,
+            }));
+            let mut device = world.entity_mut(device);
+            match on {
+                true => device.insert((Name::new("FANATEC CSL DD"), Gamepad::default())),
+                false => device.remove::<Gamepad>(),
+            };
+        };
+        let report = |world: &mut World, value: f32| {
+            let event = RawGamepadAxisChangedEvent::new(device, pedal, value);
+            world.write_message(RawGamepadEvent::from(event));
+            let mut pad = world.get_mut::<Gamepad>(device).unwrap();
+            pad.analog_mut().set(pedal, value);
+        };
+        let frame = |world: &mut World| {
+            world.run_system_cached(track_reported).unwrap();
+            read_frame(world);
+            world.resource::<WheelInput>().throttle
+        };
+        connect(&mut world, true);
+        assert_eq!(frame(&mut world), None);
+        report(&mut world, 0.0);
+        assert_eq!(frame(&mut world), Some(0.5));
+        report(&mut world, 1.0);
+        assert_eq!(frame(&mut world), Some(0.0));
+        // Unplugged (a last report in the same frame), and in again a while later.
+        report(&mut world, 0.9);
+        connect(&mut world, false);
+        assert_eq!(frame(&mut world), None);
+        connect(&mut world, true);
+        assert_eq!(frame(&mut world), None);
+        report(&mut world, 1.0);
+        assert_eq!(frame(&mut world), Some(0.0));
+        // Both within one frame, with a report after: that one counts.
+        connect(&mut world, false);
+        connect(&mut world, true);
+        report(&mut world, -1.0);
+        assert_eq!(frame(&mut world), Some(1.0));
     }
 }
