@@ -2627,19 +2627,17 @@ type Met = Vec<(CarId, RigidBody, Obb)>;
 /// taken to move as pushed until the server's word shows how they did (`Kick`). Ghosts,
 /// ours or theirs, run into nothing.
 fn push_off_remote_cars(
-    time: Res<Time>,
     (connection, terrain, railway): (Res<Connection>, Res<Terrain>, Option<Res<Railway>>),
     mut cars: Query<&mut Car, (Without<Ghost>, Without<ServerDriven>)>,
     mut remote: Query<(&mut RemoteCar, &Bulk), Without<Ghost>>,
     mut met: Local<(Met, Met)>,
 ) {
-    let dt = time.delta_secs();
     let (others, trains) = &mut *met;
     others.clear();
     others.extend(
         (remote.iter()).filter_map(|(car, bulk)| Some((car.id, car.body.clone()?, bulk.hull))),
     );
-    // The trains, as the server meets them (a step's length: `pace` stretches ours).
+    // The trains, as the server meets them.
     if let (Some(step), Some(railway), Ok(mut car)) = (
         connection.last_step(),
         railway.as_deref(),
@@ -2652,7 +2650,7 @@ fn push_off_remote_cars(
         });
     }
     if let Ok(mut car) = cars.single_mut() {
-        push_off(&mut car, others, dt, |car, touch| {
+        push_off(&mut car, others, sim::STEP, |car, touch| {
             car.knocks += touch.impulse / car.body.mass;
             let Some((mut other, _)) = remote.iter_mut().find(|(other, _)| other.id == touch.id)
             else {
