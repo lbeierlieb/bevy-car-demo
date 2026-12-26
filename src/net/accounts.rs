@@ -180,15 +180,20 @@ mod native {
         }
 
         /// The wallets of the accounts playing here as the database has them, told since
-        /// this was last asked (after `refresh`), in order.
+        /// this was last asked (after `refresh`), in order. Those read after something at the
+        /// marketplace that `market` hasn't told yet wait for it: they have its money already.
         pub fn balances(&mut self) -> Vec<Vec<(AccountId, i64)>> {
             // (Logins that came meanwhile wait for `answers`.)
             self.said.extend(self.db.answers());
-            let mut balances = Vec::new();
+            let (mut balances, mut market) = (Vec::new(), false);
             self.said.retain_mut(|answer| match answer {
-                Answer::Balances(told) => {
+                Answer::Balances(told) if !market => {
                     balances.push(std::mem::take(told));
                     false
+                }
+                Answer::Market { .. } => {
+                    market = true;
+                    true
                 }
                 _ => true,
             });

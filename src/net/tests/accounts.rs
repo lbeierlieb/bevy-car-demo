@@ -414,6 +414,41 @@ fn settle(apps: &mut [&mut App]) {
     run(apps, 20);
 }
 
+/// The wallets as the database has them after a sale wait until the sale was told: taken up
+/// before it, a seller playing here would be paid twice.
+#[test]
+fn wallets_read_after_a_sale_are_told_after_it() {
+    use crate::net::accounts::{MarketReply, PART};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, true);
+    let mut server = server.world_mut().resource_mut::<Server>();
+    let accounts = server.accounts.as_mut().unwrap();
+    accounts.login(1, "Anna", "secret");
+    assert!(accounts.flush(DATABASE_WAIT));
+    let (_, anna) = accounts.answers().remove(0);
+    let anna = anna.expect("let in").account.unwrap();
+    let offer = (PART, "a part".to_string(), 1_000);
+    accounts.offer(1, (anna, "Anna".into()), offer, Default::default());
+    assert!(accounts.flush(DATABASE_WAIT));
+    let replies = accounts.market(None);
+    let [(1, MarketReply::Offered(Ok(offer)))] = replies[..] else {
+        panic!("{replies:?}");
+    };
+    accounts.refresh(vec![anna]);
+    accounts.buy_offer(2, None, offer, 1_000);
+    accounts.refresh(vec![anna]);
+    assert!(accounts.flush(DATABASE_WAIT));
+    let start = crate::trade::START_MONEY;
+    assert_eq!(accounts.balances(), [[(anna, start)]]);
+    let replies = accounts.market(None);
+    assert!(
+        matches!(replies[..], [(2, MarketReply::Bought(Ok(_)))]),
+        "{replies:?}"
+    );
+    assert_eq!(accounts.balances(), [[(anna, start + 1_000)]]);
+    let _ = std::fs::remove_file(file);
+}
+
 /// Two players at the marketplace: Anna offers a part from her garage (locked there,
 /// gone from what she owns), Ben sees it and buys it (not at another price, and only
 /// once): the money goes to her, the part to his garage. She takes another offer back
