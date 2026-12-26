@@ -30,7 +30,7 @@ import numpy as np  # noqa: E402
 import aldine_form as form  # noqa: E402
 import surface  # noqa: E402
 import carving  # noqa: E402
-from carving import Skin, across_car, followed, span, strip  # noqa: E402
+from carving import Skin, across_car, followed, span, split_at, strip  # noqa: E402
 from mathutils import Vector  # noqa: E402
 from surface import FRONT, REAR, SIDE, TOP, curve, filleted, half_inset, inset, pressed  # noqa: E402
 
@@ -349,19 +349,6 @@ def crossed(line, hits):
     return [q for _, q in out]
 
 
-def split_at(line, spot):
-    """A closed line with a corner more, where it passes nearest `spot`."""
-    best = None
-    for i, (p, q) in enumerate(zip(line, [*line[1:], line[0]])):
-        p, q = np.array(p[:2], float), np.array(q[:2], float)
-        t = float(np.clip((np.array(spot[:2]) - p) @ (q - p) / ((q - p) @ (q - p)), 0.0, 1.0))
-        near = p + (q - p) * t
-        far = math.dist(near, spot[:2])
-        if best is None or far < best[0]:
-            best = far, i, tuple(map(float, near))
-    return [*line[: best[1] + 1], best[2], *line[best[1] + 1 :]]
-
-
 class Body(carving.Body):
     """The skin with every line cut into it, and what each of its regions is."""
 
@@ -599,6 +586,10 @@ def rough(uv):
     return 1.0
 
 
+# The insides laid with fewer corners than their outsides: piece and tone, how far off the skin.
+INNER = {("FrontBumper", "Inside"): 0.050, ("RearBumper", "Inside"): 0.050, ("Bonnet", "Inside"): 0.014, ("Door.R", "Trim"): 0.012, ("Fender.R", "Inside"): 0.024, ("Hatch", "Trim"): 0.016, ("Shell", "Trim"): 0.015, ("Shell", "Headliner"): 0.015, ("RearDoor.R", "Trim"): 0.012, ("FrontBumper", "Trim"): 0.030, ("Fender.R", "Trim"): 0.016, ("RearBumper", "Trim"): 0.025}
+
+
 def body(pieces, sheet, grid):
     made = Body(sheet, grid)
     skin = made.skin
@@ -612,14 +603,9 @@ def body(pieces, sheet, grid):
     hold += [i for i, (u, v) in enumerate(skin.uv) if u < 1e-6 or v > COLUMNS - 1 - 1e-6 or u > sheet.shape[0] - 1 - 1e-6]
     if grid >= 1:  # (a fine mesh, to judge the sheet by, stays as it is)
         where, tris, _ = skin.fit(flat, where, tris, [kind and kind[:2] for kind in kinds], SMOOTH, hold)
-    kept = []
-    for t, kind in zip(tris, kinds):
-        if kind and where[list(t), 1].max() > 0:  # (not what lies all on the middle)
-            kept.append(t)
-            # (Three corners in a line: left out, `weld` mends its neighbours.)
-            p, q, r = np.round(where[list(t)], 3)
-            if np.linalg.norm(np.cross(q - p, r - p)) >= 2 * car.GRAIN:
-                pieces.mesh(kind[0]).face([P(*where[i]) for i in t], kind[1], kind[2], skin=True)
+    kept = [(t, kind) for t, kind in zip(tris, kinds) if kind and where[list(t), 1].max() > 0]  # (not what lies all on the middle)
+    kept, kinds = zip(*kept)
+    carving.lay_skin(pieces, P, flat, where, kept, kinds, INNER)
     openings = [((AXLES[k], HUB), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
     surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [pieces.mesh("Fender.R"), None])
     # The engine room's rear wall, and from it the shelf under the windscreen's foot.

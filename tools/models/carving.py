@@ -58,6 +58,19 @@ def crossed(line, curve, beside):
     return out
 
 
+def split_at(line, spot):
+    """A closed line with a corner more, where it passes nearest `spot`."""
+    best = None
+    for i, (p, q) in enumerate(zip(line, [*line[1:], line[0]])):
+        p, q = np.array(p[:2], float), np.array(q[:2], float)
+        t = float(np.clip((np.array(spot[:2]) - p) @ (q - p) / ((q - p) @ (q - p)), 0.0, 1.0))
+        near = p + (q - p) * t
+        far = math.dist(near, spot[:2])
+        if best is None or far < best[0]:
+            best = far, i, tuple(map(float, near))
+    return [*line[: best[1] + 1], best[2], *line[best[1] + 1 :]]
+
+
 class Body:
     """The skin with every line cut into it, and what each of its regions is: a car's own builds
     `skin` and says each triangle's piece, tone and inside (`kind`)."""
@@ -185,6 +198,25 @@ def inner_skin(mesh, P, flat, where, tris, into, tone, off=0.012):
         if n @ mean > 0.35 * np.linalg.norm(n) * np.linalg.norm(mean):  # (not one turned aside, over an opening's walls)
             mesh.face([P(*(where[i] + into[i])) for i in t], tone)
     return len(found)
+
+
+def lay_skin(pieces, P, flat, where, tris, kinds, inner, called=lambda piece: piece):
+    """The skin's triangles as faces of the pieces, by their `kinds` (piece, tone, inside); the insides
+    named in `inner`, (piece, tone) to how far off the skin (m), by `inner_skin` instead of their
+    outsides' turned copies. `called`: a piece's name, or None for one left out."""
+    ours = {part: [] for part in inner}
+    for t, (piece, tone, inside) in zip(tris, kinds):
+        mine = (piece, inside) in inner
+        if mine:
+            ours[piece, inside].append(t)
+        # (Three corners in a line: left out, `weld` mends its neighbours.)
+        p, q, r = np.round(where[list(t)], 3)
+        if called(piece) and np.linalg.norm(np.cross(q - p, r - p)) >= 2 * car.GRAIN:
+            pieces.mesh(called(piece)).face([P(*where[i]) for i in t], tone, None if mine else inside, skin=True)
+    into = inwards(where, tris)
+    for (piece, tone), off in inner.items():
+        if ours[piece, tone] and called(piece):
+            inner_skin(pieces.mesh(called(piece)), P, flat, where, ours[piece, tone], into, tone, off)
 
 
 class Work:

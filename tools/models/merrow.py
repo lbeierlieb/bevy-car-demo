@@ -500,7 +500,7 @@ class Body(carving.Body):
 
 HOLE = ("", "", None)
 # The pieces whose insides are laid with fewer corners than their outsides: how far off the skin, the tone.
-INNER = {"FrontBumper": (0.090, "Inside"), "RearBumper": (0.030, "Inside"), "Bonnet": (0.014, "Inside"), "Door.R": (0.012, "Trim"), "Fender.R": (0.020, "Inside"), "Hatch": (0.020, "Trim")}
+INNER = {"FrontBumper": (0.090, "Inside"), "RearBumper": (0.030, "Inside"), "Bonnet": (0.014, "Inside"), "Door.R": (0.012, "Trim"), "Fender.R": (0.020, "Inside"), "Hatch": (0.020, "Trim"), ("Shell", "Trim"): (0.005, "Trim")}
 
 
 def body(pieces, sheet, grid):
@@ -522,16 +522,17 @@ def body(pieces, sheet, grid):
             if kind is HOLE:
                 ends[int(where[list(t), 0].mean() > 3.2)].append(t)
                 continue
-            mine = kind[0] in INNER and kind[2] is not None
+            part = kind[0] if kind[0] in INNER else (kind[0], kind[2])
+            mine = part in INNER and kind[2] is not None
             if mine:
-                ours[kind[0]].append(t)
+                ours[part].append(t)
             # (Three corners in a line: left out, `weld` mends its neighbours.)
             p, q, r = np.round(where[list(t)], 3)
             if np.linalg.norm(np.cross(q - p, r - p)) >= 2 * car.GRAIN:
                 pieces.mesh(kind[0]).face([P(*where[i]) for i in t], kind[1], None if mine else kind[2], skin=True)
     into = carving.inwards(where, kept)
     for name, (off, tone) in INNER.items():
-        carving.inner_skin(pieces.mesh(name), P, flat, where, ours[name], into, tone, off)
+        carving.inner_skin(pieces.mesh(name if isinstance(name, str) else name[0]), P, flat, where, ours[name], into, tone, off)
     through(pieces.mesh("Shell"), where, *(rim_of(where, end) for end in ends))
     openings = [((AXLES[k], HUBS[k]), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
     # (The front arch's lip goes with what it is the edge of: the bumper, the bonnet's lid, the wing.)

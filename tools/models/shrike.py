@@ -35,6 +35,7 @@ import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 import surface  # noqa: E402
+import carving  # noqa: E402
 from carving import Skin  # noqa: E402
 from surface import FRONT, REAR, SIDE, TOP, curve, ellipse, inset  # noqa: E402
 
@@ -438,6 +439,10 @@ class Body:
 
 
 
+# The insides laid with fewer corners than their outsides: piece and tone, how far off the skin.
+INNER = {("FrontBumper", "Inside"): 0.050, ("RearBumper", "Inside"): 0.050, ("Bonnet", "Inside"): 0.014, ("Door.R", "Trim"): 0.012, ("Fender.R", "Inside"): 0.024, ("Hatch", "Trim"): 0.016, ("Shell", "Trim"): 0.015, ("Shell", "Headliner"): 0.015, ("Shell", "Inside"): 0.012, ("Hatch", "Inside"): 0.014, ("FrontBumper", "Trim"): 0.030, ("Fender.R", "Trim"): 0.016, ("RearBumper", "Trim"): 0.025}
+
+
 def body(pieces, grid):
     made = Body(grid)
     skin = made.skin
@@ -454,15 +459,8 @@ def body(pieces, grid):
     if grid >= 1:  # (a fine mesh, to judge the sheet by, stays as it is)
         where, tris, _ = skin.fit(flat, where, tris, [kind and kind[:2] for kind in kinds], SMOOTH, hold)
     made.where = where
-    kept = []
-    for t, kind in zip(tris, kinds):
-        if kind:
-            kept.append(t)
-            # (Three corners in a line: left out, `weld` mends its neighbours.)
-            p, q, r = np.round(where[list(t)], 3)
-            if np.linalg.norm(np.cross(q - p, r - p)) < 2 * car.GRAIN:
-                continue
-            pieces.mesh(kind[0]).face([P(*where[i]) for i in t], kind[1], kind[2], skin=True)
+    kept, kinds = zip(*[(t, kind) for t, kind in zip(tris, kinds) if kind])
+    carving.lay_skin(pieces, P, flat, where, kept, kinds, INNER)
     openings = [((AXLES[k], RADIUS[k] + ARCH_UP), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
     surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [pieces.mesh("Fender.R"), None])
     # The front trunk's rear wall, out to the wings, a filler under the windscreen ahead of the

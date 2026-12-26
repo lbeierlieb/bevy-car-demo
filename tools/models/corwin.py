@@ -640,6 +640,10 @@ def rough(parts):
     return lambda uv: 2.0 if uv[1] < 6.6 and first < uv[0] < last else 1.0
 
 
+# The insides laid with fewer corners than their outsides: piece and tone, how far off the skin.
+INNER = {("FrontBumper", "Inside"): 0.050, ("RearBumper", "Inside"): 0.050, ("Bonnet", "Inside"): 0.014, ("Fender.R", "Inside"): 0.024, ("Hatch", "Trim"): 0.016}
+
+
 def body(pieces, sheet, grid):
     made = Body(sheet, grid)
     skin = made.skin
@@ -653,14 +657,9 @@ def body(pieces, sheet, grid):
     hold += [i for i, (u, v) in enumerate(skin.uv) if u < 1e-6 or v > COLUMNS - 1 - 1e-6 or u > sheet.shape[0] - 1 - 1e-6]
     if grid >= 1:  # (a fine mesh, to judge the sheet by, stays as it is)
         where, tris, _ = skin.fit(flat, where, tris, [kind and kind[:2] for kind in kinds], SMOOTH, hold)
-    kept = []
-    for t, kind in zip(tris, kinds):
-        if kind and where[list(t), 1].max() > 0:  # (not what lies all on the middle)
-            kept.append(t)
-            # (Three corners in a line: left out, `weld` mends its neighbours.)
-            p, q, r = np.round(where[list(t)], 3)
-            if np.linalg.norm(np.cross(q - p, r - p)) >= 2 * car.GRAIN:
-                pieces.mesh(kind[0]).face([P(*where[i]) for i in t], kind[1], kind[2], skin=True)
+    kept = [(t, kind) for t, kind in zip(tris, kinds) if kind and where[list(t), 1].max() > 0]  # (not what lies all on the middle)
+    kept, kinds = zip(*kept)
+    carving.lay_skin(pieces, P, flat, where, kept, kinds, INNER)
     openings = [((ARCH_AT[k], HUB), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
     surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [pieces.mesh("Fender.R"), None])
     linings(pieces)

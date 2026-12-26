@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import car  # noqa: E402
 import numpy as np  # noqa: E402
 
+import carving  # noqa: E402
 import surface  # noqa: E402
 import tessel_form as form  # noqa: E402
 from mathutils import Vector  # noqa: E402
@@ -629,13 +630,8 @@ def meshed(made):
 BUMPERS = ("FrontBumper", "RearBumper")
 
 
-def laid(pieces, where, tris, kinds, wanted, name):
-    """The skin's triangles as faces of the pieces: those `wanted`, called `name(piece)`."""
-    for t, kind in zip(tris, kinds):
-        p, q, r = np.round(where[list(t)], 3)
-        # (Three corners in a line: left out, `weld` mends its neighbours.)
-        if wanted(kind[0]) and np.linalg.norm(np.cross(q - p, r - p)) >= 2 * car.GRAIN:
-            pieces.mesh(name(kind[0])).face([P(*where[i]) for i in t], kind[1], kind[2], skin=True)
+# The insides laid with fewer corners than their outsides: piece and tone, how far off the skin.
+INNER = {("FrontBumper", "Inside"): 0.050, ("RearBumper", "Trim"): 0.050, ("Bonnet", "Inside"): 0.014, ("Door.R", "Trim"): 0.012, ("Fender.R", "Inside"): 0.024, ("Hatch", "Trim"): 0.016, ("Shell", "Trim"): 0.015, ("Shell", "Headliner"): 0.015, ("FrontBumper", "Trim"): 0.030, ("Fender.R", "Trim"): 0.016}
 
 
 def body(pieces):
@@ -643,7 +639,7 @@ def body(pieces):
     car's."""
     plain = Body(SHEET)
     flat, where, tris, kinds = meshed(plain)
-    laid(pieces, where, tris, kinds, lambda piece: True, str)
+    carving.lay_skin(pieces, P, flat, where, tris, kinds, INNER)
     ours = Sport(sport_sheet(), plain)
     flat2, where2, tris2, kinds2 = meshed(ours)
     # (The same places of the sheet: found by where they lie in it.)
@@ -658,7 +654,7 @@ def body(pieces):
         where2[i] = where[j]
     for name in BUMPERS:
         pieces.other_make("Sport" + name, name)
-    laid(pieces, where2, tris2, kinds2, lambda piece: piece in BUMPERS, lambda piece: "Sport" + piece)
+    carving.lay_skin(pieces, P, flat2, where2, tris2, kinds2, INNER, lambda piece: "Sport" + piece if piece in BUMPERS else None)
     openings = [((AXLES[k], RADIUS[k] + ARCH_UP), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
     # (The floor ahead of the front wheels and behind the rear ones goes with the bumpers.)
     surface.underneath(pieces.mesh("Shell"), P, where, tris, openings, [pieces.mesh(name) for name in BUMPERS], PAN, [pieces.mesh("Fender.R"), None])
