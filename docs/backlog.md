@@ -90,7 +90,7 @@ settled with the user.
 - Closed farmyards (`tools/bake/src/closed_yards.rs`): where walls stand is a guess from
   the gaps between old homes and barns, no picture shows them from the street; how many
   there are, the shut gates' share and the walls' looks wait for the user's judgement.
-  Gerach has none: its gaps are too narrow, too near the road, beside a shop or grass.
+  The village of Gerach has none: its gaps are too narrow, too near the road, beside a shop or grass.
 - The villages' ground at half a metre (`tools/bake/src/surfaces.rs`): asphalt against
   pavers is a guess (alike from above at 40 cm), soil against gravel in farmyards too;
   cells hidden or unseen in the photo are filled by rule (neighbours, else a farm's
@@ -480,6 +480,9 @@ Map, water, scenery:
   fields aren't a class (only the tint shows them); the crops' canopy isn't tinted
   (one colour per crop); conifers vs broadleaves and dead trees from the photo's crown
   colour (`country::CONIFER_DROP`) not tried.
+- The bake's fields the photo tells too little of have two rules for their colour, one by
+  the place in the map file's first import (`Area::first`), one by id: by id alone is simpler, but needs a
+  re-bake and changes how some fields look.
 - The only working wind turbine (OSM node 12660891537) stands about 1.5 km north of
   Gerach's chunks: none on the map until chunks are added there; a substation's yard
   (fence, transformers, gantries) is only tried in a bake test, none on Gerach's chunks
@@ -943,8 +946,6 @@ Traffic, events, the rest:
 - The cost tests (`sound_cost`, `ground_in_a_car_step`) under node aren't measured as
   deployed: cargo's fat-LTO `wasm-release` build runs out of the VM's memory (the
   package itself builds with `nix build`, on the host).
-- The visuals skill's "The map's chunks" mostly repeats `scenery.rs`'s header: cut to
-  the rules and point there.
 
 - The web's car step (`ground_in_a_car_step` under node): never tried with
   `simd128` (the waves would sum four at once, same bits; drops browsers before it).

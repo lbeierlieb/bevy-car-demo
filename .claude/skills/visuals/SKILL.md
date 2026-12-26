@@ -16,40 +16,30 @@ In files of their own beside this one, read the one a task needs:
 
 ## The map's chunks (`src/scenery.rs`)
 
-A chunk's meshes are built by the builder (`scenery::worker`, user's decision: one
-builder, the same code and messages on every platform): natively a thread of its own
-(`worker::native`, building up to a quarter of the cores' chunks side by side, 1 to 4),
-on the web the same wasm module started again in a Web Worker (`web/index.html`
-compiles it once and hands it to `web/worker.js`; the game finds the Worker as
-`carSimWorker`, `worker::web::connect`). It keeps a map of its own drawn from only
-(`Terrain::drawn_only`: no obstacles) and its own `Parts`, made again there after each
-batch (before its next build: collision boxes asked meanwhile come first; it also makes
-the groups' collision boxes near the car, `ToWorker::Boxes`, see "The fetcher" in
-`src/net/CLAUDE.md`, and, when nothing else is asked, the crops' tufts, see `crops.md`), told the layer and every batch of groups as the main thread puts them in place
-(`net::map_stream`, `ToWorker`); a map read whole (natively only: the editors, the
-game's empty start, the tests) is handed over as it is (`Builders::whole`). The main
-thread keeps no `Parts`: it asks for a chunk (`ToWorker::Build`, with the camera's place
-and the graphics options; `remote_in_flight` at a time) and spawns what comes back (one
-buffer, on the web transferred: `scenery/arrays.rs`, which round-trips every mesh to the
-bit; read within `TAKE_IN_BUDGET` a frame), `SPAWNS_A_FRAME` finished chunks a frame,
-the nearest first, also while the view fills after a far move (several in one frame
-made it long: each chunk's meshes are made into assets, specialised and uploaded, on the
-web on the same thread). A far move's near ring is asked first and lands, all of it,
-when it comes, a few frames later; no frame ever waits for the builder (user's decision: a chunk
-not drawn for a few frames rather than a long frame; the car holds until its ground is
-`settled` all the same). A graphics
-change or a map switch drops what was asked (`ToWorker::Clear`, a new generation) and
-builds anew. The fetching stays on the main thread. Without a Worker the web builds them
-in the frame within a budget. The tests also stand a `worker::Builder` on the main
-thread in for it (`InPlace`: `a_streamed_maps_chunks_from_the_worker_are_the_whole_maps`;
-the thread: `a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps`). Something new the builder
-must know goes into its messages; never let a build depend on what only the main thread
-has. A build reads only `Parts` (a clone of the map without its obstacles, and the things by
-chunk): something new drawn per chunk goes into `Parts` and `build_chunk`, never reads a
-resource or the world, and must be `Send + Sync`. The clone is cheap because
-everything in the terrain is shared by clones (`Arc`s, `terrain::Shared` for its lists, the
-obstacles' too); keep any new big terrain data shared the same way. Measure a chunk's parts with the ignored
-`chunk_build_costs`, its triangles by layer with `chunk_triangles`.
+How the chunks stream and who builds them is in the headers of `src/scenery.rs` and
+`src/scenery/worker.rs`. What to keep to:
+- One builder, the same code and messages on every platform (user's decision): a thread
+  natively, a Web Worker of the same wasm module on the web (`web/index.html`,
+  `web/worker.js`, `worker::web::connect`; without one the web builds in the frame). It
+  also makes the groups' collision boxes near the car (`ToWorker::Boxes`, "The fetcher" in
+  `src/net/CLAUDE.md`) and the crops' tufts (`crops.md`); the fetching stays on the main
+  thread.
+- A build reads only `Parts` (the map's clone without obstacles, the things by chunk):
+  something new drawn per chunk goes into `Parts` and `build_chunk`, never reads a resource
+  or the world, and must be `Send + Sync`. What else the builder must know goes into its
+  messages; never let a build depend on what only the main thread has (it keeps no
+  `Parts`). A graphics change or a map switch drops what was asked (`ToWorker::Clear`).
+- The map's clone is cheap because everything in the terrain is shared by clones (`Arc`s,
+  `terrain::Shared` for its lists, the obstacles' too): keep any new big terrain data so.
+- No frame ever waits for the builder (user's decision: a chunk not drawn for a few frames
+  rather than a long frame; the car holds until its ground is `settled` all the same), and
+  `SPAWNS_A_FRAME` finished chunks are spawned a frame, also while the view fills after a
+  far move: a chunk's meshes made into assets, specialised and uploaded are what costs the
+  frame, on the web on the same thread.
+- The tests run a `worker::Builder` on the main thread (`InPlace`:
+  `a_streamed_maps_chunks_from_the_worker_are_the_whole_maps`) and the thread itself
+  (`a_streamed_maps_chunks_from_the_builders_thread_are_the_whole_maps`). A chunk's parts are
+  measured by the ignored `chunk_build_costs`, its triangles by layer by `chunk_triangles`.
 - `build_chunk` packs every chunk mesh but the water's (`arrays::pack`): normals a
   signed byte per axis, colours a byte per channel, under bevy's own attributes' ids
   (the shaders read them as floats where they always did, WebGL 2 too). So a chunk
