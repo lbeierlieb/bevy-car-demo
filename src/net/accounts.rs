@@ -26,6 +26,38 @@ pub fn held_at(shop: &str) -> String {
     format!("shop {shop}")
 }
 
+/// The longest name (characters).
+pub const NAME_LENGTH: usize = 24;
+
+/// A name for a player (an account's, a guest's, any on a server without accounts): trimmed, 1 to `NAME_LENGTH` characters, no control
+/// characters.
+pub fn clean_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        Err("Give a name".into())
+    } else if name.chars().count() > NAME_LENGTH {
+        Err(format!("A name has at most {NAME_LENGTH} characters"))
+    } else if name.chars().any(char::is_control) {
+        Err("A name can't have control characters".into())
+    } else {
+        Ok(name.to_string())
+    }
+}
+
+/// `name` as it may play among players called `names` (in lower case): itself, or numbered if
+/// somebody has it already.
+pub fn told_apart(name: &str, names: &std::collections::HashSet<String>) -> String {
+    let free = |name: &String| !names.contains(&name.to_lowercase());
+    let numbered = (2..).map(|n| {
+        let number = format!(" {n}");
+        let kept: String = name.chars().take(NAME_LENGTH - number.len()).collect();
+        kept.trim_end().to_string() + &number
+    });
+    (std::iter::once(name.to_string()).chain(numbered))
+        .find(free)
+        .expect("there's always another number")
+}
+
 /// What an account owns as saved: its car driven, the cars in its garage, and loose parts
 /// with where each is (`db::GARAGE` or `db::held_at`), all as text.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -154,11 +186,9 @@ mod native {
                     let admitted = login.map(|login| match login {
                         Login::Account(account) => Admitted {
                             // Alone, by the name the game gives.
-                            name: if alone && !given.is_empty() {
-                                given
-                            } else {
-                                account.name
-                            },
+                            name: (clean_name(&given).ok())
+                                .filter(|_| alone)
+                                .unwrap_or(account.name),
                             account: Some(account.id),
                             belongings: account.belongings,
                             money: account.money,

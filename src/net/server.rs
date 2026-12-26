@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
-use super::accounts::{AccountId, Accounts, Admitted};
+use super::accounts::{AccountId, Accounts, Admitted, clean_name, told_apart};
 use super::bakes::BakedMaps;
 use super::daytime::{Daytime, GameClock, TELL_EVERY};
 use super::link::{Link, Listener};
@@ -991,6 +991,9 @@ fn receive(
                         Some(NO_MAP_URL.to_string())
                     } else if present >= server.max_players {
                         Some("The server is full".to_string())
+                    } else if server.accounts.is_none() {
+                        // (With accounts, the database checks it.)
+                        clean_name(&name).err()
                     } else {
                         None
                     };
@@ -1021,8 +1024,9 @@ fn receive(
                             peer.logging_in = true;
                         }
                         None => {
+                            let given = name.trim();
                             let admitted = Admitted {
-                                name: name.trim().to_string(),
+                                name: told_apart(given, &names),
                                 account: None,
                                 belongings: Default::default(),
                                 money: crate::trade::START_MONEY,
@@ -1035,6 +1039,12 @@ fn receive(
                                 &mut peer, admitted, &server, &terrain, network, catalogue,
                                 &mut baked,
                             );
+                            if name != given && server.chat {
+                                peer.tell(&ToClient::Chat {
+                                    from: SERVER,
+                                    text: format!("There's a {given} here already: you're {name}"),
+                                });
+                            }
                             joined.push((peer.id, name));
                         }
                     }

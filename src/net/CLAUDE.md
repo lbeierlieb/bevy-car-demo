@@ -281,6 +281,9 @@ server's map").
   player, the SQLite file's default user); `CAR_SIM_JOIN=host:port` makes the game join
   at once (`online.rs`), the throwaway certificate needing `CAR_SIM_INSECURE=1`; the
   scripts stop both by PID, after letting the server save a player who just left.
+- **Names**: every player's is checked (`accounts::clean_name`). With accounts one in use is
+  refused; without, it's numbered (`told_apart`) and the player told so in the chat, so
+  friends with the same name, or a game come back before its old link closed, just join.
 - **Leaving** (user's decision: the central menu's Quit goes back to the start menu with
   the server selection, natively and on the web; natively the start menu's "Quit game"
   closes the game). Every way off a server is `client::leave`, which runs the

@@ -557,7 +557,7 @@ fn users(before: &[String], after: &[String]) -> i32 {
         let store = car_sim::db::Store::open(&url).await?;
         match words.as_slice() {
             ["add", name] => {
-                let name = car_sim::db::clean_name(name)?;
+                let name = car_sim::net::accounts::clean_name(name)?;
                 let password = new_password(&name)?;
                 store.add_user(&name, &password).await?;
                 println!("Made the account {name}");

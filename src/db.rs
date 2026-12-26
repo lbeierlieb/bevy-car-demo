@@ -41,14 +41,12 @@ pub type AccountId = i64;
 /// without a password).
 pub const DEFAULT_USER: &str = "default";
 
-/// The longest name (characters).
-pub const NAME_LENGTH: usize = 24;
-
 /// How often a playing account's lock is refreshed, and how old one is when another
 /// instance may take it over.
 pub const REFRESH: Duration = Duration::from_secs(10);
 pub const STALE: Duration = Duration::from_secs(30);
 
+use crate::net::accounts::clean_name;
 pub use crate::net::accounts::{
     Belongings, CAR, DRIVEN, GARAGE, MOST_OFFERS, MarketReply, OfferRow, PART, held_at,
 };
@@ -93,21 +91,6 @@ pub enum Admission {
     /// A local server's one player (`--alone`): whoever comes is the default user
     /// (`DEFAULT_USER`).
     Alone,
-}
-
-/// A name for an account or a guest: trimmed, 1 to `NAME_LENGTH` characters, no control
-/// characters.
-pub fn clean_name(name: &str) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() {
-        Err("Give a name".into())
-    } else if name.chars().count() > NAME_LENGTH {
-        Err(format!("A name has at most {NAME_LENGTH} characters"))
-    } else if name.chars().any(char::is_control) {
-        Err("A name can't have control characters".into())
-    } else {
-        Ok(name.to_string())
-    }
 }
 
 /// What two names are the same as, whatever the case.

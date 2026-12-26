@@ -64,6 +64,42 @@ fn only_a_trusting_server_sells_a_car_away_from_a_dealer() {
     assert_eq!(connection(&anna).owned.cars.len(), 1, "the car she drove");
 }
 
+/// Names are checked on a server without accounts too: an empty one, one too long or with control
+/// characters isn't let in; one somebody has already (whatever the case) is, by a name told apart.
+#[test]
+fn names_are_checked_without_accounts() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let long = "x".repeat(200);
+    for name in ["  ", "An\nna", long.as_str()] {
+        let mut anna = player(&listener, name, 0.0);
+        run(&mut [&mut server, &mut anna], 30);
+        let status = &connection(&anna).status;
+        assert!(matches!(status, Status::Refused(_)), "{name:?}: {status:?}");
+    }
+    let longest = "y".repeat(24);
+    let mut players = Vec::new();
+    for name in [" Anna ", "anna", "ANNA", &longest, &longest] {
+        let mut app = player(&listener, name, 0.0);
+        run(&mut [&mut server, &mut app], 30);
+        assert!(joined(&app).is_some(), "{:?}", connection(&app).status);
+        players.push(app);
+    }
+    let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+    let mut names: Vec<(u32, String)> = (peers.iter(server.world()))
+        .filter_map(|peer| Some((peer.id, peer.name.clone()?)))
+        .collect();
+    names.sort();
+    let names: Vec<String> = names.into_iter().map(|(_, name)| name).collect();
+    let last = format!("{} 2", "y".repeat(22));
+    assert_eq!(names, ["Anna", "anna 2", "ANNA 3", &longest, &last]);
+    let told = |player: &App| {
+        let mut lines = connection(player).chat.iter();
+        lines.any(|line| line.text.contains("you're anna 2"))
+    };
+    assert!(told(&players[1]) && !told(&players[0]));
+}
+
 #[test]
 fn addresses_become_urls() {
     assert_eq!(url("cars.example.org"), "https://cars.example.org:4433");
