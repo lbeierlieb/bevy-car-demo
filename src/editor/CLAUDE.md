@@ -551,6 +551,8 @@ chunks.
 **The chunk view** (`src/editor/chunks/`; C or the panel's "Chunks") chooses them on a
 full-window map, the real country greyed round it (`overview`, an Overpass query).
 "Import and bake" saves the list, runs `bake import` with it, then the bake as F5.
+- The import writes the map file the editor has open: the document takes up what came
+  (`Doc::take_up_import`, unsaved edits stay) and refuses saves until then.
 - While it's open the editor gets no keys (`shield`; the view reads egui's keys) and the
   pointer is the view's. Undo is `Chunks`' own steps, not the map file's.
 - **The edge as it will be** (`edge`): the barricades' and the rescue line and a mark

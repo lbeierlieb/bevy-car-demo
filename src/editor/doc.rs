@@ -41,6 +41,9 @@ pub struct Doc {
     redo: Vec<Change>,
     /// Changes since the last save.
     pub dirty: bool,
+    /// An import writes the file (`bake`): no saves until what it added is taken up
+    /// (`take_up_import`), or one of the two would be lost.
+    pub importing: bool,
     /// Counts every change (and undo), for caches built from the data.
     pub revision: u64,
     /// The next new element gets this id (negative, going down).
@@ -68,6 +71,7 @@ impl Doc {
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
+            importing: false,
             revision: 0,
             next_id: lowest.min(0) - 1,
         };
@@ -93,11 +97,32 @@ impl Doc {
     }
 
     pub fn save(&mut self) -> Result<(), String> {
+        if self.importing {
+            return Err("OSM is being imported into the file, save again after it".into());
+        }
         let tmp = self.path.with_extension("osm.saving");
         std::fs::write(&tmp, self.osm.write()).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())?;
         self.dirty = false;
         Ok(())
+    }
+
+    /// Adds what an import wrote into the file since it was loaded or saved here (as
+    /// `Osm::merge`: what's here stays as it is, unsaved edits and undo too), and allows
+    /// saves again. Returns how many elements came.
+    pub fn take_up_import(&mut self) -> Result<usize, String> {
+        self.importing = false;
+        let text = std::fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
+        let mut file = Osm::parse(&text)?;
+        // Elements made here have negative ids, OSM's none: one that's only in the file was
+        // deleted here since.
+        file.nodes.retain(|&id, _| id > 0);
+        file.ways.retain(|&id, _| id > 0);
+        file.relations.retain(|&id, _| id > 0);
+        let added = self.osm.merge(file);
+        self.index();
+        self.revision += 1;
+        Ok(added)
     }
 
     /// A node that isn't deleted.
@@ -496,6 +521,7 @@ mod tests {
             undo: Vec::new(),
             redo: Vec::new(),
             dirty: false,
+            importing: false,
             revision: 0,
             next_id: -1,
         };

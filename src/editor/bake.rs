@@ -1,7 +1,8 @@
 //! Re-baking from the editor (F5 or the panel's button): saves the map file, runs the
 //! bake (`cargo run --release` in `tools/bake`, so it's built first if needed; the built
 //! binary if there's no cargo) into the open map's `assets/<name>.terrain`, with the centre
-//! and size the baked map says, and reloads the map in place.
+//! and size the baked map says, and reloads the map in place. "Import and bake" first adds
+//! OSM data to the map file, which the open `Doc` then takes up; it can't be saved before.
 
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
@@ -237,6 +238,7 @@ fn start(
                 output,
             });
             bake.last = None;
+            doc.importing = import;
             tools.status = if import {
                 "Importing and baking…"
             } else {
@@ -304,7 +306,7 @@ fn poll(
     mut map: ResMut<MapView>,
     mut conflicts: ResMut<Conflicts>,
     mut reload: MessageWriter<Reload>,
-    doc: Res<Doc>,
+    mut doc: ResMut<Doc>,
     files: Res<MapFiles>,
 ) {
     let Some(job) = &mut bake.job else {
@@ -318,7 +320,20 @@ fn poll(
             job.bake_since = Some(job.started.elapsed().as_secs_f32());
         }
     }
-    let status = match job.child.try_wait() {
+    let ended = job.child.try_wait();
+    // The import is over: it has written the map file, or failed before it did.
+    if doc.importing && (job.bake_since.is_some() || !matches!(ended, Ok(None))) {
+        match doc.take_up_import() {
+            Ok(added) => info!("The import added {added} elements"),
+            Err(e) => {
+                error!("Couldn't read the imported map file: {e}");
+                tools.status = format!(
+                    "Couldn't read the imported map file, saving would undo the import: {e}"
+                );
+            }
+        }
+    }
+    let status = match ended {
         Ok(None) => return,
         Ok(Some(status)) => status,
         Err(e) => {
@@ -377,6 +392,73 @@ mod tests {
         assert_eq!(import[0], "import");
         assert_eq!(import[1..4], arguments[1..4]);
         assert_eq!(import[4], arguments[0]);
+    }
+
+    /// What an import wrote into the map file is in the open document when it's done, also
+    /// if the bake after it fails; an edit made meanwhile (and what was deleted) stays, and
+    /// can't be saved over the file before.
+    #[test]
+    fn an_import_is_taken_up_beside_unsaved_edits() {
+        let dir = std::env::temp_dir().join(format!("car-sim-import-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("map.osm");
+        let node = |id: i64| format!("<node id='{id}' version='1' lat='50.0' lon='10.8' />");
+        let file = |nodes: &str| format!("<osm version='0.6'>{nodes}</osm>");
+        std::fs::write(&path, file(&(node(-1) + &node(1) + &node(2)))).unwrap();
+        let mut doc = Doc::load(path.clone(), crate::osm::Frame::around(50.0, 10.8)).unwrap();
+        doc.importing = true;
+        doc.edit("edit", |e| {
+            e.move_node(1, Vec2::new(50.0, 0.0));
+            e.delete_node(2);
+            e.delete_node(-1);
+        });
+        let moved = doc.pos(1).unwrap();
+        doc.save().unwrap_err();
+
+        let imported = file(&(node(-1) + &node(1) + &node(2) + &node(3)));
+        let mut script = Command::new("sh");
+        script
+            .args(["-c", r#"printf %s "$1" > "$2"; exit 1"#, "import"])
+            .arg(&imported)
+            .arg(&path);
+        let (child, output) = spawn(script).unwrap();
+        let mut app = App::new();
+        app.insert_resource(Bake {
+            job: Some(Job {
+                child,
+                started: Instant::now(),
+                expected: 1.0,
+                import: true,
+                bake_since: None,
+                output,
+            }),
+            ..default()
+        })
+        .insert_resource(doc)
+        .insert_resource(MapFiles::from_arg(path.to_str().unwrap()))
+        .init_resource::<Tools>()
+        .init_resource::<MapView>()
+        .init_resource::<Conflicts>()
+        .add_message::<Reload>()
+        .add_systems(Update, poll);
+        while app.world().resource::<Bake>().running().is_some() {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(matches!(
+            app.world().resource::<Bake>().last,
+            Some((false, _))
+        ));
+
+        let mut doc = app.world_mut().resource_mut::<Doc>();
+        assert!(doc.node(3).is_some() && doc.pos(3).is_some());
+        assert_eq!(doc.pos(1), Some(moved));
+        assert!(doc.dirty && doc.can_undo().is_some());
+        doc.save().unwrap();
+        let saved = Doc::load(path, doc.frame).unwrap();
+        assert!(saved.node(3).is_some() && saved.pos(1).unwrap().distance(moved) < 0.05);
+        assert!(saved.node(2).is_none() && saved.node(-1).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// An import's progress is its boxes, then the bake's from when it started.
