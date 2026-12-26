@@ -216,7 +216,7 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    the build in one command: waiting for a line in the build's log finds the last build's.
 6. **Tests**: `cargo test --profile release-dev -- body:: geometry:: catalogue:: mechanicals:: car::
    adjust:: cargo:: items:: sim:: wire_bytes storage::` (the last: all models packed have a bound). Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
-   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached; `remade_models_mirrors_face_their_drivers` wants a new
+   a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached; `every_models_mirrors_face_their_driver` wants a new
    car's `CONVEX` stated.
    A part that goes away takes the trim's saved car (`src/catalogue/testdata/saved`) with it: write it anew. Print the driving figures of the old car before the
    first change (`balance_by_speed`, `road_car_balance`, `coast_turn_ins`, `pedal_steps`).

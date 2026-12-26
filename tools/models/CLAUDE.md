@@ -76,7 +76,7 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   angle, between two tones, where it isn't two triangles wound alike; each corner the
   angle-weighted normal of its fan. The game and the smooth renders must agree: change
   both together. A flat model is the same code at angle 0
-  (`flat_models_are_drawn_as_they_always_were`). A model keeps its crisp edges well over the angle, its soft ones
+  (`the_rigs_are_drawn_flat`). A model keeps its crisp edges well over the angle, its soft ones
   well under. Details are their own faces lifted off the body, so they shade smooth among
   themselves, sharp at their edges. The lamps' lenses (`Model::lamps`) shade as the faces under
   them.

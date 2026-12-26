@@ -801,9 +801,9 @@ mod tests {
         }
     }
 
-    /// Widebody fenders and welded rear flares are drawn where the model has the pieces
-    /// (the Shrike's, the Corwin's, the Vireo's): each side's arch stands further out, the fender's only while a
-    /// fender is fitted there. The other models draw the car as it was.
+    /// Widebody fenders and welded rear flares are drawn by the model's pieces: each side's arch
+    /// stands further out, the fender's only while a fender is fitted there. Every car has them but
+    /// those named, which are drawn as they were.
     #[test]
     fn widebody_pieces_are_drawn_where_a_model_has_them() {
         for chassis in &crate::catalogue::builtin().chassis {
@@ -823,10 +823,22 @@ mod tests {
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            let remade = [
-                "Shrike", "Corwin", "Vireo", "Aldine", "Tessel", "Harlow", "Bothy",
+            let pieces = |of: &dyn Fn(model::Part) -> bool| {
+                let model = model::Model::get(chassis.body.model).unwrap();
+                model.pieces.iter().filter(|p| of(p.part)).count()
+            };
+            let has = [
+                pieces(&|p| matches!(p, model::Part::Panel(Panel::Fender, _, true))),
+                pieces(&|p| matches!(p, model::Part::Flare(_))),
             ];
-            if !remade.contains(&chassis.name.as_str()) {
+            let without = ["Merrow", "Linnet", "Pipit"].contains(&chassis.name.as_str());
+            assert_eq!(
+                has,
+                if without { [0; 2] } else { [2; 2] },
+                "{}",
+                chassis.name
+            );
+            if without {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),
                     positions(&mesh(chassis, &plain)),
@@ -853,11 +865,13 @@ mod tests {
         }
     }
 
-    /// A hot version's bumpers are drawn in the plain ones' place where the model has them (the
-    /// Tessel's), each on its own; the other models draw the car as it was.
+    /// A hot version's bumpers are drawn in the plain ones' place, each on its own, for every car
+    /// the catalogue has one for; the other models draw the car as it was.
     #[test]
     fn a_hot_versions_bumpers_are_drawn_where_a_model_has_them() {
-        for chassis in &crate::catalogue::builtin().chassis {
+        let catalogue = crate::catalogue::builtin();
+        for chassis in &catalogue.chassis {
+            let family = format!("{}.", chassis.name.to_lowercase());
             let plain = Dress::stock([0.5; 3]);
             let shape = |dress: &Dress| positions(&mesh(chassis, dress));
             for (at, panel) in [Panel::FrontBumper, Panel::RearBumper]
@@ -868,7 +882,12 @@ mod tests {
                 sport.sport[at] = true;
                 assert_ne!(sport.key(), plain.key());
                 let own = shape(&sport) != shape(&plain);
-                assert_eq!(own, chassis.name == "Tessel", "{} {panel:?}", chassis.name);
+                let sold = (catalogue.defs.iter()).any(|part| {
+                    part.sport
+                        && part.kind == crate::items::Kind::Body(panel)
+                        && part.mounts.iter().any(|mount| mount.starts_with(&family))
+                });
+                assert_eq!(own, sold, "{} {panel:?}", chassis.name);
                 // Taken off, there's nothing of either.
                 let off = |dress: Dress| shape(&dress.without(panel));
                 assert_eq!(off(sport), off(plain.clone()), "{} {panel:?}", chassis.name);

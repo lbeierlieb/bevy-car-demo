@@ -1073,6 +1073,11 @@ mod tests {
     fn the_built_in_models_read_and_have_every_piece() {
         for (name, text) in crate::catalogue::models::all() {
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Every car is shaded smooth and says where each of its lamps is.
+            let smooth = text.lines().nth(1).and_then(|l| l.strip_prefix("smooth "));
+            let angle: f32 = smooth.map_or(0.0, |angle| angle.parse().unwrap());
+            assert!(angle > 0.0, "{name}: flat");
+            assert!(model.marks_lamps(), "{name}: no lamps");
             let has = |part: Part| model.pieces.iter().any(|p| p.part == part);
             assert!(has(Part::Shell), "{name}");
             // A formula car's: no doors, fenders, lid, skirts or bumper at the back, the
@@ -1345,8 +1350,7 @@ mod tests {
         [all, other]
     }
 
-    /// The flat mesh every model was drawn with before smooth shading: a face normal on
-    /// each corner.
+    /// A model's mesh with a face normal on each corner.
     fn flat_mesh(model: &Model, dress: &Dress) -> Mesh {
         let mut builder = Builder::default();
         for (piece, paint) in model.dressed(dress) {
@@ -1390,19 +1394,10 @@ mod tests {
         }
     }
 
-    /// The flat models (every one but those with a smoothing angle) are drawn exactly as
-    /// they were before the game could shade smooth.
+    /// The rigs' models have no smoothing angle: a face normal on each corner.
     #[test]
-    fn flat_models_are_drawn_as_they_always_were() {
-        for (name, text) in crate::catalogue::models::all().chain(crate::catalogue::models::rigs())
-        {
-            if text
-                .lines()
-                .nth(1)
-                .is_some_and(|line| line.starts_with("smooth "))
-            {
-                continue;
-            }
+    fn the_rigs_are_drawn_flat() {
+        for (name, text) in crate::catalogue::models::rigs() {
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             for dress in every_piece() {
                 same_meshes(&model.mesh(&dress), &flat_mesh(&model, &dress), name);
@@ -1703,7 +1698,7 @@ mod tests {
     /// Every car's model has a flat glass per mirror, facing the driver's eye: a door mirror
     /// each side and the interior one.
     #[test]
-    fn remade_models_mirrors_face_their_drivers() {
+    fn every_models_mirrors_face_their_driver() {
         for chassis in &crate::catalogue::builtin().chassis {
             let model = Model::get(chassis.body.model).unwrap();
             let mirrors = model.mirrors(&Dress::stock([1.0; 3]));
@@ -1720,11 +1715,7 @@ mod tests {
                 "Merrow" => [0.25, 0.5],
                 "Linnet" => [0.25, 0.5],
                 "Bothy" => [0.25, 0.5],
-                _ => {
-                    assert!(mirrors.is_empty() && !model.has_interior_mirror());
-                    assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);
-                    continue;
-                }
+                name => panic!("{name}: state its door mirrors' convexity"),
             };
             // (An open car has no interior mirror.)
             let open = chassis.body.open_wheels;
