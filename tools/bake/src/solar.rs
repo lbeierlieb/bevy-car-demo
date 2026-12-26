@@ -24,10 +24,10 @@
 //!   by one) gets a mesh fence `FENCE` high along it, open where a road or path crosses
 //!   it and at its gate: a mapped gate on the outline, else its point nearest a road for
 //!   cars (tracks too), `GATE` wide. A mapped untagged `barrier=fence` round a park is a
-//!   mesh fence too (`mesh_fences`). An inverter kiosk (`thing::KIOSK`) stands inside the
+//!   mesh fence too (`Found::park_fences`). An inverter kiosk (`thing::KIOSK`) stands inside the
 //!   gate, placed before the tables.
 //! - **Rooftop panels**: a solar generator node or area tagged `generator:place=roof`,
-//!   or lying in a building, puts panels on that building's roof (`Roofs`): a mapped
+//!   or lying in a building, puts panels on that building's roof (`Found::roofs`): a mapped
 //!   area's share of the roof, else a share hashed in `ROOF_SHARE`. The game lays them
 //!   on the roof's sun side as it builds the roof (`buildings.rs`); only looks.
 

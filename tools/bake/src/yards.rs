@@ -74,6 +74,11 @@ const PAVED_PATCH: f64 = 45.0;
 /// (m²).
 const VERGE: i64 = 2;
 const VERGE_LEAST: f64 = 25.0;
+/// Green this far from the carriageway (cells), on squares, greens and the paths' own strips,
+/// stays however narrow.
+const VERGE_FAR: u16 = 16;
+/// Paving in such green in a patch smaller than this isn't there (m²).
+const PAVED_SCRAP: f64 = 25.0;
 /// The street space is a bank, never paved (its trees' shade looks like paving), nor a yard
 /// where the photo doesn't tell, where the ground climbs at least this much (m per m) along
 /// all of three steps of `BANK_STEP` (m): a retaining wall is steep only once.
@@ -83,11 +88,6 @@ const BANK_STEP: f64 = 1.0;
 const BANK_FOOT: i64 = 5;
 /// This near a house (m) a slope is a yard or a forecourt like any other.
 const BANK_HOUSE: f64 = 4.0;
-/// This far from the carriageway (cells), on squares, greens and the paths' own strips, it
-/// stays however narrow.
-const VERGE_FAR: u16 = 16;
-/// Paving in such green in a patch smaller than this isn't there (m²).
-const PAVED_SCRAP: f64 = 25.0;
 /// A parcel with no home at a street, mostly mapped as grass and no bigger than this (m²), is a
 /// green: so is mapped grass in the street space, both only with built-up land round most of
 /// them (no road's verge or meadow outside). Beside it the street space belongs to its

@@ -1,8 +1,8 @@
 //! Water: lakes and ponds get a level and a bed under it, waterways a surface height
 //! along them and a bed carved below it. Shallow everywhere (`MAX_DEPTH`), with banks
 //! no steeper than `BANK`, so a car always gets through (the game drags it by how deep
-//! it wades). The game's `terrain.rs` works out a waterway's bed from its width the same
-//! way (`depth`, `bottom`, `reach`): keep them alike.
+//! it wades). The game works out a waterway's bed from its width by the same rule
+//! (`format::water`; `src/terrain/water.rs`).
 //!
 //! - A lake (a connected area of water cells) is level: the lidar's water surface (the
 //!   middle of the heights inside it), at most the low tenth of its shore's heights

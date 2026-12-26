@@ -1,6 +1,6 @@
 //! The survey's aerial photos (DOP40, 40 cm, RGB): boiled down once per 1 km tile into a
 //! small cached product (`tools/bake/cache/photo_<e>_<n>.bin`), which the bake reads
-//! (`strips.rs` splits the fields by it, `tint.rs` tints the ground by it).
+//! (`strips.rs` splits the fields by it, `ground.rs` tints the ground by it).
 //!
 //! Per tile: a grid of `CELL` cells (the terrain's), rows from north to south, each its
 //! 5 × 5 pixels' mean colour without the shadow-dark ones (`DARK`; all of them if every

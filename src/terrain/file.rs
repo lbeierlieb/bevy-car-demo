@@ -1273,7 +1273,6 @@ impl<'a> Bytes<'a> {
         Ok(count)
     }
 
-    /// A point in the plane, which must lie on the map's rectangle or near it.
     /// An edging (`edging`): its kind and points.
     pub(super) fn edging(&mut self, layout: &Layout) -> Result<super::edging::Edging, String> {
         let kind = self.u8()?;
@@ -1283,6 +1282,7 @@ impl<'a> Bytes<'a> {
         super::edging::Edging::checked(kind, points)
     }
 
+    /// A point in the plane, which must lie on the map's rectangle or near it.
     pub(super) fn point(&mut self, layout: &Layout) -> Result<Vec2, String> {
         on_map(Vec2::new(self.f32()?, self.f32()?), layout)
     }

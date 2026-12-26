@@ -127,7 +127,7 @@ pub struct Land<'a> {
     pub class: &'a dyn Fn(Point) -> u8,
     /// Whether a lake (or its ring, where the game draws its water too) is at a point.
     pub lake: &'a dyn Fn(Point) -> bool,
-    /// Whether a place is far enough in from the map's edge (`RIM` + 5 m).
+    /// Whether a place is far enough in from the map's edge (`main.rs`'s `EDGE_OPEN`).
     pub inside: &'a dyn Fn(Point) -> bool,
     /// The race grids' spots and checkpoints.
     pub races: &'a [Point],
@@ -485,9 +485,9 @@ pub fn hedges_each(land: &Land, hedges: &[Hedge]) -> (Vec<Vec<Fence>>, BTreeMap<
 /// (`surfaces::LineLook`): a hedge (`None`: green, its NDVI `WALL_NDVI` or more), else a
 /// panel fence if it's brown wood (warmer than `PANEL_WARM`, darker than `PANEL_LIGHT`),
 /// else a wall; a line too dark to tell (`WALL_DARK`) or red as roof tiles (`ROOF_NDVI`)
-/// stays a hedge, as before.
+/// stays a hedge.
 pub fn wall(look: &LineLook) -> Option<FenceKind> {
-    // (Too dark to tell, or red as roof tiles: a roof the map lacks, as before.)
+    // (Too dark to tell, or red as roof tiles: a roof the map lacks.)
     if look.ndvi >= WALL_NDVI || look.ndvi < ROOF_NDVI || look.light < WALL_DARK {
         return None;
     }

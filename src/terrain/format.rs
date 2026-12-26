@@ -40,7 +40,7 @@ pub mod tint {
 }
 
 /// The villages' ground at half a metre (the bake's `surfaces.rs` writes it from the aerial
-/// photo, the game drives on it: `Terrain::village_surface`): a full-detail chunk with
+/// photo, the game drives on it: `terrain::village::village_surface`): a full-detail chunk with
 /// village land on it has a layer of `SUB` × `SUB` cells per grid cell, a class each (a
 /// nibble, two a byte: the even x in the low one; rows along x).
 pub mod village {

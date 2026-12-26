@@ -86,9 +86,9 @@ const CHUNK_CELLS: usize = 48;
 /// Chunk resolutions as steps in cells: 2 m and 8 m.
 const STEP_DETAIL: usize = 1;
 const STEP_EMPTY: usize = 4;
-/// The open country's generation keeps this far (and 5 m more) off the map's edge (m;
-/// once a raised rim there, kept so the generated places don't move).
-const RIM: f64 = 30.0;
+/// What the bake places itself (the open country's trees and hedges, the plots, things and
+/// signs) keeps this far off the map's edge (m).
+const EDGE_OPEN: f64 = 35.0;
 /// Roads and fences are clipped this far in from the map's edge (m): a road's end is
 /// square to it, so a road crossing the edge at a slant would reach past it.
 const EDGE_CLIP: f64 = 4.0;
@@ -904,7 +904,6 @@ fn clip<T: Clone>(
     runs
 }
 
-/// A way's points in local metres (missing or deleted nodes are skipped).
 /// Whether the line through `points` crosses any of `lines`.
 fn crosses(points: &[Point], lines: &[Vec<Point>]) -> bool {
     let side = |o: Point, a: Point, b: Point| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
@@ -919,6 +918,7 @@ fn crosses(points: &[Point], lines: &[Vec<Point>]) -> bool {
     })
 }
 
+/// A way's points in local metres (missing or deleted nodes are skipped).
 fn points(osm: &Osm, refs: &[i64], frame: &Frame) -> Vec<Point> {
     refs.iter()
         .filter_map(|r| osm.nodes.get(r).filter(|n| !n.meta.deleted()))
@@ -1159,7 +1159,7 @@ const USAGE: &str = "usage:
   bake retag <map.osm> <lat> <lon> <map.chunks>
   bake detail <map.osm> <lat> <lon> <map.chunks>
   bake tiles <lat> <lon> <map.chunks>
-  bake fetch dgm1|lod2|dop40|dom20 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
+  bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
   bake canopy <east_km>_<north_km> <x> <y> <cells> <out.png>
   bake photo <east_km>_<north_km> <out.png>
@@ -2667,7 +2667,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             Err(e) => eprintln!("no markers kept clear of ({name}: {e})"),
         }
     }
-    let edge = |p: Point| chunks.inside(p, RIM + 5.0);
+    let edge = |p: Point| chunks.inside(p, EDGE_OPEN);
     let (
         plots,
         gardens,
@@ -2716,7 +2716,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .with_ground(&ground_at)
         .with_farmyards(&in_farmyard)
         .with_banks(&banks);
-        let on_map = |p: Point| chunks.inside(p, RIM + 5.0);
+        let on_map = |p: Point| chunks.inside(p, EDGE_OPEN);
         let standing = places::standing(
             &osm,
             &frame,
@@ -2848,7 +2848,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .collect();
         let taken: Vec<&[Point]> = taken.iter().map(Vec::as_slice).collect();
         // (Those whose tops aren't green in the photo are walls and panel fences where
-        // they stand as one; the rest stay hedges, as before.)
+        // they stand as one; the rest stay hedges.)
         let mut green: Vec<canopy::Hedge> = Vec::new();
         let mut not_green: Vec<(fences::FenceKind, &canopy::Hedge)> = Vec::new();
         for (k, h) in hedges.iter().enumerate() {
@@ -2919,7 +2919,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
             .sum();
         eprintln!(
-            "survey: {} of {} narrow raised lines not green; {walls_found} of them walls and {panels_found} panel fences ({} pieces, {:.1} km), the rest hedges as before",
+            "survey: {} of {} narrow raised lines not green; {walls_found} of them walls and {panels_found} panel fences ({} pieces, {:.1} km), the rest hedges",
             not_green.len(),
             hedges.len(),
             real_walls.len(),
@@ -3711,8 +3711,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // zebra crossing count u32, then per zebra: road u32, along the road f32 in metres,
     // building count u32, then per building: levels f32 (0: unknown), point count u32,
     // outline points (x, z) f32, roof u8 (0 as the game picks it, 1 flat: a piece of a
-    // split outline), OSM id u64 (a relation's with bit 62 set), kind u8 (0 house, 1
-    // garage, 2 barn, 3 shed, 4 church, 5 plain), `roof:shape` u8 (0 untagged, 1 flat,
+    // split outline), OSM id u64 (a relation's with bit 62 set), kind u8
+    // (the constants of `houses.rs`), `roof:shape` u8 (0 untagged, 1 flat,
     // 2 gabled, 3 hipped, 4 half-hipped, 5 mansard, 6 skillion, 7 pyramidal), `roof:colour`
     // and `building:colour` each as tagged u8 (0 or 1) and sRGB u8 × 3, the way to the
     // nearest road for cars from its middle (x, z) f32 (0, 0: none near), in an old core
@@ -3725,9 +3725,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
     // points (x, z, height above the lowest point) f32,
     // plant count u32, then per plant (front gardens', the open country's, cemeteries'):
-    // kind u8 (0 a
-    // bush, 1 a garden's small tree, 2 a broadleaf, 3 a fruit tree, 4 a bank's alder or
-    // willow, 5 a cemetery's thuja column), x, z, height f32,
+    // kind u8 (`gardens::PlantKind`; 1 a garden's small tree, which the bake writes none
+    // of), x, z, height f32,
     // lake chunk count u32, then per chunk with a lake's vertex in it (always at full
     // detail, on the map): its index u32 (in the rectangle, row-major), its (chunk cells + 1)² vertices' lake levels
     // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
@@ -3739,7 +3738,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // u32, points (x, z, the bed's height above the lowest point) f32, stop count u32,
     // stops' distances along it f32 (m, from its first point, in order),
     // drive count u32, then per drive (`plots.rs`) or path from a gate to a door
-    // (`gardens.rs`): kind u8 (0 pavers, 1 concrete, 2 a path's slabs), the house it
+    // (`gardens.rs`): kind u8 (`plots::DriveKind`), the house it
     // belongs to u32 (by its place among the buildings), its mouth (at the road, or the
     // gate) and its end (x, z) f32 each, its width f32,
     // gate count u32, then per gate in a front fence (before a door) x, z f32,
@@ -4454,7 +4453,7 @@ mod tests {
         assert_eq!(runs, vec![vec![(150.0, 50.0), (150.0, 92.0)]]);
         // Buildings and the open country see the same outline.
         assert!(map.has((150.0, 50.0)) && !map.has((150.0, 150.0)));
-        assert!(!map.inside((70.0, 150.0), RIM + 5.0));
-        assert!(map.inside((50.0, 50.0), RIM + 5.0));
+        assert!(!map.inside((70.0, 150.0), EDGE_OPEN));
+        assert!(map.inside((50.0, 50.0), EDGE_OPEN));
     }
 }

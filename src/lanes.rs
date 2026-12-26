@@ -7,7 +7,7 @@
 //!
 //! - **Lanes**: a road's own lanes each way come from its lane tags (`Lanes`); a two-way
 //!   road tagged one way only gets `lanes` minus those (at least one) the other way.
-//!   Untagged roads keep the old rules: one way: `lanes` (untagged: one, motorways two);
+//!   Untagged roads: one way: `lanes` (untagged: one, motorways two);
 //!   two-way: one lane each way, `lanes ≥ 3` split half and half (the odd one along the
 //!   points), a single lane both ways (`Way::Both`) on roads tagged `lanes=1` or too narrow
 //!   for traffic (`lane_offset`).

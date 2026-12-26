@@ -453,7 +453,7 @@ mod tests {
             middle.abs() < 0.05,
             "the road in the tunnel is at {middle:.2} m"
         );
-        // Laid as mapped (as before), both met halfway.
+        // Laid as mapped, both meet halfway.
         let roads = lay(false);
         let dip = roads[0].heights[100];
         assert!(dip < 4.0, "{dip}");

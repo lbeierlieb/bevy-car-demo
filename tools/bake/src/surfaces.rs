@@ -1,7 +1,7 @@
 //! The villages' ground at half a metre (`format::village`): per full-detail chunk with
 //! village land on it a layer of classes (asphalt, pavers, gravel, lawn, soil) read from
 //! the aerial photo (`photo.rs`: the DOP40's colours and the CIR40's near infrared, the
-//! same flight); the game drives on it (`Terrain::village_surface`).
+//! same flight); the game drives on it (`terrain::village::village_surface`).
 //!
 //! Two steps: what the photo shows (`seen`) is worked out before the plots, which follow
 //! it (`plots.rs`, `gardens.rs`: borders, front gardens, drives, farmyards); the layers
