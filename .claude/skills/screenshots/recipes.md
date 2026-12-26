@@ -349,7 +349,7 @@ config dir (the High preset), `PARKED=1 STEP=0.05`, 480 frames, `GRAPHICS` 8 fra
 from 100: `post off`, `post on` (twice), `shadows off|low|medium|high`, `antialiasing
 off|fxaa|msaa`, `view near|far`, `resolution 50|display|100`, `particles off|low|high`,
 `buildings simple|detailed`, `water simple|detailed`, `trees_sway off|on`, `crops
-off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medium`
+off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medium`, `mirror_limit off|on`
 (in the Corwin's seat: `TRIM=6,0`, keys `c`, `KEYSHELD=80,121`), `motion_blur high`, `post off`, `antialiasing fxaa`, `post on`,
 `motion_blur low|off`, `antialiasing msaa`, `fps on|off`, `vsync off|on`, `frame_cap
 30|off`; beside it `TIME="night@…;server@…"`. Lavapipe is Vulkan:

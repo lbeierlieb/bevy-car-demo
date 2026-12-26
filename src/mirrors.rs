@@ -22,17 +22,36 @@
 //! and sorts, and the sun's cascades (no opt-out per camera): `MirrorProjection`'s corners
 //! for the cascades are a small box far above (`SHADOWLESS_UP`), so their shadow passes
 //! draw nothing and the mirrors' world is lit throughout (no shadows in mirrors). A camera
-//! is spawned only for the fitted mirrors the setting includes (`Graphics::mirrors`), and
-//! is active only in the driver's view (not watching, in a shop's scene or with the map
-//! open), with the eye in front of its glass and the glass in the main camera's frustum;
-//! otherwise inactive, which bevy skips entirely. Every active mirror is drawn every frame
-//! (predictable costs). The mirrors draw to `FAR` and leave out what's only on the main
-//! camera's layer (`MAIN_ONLY`: the chunks' `Fine` layer, the crops).
+//! is spawned only for the fitted mirrors the setting includes (`Graphics::mirrors`). A
+//! mirror is shown only in the driver's view (not watching, in a shop's scene or with the
+//! map open), with the eye in front of its glass and the glass in the main camera's frustum;
+//! otherwise nothing is drawn for it: an inactive camera, which bevy skips entirely. The
+//! mirrors draw to `FAR` and leave out what's only on the main camera's layer (`MAIN_ONLY`:
+//! the chunks' `Fine` layer, the crops).
+//!
+//! In turn: with "Limit mirrors to 30 fps" (`Graphics::mirror_limit`, on by default; user's
+//! decision) the mirrors shown take turns (`take_turns`): as many are drawn a frame as give
+//! each `LEAST_RATE` a second at the rate the game runs at when it keeps up (`a_frame`: the
+//! frame limit, the display's refresh rate), the same number every frame. That rate is never
+//! measured: a slow moment must not make more work. The others keep their last picture on
+//! the glass; one newly shown is the first in turn and shows a picture only once it's drawn,
+//! never an old one. With the option off every mirror shown is drawn every frame.
+//!
+//! Who's in turn changes every frame, the active cameras don't: bevy throws away all it
+//! keeps of a camera that isn't active for a frame (its bins, every mesh's pipeline in its
+//! view) and makes it anew when it is again. So the cameras aren't the mirrors' own: as
+//! many stay active as are drawn a frame, and each is moved to the mirror it draws (its
+//! image, place and projection), one that draws the same mirror again staying with it. To
+//! bevy that's a camera that looked elsewhere: only what comes into view and leaves it
+//! costs anything. The pictures of one car are all the same size then, or bevy would make
+//! the cameras' textures again all the time (it keeps one unused for two frames).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::{Aabb, Frustum};
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{CameraProjection, Hdr, ImageRenderTarget, RenderTarget, SubCameraView};
+use bevy::camera::{
+    CameraProjection, CameraUpdateSystems, Hdr, ImageRenderTarget, RenderTarget, SubCameraView,
+};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::Vec3A;
@@ -65,6 +84,14 @@ const ORDER: isize = -1;
 /// The sun's cascades for a mirror view are a small box this far above it (m), where
 /// nothing is: no shadows in mirrors (see the module's header).
 const SHADOWLESS_UP: f32 = 10_000.0;
+/// How often each mirror is drawn at least with the limit on (a second).
+const LEAST_RATE: f32 = 30.0;
+/// The frame rate taken where none is known (the web, whose displays mostly run at it; no
+/// vsync and no frame limit): a faster game draws each mirror more often than it need, a
+/// slower one a little less.
+const USUAL_RATE: f32 = 60.0;
+/// The most mirrors a car has (one of each `MirrorKind`).
+const MOST: usize = 3;
 
 pub struct MirrorsPlugin;
 
@@ -75,7 +102,9 @@ impl Plugin for MirrorsPlugin {
             .add_systems(Update, fit.after(crate::car::Placed))
             .add_systems(
                 PostUpdate,
-                aim.before(bevy::transform::TransformSystems::Propagate),
+                // Before bevy takes up a camera's new target and projection.
+                aim.before(bevy::transform::TransformSystems::Propagate)
+                    .before(CameraUpdateSystems),
             );
     }
 }
@@ -318,31 +347,116 @@ pub fn glasses(car: &Car, which: Mirrors) -> Vec<(Glass, Vec<[Vec3; 3]>)> {
         .collect()
 }
 
-/// Our car's mirrors as they are: the car, what they were made for, and each mirror's
-/// glass, camera and picture.
+/// Our car's mirrors as they are: the car, what they were made for, each mirror's glass,
+/// image and picture, whose turn it is, and as many cameras (none any mirror's own).
 #[derive(Resource, Default)]
 pub struct Fitted {
     car: Option<Entity>,
     made: Vec<Glass>,
     pixels: u32,
+    limited: bool,
     mirrors: Vec<Fitting>,
+    turns: [Turn; MOST],
+    cameras: Vec<Entity>,
 }
 
 struct Fitting {
     glass: Glass,
-    camera: Entity,
+    image: Handle<Image>,
     picture: Entity,
 }
 
-impl Fitted {
-    /// The mirror cameras there are.
-    pub fn cameras(&self) -> impl Iterator<Item = Entity> + '_ {
-        self.mirrors.iter().map(|m| m.camera)
+/// How many of the `shown` mirrors are drawn a frame: all of them, or with the limit as
+/// many as give each `LEAST_RATE` at `rate` frames a second (`graphics::aimed_rate`; none
+/// known: `USUAL_RATE`), at least one.
+fn a_frame(shown: usize, limited: bool, rate: Option<f32>) -> usize {
+    if !limited {
+        return shown;
+    }
+    let share = shown as f32 * LEAST_RATE / rate.unwrap_or(USUAL_RATE).max(1.0);
+    // (A display's 59.94 Hz counts as 60.)
+    ((share - 0.01).ceil().max(1.0) as usize).min(shown)
+}
+
+/// Where a mirror is in turn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Turn {
+    /// The frames since its picture was drawn (0: drawn in this one); `NO_PICTURE` with
+    /// none since it's shown.
+    waited: u32,
+    /// The camera drawing it this frame.
+    camera: Option<usize>,
+}
+
+const NO_PICTURE: u32 = u32::MAX;
+
+impl Default for Turn {
+    fn default() -> Self {
+        Self {
+            waited: NO_PICTURE,
+            camera: None,
+        }
+    }
+}
+
+impl Turn {
+    fn has_picture(&self) -> bool {
+        self.waited != NO_PICTURE
+    }
+}
+
+/// A frame's turns: of the mirrors `shown`, the `draw` that waited longest (those without
+/// a picture first) each get a camera; one drawn in the last frame too keeps its own, the
+/// others take the cameras that were drawing (they stay active), then any.
+fn take_turns(turns: &mut [Turn; MOST], shown: [bool; MOST], draw: usize) {
+    let mut were_drawing = [false; MOST];
+    for turn in turns.iter() {
+        if let Some(camera) = turn.camera {
+            were_drawing[camera] = true;
+        }
+    }
+    for (turn, shown) in turns.iter_mut().zip(shown) {
+        if !shown {
+            *turn = Turn::default();
+        } else if turn.has_picture() {
+            turn.waited = (turn.waited + 1).min(NO_PICTURE - 1);
+        }
+    }
+    for _ in 0..draw {
+        let mut next: Option<usize> = None;
+        for i in 0..MOST {
+            // (Drawn already: 0.)
+            if shown[i] && turns[i].waited > next.map_or(0, |n| turns[n].waited) {
+                next = Some(i);
+            }
+        }
+        if let Some(next) = next {
+            turns[next].waited = 0;
+        }
+    }
+    let mut free = [true; MOST];
+    for turn in turns.iter_mut() {
+        if turn.waited != 0 {
+            turn.camera = None;
+        } else if let Some(camera) = turn.camera {
+            free[camera] = false;
+        }
+    }
+    for turn in turns.iter_mut() {
+        if turn.waited == 0 && turn.camera.is_none() {
+            let camera = (0..MOST)
+                .find(|&c| free[c] && were_drawing[c])
+                .or_else(|| (0..MOST).find(|&c| free[c]));
+            if let Some(camera) = camera {
+                free[camera] = false;
+            }
+            turn.camera = camera;
+        }
     }
 }
 
 /// Makes our car's mirrors again when what they show changes (another car, its model
-/// coming, a mirror fitted or taken off, the settings): a camera, its image and the
+/// coming, a mirror fitted or taken off, the settings): a camera, an image and the
 /// picture on the glass for each mirror the setting includes; none for one not fitted.
 #[allow(clippy::too_many_arguments)]
 fn fit(
@@ -367,20 +481,35 @@ fn fit(
     let wanted = car.map_or_else(Vec::new, |(_, car, _)| glasses(car, graphics.mirrors));
     let pixels = graphics.mirror_resolution.pixels();
     let made: Vec<Glass> = wanted.iter().map(|(glass, _)| *glass).collect();
-    if car.map(|c| c.0) == fitted.car && made == fitted.made && pixels == fitted.pixels {
+    let limited = graphics.mirror_limit;
+    if car.map(|c| c.0) == fitted.car
+        && made == fitted.made
+        && (pixels, limited) == (fitted.pixels, fitted.limited)
+    {
         return;
     }
     for old in fitted.mirrors.drain(..) {
-        commands.entity(old.camera).try_despawn();
         commands.entity(old.picture).try_despawn();
     }
+    for old in fitted.cameras.drain(..) {
+        commands.entity(old).try_despawn();
+    }
+    // (Cameras that take turns need pictures of one size: see the module's header.)
+    let common = (made.iter())
+        .map(|glass| glass.pixels(pixels))
+        .fold(UVec2::ZERO, UVec2::max);
     (fitted.car, fitted.made, fitted.pixels) = (car.map(|c| c.0), made, pixels);
+    (fitted.limited, fitted.turns) = (limited, default());
     let Some((entity, _, _)) = car else {
         return;
     };
     let fog = fogs.single().ok().cloned().unwrap_or_else(crate::fog);
     for (glass, triangles) in wanted {
-        let size = glass.pixels(pixels);
+        let size = if limited {
+            common
+        } else {
+            glass.pixels(pixels)
+        };
         let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba16Float, None);
         image.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let image = images.add(image);
@@ -414,7 +543,7 @@ fn fit(
             .id();
         let material = materials.add(StandardMaterial {
             base_color: Color::linear_rgb(REFLECTANCE, REFLECTANCE, REFLECTANCE),
-            base_color_texture: Some(image),
+            base_color_texture: Some(image.clone()),
             unlit: true,
             ..default()
         });
@@ -429,9 +558,10 @@ fn fit(
                 ChildOf(entity),
             ))
             .id();
+        fitted.cameras.push(camera);
         fitted.mirrors.push(Fitting {
             glass,
-            camera,
+            image,
             picture,
         });
     }
@@ -478,21 +608,28 @@ pub fn seat_eye(
         .flatten()
 }
 
-/// Puts each mirror's camera where the eye's reflection is, and sets it going only while
-/// its glass is seen (the eye in front of it, the glass in the main camera's frustum); its
-/// picture is shown then only.
-#[allow(clippy::type_complexity)]
+/// Says which mirrors are shown (the eye in front of the glass, the glass in the main
+/// camera's frustum), whose turn it is, and puts the cameras of those drawn where the eye's
+/// reflection is; the picture is on the glass while its mirror is shown and has one.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn aim(
-    fitted: Res<Fitted>,
+    graphics: Res<Graphics>,
+    mut fitted: ResMut<Fitted>,
     (away, map, watched): (
         Option<Res<crate::car::Away>>,
         Option<Res<crate::map::MapView>>,
         Res<Watched>,
     ),
+    display: crate::graphics::DisplayRate,
     cars: Query<(&Transform, &Car), (Without<ChaseCamera>, Without<MirrorCamera>)>,
     main: Query<(&ChaseCamera, &Transform, &Projection), Without<MirrorCamera>>,
     mut cameras: Query<
-        (&mut Camera, &mut Transform, &mut Projection),
+        (
+            &mut Camera,
+            &mut RenderTarget,
+            &mut Transform,
+            &mut Projection,
+        ),
         (With<MirrorCamera>, Without<ChaseCamera>, Without<Car>),
     >,
     mut pictures: Query<&mut Visibility, With<MirrorPicture>>,
@@ -500,46 +637,72 @@ fn aim(
     if fitted.mirrors.is_empty() {
         return;
     }
+    let fitted = &mut *fitted;
     let car = fitted.car.and_then(|car| cars.get(car).ok());
     let seen = main
         .single()
         .ok()
         .zip(car)
-        .and_then(|((camera, view, lens), (car, _))| {
+        .and_then(|((camera, view, lens), (car, ours))| {
             let away = away.is_some_and(|away| away.0);
             let map_open = map.is_some_and(|map| map.open);
             let eye = seat_eye(camera, &watched, away, map_open)?;
             let frustum = lens.compute_frustum(&GlobalTransform::from(*view));
-            Some((eye, frustum, *car))
+            Some((eye, frustum, *car, &ours.setup))
         });
-    for mirror in &fitted.mirrors {
-        let shown = seen.and_then(|(eye, frustum, car)| {
-            let setup = &cars.get(fitted.car?).ok()?.1.setup;
+    let mut views: [Option<(Transform, MirrorProjection)>; MOST] = [None; MOST];
+    if let Some((eye, frustum, car, setup)) = seen {
+        for (view, mirror) in views.iter_mut().zip(&fitted.mirrors) {
             let tilt = mirror_tilt(&setup.build.catalogue, &setup.car, mirror.glass.kind);
             let sits = setup.eye + setup.eyes_moved;
             let glass = mirror.glass.aimed(setup.eye, sits, tilt);
-            let (local, projection) = glass.view(eye)?;
-            in_view(&frustum, &mirror.glass, &car).then(|| (car * local, projection))
-        });
-        if let Ok((mut camera, mut transform, mut lens)) = cameras.get_mut(mirror.camera) {
-            if camera.is_active != shown.is_some() {
-                camera.is_active = shown.is_some();
+            *view = (glass.view(eye))
+                .filter(|_| in_view(&frustum, &mirror.glass, &car))
+                .map(|(local, projection)| (car * local, projection));
+        }
+    }
+    let shown = views.map(|view| view.is_some());
+    let draw = a_frame(
+        shown.iter().filter(|shown| **shown).count(),
+        fitted.limited,
+        display.aimed(&graphics),
+    );
+    take_turns(&mut fitted.turns, shown, draw);
+    let mut drawing = [false; MOST];
+    for ((mirror, turn), view) in fitted.mirrors.iter().zip(&fitted.turns).zip(views) {
+        if let (Some(at), Some((place, projection))) = (turn.camera, view)
+            && let Some(&camera) = fitted.cameras.get(at)
+            && let Ok((_, mut target, mut transform, mut lens)) = cameras.get_mut(camera)
+        {
+            drawing[at] = true;
+            if !matches!(&*target, RenderTarget::Image(to) if to.handle == mirror.image) {
+                *target = RenderTarget::Image(ImageRenderTarget {
+                    handle: mirror.image.clone(),
+                    scale_factor: 1.0,
+                });
+                // (Bevy looks at a target's size again when the projection was written.)
+                lens.set_changed();
             }
-            if let Some((place, projection)) = shown {
-                transform.set_if_neq(place);
-                let same = matches!(&*lens, Projection::Custom(custom)
-                    if custom.get::<MirrorProjection>() == Some(&projection));
-                if !same {
-                    *lens = Projection::custom(projection);
-                }
+            transform.set_if_neq(place);
+            let same = matches!(&*lens, Projection::Custom(custom)
+                if custom.get::<MirrorProjection>() == Some(&projection));
+            if !same {
+                *lens = Projection::custom(projection);
             }
         }
         if let Ok(mut visibility) = pictures.get_mut(mirror.picture) {
-            visibility.set_if_neq(if shown.is_some() {
+            visibility.set_if_neq(if view.is_some() && turn.has_picture() {
                 Visibility::Inherited
             } else {
                 Visibility::Hidden
             });
+        }
+    }
+    for (&camera, drawing) in fitted.cameras.iter().zip(drawing) {
+        if let Ok((mut camera, ..)) = cameras.get_mut(camera)
+            && camera.is_active != drawing
+        {
+            camera.is_active = drawing;
         }
     }
 }
@@ -735,7 +898,10 @@ mod tests {
     fn corwin_app() -> (App, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .insert_resource(Graphics::NICEST)
+            .insert_resource(Graphics {
+                mirror_limit: false,
+                ..Graphics::NICEST
+            })
             .init_resource::<Watched>()
             .init_resource::<Assets<Image>>()
             .init_resource::<Assets<Mesh>>()
@@ -767,21 +933,27 @@ mod tests {
         (app, camera, car)
     }
 
-    /// Each mirror camera's kind and whether it's drawing.
+    /// Each mirror's kind and whether a camera draws it (into its own image).
     fn cameras(app: &mut App) -> Vec<(MirrorKind, bool)> {
-        let fitted = app.world().resource::<Fitted>();
-        let kinds: Vec<(MirrorKind, Entity)> = (fitted.mirrors.iter())
-            .map(|m| (m.glass.kind, m.camera))
-            .collect();
         let world = app.world_mut();
+        let active: Vec<Handle<Image>> = world
+            .query_filtered::<(&Camera, &RenderTarget), With<MirrorCamera>>()
+            .iter(world)
+            .filter(|(camera, _)| camera.is_active)
+            .map(|(_, target)| target.as_image().expect("an image").clone())
+            .collect();
         let all = world
             .query_filtered::<Entity, With<MirrorCamera>>()
             .iter(world)
             .count();
-        assert_eq!(all, kinds.len(), "cameras left over");
-        (kinds.into_iter())
-            .map(|(kind, camera)| (kind, world.get::<Camera>(camera).unwrap().is_active))
-            .collect()
+        let fitted = world.resource::<Fitted>();
+        assert_eq!(all, fitted.mirrors.len(), "cameras left over");
+        let drawn: Vec<(MirrorKind, bool)> = (fitted.mirrors.iter())
+            .map(|m| (m.glass.kind, active.contains(&m.image)))
+            .collect();
+        let count = drawn.iter().filter(|(_, drawn)| *drawn).count();
+        assert_eq!(count, active.len(), "cameras drawing no mirror of ours");
+        drawn
     }
 
     /// From the Corwin's seat: a camera for each of its three mirrors, drawing only while
@@ -840,6 +1012,133 @@ mod tests {
         app.update();
         let left: Vec<MirrorKind> = cameras(&mut app).into_iter().map(|(k, _)| k).collect();
         assert_eq!(left, [Right, Interior]);
+    }
+
+    /// In turn from the Corwin's seat at 120 frames a second: one camera active, always the
+    /// same, drawing the two mirrors in view one after the other; a mirror's picture is on
+    /// its glass from the frame it's first drawn in, and one newly in view comes at once.
+    #[test]
+    fn mirrors_in_turn_share_a_camera() {
+        use MirrorKind::*;
+        let (mut app, camera, _) = corwin_app();
+        {
+            let mut graphics = app.world_mut().resource_mut::<Graphics>();
+            (graphics.mirror_limit, graphics.frame_cap) = (true, Some(120));
+        }
+        let active = |app: &mut App| -> Vec<Entity> {
+            let world = app.world_mut();
+            (world.query::<(Entity, &Camera)>().iter(world))
+                .filter(|(_, camera)| camera.is_active)
+                .map(|(entity, _)| entity)
+                .collect()
+        };
+        let drawn = |app: &mut App| -> Vec<MirrorKind> {
+            let all = cameras(app).into_iter();
+            all.filter(|(_, on)| *on).map(|(kind, _)| kind).collect()
+        };
+        let pictures = |app: &App| -> Vec<MirrorKind> {
+            let fitted = app.world().resource::<Fitted>();
+            (fitted.mirrors.iter())
+                .filter(|m| {
+                    *app.world().get::<Visibility>(m.picture).unwrap() != Visibility::Hidden
+                })
+                .map(|m| m.glass.kind)
+                .collect()
+        };
+        app.update();
+        let one = active(&mut app);
+        assert_eq!(one.len(), 1);
+        assert_eq!(drawn(&mut app), [Left]);
+        assert_eq!(pictures(&app), [Left]);
+        for next in [Interior, Left, Interior, Left] {
+            app.update();
+            assert_eq!(drawn(&mut app), [next]);
+            assert_eq!(pictures(&app), [Left, Interior]);
+            assert_eq!(active(&mut app), one);
+        }
+        // The head turned right: the right one comes at once, the left one's gone.
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .rotation = Quat::from_rotation_y(-1.0);
+        for next in [Right, Interior, Right] {
+            app.update();
+            assert_eq!(drawn(&mut app), [next]);
+            assert_eq!(pictures(&app), [Right, Interior]);
+            assert_eq!(active(&mut app), one);
+        }
+        // The images of one size, so the camera's textures stay.
+        let fitted = app.world().resource::<Fitted>();
+        let images = app.world().resource::<Assets<Image>>();
+        let size = |m: &Fitting| images.get(&m.image).unwrap().size();
+        assert!(
+            fitted
+                .mirrors
+                .windows(2)
+                .all(|w| size(&w[0]) == size(&w[1]))
+        );
+    }
+
+    /// The mirrors drawn a frame: thirty a second each at least, one at least, all of them
+    /// without the limit.
+    #[test]
+    fn as_many_mirrors_a_frame_as_the_rate_needs() {
+        for (rate, drawn) in [
+            (Some(240.0), [1, 1, 1]),
+            (Some(120.0), [1, 1, 1]),
+            (Some(90.0), [1, 1, 1]),
+            (Some(60.0), [1, 1, 2]),
+            (Some(59.94), [1, 1, 2]),
+            (Some(30.0), [1, 2, 3]),
+            (Some(24.0), [1, 2, 3]),
+            (None, [1, 1, 2]),
+        ] {
+            let got = [1, 2, 3].map(|shown| a_frame(shown, true, rate));
+            assert_eq!(got, drawn, "{rate:?}");
+            assert_eq!(a_frame(0, true, rate), 0);
+            assert_eq!(a_frame(3, false, rate), 3);
+        }
+    }
+
+    /// Whatever is shown and drawn a frame: every mirror comes round within the fewest
+    /// frames there can be, the same cameras stay active, and a mirror drawn twice in a row
+    /// keeps its camera.
+    #[test]
+    fn turns_go_round() {
+        for count in 1..=MOST {
+            for draw in 1..=count {
+                let shown = std::array::from_fn(|i| i < count);
+                let mut turns = [Turn::default(); MOST];
+                let mut active: Option<Vec<usize>> = None;
+                for frame in 0..20 {
+                    let was = turns;
+                    take_turns(&mut turns, shown, draw);
+                    let mut now: Vec<usize> = turns.iter().filter_map(|t| t.camera).collect();
+                    now.sort();
+                    assert_eq!(now.len(), draw);
+                    assert_eq!(*active.get_or_insert(now.clone()), now, "the same cameras");
+                    for (turn, was) in turns.iter().zip(was) {
+                        assert_eq!(turn.camera.is_some(), turn.waited == 0);
+                        if let (Some(a), Some(b)) = (turn.camera, was.camera) {
+                            assert_eq!(a, b, "a mirror drawn twice changed its camera");
+                        }
+                    }
+                    let round = count.div_ceil(draw) as u32;
+                    if frame + 1 >= round {
+                        assert!(turns[..count].iter().all(|t| t.waited < round));
+                    }
+                }
+            }
+        }
+        // One that comes back has no picture until it's drawn, which is at once.
+        let mut turns = [Turn::default(); MOST];
+        for _ in 0..4 {
+            take_turns(&mut turns, [true; MOST], 1);
+        }
+        take_turns(&mut turns, [true, false, true], 1);
+        assert!(!turns[1].has_picture());
+        take_turns(&mut turns, [true; MOST], 1);
+        assert_eq!(turns[1].waited, 0);
     }
 
     /// Takes the first part of `kind` off `item` (anywhere in its tree).

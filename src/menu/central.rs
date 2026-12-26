@@ -1455,6 +1455,9 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         &MirrorResolution::ALL,
         |r| r.name().into(),
     );
+    if new.mirrors != Mirrors::Off {
+        kit::toggle(ui, "Limit mirrors to 30 fps", &mut new.mirror_limit);
+    }
     // In the browser not with MSAA (`Blur::drawn`).
     if !(cfg!(target_arch = "wasm32") && new.antialiasing == Antialiasing::Msaa) {
         kit::pick(ui, "Motion blur", &mut new.motion_blur, &Blur::ALL, |b| {
@@ -1467,7 +1470,8 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         "Shadows, multisampling, a far view and a high resolution cost the most. FXAA \
          smooths edges cheaply. Post-processing (the colour grade and the lamps' glow) \
          is one cheap pass; switch it off if the browser struggles. Each mirror draws the \
-         world once more from the driver's seat. Motion blur blurs what moves past fast; in the browser not with MSAA.",
+         world once more from the driver's seat; limited, they take turns, each drawn at \
+         least 30 times a second, which saves a lot of processor time. Motion blur blurs what moves past fast; in the browser not with MSAA.",
     );
     if new != **graphics {
         **graphics = new;

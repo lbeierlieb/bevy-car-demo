@@ -302,7 +302,7 @@ impl Crops {
     }
 }
 
-/// Which mirrors show the world (`mirrors`): each a camera of its own drawing every frame.
+/// Which mirrors show the world (`mirrors`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mirrors {
     Off,
@@ -463,6 +463,7 @@ impl Preset {
             post,
             mirrors,
             mirror_resolution,
+            mirror_limit: true,
             particles,
             buildings,
             water,
@@ -542,6 +543,9 @@ pub struct Graphics {
     /// Which mirrors show the world from the driver's seat, and how sharp.
     pub mirrors: Mirrors,
     pub mirror_resolution: MirrorResolution,
+    /// The mirrors take turns, each drawn at least 30 times a second (`mirrors`), instead
+    /// of every one every frame.
+    pub mirror_limit: bool,
 }
 
 impl Default for Graphics {
@@ -574,6 +578,7 @@ impl Graphics {
         motion_blur: Blur::Off,
         mirrors: Mirrors::All,
         mirror_resolution: MirrorResolution::Medium,
+        mirror_limit: true,
     };
 
     fn load() -> Self {
@@ -642,6 +647,8 @@ impl Graphics {
                         graphics.mirror_resolution = r;
                     }
                 }
+                ("mirror_limit", "on") => graphics.mirror_limit = true,
+                ("mirror_limit", "off") => graphics.mirror_limit = false,
                 ("trees_sway", "on") => graphics.trees_sway = true,
                 ("trees_sway", "off") => graphics.trees_sway = false,
                 ("vsync", "on") => graphics.vsync = true,
@@ -695,6 +702,7 @@ impl Graphics {
         let blur = self.motion_blur.key();
         let mirrors = self.mirrors.key();
         let mirror_resolution = self.mirror_resolution.key();
+        let mirror_limit = if self.mirror_limit { "on" } else { "off" };
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self.resolution.map_or("display".into(), |p| p.to_string());
         format!(
@@ -702,8 +710,40 @@ impl Graphics {
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
              particles {particles}\nbuildings {buildings}\n\
              water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
-             mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n"
+             mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n\
+             mirror_limit {mirror_limit}\n"
         )
+    }
+}
+
+/// The refresh rate of the display our window is on, for `aimed`.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct DisplayRate<'w, 's> {
+    windows: Query<'w, 's, &'static bevy::window::OnMonitor, With<PrimaryWindow>>,
+    monitors: Query<'w, 's, &'static bevy::window::Monitor>,
+}
+
+impl DisplayRate<'_, '_> {
+    /// The frame rate the game runs at when it keeps up (`aimed_rate`).
+    pub fn aimed(&self, graphics: &Graphics) -> Option<f32> {
+        let on = self.windows.single().ok();
+        let refresh = on
+            .and_then(|on| self.monitors.get(on.0).ok())
+            .and_then(|monitor| monitor.refresh_rate_millihertz)
+            .map(|rate| rate as f32 / 1000.0);
+        aimed_rate(graphics, refresh)
+    }
+}
+
+/// The frame rate the settings aim at (frames a second): the limit or, with vsync, the
+/// display's `refresh` rate, the lower of the two. None if neither is known, as on the web,
+/// where the browser paces the page and doesn't say how fast.
+fn aimed_rate(graphics: &Graphics, refresh: Option<f32>) -> Option<f32> {
+    let refresh = refresh.filter(|&rate| graphics.vsync && rate > 0.0);
+    let limit = graphics.frame_cap.map(|fps| fps as f32);
+    match (limit, refresh) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     }
 }
 
@@ -1211,6 +1251,7 @@ mod tests {
             motion_blur: Blur::Low,
             mirrors: Mirrors::RearView,
             mirror_resolution: MirrorResolution::High,
+            mirror_limit: false,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         // Every choice of the mirrors reads back.
@@ -1252,6 +1293,38 @@ mod tests {
         assert_eq!(Graphics::parse(&by_display.text()), by_display);
         let old = graphics.text() + "other_cars simulated\n";
         assert_eq!(Graphics::parse(&old), graphics);
+    }
+
+    /// The lower of the limit and, with vsync, the display's rate; the one that's known;
+    /// none without either.
+    #[test]
+    fn the_rate_aimed_at_is_the_lower_of_the_limit_and_the_displays() {
+        let rate = |vsync, frame_cap, refresh| {
+            let graphics = Graphics {
+                vsync,
+                frame_cap,
+                ..Graphics::NICEST
+            };
+            aimed_rate(&graphics, refresh)
+        };
+        assert_eq!(rate(true, Some(120), Some(240.0)), Some(120.0));
+        assert_eq!(rate(true, Some(120), Some(60.0)), Some(60.0));
+        assert_eq!(rate(false, Some(120), Some(60.0)), Some(120.0));
+        assert_eq!(rate(true, None, Some(144.0)), Some(144.0));
+        assert_eq!(rate(true, Some(90), None), Some(90.0));
+        assert_eq!(rate(false, None, Some(240.0)), None);
+        assert_eq!(rate(true, None, None), None);
+    }
+
+    /// The mirrors' limit is on in every preset and in a file from before it.
+    #[test]
+    fn the_mirrors_limit_is_on_unless_switched_off() {
+        for preset in Preset::ALL {
+            assert!(preset.applied(Graphics::NICEST).mirror_limit);
+        }
+        let old = "mirrors all\nmirror_resolution medium\n";
+        assert!(Graphics::parse(old).mirror_limit);
+        assert!(!Graphics::parse("mirror_limit off\n").mirror_limit);
     }
 
     /// The time of day is no setting (players always see the server's, user's decision):

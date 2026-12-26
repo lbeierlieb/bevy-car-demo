@@ -165,7 +165,8 @@ shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, s
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
 `graphics::by_display`), post-processing, tire smoke, dirt, spray, the rain's drops and
 tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, the
-mirrors and their resolution (`mirrors`, `mirror_resolution`: "Mirrors"), motion blur,
+mirrors, their resolution and their limit (`mirrors`, `mirror_resolution`,
+`mirror_limit`: "Mirrors"), motion blur,
 natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
 
 - Vsync, the limit and "Show frame rate" are on the central menu's Display screen but
@@ -519,6 +520,22 @@ without any has no mirror camera.
   longer side). Presets (user's decision): Lowest and Low off (so the web's default
   is off; it can be switched on there), Medium all at low resolution, High all at
   medium.
+- **"Limit mirrors to 30 fps"** (`Graphics::mirror_limit`; user's decision: an option, on by
+  default and in every preset, a settings file without its line reads as on): the mirrors
+  shown take turns, as many drawn a frame as give each 30 pictures a second
+  (`mirrors::a_frame`), the same number every frame. It goes by the rate the settings aim
+  at (`graphics::aimed_rate`: the frame limit and, with vsync, the display's refresh rate),
+  never by measured frame times: a slow moment must not make more work. Where neither is
+  known (the web) it takes 60. Off, every mirror shown is drawn every frame.
+- **Never switch a camera on and off in turn**: one frame with `is_active` false and bevy
+  drops all it retains of the view (its bins, every mesh's pipeline, its view key) and
+  makes it again on the next: more than the frame off saves. So the mirrors share
+  cameras that stay active, each moved from mirror to mirror (target, transform,
+  projection), where only the meshes coming into view and leaving it cost
+  (`take_turns`; the module's header). While they take turns their pictures all have one
+  size, or bevy's `TextureCache` would drop and make the cameras' textures again.
+- A mirror's image is shown only while it was drawn since the mirror came into view
+  (`Turn::has_picture`): a new one is first in turn, never an old picture.
 - **Every other 3D camera query leaves the mirrors out**: a system that looks for "the"
   `Camera3d` (sky dome, scenery streaming, sounds, crops, name tags, …) filters by
   `mirrors::MainView` (a `Camera3d` without `MirrorCamera`), or it finds several
@@ -533,9 +550,11 @@ without any has no mirror camera.
   so its shadow passes draw nothing and everything in a mirror is lit. Under a low sun
   the reflection is a little brighter than the view out of the window. Each mirror
   still costs one pass of the casters' culling a frame for its empty cascades.
-- The cameras and pictures are made by `fit` only when the car, its looks, the settings
-  or the models change; `aim` writes a camera's transform and projection only when they
-  changed, the picture's visibility with `set_if_neq`, and no material while driving.
+- The cameras, images and pictures are made by `fit` only when the car, its looks, the
+  settings or the models change; `aim` writes a camera's target, transform and projection
+  only when they changed (before `CameraUpdateSystems`, or the projection drawn with is
+  last frame's: another mirror's), the picture's visibility with `set_if_neq`, and no
+  material while driving.
 - A mirror's image is the camera's own `Rgba16Float` target, its glass an unlit
   material (`REFLECTANCE`): no exposure scaling, so it matches the view only while the
   main camera's exposure is bevy's default.
