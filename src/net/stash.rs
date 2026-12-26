@@ -685,7 +685,7 @@ pub(super) fn bought(
     if peer.shadow.lent() {
         return Err("Not while you drive a lent car".into());
     }
-    if !trade_in && peer.shadow.latest().is_some() {
+    if !trade_in && !peer.carless() {
         if peer.owned.cars.len() >= GARAGE_CARS {
             return Err(format!("Your garage holds {GARAGE_CARS} cars at most"));
         }

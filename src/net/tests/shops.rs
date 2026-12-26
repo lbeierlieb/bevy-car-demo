@@ -204,6 +204,33 @@ fn a_shops_work_is_paid_for() {
     assert!(why.unwrap().starts_with("That costs "));
 }
 
+/// Another car bought before the last one bought has started: refused, or that one would be gone.
+#[test]
+fn a_car_bought_before_the_last_one_started_doesnt_replace_it() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 60);
+    let start = car(&mut anna).setup.car.def;
+    for trim in [1, 2] {
+        let buy = protocol::ToServer::Buy {
+            trim,
+            trade_in: false,
+        };
+        anna.world_mut().resource_mut::<Connection>().say(&buy);
+    }
+    run(&mut [&mut server, &mut anna], 60);
+    let connection = connection(&anna);
+    assert!(connection.refused.is_some(), "not refused");
+    let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+    let peer = peers.single(server.world()).unwrap();
+    let spec = peer.shadow.driven().unwrap();
+    let catalogue = &spec.build.catalogue;
+    assert_eq!(spec.car.def, catalogue.trims[1].car.def);
+    assert_eq!(peer.owned.cars.len(), 1, "the first car");
+    assert_eq!(peer.owned.cars[0].spec.car.def, start);
+}
+
 /// Loose parts put into the trunk and taken out leave the car as worn and as full as it was.
 #[test]
 fn parts_loaded_and_unloaded_leave_the_car_as_worn_and_as_full() {
