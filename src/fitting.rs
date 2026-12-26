@@ -198,8 +198,6 @@ pub fn item_in<'a>(
     item_at(root, rest)
 }
 
-pub use crate::items::bores_mismatch;
-
 /// A bore size, for people: "stock bore", "bore +0.50 mm".
 pub fn bore_name(size: usize) -> String {
     match crate::items::OVERSIZES.get(size) {
@@ -793,7 +791,7 @@ pub fn hub_at(
 }
 
 /// The paths of the tires' slots at `car`'s corners, of those with a wheel, in their order.
-#[cfg(any(test, server))]
+#[cfg(test)]
 pub fn tire_paths(catalogue: &Catalogue, car: &Item) -> Vec<Path> {
     let slots = &car.def(catalogue).slots;
     (slots.iter().zip(&car.slots).enumerate())
@@ -3649,7 +3647,8 @@ mod tests {
         assert!(runs(&with("pistons.b16.race-forged", 0)));
         assert!(!runs(&with("pistons.b20.race-forged", 0)));
         assert!(!runs(&with("pistons.b16.race-forged", 1)));
-        let why = bores_mismatch(&catalogue, &with("b-series.pistons.b20", 0)).unwrap();
+        let why =
+            crate::items::bores_mismatch(&catalogue, &with("b-series.pistons.b20", 0)).unwrap();
         assert!(why.contains("another engine"), "{why}");
     }
 

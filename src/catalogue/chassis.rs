@@ -332,10 +332,9 @@ mod tests {
                 assert!(TireSize::all().any(|tire| tire == wheel.tire));
             }
             for (option, code) in made.engines.iter().enumerate() {
-                // The factory's engines fit without a swap subframe, with
-                // their own exhaust manifold: their maps come baked with the game.
-                let fit = made.fit(&catalogue, family(code)).expect("it fits");
-                assert!(!fit.swap);
+                // The factory's engines fit, with their own exhaust manifold: their maps come
+                // baked with the game.
+                made.fit(&catalogue, family(code)).expect("it fits");
                 assert!(catalogue.bolts(made.gearbox, family(code)));
                 let parts = build.factory_engine(option);
                 let hardware = parts.hardware();
@@ -366,13 +365,12 @@ mod tests {
     fn space_decides_what_fits() {
         let catalogue = builtin();
         let four = family("B16");
-        let fit = catalogue.chassis[hatch()].fit(&catalogue, four);
-        assert!(!fit.expect("its own engine fits").swap);
-        // A K-series four goes in too (the swap needs a subframe).
-        let k = catalogue.chassis[hatch()]
-            .fit(&catalogue, family("K20R"))
-            .expect("a K fits the hatch");
-        assert!(k.swap, "{k:?}");
+        let made = &catalogue.chassis[hatch()];
+        made.fit(&catalogue, four).expect("its own engine fits");
+        // A K-series four goes in too, which the factory never offered there.
+        let k = family("K20R");
+        made.fit(&catalogue, k).expect("a K fits the hatch");
+        assert!(!catalogue.factory_families(made).any(|family| family == k));
         // Across the car, the gearbox sits on the end of the crank.
         assert_eq!(
             narrowed(0.1).fit(&catalogue, four),
@@ -734,8 +732,11 @@ mod k_cars {
             let family = catalogue.find_engine(plan.engine).unwrap().0;
             assert!(catalogue.bolts(setup.build.gearbox, family));
             // The K family's gearbox and its long tubes fit beside it.
-            let fit = made.fit(&catalogue, family).expect("a K fits");
-            assert!(!fit.swap, "{name}: {fit:?}");
+            made.fit(&catalogue, family).expect("a K fits");
+            assert!(
+                catalogue.factory_families(made).any(|f| f == family),
+                "{name}"
+            );
             // Sold whole as the trim has it.
             let id = format!("engine.{}", plan.engine.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
@@ -828,8 +829,11 @@ mod harlow {
             assert!(catalogue.bolts(setup.build.gearbox, family));
             // Its own engines without a swap, their long-tube headers (the D's
             // 900 mm, the H's 800).
-            let fit = made.fit(&catalogue, family).expect("it fits");
-            assert!(!fit.swap, "{trim}: {fit:?}");
+            made.fit(&catalogue, family).expect("it fits");
+            assert!(
+                catalogue.factory_families(made).any(|f| f == family),
+                "{trim}"
+            );
             // Sold whole as the trim has it.
             let id = format!("engine.{}", engine.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
@@ -912,8 +916,11 @@ mod corwin {
             let family = catalogue.find_engine("F47").unwrap().0;
             assert!(catalogue.bolts(setup.build.gearbox, family));
             // Its tube headers (760 mm).
-            let fit = made.fit(&catalogue, family).expect("it fits");
-            assert!(!fit.swap, "{trim}: {fit:?}");
+            made.fit(&catalogue, family).expect("it fits");
+            assert!(
+                catalogue.factory_families(made).any(|f| f == family),
+                "{trim}"
+            );
             assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.f47"));
         }
         // The automatic weighs its gearbox's difference more.
@@ -974,8 +981,8 @@ mod linnet {
         let family = catalogue.find_engine("N16").unwrap().0;
         assert!(catalogue.bolts(setup.build.gearbox, family));
         // Its long tubes (960 mm).
-        let fit = made.fit(&catalogue, family).expect("it fits");
-        assert!(!fit.swap, "{fit:?}");
+        made.fit(&catalogue, family).expect("it fits");
+        assert!(catalogue.factory_families(made).any(|f| f == family));
         assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.n16"));
         let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
         assert_eq!(trim.id, "linnet.1-6");
@@ -1083,8 +1090,8 @@ mod pipit {
             let family = catalogue.find_engine(code).unwrap().0;
             assert!(catalogue.bolts(setup.build.gearbox, family));
             // Its long tubes (900 mm).
-            let fit = made.fit(&catalogue, family).expect("it fits");
-            assert!(!fit.swap, "{fit:?}");
+            made.fit(&catalogue, family).expect("it fits");
+            assert!(catalogue.factory_families(made).any(|f| f == family));
             let id = format!("engine.{}", code.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
         }

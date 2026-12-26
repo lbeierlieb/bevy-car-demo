@@ -113,11 +113,13 @@ impl Dials {
 
 /// A rev counter's top for an engine of `redline` rpm: a round thousand about a thousand
 /// above it.
+#[cfg(test)]
 pub fn rev_top(redline: f32) -> u16 {
     (((redline + 1000.0) / 1000.0).round() * 1000.0) as u16
 }
 
 /// Where a red band starts for an engine of `redline` rpm (to the hundred).
+#[cfg(test)]
 pub fn red_from(redline: f32) -> u16 {
     ((redline / 100.0).round() * 100.0) as u16
 }

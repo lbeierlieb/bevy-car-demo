@@ -3,10 +3,10 @@
 //! Engines, gearboxes and the rest are independent of the chassis: a car is built from a
 //! chassis and whatever fits it (`CarBuild`, and the engine's `Parts`).
 //!
-//! What fits: an engine goes into any bay it has the space for, the only hard limit of
-//! the chassis. An engine the factory never offered there needs a swap subframe, and the
-//! room around the engine limits how long the exhaust manifold's primaries can be. The
-//! gearbox bolts to engines of its bellhousing pattern (`Catalogue::bolts`).
+//! What fits: an engine goes into any bay with the space for it (`Chassis::fit`), on engine
+//! mounts made for its series, if nothing of it is in the way of something else
+//! (`geometry.rs`). The gearbox bolts to engines of its bellhousing pattern
+//! (`Catalogue::bolts`).
 
 use crate::maths;
 use bevy::prelude::*;
@@ -455,13 +455,6 @@ impl RollBar {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Misfit(pub String);
 
-/// How an engine sits in a chassis.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fit {
-    /// The factory never offered the engine's family here: it needs a swap subframe.
-    pub swap: bool,
-}
-
 impl Chassis {
     pub fn wheels(&self) -> Wheels {
         Wheels {
@@ -472,20 +465,20 @@ impl Chassis {
         }
     }
 
-    /// How an engine of `family` (in `catalogue`'s `families`) fits in its own bay (at
-    /// the front), or why it doesn't: it needs the space, and nothing else.
-    pub fn fit(&self, catalogue: &Catalogue, family: usize) -> Result<Fit, Misfit> {
+    /// Whether its own bay has the space for an engine of `family` (in `catalogue`'s
+    /// `families`), or why not: how it clears what's around it is the geometry's.
+    pub fn fit(&self, catalogue: &Catalogue, family: usize) -> Result<(), Misfit> {
         self.fit_in(catalogue, family, &self.bay)
     }
 
-    /// How an engine of `family` fits in `bay` (the chassis' own, or an engine subframe's),
-    /// or why it doesn't.
+    /// Whether `bay` (the chassis' own, or an engine subframe's) has the space for an engine of
+    /// `family`, or why not.
     pub fn fit_in(
         &self,
         catalogue: &Catalogue,
         family: usize,
         bay: &EngineBay,
-    ) -> Result<Fit, Misfit> {
+    ) -> Result<(), Misfit> {
         let engine = &catalogue.families[family];
         // Across the car, the gearbox sits on the end of the crank.
         let (along, across) = match bay.orientation {
@@ -509,11 +502,7 @@ impl Chassis {
                 bay.place
             )));
         }
-        Ok(Fit {
-            swap: !catalogue
-                .factory_families(self)
-                .any(|offered| offered == family),
-        })
+        Ok(())
     }
 }
 
@@ -716,6 +705,7 @@ impl CarBuild {
 
     /// The factory's engine `option` for the chassis (the base one if there's no such),
     /// fitted to it.
+    #[cfg(test)]
     pub fn factory_engine(&self, option: usize) -> Parts {
         let engines = &self.chassis().engines;
         let code = engines.get(option).unwrap_or(&engines[0]);

@@ -270,7 +270,7 @@ fn swap(catalogue: &Shared, engine: usize, chassis: usize) -> (Swap, Option<Item
             false,
             match made.fit(catalogue, family) {
                 Err(misfit) => misfit.0,
-                Ok(_) => format!(
+                Ok(()) => format!(
                     "no engine mounts are made for the {} in it",
                     catalogue.families[family].name
                 ),

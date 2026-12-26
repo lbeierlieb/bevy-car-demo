@@ -116,6 +116,7 @@ impl Horn {
     ];
 
     /// A short name, for files and logs.
+    #[cfg(test)]
     pub fn slug(self) -> &'static str {
         match self {
             Horn::Single => "single",
@@ -1047,6 +1048,7 @@ impl Aero {
 impl Panel {
     /// One that no body's model has a piece for: it's only ever drawn by its own figures
     /// (`PartDef::addon`).
+    #[cfg(test)]
     pub fn by_figures(self) -> bool {
         matches!(self, Panel::Canards | Panel::Flare)
     }
@@ -2636,6 +2638,7 @@ pub fn factory_car(catalogue: &Catalogue, chassis: usize) -> Option<&Item> {
 }
 
 /// The first part of `kind` in `item`'s tree below it (depth first), to change.
+#[cfg(test)]
 pub fn find_mut<'a>(catalogue: &Catalogue, item: &'a mut Item, kind: Kind) -> Option<&'a mut Item> {
     for child in item.slots.iter_mut().flatten() {
         if catalogue
