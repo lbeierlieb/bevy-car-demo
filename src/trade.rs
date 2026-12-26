@@ -24,6 +24,7 @@
 
 use crate::catalogue::Catalogue;
 use crate::items::{Item, Kind, Panel, PartDef, Wear};
+use crate::maths;
 use crate::net::wire::{Reader, fields, listed, tagged};
 use crate::owned::{ParkedView, Source};
 use crate::shops::Shop;
@@ -289,11 +290,8 @@ impl Dice {
     }
 
     pub fn roll(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
+        self.0 = self.0.wrapping_add(maths::SPLITMIX);
+        maths::scramble(self.0)
     }
 
     /// Evenly in 0..1.

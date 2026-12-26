@@ -12,7 +12,7 @@
 //! the player's game only shows it where the server says (`car::Spectating`), and draws
 //! the helicopter from its pose (`Rescue::pose`) like everyone else's game does.
 
-use crate::maths;
+use crate::maths::{self, smootherstep};
 use std::f32::consts::FRAC_PI_4;
 
 use bevy::prelude::*;
@@ -78,12 +78,7 @@ const ALONG_ROAD: (f32, f32) = (8.0, 25.0);
 /// The (signed) way along the road a car at `p` is set down, by `seed`: random-looking,
 /// but the same for the same step and place.
 fn set_down_shift(seed: u64, p: Vec2) -> f32 {
-    let mut x = seed ^ ((p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64);
-    // splitmix64
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^= x >> 31;
+    let x = maths::splitmix(seed ^ ((p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64));
     let share = (x >> 40) as f32 / (1u64 << 24) as f32;
     let sign = if x & 1 == 0 { 1.0 } else { -1.0 };
     sign * (ALONG_ROAD.0 + share * (ALONG_ROAD.1 - ALONG_ROAD.0))
@@ -337,11 +332,6 @@ impl Carry {
         };
         (position, rotation.normalize())
     }
-}
-
-fn smootherstep(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * x * (x * (6.0 * x - 15.0) + 10.0)
 }
 
 /// Where the cable hooks onto a car (its box `hull` placed at `position` turned by

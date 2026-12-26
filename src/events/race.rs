@@ -553,11 +553,8 @@ impl Settings {
         // Fisher-Yates on splitmix64.
         let mut state = seed;
         let mut next = || {
-            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut x = state;
-            x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            x ^ (x >> 31)
+            state = state.wrapping_add(maths::SPLITMIX);
+            maths::scramble(state)
         };
         for i in (1..order.len()).rev() {
             let j = (next() % (i as u64 + 1)) as usize;

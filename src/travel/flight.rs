@@ -61,7 +61,7 @@ mod script {
     use super::*;
     use crate::car::{Car, heading};
     use crate::heli::yaw_of;
-    use crate::maths;
+    use crate::maths::{self, smootherstep};
     use crate::terrain::Terrain;
     use crate::travel::shell::Fit;
 
@@ -374,11 +374,6 @@ mod script {
                 (now.rotation * before.rotation.inverse()).to_scaled_axis() / dt;
             false
         }
-    }
-
-    fn smootherstep(x: f32) -> f32 {
-        let x = x.clamp(0.0, 1.0);
-        x * x * x * (x * (6.0 * x - 15.0) + 10.0)
     }
 
     /// A cubic from `a` going at `va` to `b` going at `vb` over `h` seconds, at `u` (0..1)

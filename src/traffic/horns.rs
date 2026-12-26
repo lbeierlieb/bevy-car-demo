@@ -19,6 +19,7 @@
 use bevy::prelude::*;
 
 use super::{PATIENCE, Realm, Temperament};
+use crate::maths;
 
 /// Braking harder than this (m/s²) for a car ahead is an occasion; it's over once the
 /// braking eases below `EASED`.
@@ -103,11 +104,8 @@ impl Honker {
     /// The next roll, 0 to 1.
     fn roll(&mut self) -> f32 {
         self.rolls += 1;
-        let mut x = self.seed ^ HASH ^ self.rolls.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        // splitmix64's finish.
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        x ^= x >> 31;
+        let x = self.seed ^ HASH ^ self.rolls.wrapping_mul(maths::SPLITMIX);
+        let x = maths::scramble(x);
         (x >> 40) as f32 / (1u64 << 24) as f32
     }
 

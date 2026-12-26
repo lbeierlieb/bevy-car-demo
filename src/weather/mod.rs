@@ -396,16 +396,8 @@ fn noise(seed: u64, salt: u64, x: f64) -> f64 {
 
 /// The knot `i`'s value (0..1).
 fn knot(seed: u64, salt: u64, i: i64) -> f64 {
-    let h = mix(seed ^ mix(salt.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ i as u64));
+    let h = maths::splitmix(seed ^ maths::splitmix(salt.wrapping_mul(maths::SPLITMIX) ^ i as u64));
     (h >> 11) as f64 / (1u64 << 53) as f64
-}
-
-/// SplitMix64's finaliser.
-fn mix(mut z: u64) -> u64 {
-    z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
 }
 
 /// The weather a car drives in (`Car::climate`, part of its state): its world's timeline,

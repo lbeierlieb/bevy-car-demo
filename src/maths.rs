@@ -142,3 +142,26 @@ pub fn smoothstep((from, to): (f32, f32), x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
+
+/// Perlin's smoother step: 0 below 0, 1 above 1, starting and ending with no
+/// acceleration either.
+pub fn smootherstep(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * x * (x * (6.0 * x - 15.0) + 10.0)
+}
+
+/// A step of a splitmix64 generator's state.
+pub const SPLITMIX: u64 = 0x9e37_79b9_7f4a_7c15;
+
+/// A hash of `n`: what splitmix64 draws from the state `n`. (`terrain::format::parked` has
+/// its own: the bake tool builds that file by itself.)
+pub fn splitmix(n: u64) -> u64 {
+    scramble(n.wrapping_add(SPLITMIX))
+}
+
+/// Splitmix64's finish: `z`'s bits mixed.
+pub fn scramble(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}

@@ -12,6 +12,7 @@
 use bevy::math::Vec2;
 
 use super::barriers::Barrier;
+use crate::maths;
 use crate::net::protocol::PlayerId;
 use crate::terrain::Terrain;
 use crate::terrain::lots::LOT_IN;
@@ -105,13 +106,8 @@ impl Spread {
 
 /// Which of `players` the server infects first, by `seed` (the round's start).
 pub fn pick(players: &[PlayerId], seed: u64) -> Option<PlayerId> {
-    // splitmix64
-    let mut x = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^= x >> 31;
     let n = players.len() as u64;
-    (n > 0).then(|| players[(x % n) as usize])
+    (n > 0).then(|| players[(maths::splitmix(seed) % n) as usize])
 }
 
 /// How a round ended.
