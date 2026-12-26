@@ -286,6 +286,43 @@ fn the_dyno_fits_a_cam_change_with_the_servers_maps() {
     assert_eq!(crate::physics::engine::maps::stray_bakes(), 0);
 }
 
+/// Maps that come while a run is asked for or under way wait for its end: fitted, they'd stop the
+/// copy's engine in the middle of it.
+#[test]
+fn maps_that_come_during_a_dyno_run_wait_for_its_end() {
+    use crate::dyno::DynoView;
+    crate::physics::engine::maps::game_side_here();
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let started = bakes_by_hand(&mut server);
+    let mut anna = player(&listener, "Anna", 0.0);
+    anna.add_systems(Update, crate::dyno::wait_for_maps)
+        .init_resource::<DynoView>();
+    run(&mut [&mut server, &mut anna], 60);
+    let was = car(&mut anna).setup.engine.parts.clone();
+    let tried = cam_advanced(&mut anna, -5.0);
+    crate::workshop::forget(&tried.hardware());
+    into_dyno(&mut anna);
+    let mut view = anna.world_mut().resource_mut::<DynoView>();
+    view.try_parts(tried.clone());
+    run(&mut [&mut server, &mut anna], 10);
+    // (Without the room's `start` the server's answer to it isn't taken up yet.)
+    ask_run(&mut anna, false);
+    finish_bake(started.lock().unwrap().first().expect("a bake"));
+    run(&mut [&mut server, &mut anna], 60);
+    assert!(connection(&anna).baked_for.is_some(), "the maps came");
+    let fitted = |anna: &App| {
+        let view = anna.world().resource::<DynoView>();
+        let (on, _) = view.on_rollers().expect("the car on the rollers");
+        (view.waiting().0, on.setup.engine.parts.clone())
+    };
+    assert!(fitted(&anna) == (true, was), "fitted during the run");
+    // The run over (this one refused: there's no dyno here), they go in.
+    anna.add_systems(Update, crate::dyno::start);
+    run(&mut [&mut server, &mut anna], 10);
+    assert!(fitted(&anna) == (false, tried), "not fitted after it");
+}
+
 /// A player's game as the dyno's room has it: with the copy of their car on the
 /// rollers, the driver away from the wheel.
 fn into_dyno(player: &mut App) {

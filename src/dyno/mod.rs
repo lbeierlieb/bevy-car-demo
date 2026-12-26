@@ -1424,10 +1424,11 @@ fn apply_draft(ui: &mut egui::Ui, view: &mut DynoView, running: bool) {
         view.waiting = None;
     }
     if let Some(waiting) = &view.waiting {
-        kit::note(
-            ui,
-            &format!("Working out the engine… {:.0} s", waiting.waited),
-        );
+        let mut said = format!("Working out the engine… {:.0} s", waiting.waited);
+        if running {
+            said += " It's fitted once the run is over.";
+        }
+        kit::note(ui, &said);
     } else if running {
         kit::note(ui, "Not while the dyno runs.");
     } else if !view.status.is_empty() {
@@ -1469,13 +1470,14 @@ fn try_parts(view: &mut DynoView, parts: Parts) {
     }
 }
 
-/// Asks the server for the maps of the build waiting, and fits it once they come (or
-/// says why they won't).
+/// Asks the server for the maps of the build waiting, and fits it once they come and no
+/// run is under way (or says why they won't).
 pub(crate) fn wait_for_maps(
     mut view: ResMut<DynoView>,
     mut connection: ResMut<crate::net::Connection>,
     time: Res<Time<Real>>,
 ) {
+    let running = view.running();
     let Some(waiting) = &mut view.waiting else {
         return;
     };
@@ -1485,6 +1487,10 @@ pub(crate) fn wait_for_maps(
         now
     });
     waiting.waited = now - since;
+    if running {
+        // A run under way is the server's, of the car as it was asked for: they wait for its end.
+        return;
+    }
     let Some((print, answer)) = connection.baked_for.take() else {
         return;
     };
