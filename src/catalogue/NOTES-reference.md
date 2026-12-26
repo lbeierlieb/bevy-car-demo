@@ -116,8 +116,7 @@ What `src/catalogue/files.rs` and `files/` say of a file's fields isn't repeated
   fits them; a file overrides the name (not a pair's) and `required`. A `slots` list says
   which places a shell, a panel or a subframe has and the interface each offers (checked to
   be declared). On the shell the corners' slots are counted (`items::corner_parts`).
-- `shown` orders the cars in showrooms, and a chassis' trims. `year` and `price` are sent
-  but nothing shows or uses them yet.
+- `shown` orders the cars in showrooms, and a chassis' trims.
 - A panel's `air` is `items::Aero` (with an `angle` it's a wing), `arch` a widebody's or a bolt-on
   flare's.
 - A rear subframe has a mount for an axle drive iff it has a place for one.
