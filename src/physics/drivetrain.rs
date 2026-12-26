@@ -467,7 +467,8 @@ impl Differential {
         preload: 0.0,
         bite: 0.0,
     };
-    /// The factory's limited-slip differentials, all of them viscous ones.
+    /// A factory limited slip's figures (all are viscous ones, `Slip::figures`).
+    #[cfg(test)]
     pub const LIMITED_SLIP: Self = Self {
         coupling: 40.0,
         limit: 400.0,
@@ -985,7 +986,6 @@ impl Drivetrain {
         }
     }
 
-    /// The gear shown to the driver: the one being shifted into, if shifting.
     /// Whether its gears are ones `engine`'s gearbox has (after loading a snapshot).
     pub fn fits(&self, engine: &EngineSetup) -> bool {
         let gears = -1..=engine.top_gear();
@@ -995,6 +995,7 @@ impl Drivetrain {
             && (engine.automatic.is_some() || (self.selector == Selector::Neutral && !self.held))
     }
 
+    /// The gear shown to the driver: the one being shifted into, if shifting.
     pub fn selected_gear(&self) -> i8 {
         self.shift.map_or(self.gear, |(gear, _)| gear)
     }

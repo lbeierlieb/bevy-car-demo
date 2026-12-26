@@ -875,6 +875,7 @@ impl Parts {
     }
 
     /// It has a turbo or a supercharger.
+    #[cfg(test)]
     pub fn has_compressor(&self) -> bool {
         let charger = |effect: &Effect| matches!(effect, Effect::Supercharger(_));
         self.has_turbo() || self.fitted().any(|part| part.effects.iter().any(charger))

@@ -337,7 +337,6 @@ fn delete_rows(ui: &mut egui::Ui, connection: &mut Connection, deleting: &mut Op
 
 /// Once a log is stopped (and the car about stopped, or in the dyno's room): save it with
 /// a note, or throw it away; "back" puts it off (the viewer has it still).
-#[allow(clippy::too_many_arguments)]
 fn save_panel(
     mut contexts: EguiContexts,
     connection: Option<ResMut<Connection>>,

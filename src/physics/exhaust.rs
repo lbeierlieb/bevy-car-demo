@@ -59,13 +59,6 @@ impl Stage {
         Stage::Hot,
         Stage::Cold,
     ];
-    pub const EXHAUST: [Stage; 5] = [
-        Stage::Front,
-        Stage::Catalyst,
-        Stage::Middle,
-        Stage::Silencer,
-        Stage::Tail,
-    ];
 
     /// It's a place of the intake, not of the exhaust.
     pub fn takes_air(self) -> bool {

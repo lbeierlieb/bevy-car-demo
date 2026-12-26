@@ -892,6 +892,7 @@ impl AxleSetup {
     /// The coilover's `rest_length` that has the body stand `lower` (m) under the design ride
     /// height with `corner_mass` of sprung mass on the wheel: the spring's generalised force (and
     /// the bump rubber's, that low) balances the tire load at that angle.
+    #[cfg(test)]
     pub fn rest_for(&self, lower: f32, corner_mass: f32) -> f32 {
         self.held(lower, self.standing_load(corner_mass))
     }

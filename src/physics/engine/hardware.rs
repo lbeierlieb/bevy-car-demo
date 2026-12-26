@@ -205,6 +205,7 @@ impl ValveLayout {
         exhaust_diameter: 0.3,
     };
     /// Pushrods to two big valves: about two thirds of the four valves' curtain area.
+    #[cfg(test)]
     pub const PUSHROD: Self = Self {
         drive: CamDrive::Ohv,
         valves: 2,

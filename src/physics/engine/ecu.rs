@@ -176,6 +176,7 @@ impl EcuModel {
         flat_shift: false,
     };
     /// The same, with cam switching, phasers, a wideband sensor and knock control.
+    #[cfg(test)]
     pub const PROGRAMMABLE: Self = Self {
         switching: true,
         phasers: true,

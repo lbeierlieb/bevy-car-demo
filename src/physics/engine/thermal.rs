@@ -49,7 +49,6 @@ impl Thermal {
 
     /// Advances by `dt` with heat flowing into the coolant and oil (W) and the car driving
     /// at `airspeed` (m/s) through air at `air` (K).
-    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         cooling: &Cooling,
