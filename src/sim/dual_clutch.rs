@@ -3,12 +3,11 @@
 //! converter automatic does, launch control, and the clutches heating up (M's gears and
 //! S after a lift, the same for both kinds: `sim/automatic.rs`).
 
-use super::{CHASSIS_HZ, step_car};
+use super::{STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::physics::drivetrain::Selector;
 use crate::terrain::Terrain;
 
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 const TRIM: &str = "shrike.3-6";
 
 /// The 3.6 standing on flat ground, warm tires, the aids on, the lever in `selector`.
@@ -34,8 +33,8 @@ fn lever(car: &mut Car, selector: Selector) {
 }
 
 fn run(car: &mut Car, terrain: &Terrain, seconds: f32) {
-    for _ in 0..(seconds / DT) as usize {
-        step_car(car, terrain, DT);
+    for _ in 0..(seconds / STEP) as usize {
+        step_car(car, terrain, STEP);
     }
 }
 
@@ -72,8 +71,8 @@ fn it_shifts_without_a_break_in_the_drive() {
             car.controls.throttle = 1.0;
             car.controls.steer = crate::sim::steer_straight(&car, ahead);
             let rpm = turbine(&car);
-            step_car(&mut car, &terrain, DT);
-            time += DT;
+            step_car(&mut car, &terrain, STEP);
+            time += STEP;
             assert!(car.drivetrain.running);
             steps += 1;
             let now = car.forward_speed();
@@ -118,8 +117,8 @@ fn upshifts(mut car: Car, terrain: &Terrain, selector: Selector, pedal: f32) -> 
         car.controls.throttle = pedal;
         car.controls.steer = crate::sim::steer_straight(&car, ahead);
         let (gear, rpm) = (car.drivetrain.selected_gear(), turbine(&car));
-        step_car(&mut car, terrain, DT);
-        time += DT;
+        step_car(&mut car, terrain, STEP);
+        time += STEP;
         if car.drivetrain.selected_gear() > gear {
             shifts.push((car.drivetrain.selected_gear(), rpm));
         }
@@ -192,8 +191,8 @@ fn launch_control_holds_the_revs_and_launches() {
         let mut time = 0.0;
         while car.forward_speed() < 100.0 / 3.6 && time < 15.0 {
             car.controls.steer = crate::sim::steer_straight(&car, ahead);
-            step_car(&mut car, &terrain, DT);
-            time += DT;
+            step_car(&mut car, &terrain, STEP);
+            time += STEP;
         }
         time
     };
@@ -276,17 +275,17 @@ fn having_pulled_away_the_clutch_is_shut() {
                     car.controls.throttle = pedal;
                     car.controls.steer = crate::sim::steer_straight(&car, crate::car::STANDING_YAW);
                     let before = car.drivetrain.selected_gear();
-                    step_car(&mut car, &terrain, DT);
-                    time += DT;
+                    step_car(&mut car, &terrain, STEP);
+                    time += STEP;
                     let d = &car.drivetrain;
                     shifts += usize::from(d.selected_gear() != before);
                     // (On the limiter, or a wheel spinning, the two are apart for a step.)
                     settled = match shifts > 0 && d.selected_gear() == d.gear {
-                        true => settled + DT,
+                        true => settled + STEP,
                         false => 0.0,
                     };
                     if settled > 0.5 && slip(&car) > 100.0 {
-                        slipped += DT;
+                        slipped += STEP;
                     }
                 }
                 let heat = car.drivetrain.clutch_heat;
@@ -310,15 +309,15 @@ fn it_drives_through_town_without_slipping_or_stalling() {
     let (mut car, terrain) = standing(Selector::Drive);
     let drive = |car: &mut Car, pedals: (f32, f32), seconds: f32| {
         let (mut slipped, mut lowest) = (0.0, f32::MAX);
-        for step in 0..(seconds / DT) as usize {
+        for step in 0..(seconds / STEP) as usize {
             (car.controls.throttle, car.controls.brake) = pedals;
             car.controls.steer = crate::sim::steer_straight(car, crate::car::STANDING_YAW);
-            step_car(car, &terrain, DT);
+            step_car(car, &terrain, STEP);
             assert!(car.drivetrain.running);
             lowest = f32::min(lowest, car.drivetrain.rpm);
             let shifting = car.drivetrain.selected_gear() != car.drivetrain.gear;
-            if step as f32 * DT > 1.0 && !shifting && slip(car) > 100.0 {
-                slipped += DT;
+            if step as f32 * STEP > 1.0 && !shifting && slip(car) > 100.0 {
+                slipped += STEP;
             }
         }
         println!(
@@ -380,9 +379,9 @@ impl Slip {
         let d = &car.drivetrain;
         let gear = turbine(car);
         if d.gear >= 1 && !shifting && (d.rpm - gear).abs() > APART && car.controls.brake == 0.0 {
-            self.apart += DT;
+            self.apart += STEP;
             if gear > DRIVING {
-                self.driving += DT;
+                self.driving += STEP;
             }
             self.until = self.until.max(gear);
         }
@@ -415,7 +414,7 @@ fn clutch_drives() {
                         }
                         while car.forward_speed() < rolling / 3.6 {
                             car.controls.throttle = 0.12;
-                            step_car(&mut car, &terrain, DT);
+                            step_car(&mut car, &terrain, STEP);
                         }
                     }
                     let (mut slip, mut time, mut hundred) = (Slip::default(), 0.0, None);
@@ -424,8 +423,8 @@ fn clutch_drives() {
                         car.controls.throttle = pedal;
                         car.controls.steer =
                             crate::sim::steer_straight(&car, crate::car::STANDING_YAW);
-                        step_car(&mut car, &terrain, DT);
-                        time += DT;
+                        step_car(&mut car, &terrain, STEP);
+                        time += STEP;
                         let d = &car.drivetrain;
                         slip.watch(&car, d.selected_gear() != d.gear);
                         if hundred.is_none() && car.forward_speed() > 100.0 / 3.6 {

@@ -1,13 +1,12 @@
 //! Direct injection in the cars that have it: what limits it, what it does for the engine, and port
 //! injection added to it.
 
+use super::STEP;
 use super::cooling::with;
 use crate::catalogue::builtin;
 use crate::physics::engine::direct::DirectFeed;
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild};
-
-const STEP: f32 = 1.0 / 120.0;
 
 /// Each step of the engine floored at `rpm` from idling along, for `seconds`.
 fn floored(build: &EngineBuild, rpm: f32, seconds: f32, mut each: impl FnMut(&Engine)) -> Engine {

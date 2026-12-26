@@ -7,12 +7,10 @@
 use crate::maths;
 use bevy::prelude::*;
 
-use super::{CHASSIS_HZ, step_car};
+use super::{STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::physics::drivetrain::{PROP_SHAFT, Selector};
 use crate::terrain::Terrain;
-
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
 fn setup(trim: &str) -> CarSetup {
     CarSetup::of_trim(&crate::catalogue::builtin(), trim).expect("the trim")
@@ -43,9 +41,9 @@ fn lever(car: &mut Car, selector: Selector) {
 /// the wheels held (the brakes alone don't hold the V8's rear wheels: they spin).
 fn stall_speed(trim: &str) -> f32 {
     let (mut car, _) = standing(trim, Selector::Drive);
-    for _ in 0..(3.0 / DT) as usize {
+    for _ in 0..(3.0 / STEP) as usize {
         car.drivetrain
-            .step(&car.setup.engine, 1.0, None, 0.0, true, DT);
+            .step(&car.setup.engine, 1.0, None, 0.0, true, STEP);
     }
     car.drivetrain.rpm
 }
@@ -54,8 +52,8 @@ fn stall_speed(trim: &str) -> f32 {
 /// speed then.
 fn creep(trim: &str, selector: Selector) -> (f32, f32) {
     let (mut car, terrain) = standing(trim, selector);
-    for _ in 0..(20.0 / DT) as usize {
-        step_car(&mut car, &terrain, DT);
+    for _ in 0..(20.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
     }
     assert!(car.drivetrain.running);
     (car.forward_speed() * 3.6, car.drivetrain.rpm)
@@ -83,8 +81,8 @@ fn flat_out(trim: &str, selector: Selector, to: f32) -> Run {
         car.controls.throttle = if time < 0.5 { 0.0 } else { 1.0 };
         car.controls.steer = crate::sim::steer_straight(&car, ahead);
         let rpm = car.drivetrain.rpm;
-        step_car(&mut car, &terrain, DT);
-        time += DT;
+        step_car(&mut car, &terrain, STEP);
+        time += STEP;
         if time > 0.5 {
             run.highest = run.highest.max(car.drivetrain.rpm);
         }
@@ -194,8 +192,8 @@ fn press_further(selector: Selector, pressed: f32) -> (i8, i8) {
     let (mut car, terrain) = standing("harlow.5-0-auto", selector);
     car.rolling(60.0 / 3.6);
     let mut before = 0;
-    for step in 0..(6.0 / DT) as usize {
-        let t = step as f32 * DT;
+    for step in 0..(6.0 / STEP) as usize {
+        let t = step as f32 * STEP;
         // Holding about 60 km/h, then pressing further.
         car.controls.throttle = if t < 5.0 {
             (0.15 + 0.1 * (60.0 / 3.6 - car.forward_speed())).clamp(0.0, 0.3)
@@ -205,7 +203,7 @@ fn press_further(selector: Selector, pressed: f32) -> (i8, i8) {
         if t < 5.0 {
             before = car.drivetrain.selected_gear();
         }
-        step_car(&mut car, &terrain, DT);
+        step_car(&mut car, &terrain, STEP);
     }
     (before, car.drivetrain.selected_gear())
 }
@@ -233,10 +231,10 @@ fn a_steady_pedal_doesnt_hunt() {
             let (mut car, terrain) = standing("harlow.5-0-auto", selector);
             car.controls.throttle = pedal;
             let mut gears = Vec::new();
-            for step in 0..(60.0 / DT) as usize {
-                step_car(&mut car, &terrain, DT);
+            for step in 0..(60.0 / STEP) as usize {
+                step_car(&mut car, &terrain, STEP);
                 let gear = car.drivetrain.selected_gear();
-                if step as f32 * DT > 30.0 && gears.last() != Some(&gear) {
+                if step as f32 * STEP > 30.0 && gears.last() != Some(&gear) {
                     gears.push(gear);
                 }
             }
@@ -254,16 +252,16 @@ fn a_steady_pedal_doesnt_hunt() {
 #[test]
 fn park_holds_and_the_lever_refuses() {
     let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Park);
-    for _ in 0..(1.0 / DT) as usize {
-        step_car(&mut car, &terrain, DT);
+    for _ in 0..(1.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
     }
     let slope = maths::sin(maths::atan(0.15f32)) * 9.81 * car.body.mass;
     for way in [Vec3::NEG_Z, Vec3::Z] {
         let start = car.body.position;
-        for _ in 0..(4.0 / DT) as usize {
+        for _ in 0..(4.0 / STEP) as usize {
             car.body
                 .add_force_at_center(car.body.rotation * way * slope);
-            step_car(&mut car, &terrain, DT);
+            step_car(&mut car, &terrain, STEP);
         }
         let moved = (car.body.position - start).length();
         assert!(moved < 0.05, "rolled {moved} m");
@@ -271,7 +269,7 @@ fn park_holds_and_the_lever_refuses() {
     // Rolling forward: N and D go in, R and P not.
     let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Drive);
     car.rolling(5.0);
-    step_car(&mut car, &terrain, DT);
+    step_car(&mut car, &terrain, STEP);
     let engine = car.setup.engine.clone();
     assert!(car.drivetrain.move_lever(&engine, -2, 5.0, 0.0));
     assert_eq!(car.drivetrain.selector(), Selector::Neutral);
@@ -285,13 +283,13 @@ fn park_holds_and_the_lever_refuses() {
     let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Drive);
     car.drivetrain.switch_off();
     car.drivetrain.starter = true;
-    for _ in 0..(2.0 / DT) as usize {
-        step_car(&mut car, &terrain, DT);
+    for _ in 0..(2.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
     }
     assert!(!car.drivetrain.running && !car.drivetrain.cranking());
     lever(&mut car, Selector::Neutral);
-    for _ in 0..(3.0 / DT) as usize {
-        step_car(&mut car, &terrain, DT);
+    for _ in 0..(3.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
     }
     assert!(car.drivetrain.running);
 }
@@ -302,15 +300,15 @@ fn park_holds_and_the_lever_refuses() {
 fn park_holds_nothing_past_a_broken_prop_shaft() {
     let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Park);
     car.drivetrain.shaft_wear[PROP_SHAFT] = 1.0;
-    for _ in 0..(1.0 / DT) as usize {
-        step_car(&mut car, &terrain, DT);
+    for _ in 0..(1.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
     }
     let slope = maths::sin(maths::atan(0.15f32)) * 9.81 * car.body.mass;
     let start = car.body.position;
-    for _ in 0..(4.0 / DT) as usize {
+    for _ in 0..(4.0 / STEP) as usize {
         car.body
             .add_force_at_center(car.body.rotation * Vec3::NEG_Z * slope);
-        step_car(&mut car, &terrain, DT);
+        step_car(&mut car, &terrain, STEP);
     }
     let moved = (car.body.position - start).length();
     assert!(moved > 1.0, "rolled only {moved} m");
@@ -339,8 +337,8 @@ fn a_car_started_afresh_idles_in_n_and_p() {
             car.place(&terrain, Vec2::ZERO, 0.0);
             car.start_engine();
             lever(&mut car, selector);
-            for _ in 0..(3.0 / DT) as usize {
-                step_car(&mut car, &terrain, DT);
+            for _ in 0..(3.0 / STEP) as usize {
+                step_car(&mut car, &terrain, STEP);
             }
             let idle = car.setup.engine.idle_rpm();
             let rpm = car.drivetrain.rpm;
@@ -375,8 +373,8 @@ fn drive_step(
     if let Some(button) = press {
         input = input.pressing(button, 1);
     }
-    car.drive(&input, DT);
-    step_car(car, terrain, DT);
+    car.drive(&input, STEP);
+    step_car(car, terrain, STEP);
 }
 
 /// M on both kinds, through the shift buttons: up from S in fourth puts the lever in M
@@ -396,7 +394,7 @@ fn m_shifts_the_gears_from_the_shift_buttons() {
         let mut time = 0.0;
         while gear(&car) < 4 && time < 30.0 {
             drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
-            time += DT;
+            time += STEP;
         }
         assert_eq!(label(&car), "S4", "{trim}");
         drive_step(&mut car, &terrain, (1.0, 0.0), Some(ShiftUp), ahead);
@@ -425,7 +423,7 @@ fn m_shifts_the_gears_from_the_shift_buttons() {
         );
         // Floored in fourth it runs to the limiter and stays in fourth.
         let mut highest = 0.0f32;
-        for _ in 0..(8.0 / DT) as usize {
+        for _ in 0..(8.0 / STEP) as usize {
             drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
             assert_eq!(gear(&car), 4, "{trim}");
             highest = highest.max(car.drivetrain.rpm);
@@ -437,7 +435,7 @@ fn m_shifts_the_gears_from_the_shift_buttons() {
         assert!(highest > redline - 200.0, "{trim}: up to {highest} rpm");
         // Braking to a stop: down by itself, never up, and the engine runs on.
         let mut last = gear(&car);
-        for _ in 0..(12.0 / DT) as usize {
+        for _ in 0..(12.0 / STEP) as usize {
             drive_step(&mut car, &terrain, (0.0, 1.0), None, ahead);
             assert!(gear(&car) <= last, "{trim}");
             last = gear(&car);
@@ -468,17 +466,17 @@ fn s_comes_down_when_pressed_again_after_a_lift() {
             let mut time = 0.0;
             while car.forward_speed() < 170.0 / 3.6 && time < 30.0 {
                 drive_step(&mut car, &terrain, (1.0, 0.0), None, ahead);
-                time += DT;
+                time += STEP;
             }
-            for _ in 0..(10.0 / DT) as usize {
+            for _ in 0..(10.0 / STEP) as usize {
                 drive_step(&mut car, &terrain, (0.0, 0.0), None, ahead);
             }
             let lifted = car.drivetrain.selected_gear();
             assert!(lifted >= top - 1, "{trim}: S{lifted} after the lift");
             let (mut lowest, mut down_at, mut up_at) = (lifted, None, None);
             let speed = car.forward_speed();
-            for step in 0..(4.0 / DT) as usize {
-                let t = step as f32 * DT;
+            for step in 0..(4.0 / STEP) as usize {
+                let t = step as f32 * STEP;
                 let pressed = if ramp > 0.0 {
                     pedal * (t / ramp).min(1.0)
                 } else {

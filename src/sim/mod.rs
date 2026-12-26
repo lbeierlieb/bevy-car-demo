@@ -650,7 +650,7 @@ mod tests {
     use std::f32::consts::{PI, TAU};
 
     fn run(car: &mut Car, terrain: &Terrain, seconds: f32) {
-        let dt = 1.0 / CHASSIS_HZ as f32;
+        let dt = STEP;
         for _ in 0..(seconds / dt) as usize {
             step_car(car, terrain, dt);
         }
@@ -1075,7 +1075,7 @@ mod tests {
         }
         let edge = -50.0 + crate::terrain::water::reach(width);
         let far = -50.0 - crate::terrain::water::reach(width);
-        let dt = 1.0 / CHASSIS_HZ as f32;
+        let dt = STEP;
         let (mut inside, mut first) = (None, false);
         for _ in 0..(30.0 / dt) as usize {
             let z = car.body.position.z;
@@ -1123,7 +1123,7 @@ mod tests {
             car.drivetrain.shift_to(&car.setup.engine, 0);
             run(&mut car, &terrain, 1.0);
             car.rolling(15.0);
-            let dt = 1.0 / CHASSIS_HZ as f32;
+            let dt = STEP;
             let (mut sum, mut steps, mut last) = (0.0, 0, car.body.velocity.y);
             for _ in 0..(4.0 / dt) as usize {
                 step_car(&mut car, &terrain, dt);
@@ -1155,7 +1155,7 @@ mod tests {
         // Flat out from a standstill: the gears only ever go up (the clutch closing after
         // a shift spins the wheels up for a moment, which mustn't trigger another shift).
         // On flat asphalt: off the road it would slow down, and shifting down is right.
-        let dt = 1.0 / CHASSIS_HZ as f32;
+        let dt = STEP;
         let mut gears = vec![car.drivetrain.selected_gear()];
         for _ in 0..(9.0 / dt) as usize {
             step_car(&mut car, &terrain, dt);
@@ -1183,7 +1183,7 @@ mod tests {
             steer,
             ..default()
         };
-        let dt = 1.0 / CHASSIS_HZ as f32;
+        let dt = STEP;
         let (start, heading_before) = (car.body.position, heading(car.body.rotation));
         let mut turning = f32::MAX;
         while car.body.velocity.length() > 0.1 {
@@ -1284,7 +1284,7 @@ mod tests {
                 steer: 0.05,
                 ..default()
             };
-            let dt = 1.0 / CHASSIS_HZ as f32;
+            let dt = STEP;
             let mut time = 0.0;
             while car.body.velocity.length() > 3.0 {
                 step_car(&mut car, &terrain, dt);

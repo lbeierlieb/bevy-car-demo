@@ -4,7 +4,7 @@
 use crate::maths;
 use bevy::prelude::*;
 
-use super::{CHASSIS_HZ, step_car};
+use super::{CHASSIS_HZ, STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::terrain::Terrain;
 
@@ -64,7 +64,7 @@ pub(super) fn power_slide(setup: CarSetup, traction_control: bool, gear: i8) -> 
     // Getting up to speed with traction control, so the strong ones don't do a burnout.
     car.traction_control = true;
     car.drivetrain.gear = gear;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let max_steer = car.setup.max_steer;
     // Seconds before the driver notices, and how fast the wheel turns (fraction of lock
     // per second: half the 540° range in about a third of a second).
@@ -242,7 +242,7 @@ fn circle(setup: CarSetup, speed: f32, seconds: usize, mut each: impl FnMut(usiz
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.drivetrain.gear = 2;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for second in 1..=seconds {
         for _ in 0..CHASSIS_HZ as usize {
             let forward = car.forward_speed();
@@ -312,7 +312,7 @@ fn cruising_consumption(setup: CarSetup, speed: f32) -> f32 {
         -0.75 * std::f32::consts::PI,
     );
     car.drivetrain.automatic = true;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let (mut litres, mut distance) = (0.0, 0.0f64);
     for step in 0..(60.0 / dt) as usize {
         let forward = car.forward_speed();
@@ -364,7 +364,7 @@ fn starved(litres: f32) -> f32 {
     let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     car.refuel(litres / car.setup.tank.litres);
     car.drivetrain.gear = 2;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let mut least = 1.0f32;
     for _ in 0..(20.0 / dt) as usize {
         let forward = car.forward_speed();
@@ -399,7 +399,7 @@ fn drive_into_all(
     let mut terrain = Terrain::flat();
     terrain.obstacles = Obstacles::new(obstacles, 8.0);
     let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     // Let it settle on its springs, then send it off.
     for _ in 0..60 {
         step_car(&mut car, &terrain, dt);
@@ -517,7 +517,7 @@ fn a_car_on_its_roof_rests_on_it() {
     let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     car.body.position.y += 2.0;
     car.body.rotation = Quat::from_rotation_z(std::f32::consts::PI);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..(4.0 / dt) as usize {
         step_car(&mut car, &terrain, dt);
     }
@@ -534,7 +534,7 @@ fn two_cars_collide() {
     let terrain = Terrain::flat();
     let mut a = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
     let mut b = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, -12.0, 0.0);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     a.body.velocity = Vec3::new(0.0, 0.0, -15.0);
     for _ in 0..(2.0 / dt) as usize {
         step_car(&mut a, &terrain, dt);
@@ -582,7 +582,7 @@ pub(super) fn cornering_heat_with(
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     start(&mut car);
     car.drivetrain.gear = 2;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let mut t = 0.0;
     while t < seconds {
         let forward = car.forward_speed();
@@ -679,7 +679,7 @@ fn factory_pressures_suit_the_tires() {
 fn tires_hold_a_parked_car() {
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(CarSetup::named("vireo.1-6"), &terrain, 0.0, 0.0, 0.0);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..(2.0 / dt) as usize {
         step_car(&mut car, &terrain, dt);
     }
@@ -720,7 +720,7 @@ fn steady_roll(setup: CarSetup, lateral: f32) -> (f32, f32) {
     // Pulling away in first (the heavy coupé's turbo four, off boost, stalls pulling away
     // in second), then round the circle in second.
     car.drivetrain.gear = 1;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let (mut roll, mut front, mut moved, mut felt) = (0.0, 0.0, 0.0, 0.0);
     let steps = 12 * CHASSIS_HZ as usize;
     for step in 0..steps {
@@ -844,7 +844,7 @@ fn step_cost() {
     let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
     let mut start = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
     start.drivetrain.automatic = true;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let seconds = number("STEP_SECONDS", 30.0);
     let steps = (seconds / dt) as usize;
     let mut car = start.clone();
@@ -1054,7 +1054,7 @@ pub(super) fn time_to_hundred_in(setup: CarSetup, sport: bool) -> f32 {
     }
     car.drivetrain.automatic = true;
     car.traction_control = true;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let mut time = 0.0;
     while car.forward_speed() < 100.0 / 3.6 && time < 30.5 {
         car.controls.throttle = if time < 0.5 { 0.0 } else { 1.0 };
@@ -1098,7 +1098,7 @@ fn the_k_cars_reach_a_hundred_in_their_time() {
 pub(super) fn top_speed(setup: CarSetup) -> f32 {
     const STEP: u32 = 8;
     let terrain = Terrain::flat();
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = super::STEP;
     // Whether it still gains speed (over a second, after a second) from `speed` m/s.
     let gains = |gear: i8, speed: u32| {
         let mut car = Car::standing(setup.clone(), &terrain);
@@ -1168,7 +1168,7 @@ pub(super) fn stopping_distance_in(
     car.warm_tires();
     car.abs = true;
     car.drivetrain.shift_to(&car.setup.engine, 0);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..CHASSIS_HZ as usize {
         step_car(&mut car, &terrain, dt);
     }
@@ -1308,7 +1308,7 @@ fn rear_camber_in_a_turn(setup: CarSetup) -> (f32, [f32; 2]) {
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.drivetrain.gear = 1;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let (mut roll, mut camber, mut n) = (0.0, [0.0; 2], 0.0);
     let steps = 12 * CHASSIS_HZ as usize;
     for step in 0..steps {
@@ -1372,7 +1372,7 @@ fn launch_loads(trim: &str, rpm: Option<f32>, seconds: f32) -> Vec<(f32, f32, f3
     car.parking_brake = false;
     car.traction_control = false;
     car.drivetrain.shift_to(&car.setup.engine, 1);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let mut out = Vec::new();
     let mut held = 0;
     for _ in 0..((seconds + 1.0) / dt) as usize {
@@ -1408,7 +1408,7 @@ fn the_leaves_wind_up_under_the_drive() {
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..CHASSIS_HZ as usize {
         step_car(&mut car, &terrain, dt);
     }
@@ -1507,7 +1507,7 @@ fn the_live_axle_replays_to_the_bit() {
     let mut car = Car::spawn_at(setup, &flat, 0.0, 0.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.gear = 1;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     car.controls.throttle = 0.6;
     car.controls.steer = 0.6;
     for _ in 0..2 * CHASSIS_HZ as usize {
@@ -1593,7 +1593,7 @@ fn full_lock(setup: CarSetup, left: bool) -> FullLock {
     car.warm_tires();
     car.parking_brake = false;
     car.drivetrain.gear = 1;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let (mut height, mut roll, mut lift, mut grounded, mut jolt) =
         (0.0, 0.0f32, 0.0f32, true, 0.0f32);
     let (mut speed, mut yaw) = (0.0, 0.0);
@@ -1724,7 +1724,7 @@ pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
         car.drivetrain.gear = 2;
     }
     let mut gears = (i8::MAX, i8::MIN);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let max_steer = car.setup.max_steer;
     let target = target.to_radians();
     let (mut kicked, mut integral, mut spun) = (None, 0.3, false);
@@ -1903,7 +1903,7 @@ fn lane_change(setup: CarSetup, steer: impl Fn(f32) -> (f32, Option<f32>)) -> La
     car.parking_brake = false;
     car.drivetrain.automatic = true;
     car.drivetrain.gear = 1;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let curve = crate::input::Curves::default().steer;
     let mut input = DriverInput {
         traction_control: true,
@@ -2021,7 +2021,7 @@ fn modified_knuckles_replay_to_the_bit() {
     let mut car = Car::spawn_at(setup, &flat, 0.0, 0.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.gear = 1;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     car.controls.throttle = 0.3;
     car.controls.steer = 1.0;
     for _ in 0..2 * CHASSIS_HZ as usize {
@@ -2161,7 +2161,7 @@ fn dual_clutch_launch() {
     let mut car = Car::standing(setup, &terrain);
     car.drivetrain.automatic = true;
     car.traction_control = true;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let mut time = 0.0;
     let mut next = 0.0;
     while car.forward_speed() < 100.0 / 3.6 && time < 12.0 {

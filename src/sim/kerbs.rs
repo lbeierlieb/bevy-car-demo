@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::{CHASSIS_HZ, steer_straight, step_car};
+use super::{STEP, steer_straight, step_car};
 use crate::car::{Car, CarSetup, Controls, heading};
 use crate::terrain::Terrain;
 
@@ -52,7 +52,7 @@ fn drive_at_kerb_in(
     let mut car = Car::spawn_at(setup, &terrain, kerb - off, 300.0, yaw);
     car.parking_brake = false;
     car.drivetrain.shift_to(&car.setup.engine, gear);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..(0.5 / dt) as usize {
         step_car(&mut car, &terrain, dt);
     }
@@ -169,7 +169,7 @@ fn two_wheels_up_on_a_kerb_run_straight() {
     let mut car = Car::spawn_at(CarSetup::default(), &terrain, kerb, 300.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.shift_to(&car.setup.engine, 2);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..(0.5 / dt) as usize {
         step_car(&mut car, &terrain, dt);
     }

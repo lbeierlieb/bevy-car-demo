@@ -2644,7 +2644,7 @@ mod tests {
     /// Drives `car` for `seconds` (from `from`) on `terrain` with the controls changing all
     /// the time: gas, brakes (ABS), steering, shifts up and down, the handbrake.
     fn drive_about(car: &mut Car, terrain: &Terrain, from: f32, seconds: f32) {
-        let dt = 1.0 / crate::sim::CHASSIS_HZ as f32;
+        let dt = crate::sim::STEP;
         let steps = (seconds / dt) as usize;
         for i in 0..steps {
             let t = from + i as f32 * dt;

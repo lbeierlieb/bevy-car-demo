@@ -1,12 +1,10 @@
 //! The factory turbo cars driven normally and hard, in S and in D: none wears its turbo
 //! (the turbine's metal stays under its limit, the shaft under its speed limit).
 
-use super::{CHASSIS_HZ, step_car};
+use super::{STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::physics::drivetrain::Selector;
 use crate::terrain::Terrain;
-
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
 /// How a drive asks for the pedals (throttle, brake) at `t` (s).
 type Pattern = fn(f32, &Car) -> (f32, f32);
@@ -55,8 +53,8 @@ fn drive(trim: &str, sport: bool, seconds: f32, pattern: Pattern) -> f32 {
         car.controls.throttle = throttle;
         car.controls.brake = brake;
         car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
-        step_car(&mut car, &terrain, DT);
-        t += DT;
+        step_car(&mut car, &terrain, STEP);
+        t += STEP;
     }
     car.drivetrain.engine.damage.turbo
 }

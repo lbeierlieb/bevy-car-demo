@@ -4,7 +4,7 @@
 
 use super::handling::{slip_and_yaw, stopping_distance_from, time_to_hundred, top_speed};
 use super::slipstream::driving::behind_its_twin;
-use super::{AIR_DENSITY, Air, CHASSIS_HZ, step_car, step_car_in};
+use super::{AIR_DENSITY, Air, CHASSIS_HZ, STEP, step_car, step_car_in};
 use crate::car::{Car, CarSetup};
 use crate::catalogue::builtin;
 use crate::items::{Kind, Panel};
@@ -87,7 +87,7 @@ pub(super) fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balan
         .shift_to(&car.setup.engine, gear_for(&car.setup, speed));
     car.rolling(speed);
     let wheelbase = car.setup.rear_z - car.setup.front_z;
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let steps = 4 * CHASSIS_HZ as usize;
     let mut sum = [0.0; 7];
     let mut count = 0.0;
@@ -156,7 +156,7 @@ pub(super) fn throttle_step(
     car.warm_tires();
     car.drivetrain.shift_to(&car.setup.engine, gear);
     car.rolling(speed);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..4 * CHASSIS_HZ as usize {
         let forward = car.forward_speed();
         let (_, yaw) = slip_and_yaw(&car);
@@ -403,7 +403,7 @@ fn the_formula_car_brakes_hardest_at_speed() {
 fn the_floor_stays_off_the_road_at_top_speed() {
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(skerry(), &terrain, 0.0, 0.0, 0.0);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     for _ in 0..CHASSIS_HZ as usize {
         step_car(&mut car, &terrain, dt);
     }

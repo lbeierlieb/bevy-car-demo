@@ -3353,7 +3353,7 @@ mod tests {
         car.parking_brake = false;
         car.drivetrain.gear = 2;
         car.controls.throttle = 1.0;
-        let dt = 1.0 / crate::sim::CHASSIS_HZ as f32;
+        let dt = crate::sim::STEP;
         let step = |car: &mut Car| crate::sim::step_car(car, &flat, dt);
         let mut steps = 0;
         while car.drivetrain.engine.actuators.retard == 0.0 {

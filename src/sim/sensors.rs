@@ -1,14 +1,12 @@
 //! Intake pressure sensors and boost control: what an ECU makes of the pressure it reads, and
 //! the boost it makes with a solenoid on the wastegate.
 
-use super::{CHASSIS_HZ, step_car};
+use super::{CHASSIS_HZ, STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::physics::engine::ecu::{BOOST_MARGIN, Ecu, EcuModel, mismatches};
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild};
 use crate::terrain::Terrain;
-
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
 /// The Harlow 2.3 Turbo's engine with its hardware changed, an ECU of `model` calibrated on it.
 /// Its rods, head gasket and charge pipes take more boost than the factory's (whose rods break).
@@ -47,11 +45,11 @@ fn ask(setup: &mut CarSetup, target: impl Fn(usize) -> f32) {
 fn floored(build: &EngineBuild, rpm: f32, seconds: f32, mut each: impl FnMut(f32, &Engine)) {
     let mut engine = Engine::default();
     for _ in 0..(2 * CHASSIS_HZ as usize) {
-        engine.step(build, 0.2, rpm, true, DT);
+        engine.step(build, 0.2, rpm, true, STEP);
     }
     for step in 1..=(seconds * CHASSIS_HZ as f32) as usize {
-        engine.step(build, 1.0, rpm, true, DT);
-        each(step as f32 * DT, &engine);
+        engine.step(build, 1.0, rpm, true, STEP);
+        each(step as f32 * STEP, &engine);
     }
 }
 
@@ -146,7 +144,7 @@ fn boost_follows_the_gear() {
     for _ in 0..(25 * CHASSIS_HZ as usize) {
         car.controls.throttle = 1.0;
         car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
-        step_car(&mut car, &terrain, DT);
+        step_car(&mut car, &terrain, STEP);
         let gear = car.drivetrain.gear.max(0) as usize;
         if car.drivetrain.engine.throttle > 0.9 {
             most[gear] = most[gear].max(gauge(&car.drivetrain.engine));
@@ -235,13 +233,13 @@ fn without_a_pressure_sensor_it_still_runs() {
         setup.engine.build.hardware.map_sensor = None;
         let mut car = Car::standing(setup, &terrain);
         for _ in 0..(10 * CHASSIS_HZ as usize) {
-            step_car(&mut car, &terrain, DT);
+            step_car(&mut car, &terrain, STEP);
         }
         assert!(car.drivetrain.running, "{trim} idles");
         car.drivetrain.automatic = true;
         for _ in 0..(8 * CHASSIS_HZ as usize) {
             car.controls.throttle = 0.5;
-            step_car(&mut car, &terrain, DT);
+            step_car(&mut car, &terrain, STEP);
         }
         assert!(car.forward_speed() > 8.0, "{trim}: {}", car.forward_speed());
     }

@@ -4,12 +4,10 @@
 
 use bevy::prelude::default;
 
-use super::{CHASSIS_HZ, step_car};
+use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
 use crate::catalogue::Shared;
 use crate::terrain::Terrain;
-
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
 /// The superchargers (`catalogue::with_every_variant` has parts for them): the Roots blower
 /// (on the blower manifold) and the centrifugal one, for any engine.
@@ -96,7 +94,7 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
             }
         }
         if shifting > 0.0 {
-            shifting -= DT;
+            shifting -= STEP;
             input.throttle = 0.0;
             input.clutch = pedal.then_some(1.0);
         } else if time > LAUNCH
@@ -112,10 +110,10 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
                 input.clutch = Some(1.0);
             }
         }
-        car.drive(&input, DT);
-        step_car(&mut car, &terrain, DT);
-        time += DT;
-        since += DT;
+        car.drive(&input, STEP);
+        step_car(&mut car, &terrain, STEP);
+        time += STEP;
+        since += STEP;
         let d = &car.drivetrain;
         let now = d.rpm - last;
         // In gear on the gas with the clutch up, the shift well over.
@@ -205,7 +203,7 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
     };
     let mut server = spawn(spec.setup());
     let mut game = spawn(read.setup_with(maps));
-    for i in 0..(8.0 / DT) as usize {
+    for i in 0..(8.0 / STEP) as usize {
         let input = DriverInput {
             steer: 0.0,
             throttle: 1.0,
@@ -217,8 +215,8 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
         }
         .shifting(if i >= 370 { 2 } else { 0 });
         for car in [&mut server, &mut game] {
-            car.drive(&input, DT);
-            step_car(car, &terrain, DT);
+            car.drive(&input, STEP);
+            step_car(car, &terrain, STEP);
         }
         if i % 120 == 119 {
             assert_eq!(
@@ -248,8 +246,8 @@ fn a_centrifugal_supercharger_suits_small_and_big_engines() {
         let rpm = 0.85 * setup.engine.redline_rpm();
         let mut engine = Engine::default();
         engine.airspeed = 40.0;
-        for _ in 0..(20.0 / DT) as usize {
-            engine.step(build, 1.0, rpm, true, DT);
+        for _ in 0..(20.0 / STEP) as usize {
+            engine.step(build, 1.0, rpm, true, STEP);
         }
         let boost = (engine.boost_pressure - AMBIENT_PRESSURE) / 1e5;
         let wear = engine.damage.worst(build.hardware.cylinders as usize);
@@ -334,8 +332,8 @@ fn a_supercharged_k20r_by_compression() {
         let run = |rpm: f32, seconds: f32| {
             let mut engine = Engine::default();
             engine.airspeed = 40.0;
-            for _ in 0..(seconds / DT) as usize {
-                engine.step(&build, 1.0, rpm, true, DT);
+            for _ in 0..(seconds / STEP) as usize {
+                engine.step(&build, 1.0, rpm, true, STEP);
             }
             engine
         };

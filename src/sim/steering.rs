@@ -271,7 +271,7 @@ mod tests {
     use super::*;
     use crate::car::Car;
     use crate::physics::drivetrain::Drive;
-    use crate::sim::{CHASSIS_HZ, step_car};
+    use crate::sim::{CHASSIS_HZ, STEP, step_car};
     use crate::terrain::Terrain;
 
     /// At full Ackermann both front wheels' axes meet the rear axle's line where the
@@ -312,7 +312,7 @@ mod tests {
         assert!(setup.ackermann > 0.2, "{}", setup.ackermann);
         let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
         car.controls.steer = 0.5;
-        step_car(&mut car, &terrain, 1.0 / CHASSIS_HZ as f32);
+        step_car(&mut car, &terrain, STEP);
         let steer = 0.5 * car.setup.max_steer;
         let [left, right] = [0, 1].map(|i| car.corners[i].steer);
         assert_eq!(left, wheel_steer(&car.setup, steer, -1.0));
@@ -331,7 +331,7 @@ mod tests {
         car.warm_tires();
         car.parking_brake = false;
         car.drivetrain.gear = 2;
-        let dt = 1.0 / CHASSIS_HZ as f32;
+        let dt = STEP;
         let mut steady = 0.0;
         let steps = 10 * CHASSIS_HZ as usize;
         for step in 0..steps {
@@ -368,7 +368,7 @@ mod tests {
         car.warm_tires();
         car.parking_brake = false;
         car.drivetrain.automatic = true;
-        let dt = 1.0 / CHASSIS_HZ as f32;
+        let dt = STEP;
         let (mut sum, mut squares, mut n) = ([0.0; 5], [0.0; 5], 0.0);
         for step in 0..10 * CHASSIS_HZ as usize {
             let forward = car.forward_speed();

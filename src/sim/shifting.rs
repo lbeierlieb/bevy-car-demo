@@ -5,11 +5,9 @@
 
 use bevy::prelude::*;
 
-use super::{CHASSIS_HZ, step_car};
+use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
 use crate::terrain::Terrain;
-
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
 /// The car standing on flat ground, warm tires, the parking brake off, as built (a manual
 /// in first).
@@ -21,8 +19,8 @@ fn standing(trim: &str) -> (Car, Terrain) {
 
 /// A step driven by `input`, as the game and the server do it.
 fn step(car: &mut Car, terrain: &Terrain, input: DriverInput) {
-    car.drive(&input, DT);
-    step_car(car, terrain, DT);
+    car.drive(&input, STEP);
+    step_car(car, terrain, STEP);
 }
 
 /// How the driver takes the gear out.
@@ -354,11 +352,11 @@ fn flat_out_through_the_gears(
             input = input.shifting(1);
             since = 0.0;
         }
-        car.drive(&input, DT);
-        step_car(&mut car, &terrain, DT);
+        car.drive(&input, STEP);
+        step_car(&mut car, &terrain, STEP);
         watch(&car);
-        time += DT;
-        since += DT;
+        time += STEP;
+        since += STEP;
         knock = knock.max(car.drivetrain.engine.knock);
         if car.drivetrain.gear >= 2 {
             least_plate = least_plate.min(car.drivetrain.engine.throttle);
@@ -407,7 +405,7 @@ fn the_dog_box_shifts_flat_out_in_the_formula_car() {
         });
         assert_eq!(synchro_cut, 0);
         // Some time cut each shift.
-        let cut = dog_cut as f32 * DT;
+        let cut = dog_cut as f32 * STEP;
         assert!(cut > 0.05 * f32::from(dog.gear - 1), "{cut} s");
         println!("pedal {pedal}: synchro {synchro:?}\n            dog {dog:?}");
         assert!(dog.gear >= 5 && dog.speed > synchro.speed, "{dog:?}");
@@ -521,7 +519,7 @@ fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
     let built = read.setup_with(maps);
     let mut game = spawn(built.clone());
     let mut shifts = 0;
-    for i in 0..(10.0 / DT) as usize {
+    for i in 0..(10.0 / STEP) as usize {
         shifts += usize::from(i > 180 && i % 150 == 0);
         // (The shifts' counter held on, as a player's game sends it.)
         let input = DriverInput {
@@ -534,8 +532,8 @@ fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
         }
         .shifting(shifts as i8);
         for car in [&mut server, &mut game] {
-            car.drive(&input, DT);
-            step_car(car, &terrain, DT);
+            car.drive(&input, STEP);
+            step_car(car, &terrain, STEP);
         }
         // Two steps into a shift: a car the game builds anew takes up the server's.
         if i > 180 && i % 150 == 2 {

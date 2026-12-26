@@ -1,10 +1,9 @@
 //! What a car's coolant and charge come to with the cooling it has.
 
+use super::STEP;
 use crate::car::CarSetup;
 use crate::catalogue::builtin;
 use crate::physics::engine::Engine;
-
-const STEP: f32 = 1.0 / 120.0;
 
 /// The car's engine run at `rpm` and `throttle` for `seconds`, the car driving at `speed` (m/s).
 pub(super) fn run(setup: &CarSetup, rpm: f32, throttle: f32, speed: f32, seconds: f32) -> Engine {

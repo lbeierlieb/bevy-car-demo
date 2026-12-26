@@ -1,15 +1,13 @@
 //! Petrol with ethanol in it, in cars made for it and in cars that aren't.
 
 use super::cooling::with;
-use super::{CHASSIS_HZ, step_car};
+use super::{CHASSIS_HZ, STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::physics::engine::ecu::EcuModel;
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild, suits};
 use crate::physics::fuel::{Fuel, Grade, share_label};
 use crate::terrain::Terrain;
-
-const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
 /// Pump petrol with E85 in it up to `ethanol`.
 fn mixed(ethanol: f32) -> Grade {
@@ -22,9 +20,9 @@ fn mixed(ethanol: f32) -> Grade {
 /// The engine at `rpm` with the throttle at `throttle`, `seconds` after idling along.
 fn run(build: &EngineBuild, rpm: f32, throttle: f32, seconds: f32) -> Engine {
     let mut engine = Engine::default();
-    for step in 0..((2.0 + seconds) / DT) as usize {
+    for step in 0..((2.0 + seconds) / STEP) as usize {
         let throttle = if step < 240 { 0.1 } else { throttle };
-        engine.step(build, throttle, rpm, true, DT);
+        engine.step(build, throttle, rpm, true, STEP);
     }
     engine
 }
@@ -104,9 +102,9 @@ fn to_hundred(setup: &CarSetup, fuel: Grade) -> f32 {
     for step in 0..(40 * CHASSIS_HZ as usize) {
         car.controls.throttle = 1.0;
         car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
-        step_car(&mut car, &terrain, DT);
+        step_car(&mut car, &terrain, STEP);
         if car.forward_speed() > 100.0 / 3.6 {
-            return step as f32 * DT;
+            return step as f32 * STEP;
         }
     }
     f32::NAN
@@ -303,7 +301,7 @@ fn flat_out(trim: &str, ethanol: f32, seconds: f32) -> Drive {
     for step in 0..steps {
         car.controls.throttle = 1.0;
         car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
-        step_car(&mut car, &terrain, DT);
+        step_car(&mut car, &terrain, STEP);
         let engine = &car.drivetrain.engine;
         went.coolant = went.coolant.max(engine.thermal.coolant - 273.15);
         went.charge = went.charge.max(engine.charge_temperature - 273.15);
@@ -337,7 +335,7 @@ fn cruising(trim: &str, ethanol: f32) -> f32 {
         let off = 100.0 / 3.6 - car.forward_speed();
         car.controls.throttle = (0.3 * off + 0.15).clamp(0.0, 1.0);
         car.controls.steer = super::steer_straight(&car, crate::car::STANDING_YAW);
-        step_car(&mut car, &terrain, DT);
+        step_car(&mut car, &terrain, STEP);
     }
     ((car.fuel.burnt - from.0) / (car.fuel.distance - from.1) * 1e5) as f32
 }

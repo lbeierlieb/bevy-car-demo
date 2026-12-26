@@ -1,11 +1,10 @@
 //! What a car's engine gets of the fuel it asks for with the tank, the pump and the injectors it has.
 
+use super::STEP;
 use super::cooling::{run, with};
 use crate::catalogue::builtin;
 use crate::physics::engine::Engine;
 use crate::physics::fuel::Feed;
-
-const STEP: f32 = 1.0 / 120.0;
 
 /// The pump's feed of `trim`'s engine with the parts `fitted` flat out at `rpm`, and its λ.
 fn flat_out(trim: &str, fitted: &[(&str, Option<&str>)], rpm: f32) -> (Feed, f32) {

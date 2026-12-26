@@ -6,7 +6,7 @@ use crate::maths;
 use bevy::prelude::*;
 
 use super::aero::gear_for;
-use super::{CHASSIS_HZ, steer_straight, step_car};
+use super::{CHASSIS_HZ, STEP, steer_straight, step_car};
 use crate::car::{Car, CarSetup};
 use crate::physics::drivetrain::Drive;
 use crate::physics::suspension::AxleSetup;
@@ -110,7 +110,7 @@ fn pitched(setup: CarSetup, kmh: f32, brake: f32) -> Pitched {
     car.drivetrain.automatic = true;
     car.drivetrain.shift_to(&car.setup.engine, gear);
     car.rolling(speed);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let steps = CHASSIS_HZ as usize;
     let travel = |car: &Car| {
         let t = |i: usize| (car.corners[i].travel + car.corners[i + 1].travel) / 2.0;

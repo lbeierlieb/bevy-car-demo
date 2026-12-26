@@ -18,7 +18,7 @@ use crate::maths;
 use bevy::prelude::*;
 
 use super::handling::{front_axle_direction, slip_and_yaw, with_knuckles};
-use super::{CHASSIS_HZ, step_car};
+use super::{CHASSIS_HZ, STEP, step_car};
 use crate::car::{Car, CarSetup};
 use crate::input::WheelConfig;
 use crate::terrain::Terrain;
@@ -108,7 +108,7 @@ fn run(
     seconds: f32,
     mut driver: impl FnMut(&mut Car, f32) -> Option<f32>,
 ) -> Vec<Sample> {
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let h = dt / RIM_STEPS as f32;
     // The car's rotation range, as the game sets it.
     let range = car.setup.build.chassis().wheel_range;
@@ -167,7 +167,7 @@ struct Knocks {
 }
 
 fn knocks(samples: &[Sample]) -> Knocks {
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let (mut knock, mut squares, mut tires) = (0.0f32, 0.0, 0.0f32);
     for pair in samples.windows(2) {
         let jump = pair[1].level - pair[0].level;
@@ -304,7 +304,7 @@ fn wheel_drift(setup: CarSetup, config: &WheelConfig, base: Base) -> WheelDrift 
     let max_steer = car.setup.max_steer;
     let (mut kicked, mut integral, mut wanted) = (None::<f32>, 0.3, 0.0);
     let (mut sum, mut squares, mut n, mut spun) = (0.0f32, 0.0f32, 0.0f32, false);
-    let dt = 1.0 / CHASSIS_HZ as f32;
+    let dt = STEP;
     let samples = run(car, &terrain, config, base, 20.0, |car, t| {
         let (slip, yaw) = slip_and_yaw(car);
         let forward = car.forward_speed();
