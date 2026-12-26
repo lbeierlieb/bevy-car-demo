@@ -209,6 +209,7 @@ pub struct Chassis {
     pub model: String,
     pub body: Body,
     /// The height of its bumpers' top edge: for `tools/models/space.py`, the game has no use for it.
+    #[expect(dead_code)]
     pub bumper_top: f32,
 }
 
