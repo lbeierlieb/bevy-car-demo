@@ -1,5 +1,5 @@
-//! The chat on a server that has it on: the latest lines in the bottom left corner,
-//! fading a while after they came; T opens a line to write in (Enter sends it, Esc or a
+//! The chat on a server that has it on: the latest lines in the bottom left corner (above the
+//! minimap while that's shown), fading a while after they came; T opens a line to write in (Enter sends it, Esc or a
 //! click elsewhere drops it), with all the recent lines shown while it's open. While
 //! writing, the game gets no keys (`ui::ShieldPlugin`).
 
@@ -16,6 +16,10 @@ const FADE: f64 = 2.0;
 /// The most lines shown, and how wide they are at most (points).
 const LINES: usize = 8;
 const WIDTH: f32 = 440.0;
+/// Above the minimap, how far up the window the lines reach at most (a share of its height), and
+/// about how high a line is (points).
+const MOST_UP: f32 = 0.65;
+const LINE: f32 = 24.0;
 /// Where a player's name is drawn, and the server's lines.
 const NAME: Color32 = Color32::from_rgb(255, 214, 120);
 const SERVER: Color32 = Color32::from_rgb(170, 190, 210);
@@ -30,7 +34,7 @@ impl Plugin for ChatPlugin {
         );
         app.init_resource::<Writing>()
             .add_systems(Update, open)
-            .add_systems(EguiPrimaryContextPass, show);
+            .add_systems(EguiPrimaryContextPass, show.after(crate::map::ShowMinimap));
     }
 }
 
@@ -71,7 +75,7 @@ fn show(
     mut contexts: EguiContexts,
     connection: Option<ResMut<Connection>>,
     mut writing: ResMut<Writing>,
-    time: Res<Time<Real>>,
+    (time, minimap): (Res<Time<Real>>, Option<Res<crate::map::Room>>),
 ) -> Result {
     let Some(mut connection) = connection.filter(|c| chatting(Some(c))) else {
         *writing = Writing::default();
@@ -79,6 +83,16 @@ fn show(
     };
     let now = time.elapsed_secs_f64();
     let open = writing.open;
+    let ctx = contexts.ctx_mut()?;
+    // Above the minimap while that's shown, then with as many lines as there's room for on a
+    // small window (the event's bar is in the corner above).
+    let minimap = minimap.map_or(0.0, |room| room.0);
+    let lines = if minimap > 0.0 {
+        let room = ctx.content_rect().height() * MOST_UP - minimap;
+        LINES.min((room / LINE).max(1.0) as usize)
+    } else {
+        LINES
+    };
     // The latest lines, as visible as they still are (all of them while writing).
     let lines: Vec<_> = (connection.chat.iter().rev())
         .map(|line| {
@@ -91,17 +105,17 @@ fn show(
             (line.clone(), alpha)
         })
         .take_while(|&(_, alpha)| alpha > 0.0)
-        .take(LINES)
+        .take(lines)
         .collect();
     if lines.is_empty() && !open {
         return Ok(());
     }
     let font = FontId::proportional(15.0);
     egui::Area::new(egui::Id::new("chat"))
-        .anchor(Align2::LEFT_BOTTOM, egui::vec2(12.0, -12.0))
+        .anchor(Align2::LEFT_BOTTOM, egui::vec2(12.0, -12.0 - minimap))
         .order(egui::Order::Foreground)
         .interactable(open)
-        .show(contexts.ctx_mut()?, |ui| {
+        .show(ctx, |ui| {
             ui.set_max_width(WIDTH);
             ui.spacing_mut().item_spacing.y = 2.0;
             for (line, alpha) in lines.into_iter().rev() {

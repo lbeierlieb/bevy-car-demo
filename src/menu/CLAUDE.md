@@ -105,9 +105,28 @@ standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/C
   (`map::TOLERANCES`), built a few roads a frame after the ground image, the coarsest
   level off by at most half a screen point drawn (`OFF_BY`; closer in, the road's own
   points), and only the pieces on screen, points under `MIN_STEP` apart skipped
-  (`clipped_line`, also the apps' `MapLines`). Never draw every point of every road on
+  (`cut_line`, also the apps' `MapLines`). Never draw every point of every road on
   screen: zoomed out that is over a million points, far too much of egui's
   tessellation for a frame (`map_view_cost`, ignored, times it on the streamed layer).
+- The minimap (`src/map/minimap.rs`; bottom left while driving, or round the watched car) draws
+  the map's own layers and lists (`MapMarks`, `MapLines`, `MapCars`), without labels: something
+  new on the map goes into those, never into one of the two alone, so what an event or the
+  server hides on the map is hidden there too.
+  - It asks a grid (`src/map/near.rs`, built with the layers in their budget) for the pieces of
+    roads and the houses near, never all of them: under 0.2 ms a frame with egui's
+    tessellation wherever one is (`map_view_cost` has its rows).
+  - egui clips only to rectangles: at the rounded corners lines and polygons are cut by hand
+    (`Window`), the frame drawn over their ends.
+  - What's up is the car's heading, eased (`Up`), not the way it moves: reversing, standing and
+    sliding leave it calm, a spin turns it no faster than `FASTEST_TURN`. Our car is where its
+    entity is drawn (`car::Ahead`).
+  - Hidden while the map, a menu (`MenuFocus::active`), a shop's scene (`Away`) or the dyno's room
+    is open. Whatever else goes in the bottom left corner stands above it, by `Room` (the chat).
+  - Its settings are on the Display screen, kept in `display.cfg`; its place is held clear of
+    the gauges, the marker's offer and the upper half at every window and menu size
+    (`it_keeps_to_its_corner`).
+  - "Map data © OpenStreetMap contributors" stays on the map (M), a key away; the minimap has no
+    room for it.
 
 ### The kit (`kit.rs`)
 

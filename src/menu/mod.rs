@@ -6,6 +6,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::car::SETTINGS;
+use crate::map::{Minimap, MinimapSize};
 
 pub mod central;
 pub mod curve;
@@ -57,6 +58,9 @@ pub struct Display {
     pub chase_fov: f32,
     /// How much wider the chase view gets at speed (degrees; see `camera::widening`).
     pub speed_fov: f32,
+    /// The minimap in the bottom left corner.
+    pub minimap: Minimap,
+    pub minimap_size: MinimapSize,
 }
 
 impl Default for Display {
@@ -66,18 +70,37 @@ impl Default for Display {
             driver_fov: crate::camera::DRIVER_FOV.to_degrees().round(),
             chase_fov: crate::camera::CHASE_FOV.to_degrees().round(),
             speed_fov: crate::camera::SPEED_FOV.to_degrees().round(),
+            minimap: Minimap::default(),
+            minimap_size: MinimapSize::default(),
         }
     }
 }
 
 impl Display {
     fn load() -> Self {
+        Self::parse(&SETTINGS.load("display").unwrap_or_default())
+    }
+
+    /// The settings in `text` (as the method `text` writes them), the defaults for what it lacks.
+    fn parse(text: &str) -> Self {
         let mut display = Self::default();
-        for line in SETTINGS.load("display").unwrap_or_default().lines() {
+        for line in text.lines() {
             let Some((key, value)) = line.split_once(' ') else {
                 continue;
             };
-            let Ok(value) = value.trim().parse::<f32>() else {
+            let value = value.trim();
+            match key {
+                "minimap" => {
+                    let named = Minimap::ALL.into_iter().find(|m| m.code() == value);
+                    display.minimap = named.unwrap_or_default();
+                }
+                "minimap_size" => {
+                    let named = MinimapSize::ALL.into_iter().find(|s| s.code() == value);
+                    display.minimap_size = named.unwrap_or_default();
+                }
+                _ => {}
+            }
+            let Ok(value) = value.parse::<f32>() else {
                 continue;
             };
             if !value.is_finite() {
@@ -96,12 +119,20 @@ impl Display {
         display
     }
 
+    fn text(&self) -> String {
+        format!(
+            "ui_size {}\ndriver_fov {}\nchase_fov {}\nspeed_fov {}\nminimap {}\nminimap_size {}\n",
+            self.ui_size,
+            self.driver_fov,
+            self.chase_fov,
+            self.speed_fov,
+            self.minimap.code(),
+            self.minimap_size.code()
+        )
+    }
+
     fn save(&self) {
-        let text = format!(
-            "ui_size {}\ndriver_fov {}\nchase_fov {}\nspeed_fov {}\n",
-            self.ui_size, self.driver_fov, self.chase_fov, self.speed_fov
-        );
-        if let Err(e) = SETTINGS.save("display", &text) {
+        if let Err(e) = SETTINGS.save("display", &self.text()) {
             warn!("Couldn't save the display settings: {e}");
         }
     }
@@ -256,6 +287,30 @@ mod tests {
         assert_eq!(pixels_per_point(Vec2::new(1024.0, 768.0), 1.0), 0.8);
         assert_eq!(pixels_per_point(Vec2::new(1920.0, 1080.0), 1.2), 1.5 * 1.2);
         assert_eq!(pixels_per_point(Vec2::new(320.0, 200.0), 1.0), LEAST_PPP);
+    }
+
+    #[test]
+    fn the_display_settings_come_back_as_saved() {
+        for minimap in Minimap::ALL {
+            for minimap_size in MinimapSize::ALL {
+                let display = Display {
+                    ui_size: 1.2,
+                    speed_fov: 5.0,
+                    minimap,
+                    minimap_size,
+                    ..Display::default()
+                };
+                assert_eq!(Display::parse(&display.text()), display);
+            }
+        }
+        // A file from before the minimap, or with a word it doesn't know: the default (shown,
+        // turning), the rest as it says.
+        for text in ["ui_size 1.2\n", "minimap sideways\nui_size 1.2\n"] {
+            let read = Display::parse(text);
+            assert_eq!(read.ui_size, 1.2);
+            assert_eq!(read.minimap, Minimap::Turning);
+            assert_eq!(read.minimap_size, MinimapSize::Medium);
+        }
     }
 
     #[test]

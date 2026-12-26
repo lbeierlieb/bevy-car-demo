@@ -25,6 +25,7 @@ use crate::input::{
     LEAST_THROTTLE_LIMIT, MenuPresses, Mode, Nav, Preset, Profile, Taken, WheelConfig,
     action_value,
 };
+use crate::map::{Minimap, MinimapSize};
 use crate::net::{Connection, Status};
 use crate::shops::ShopKind;
 use crate::wheel_base::{ForceFeedback, WheelBase};
@@ -1338,6 +1339,18 @@ fn display(ui: &mut egui::Ui, settings: &mut Settings, windows: &mut Query<&mut 
         "The view's height in degrees (vertical), as field of view calculators give it. \
          The chase view can widen from town speed to motorway speed, for the sense of speed.",
     );
+    let mut minimap = settings.display.minimap;
+    if kit::pick(ui, "Minimap", &mut minimap, &Minimap::ALL, |m| {
+        m.name().into()
+    }) {
+        settings.display.minimap = minimap;
+    }
+    let mut size = settings.display.minimap_size;
+    if kit::pick(ui, "Minimap size", &mut size, &MinimapSize::ALL, |s| {
+        s.name().into()
+    }) {
+        settings.display.minimap_size = size;
+    }
     if !cfg!(target_arch = "wasm32") {
         let mut full = windows
             .iter()

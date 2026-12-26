@@ -14,6 +14,12 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
+mod minimap;
+mod near;
+
+pub use minimap::{Minimap, MinimapPlugin, MinimapSize, Room, ShowMinimap};
+use near::Near;
+
 use crate::buildings::Footprint;
 use crate::car::Car;
 use crate::input::{Action, Input, Profile, WheelConfig, WheelInput, input_label};
@@ -151,6 +157,8 @@ pub struct MapView {
     ground: Option<GroundImage>,
     /// The roads being simplified (after the ground image).
     roads: Option<Simplified>,
+    /// The minimap's grid being filled (after the roads).
+    near: Option<Near>,
     /// Built from startup (see `prepare`).
     layers: Option<Layers>,
     /// The arrow keys held (x right, y down), taken from the game while it's open.
@@ -167,6 +175,7 @@ impl Default for MapView {
             scale: 0.0,
             ground: None,
             roads: None,
+            near: None,
             layers: None,
             arrows: Vec2::ZERO,
         }
@@ -183,6 +192,7 @@ impl MapView {
     pub fn rebuild(&mut self) {
         self.ground = None;
         self.roads = None;
+        self.near = None;
         self.layers = None;
     }
 
@@ -222,30 +232,34 @@ impl MapView {
         );
 
         // Paths thin and light under everything else, then streams, tracks and paved
-        // roads on top (`Layers::order`), each at the coarsest level that is off its
+        // roads on top (`Near::order`), each at the coarsest level that is off its
         // points by no more than `OFF_BY` of a screen point, only its pieces on screen.
+        let mut lines = Vec::new();
         let level = TOLERANCES.iter().rposition(|&t| t <= OFF_BY * scale);
-        for &r in &layers.order {
+        for &r in &layers.near.order {
             let r = r as usize;
             let (road, (lo, hi)) = (&terrain.roads[r], layers.road_bounds[r]);
             if !visible(lo, hi) {
                 continue;
             }
-            let stroke = if road.path {
-                Stroke::new(PATH_WIDTH, PATH)
-            } else {
-                let width = (road.width / scale).max(MIN_ROAD_WIDTH);
-                Stroke::new(width, color32(road.kind.color()))
-            };
+            let stroke = layers.stroke(road, scale);
             let points = match level {
                 Some(level) => layers.roads.road(level, r),
                 None => &road.points,
             };
-            clipped_line(painter, points, to_screen, screen, stroke);
+            cut_line(
+                &mut lines,
+                points,
+                to_screen,
+                on_screen(screen, stroke),
+                stroke,
+            );
         }
 
+        painter.extend(lines);
+
         if scale < HOUSES_BELOW {
-            for house in &layers.houses {
+            for house in &layers.near.houses {
                 if visible(house[0], house[0]) || visible(house[2], house[2]) {
                     let points = house.iter().map(|p| to_screen(*p)).collect();
                     painter.add(Shape::convex_polygon(points, HOUSE, Stroke::NONE));
@@ -256,20 +270,25 @@ impl MapView {
     }
 }
 
-/// Draws `points` (map points, `to_screen` taking them onto the screen) as a line: only
-/// its pieces on `screen` (grown by the line's half width), skipping points closer than
-/// `MIN_STEP` to the last one drawn (the last point is always drawn).
-fn clipped_line(
-    painter: &egui::Painter,
+/// For `cut_line`: the stretches that may show on `screen` (grown by the line's half width), whole.
+fn on_screen(screen: Rect, stroke: Stroke) -> impl Fn(Pos2, Pos2) -> Option<(Pos2, Pos2)> {
+    let clip = screen.expand(stroke.width / 2.0 + 1.0);
+    move |a, b| (clip.intersects(Rect::from_two_pos(a, b))).then_some((a, b))
+}
+
+/// Puts `points` (map points, `to_screen` taking them onto the screen) as a line into `drawn`: of each
+/// stretch between two what `cut` leaves of it (nothing, or from where to where), skipping points
+/// closer than `MIN_STEP` to the last one drawn (the last point is always drawn).
+fn cut_line(
+    drawn: &mut Vec<Shape>,
     points: &[Vec2],
     to_screen: impl Fn(Vec2) -> Pos2,
-    screen: Rect,
+    cut: impl Fn(Pos2, Pos2) -> Option<(Pos2, Pos2)>,
     stroke: Stroke,
 ) {
     let Some((&first, rest)) = points.split_first() else {
         return;
     };
-    let clip = screen.expand(stroke.width / 2.0 + 1.0);
     let mut last = to_screen(first);
     let mut run: Vec<Pos2> = Vec::new();
     for (i, &p) in rest.iter().enumerate() {
@@ -277,26 +296,29 @@ fn clipped_line(
         if i + 1 < rest.len() && last.distance_sq(at) < MIN_STEP * MIN_STEP {
             continue;
         }
-        if clip.intersects(Rect::from_two_pos(last, at)) {
+        let kept = cut(last, at);
+        if let Some((from, to)) = kept {
             if run.is_empty() {
-                run.push(last);
+                run.push(from);
             }
-            run.push(at);
-        } else if !run.is_empty() {
-            painter.line(std::mem::take(&mut run), stroke);
+            run.push(to);
+        }
+        // Where the line leaves, this run of it ends.
+        if !run.is_empty() && kept.is_none_or(|(_, to)| to != at) {
+            drawn.push(Shape::line(std::mem::take(&mut run), stroke));
         }
         last = at;
     }
     if !run.is_empty() {
-        painter.line(run, stroke);
+        drawn.push(Shape::line(run, stroke));
     }
 }
 
 /// The simplified roads' tolerances (metres off the source line at most, Douglas–Peucker;
-/// the source, its points about a metre apart, is drawn closer in). A coarser level
-/// (32 m) would need 64 m a point, farther out than the map zooms (1.5 times the whole
+/// the source, its points about a metre apart, is drawn closer in). The minimap draws the finer
+/// ones (`near::LEVELS`). A coarser level (32 m) would need 64 m a point, farther out than the map zooms (1.5 times the whole
 /// map's fit) on any usual window.
-const TOLERANCES: [f32; 2] = [2.0, 8.0];
+const TOLERANCES: [f32; 3] = [0.5, 2.0, 8.0];
 /// A level is drawn once its tolerance is at most this part of a screen point.
 const OFF_BY: f32 = 0.5;
 /// Points closer than this to the last one drawn are skipped (screen points).
@@ -523,16 +545,32 @@ struct Layers {
     ground: egui::TextureHandle,
     /// Each road's bounding box, to skip roads off screen.
     road_bounds: Vec<(Vec2, Vec2)>,
-    /// The roads drawn, bottom to top: paths (not sidewalks), then the others by kind
-    /// (`RoadKind::ALL`), each in the map's order.
-    order: Vec<u32>,
     /// The roads simplified for drawing farther out.
     roads: Simplified,
-    houses: Vec<[Vec2; 4]>,
+    /// The roads in the order they're drawn, the houses, and what of both is near a place.
+    near: Near,
+    /// The roads' colours by kind (`RoadKind as usize`).
+    colors: [Color32; RoadKind::ALL.len()],
 }
 
 impl Layers {
-    fn new(ctx: &egui::Context, terrain: &Terrain, image: GroundImage, roads: Simplified) -> Self {
+    /// How a road is drawn at `scale` metres a point.
+    fn stroke(&self, road: &terrain::Road, scale: f32) -> Stroke {
+        if road.path {
+            Stroke::new(PATH_WIDTH, PATH)
+        } else {
+            let width = (road.width / scale).max(MIN_ROAD_WIDTH);
+            Stroke::new(width, self.colors[road.kind as usize])
+        }
+    }
+
+    fn new(
+        ctx: &egui::Context,
+        terrain: &Terrain,
+        image: GroundImage,
+        roads: Simplified,
+        near: Near,
+    ) -> Self {
         let ground = ctx.load_texture(
             "map ground",
             egui::ColorImage::new(image.size, image.pixels),
@@ -557,23 +595,16 @@ impl Layers {
                 (lo - road.width, hi + road.width)
             })
             .collect();
-        let numbered = || terrain.roads.iter().zip(0u32..);
-        let paths = numbered()
-            .filter(|(road, _)| road.path && !road.raised)
-            .map(|(_, r)| r);
-        let others = RoadKind::ALL.into_iter().flat_map(|kind| {
-            numbered()
-                .filter(move |(road, _)| !road.path && road.kind == kind)
-                .map(|(_, r)| r)
-        });
-        let order = paths.chain(others).collect();
-        let houses = houses(terrain);
+        let mut colors = [Color32::BLACK; RoadKind::ALL.len()];
+        for kind in RoadKind::ALL {
+            colors[kind as usize] = color32(kind.color());
+        }
         Self {
             ground,
             road_bounds,
-            order,
             roads,
-            houses,
+            near,
+            colors,
         }
     }
 }
@@ -698,8 +729,8 @@ fn take_arrows(mut view: ResMut<MapView>, mut keys: ResMut<ButtonInput<KeyCode>>
     }
 }
 
-/// Builds the ground image and then the simplified roads a little every frame from
-/// startup (all at once if the map is already open), then the layers.
+/// Builds the ground image, then the simplified roads and the minimap's grid a little every frame
+/// from startup (all at once if the map is already open), then the layers.
 fn prepare(mut contexts: EguiContexts, terrain: Res<Terrain>, mut view: ResMut<MapView>) -> Result {
     let start = Instant::now();
     let budget = if view.open {
@@ -717,10 +748,17 @@ fn prepare(mut contexts: EguiContexts, terrain: Res<Terrain>, mut view: ResMut<M
     if !roads.advance(&terrain.roads, budget.saturating_sub(start.elapsed())) {
         return Ok(());
     }
+    let view = &mut *view;
+    let roads = view.roads.as_ref().expect("built above");
+    let near = view.near.get_or_insert_with(|| Near::new(&terrain));
+    if !near.advance(&terrain, roads, budget.saturating_sub(start.elapsed())) {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     let image = view.ground.take().expect("built above");
     let roads = view.roads.take().expect("built above");
-    view.layers = Some(Layers::new(ctx, &terrain, image, roads));
+    let near = view.near.take().expect("built above");
+    view.layers = Some(Layers::new(ctx, &terrain, image, roads, near));
     Ok(())
 }
 
@@ -810,11 +848,14 @@ fn draw(
             painter.rect_filled(screen, 0.0, BACKGROUND);
             view.paint_land(&painter, &terrain, screen, center, scale);
 
+            let mut drawn = Vec::new();
             for line in lines.0.values().flatten() {
                 let [r, g, b] = line.color;
                 let stroke = Stroke::new(line.width, Color32::from_rgb(r, g, b));
-                clipped_line(&painter, &line.points, to_screen, screen, stroke);
+                let cut = on_screen(screen, stroke);
+                cut_line(&mut drawn, &line.points, to_screen, cut, stroke);
             }
+            painter.extend(drawn);
 
             for mark in marks.iter() {
                 let at = to_screen(mark.at);
@@ -1015,8 +1056,9 @@ mod tests {
 
     /// Prints what drawing the map's land costs a frame on a streamed Gerach (the game's
     /// input: the layer, no group here) on a 1920 × 1080 screen, the whole map, a mid zoom
-    /// and close in on the village: `paint_land`, then egui's tessellation of it, the
-    /// shapes' points and the meshes' vertices. Run it alone:
+    /// and close in on the village (`paint_land`), and what the minimap does, the largest, in
+    /// Baunach and at a motorway junction as in a village and at speed: painting, then egui's
+    /// tessellation, the shapes' points and the meshes' vertices. Run it alone:
     /// `cargo test --profile release-dev map_view_cost -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -1035,12 +1077,21 @@ mod tests {
             start.elapsed().as_secs_f64() * 1000.0,
             roads.levels.each_ref().map(|(points, _)| points.len()),
         );
-        view.layers = Some(Layers::new(&ctx, &terrain, image, roads));
+        let start = std::time::Instant::now();
+        let mut near = Near::new(&terrain);
+        near.advance(&terrain, &roads, Duration::MAX);
+        println!(
+            "the minimap's grid in {:.1} ms",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        view.layers = Some(Layers::new(&ctx, &terrain, image, roads, near));
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0));
         let (lo, hi) = terrain.bounds();
         let fit = ((hi.x - lo.x) / screen.width()).max((hi.y - lo.y) / screen.height()) * 1.05;
         let village = Vec2::new(-2650.0, -1780.0);
-        let frame = |center: Vec2, scale: f32| {
+        let baunach = Vec2::new(645.0, 2572.0);
+        let junction = Vec2::new(2520.0, 4180.0);
+        let frame = |paint: &mut dyn FnMut(&egui::Painter)| {
             let raw = egui::RawInput {
                 screen_rect: Some(screen),
                 ..Default::default()
@@ -1049,7 +1100,7 @@ mod tests {
             let output = ctx.run_ui(raw, |ui| {
                 let painter =
                     egui::Painter::new(ui.ctx().clone(), egui::LayerId::background(), screen);
-                view.paint_land(&painter, &terrain, screen, center, scale);
+                paint(&painter);
             });
             let painted = start.elapsed().as_secs_f64();
             let points: usize = (output.shapes.iter())
@@ -1069,23 +1120,42 @@ mod tests {
                 .sum();
             (painted, tessellated, points, vertices)
         };
-        frame(village, 1.0);
-        for (what, center, scale) in [
-            ("the whole map", (lo + hi) / 2.0, fit),
-            ("mid zoom (8 m a point)", village, 8.0),
-            ("close in (1 m a point)", village, 1.0),
-        ] {
-            let runs: Vec<_> = (0..10).map(|_| frame(center, scale)).collect();
-            let best = |f: fn(&(f64, f64, usize, usize)) -> f64| {
-                runs.iter().map(f).fold(f64::MAX, f64::min) * 1000.0
+        let measure = |what: &str, scale: f32, paint: &mut dyn FnMut(&egui::Painter)| {
+            // (The first ones warm up.)
+            let runs: Vec<_> = (0..60).map(|_| frame(paint)).skip(10).collect();
+            let of = |f: fn(&(f64, f64, usize, usize)) -> f64| {
+                let mut took: Vec<f64> = runs.iter().map(|run| f(run) * 1000.0).collect();
+                took.sort_by(f64::total_cmp);
+                format!("{:>6.3} (median {:>6.3})", took[0], took[took.len() / 2])
             };
             let (_, _, points, vertices) = runs[0];
             println!(
-                "{what:<26} {scale:>6.2} m/pt: paint {:>7.2} ms, tessellate {:>7.2} ms, \
+                "{what:<26} {scale:>6.2} m/pt: paint {} ms, tessellate {} ms, \
                  {points} points, {vertices} vertices",
-                best(|r| r.0),
-                best(|r| r.1),
+                of(|r| r.0),
+                of(|r| r.1),
             );
+        };
+        for (what, center, scale) in [
+            ("the whole map", (lo + hi) / 2.0, fit),
+            ("mid zoom", village, 8.0),
+            ("close in", village, 1.0),
+        ] {
+            measure(what, scale, &mut |painter| {
+                view.paint_land(painter, &terrain, screen, center, scale);
+            });
+        }
+        measure("nothing", 0.0, &mut |_| ());
+        let mut follow = minimap::Follow::default();
+        for (what, center) in [
+            ("minimap, Baunach", baunach),
+            ("minimap, motorway junction", junction),
+        ] {
+            for scale in [1.0, 4.0] {
+                measure(what, scale, &mut |painter| {
+                    minimap::paint_round(painter, &view, &terrain, (center, scale), &mut follow);
+                });
+            }
         }
     }
 
