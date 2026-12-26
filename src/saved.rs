@@ -7,11 +7,11 @@
 //!
 //! ```text
 //! # car-sim car
-//! version 6
+//! version …
 //! fuel 31.5 96.2
 //! part 0 -  vireo  putty  0  …               (tab-separated: depth, slot, id, paint,
-//! part 1 Front bumper  vireo.bumper.front …    variant, knobs as name=value, and its
-//! part 6 Pistons  pistons.b16.stock-cast  -  0  wear=0.1  wear if it has any)
+//! part 1 Front bumper  vireo.front-bumper …    variant, knobs as name=value, and its
+//! part 6 Pistons  b-series.pistons.b16  -  0  wear=0.1  wear if it has any)
 //! cargo                                      (then the loose parts it carries, each a
 //! part 0 -  seat.stock      -  0              tree from depth 0)
 //! tune
@@ -21,13 +21,13 @@
 //! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
 //! item and what's in it are dropped, unless `REPLACED` names the part that took its place), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
-//! engine part, horn, sound deadening or bushings slot new (`fill_new_slots`: an engine
-//! part slot filled with the engine version's factory part where it's in a long block,
-//! else its first part, a horn, sound deadening or bushings slot with the chassis' first
-//! trim's; a required slot left empty is saved as
-//! `empty=<slot>` on its part's line and stays empty). Anything else
-//! that changes how a car is saved bumps `VERSION`. Only that version is read: a car
-//! saved in another is refused (see `read`).
+//! engine part, horn, sound deadening, bushings, top mounts or cluster slot new
+//! (`fill_new_slots`: an engine part slot filled with the engine version's factory part
+//! where it's in a long block, else its "None", a cluster's with the nearest trim's, the
+//! others with the chassis' base trim's; a required slot left empty is saved as
+//! `empty=<slot>` on its part's line and stays empty). Anything else that changes how a car
+//! is saved bumps `VERSION`. Only that version is read: a car saved in another is refused
+//! (see `read`).
 
 use crate::car::Car;
 use crate::catalogue::{Catalogue, Shared};
@@ -559,13 +559,14 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
     }
 }
 
-/// Every engine part slot, horn slot and sound deadening slot of `item` (a part read, inside a long block of
-/// the engine version `engine` (family, version) if it's in one) that must be filled and
-/// isn't, unless saved empty (named in `empty`: one added since the car was saved),
-/// filled: an engine part slot inside a long block with that engine version's factory
-/// part (its own injectors), one elsewhere with its stock part, a horn
-/// or sound deadening slot with its chassis' base trim's; each part put in filled so all through. Its
-/// parts already fitted were seen to as they were read.
+/// Every engine part, horn, sound deadening, bushings, top mounts and cluster slot of `item` (a
+/// part read, inside a long block of the engine version `engine` (family, version) if it's in
+/// one) that must be filled and isn't, unless saved empty (named in `empty`), was added since
+/// the car was saved, and is filled: an engine part slot inside a long block with that engine
+/// version's factory part (its own injectors), one elsewhere with the slot's "None", a cluster's
+/// with the nearest trim's (`Cluster::factory_for`), the others with its chassis' base trim's;
+/// each part put in filled so all through. Its parts already fitted were seen to as they were
+/// read.
 fn fill_new_slots(
     catalogue: &Catalogue,
     item: &mut Item,

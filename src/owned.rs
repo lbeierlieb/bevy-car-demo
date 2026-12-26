@@ -51,7 +51,7 @@ impl Owned {
     }
 
     /// Parts held at shops of `shops` (the server's list) that don't keep parts
-    /// (`ShopKind::keeps_parts`; left there before only some did) go to the garage.
+    /// (`ShopKind::keeps_parts`: the list has changed since) go to the garage.
     /// Returns whether any did.
     pub fn send_home_from_shops_not_keeping(&mut self, shops: &[crate::shops::Shop]) -> bool {
         let keeps = |name: &str| {

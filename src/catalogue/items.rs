@@ -711,7 +711,7 @@ fn own_slots(slots: &Slots) -> Vec<SlotDef> {
         .collect()
 }
 
-/// The slot on engine mounts for an engine of `family` (a long block with what's on it):
+/// The slot on engine mounts for an engine of `family` (a long block with what's on it).
 fn engine_slot(family: &str) -> SlotDef {
     on(slot("Engine", Kind::LongBlock, true), &engine_mount(family))
 }

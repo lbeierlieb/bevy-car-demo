@@ -34,7 +34,8 @@ pub mod items;
 mod load;
 #[cfg(any(test, server))]
 pub mod models;
-/// None on the web, which has no built-in catalogue (its server serves no models).
+/// None in a game built without the server's side (the web's, the packaged one), which has no
+/// built-in catalogue.
 #[cfg(not(any(test, server)))]
 pub mod models {
     pub fn text(_: u64) -> Option<&'static str> {
@@ -68,7 +69,7 @@ pub use {
 };
 
 /// The built-in catalogue's engine slots for the intercooler, the radiator and the diverter
-/// valve (in the car; saved cars and `Parts::is_factory` need them on the web too).
+/// valve (in the car; the game's fitting dialogs need them too).
 pub const INTERCOOLER: usize = 11;
 /// And for the throttle body and the supercharger.
 pub const THROTTLE_BODY: usize = 8;
@@ -131,9 +132,9 @@ pub struct Catalogue {
     pub slots: Vec<Slot>,
     /// The trim a player starts in (its place in `trims`).
     pub start: usize,
-    /// Every part there is (see `items`), and the stock cars built of them.
     /// The ECUs there are (each version's factory one its preset's).
     pub ecus: Vec<EcuDef>,
+    /// Every part there is (see `items`), and the stock cars built of them.
     pub defs: Vec<crate::items::PartDef>,
     pub trims: Vec<crate::items::Trim>,
     /// Parts sold as one, put together as the factory does (the factory engines).

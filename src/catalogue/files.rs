@@ -317,7 +317,7 @@ pub struct Product<K: Sort> {
     /// The interfaces it goes on (any one of them; none: any place for its kind).
     #[serde(default)]
     pub interfaces: Vec<String>,
-    /// Its own geometry, if it has any yet.
+    /// Its own geometry, if it has any.
     #[serde(default)]
     pub geometry: Option<Geometry>,
     /// What its kind of part says of itself.

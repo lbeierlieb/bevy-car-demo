@@ -21,7 +21,7 @@ pub struct Cluster {
     pub look: Look,
 }
 
-/// How a cluster looks: one kind for now (a programmable digital one would be another).
+/// How a cluster looks (a programmable digital one would be another kind).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
     /// Two round dials with needles, the indicator arrows beside them.

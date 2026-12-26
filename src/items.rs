@@ -32,8 +32,8 @@ use crate::physics::tubes::Shape;
 use crate::physics::{shafts, springs};
 use crate::wheels::{Bolts, Rating, Rim, TireSize, Wheel};
 
-/// Body panels, each painted, all optional (a missing one only adds drag, once that's
-/// simulated).
+/// Body panels, each painted, all optional (a missing one only changes the
+/// drag, `Panel::missing_drag`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(any(test, server), derive(serde::Deserialize))]
 pub enum Panel {
@@ -332,7 +332,7 @@ pub enum Kind {
 pub enum Does {
     /// The catalogue's chassis (by its place).
     Chassis(usize),
-    /// A seat: only there (its mass counts).
+    /// Only there (its mass counts): a rear bench, a gadget.
     Nothing,
     /// A body panel, and what it does to the air.
     Body(Aero),
@@ -1245,9 +1245,10 @@ impl Craft {
 /// A part there is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartDef {
-    /// Stable, for saved cars and items: e.g. `vireo.bonnet`, `pistons.forged`.
+    /// Stable, for saved cars and items: e.g. `vireo.bonnet`, `b-series.pistons.b16`.
     pub id: String,
-    /// Who makes it (its place in the catalogue's `makers`; none: not said yet).
+    /// Who makes it (its place in the catalogue's `makers`; none: the wheel, a "None", a part
+    /// made to measure).
     pub maker: Option<usize>,
     pub name: String,
     pub kind: Kind,
@@ -1363,7 +1364,8 @@ pub struct Item {
     pub def: usize,
     /// Its paint (in the catalogue's `paints`), if it's painted.
     pub paint: Option<usize>,
-    /// Which of the sizes it comes in (rims, tires, anti-roll bars).
+    /// Which of the sizes it comes in (rims, tires, anti-roll bars, springs, dampers, axle
+    /// drives), or a long block's bore (`OVERSIZES`).
     pub variant: usize,
     /// Its definition's knobs, as set.
     pub knobs: Vec<f32>,
