@@ -363,7 +363,7 @@ fn poll(
 mod tests {
     use super::*;
 
-    /// F5 bakes Gerach with what the README says it's baked with: its centre and its
+    /// F5 bakes Gerach with what the notes say it's baked with: its centre and its
     /// chunk list; "Import and bake" imports for the same list first.
     #[test]
     fn gerach_is_baked_with_its_own_centre_and_chunks() {
