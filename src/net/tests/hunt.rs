@@ -222,6 +222,57 @@ fn a_hunter_tags_the_hunted() {
     assert!(*after < 2.0, "{after}");
 }
 
+/// The special rescue doesn't take a car out of a round (the hunted, whom R doesn't rescue
+/// either, to a shop far away): refused, saying why. In the normal world it does.
+#[test]
+fn the_special_rescue_takes_no_car_out_of_a_round() {
+    use crate::events::hunt::{Cars, Settings};
+    use crate::events::round::{Action, Game};
+    let listener = LoopbackListener::default();
+    let mut server = hunt_server(&listener);
+    let shop = crate::shops::Shop {
+        kind: crate::shops::ShopKind::Gas,
+        name: "Pump".into(),
+        at: Vec2::new(400.0, 0.0),
+        heading: 0.0,
+        sells: Vec::new(),
+    };
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![shop]));
+    let mut anna = hunter(&listener, "Anna", 0.0);
+    run(&mut [&mut server, &mut anna], 90);
+    let mut ben = hunter(&listener, "Ben", 3.0);
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 90);
+    let settings = Settings {
+        traffic: false,
+        cars: Cars::Own,
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Hunt(settings)));
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    teleport(all[1], |car| car.refuel(0.0));
+    run(&mut all, 5);
+    let rescued = |all: &mut [&mut App]| {
+        let ask = protocol::ToServer::Rescue { to: 0 };
+        all[1].world_mut().resource_mut::<Connection>().say(&ask);
+        run(all, 20);
+        let mut peers = all[0].world_mut().query::<&crate::net::server::Peer>();
+        let peer = peers.iter(all[0].world()).min_by_key(|peer| peer.id);
+        let shadow = &peer.unwrap().shadow;
+        assert!(shadow.latest().unwrap().stranded());
+        shadow.taken()
+    };
+    assert!(!rescued(&mut all), "carried out of the round");
+    let (why, _) = connection(all[1]).refused.clone().expect("a reason");
+    assert!(why.contains("event"), "{why}");
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    assert!(rescued(&mut all));
+}
+
 /// A player's game in a car hunt: stopping on the marker goes in, the round lends
 /// the trim it says (not the start car's) to everyone, holds the hunters for the head
 /// start and sets what R does; at the end everyone has their own car back, as it was.

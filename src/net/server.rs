@@ -1162,7 +1162,11 @@ fn receive(
                 ToServer::Rescue { to } => {
                     let to = server.shops.get(usize::from(to));
                     let to = to.filter(|shop| shop.kind.rescues());
-                    if let Some(shop) = to {
+                    if Realm::of(realm) != Realm::NORMAL {
+                        // (The round's rules say who's rescued: `Round::reset_rule`.)
+                        let why = "No special rescue out of an event".to_string();
+                        super::stash::tell(&mut peer, &server.shops, Some(why));
+                    } else if let Some(shop) = to {
                         peer.shadow.special_rescue(&terrain, shop.at, shop.yaw());
                     }
                 }
