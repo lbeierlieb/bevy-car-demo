@@ -99,6 +99,12 @@ parameters, purchases).
   (`Prediction::start`), never somewhere of its own choosing. `ToClient::Yours` comes
   every `YOURS_STEPS` and at once on a move; its `moved` counts the server's starts and
   moves, which the game takes up whatever it had.
+  - **What a player's own car is** (saved, parked, traded in, worked on) is `Shadow::whole`,
+    never `spec` with the driving car's condition: a change waiting for its maps
+    (`Shadow::pending`) is the player's already, paid for and its parts moved, so `whole`
+    has the car changed, with what the one driving has worn and burnt since on the parts it
+    still has (`saved::wear_on`). It outlasts a lent car (`Own`). Another car taken over while the old
+    one drives on (`set_another`) keeps its own condition. `net/tests/pending.rs` holds this.
 - **Trial bakes** (`trials.rs`; the game never bakes): the dyno asks `ToServer::BakeFor`
   for the car's own engine set otherwise (cam timing, boost, a carburettor's knobs);
   anything else is refused with the reason (`ToClient::BakedFor`). Maps at hand answer at

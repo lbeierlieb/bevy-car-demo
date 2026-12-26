@@ -7,7 +7,7 @@ use super::accounts::{Accounts, Belongings, GARAGE, held_at};
 use super::bakes::BakedMaps;
 use super::protocol::ToClient;
 use super::server::Peer;
-use super::shadow::Spot;
+use super::shadow::{Shadow, Spot};
 use crate::car::CarSetup;
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
@@ -55,25 +55,14 @@ pub fn read(
     (car, owned)
 }
 
-/// What `peer` owns as it's saved: their car driven and the rest. A car the server is
-/// building anew (it has no state yet) is saved as it's to be (its parts as worn as they
-/// are and its tank full, unless it's to be in another condition).
+/// What `peer` owns as it's saved: their car driven (`Shadow::whole`) and the rest.
 pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
     let one = |item: &Item| saved::write_items(catalogue, std::slice::from_ref(item));
     let owned = &peer.owned;
     let held = (owned.held.iter())
         .flat_map(|(shop, items)| items.iter().map(move |item| (held_at(shop), item)));
-    let car = match peer.shadow.kept() {
-        Some((spec, car)) => Some(saved::write(catalogue, spec, &Condition::of(car))),
-        None => (peer.shadow.spec().filter(|_| !peer.shadow.lent())).map(|spec| {
-            let condition = peer.shadow.condition_waiting().cloned().unwrap_or_else(|| {
-                let tank = spec.build.chassis().tank.litres;
-                let grade = Grade::petrol(spec.parts.octane());
-                Condition::of_parts(catalogue, &spec.car, tank, grade)
-            });
-            saved::write(catalogue, spec, &condition)
-        }),
-    };
+    let car =
+        (peer.shadow.whole()).map(|(spec, condition)| saved::write(catalogue, &spec, &condition));
     Belongings {
         car,
         garage: (owned.cars.iter())
@@ -99,6 +88,11 @@ pub fn tell(peer: &mut Peer, shops: &[Shop], why: Option<String>) {
 /// player told.
 pub(super) fn drive(peer: &mut Peer, spec: CarSpec, baked: &mut BakedMaps) {
     peer.shadow.set_spec(spec, baked);
+    tell_car(peer);
+}
+
+/// Tells `peer` what the car they drive is built of.
+fn tell_car(peer: &mut Peer) {
     if let Some(spec) = peer.shadow.driven().cloned() {
         peer.tell(&ToClient::YourCar(Box::new(spec)));
     }
@@ -119,10 +113,12 @@ pub fn new_condition(catalogue: &Catalogue, spec: &CarSpec) -> Condition {
     )
 }
 
-/// `drive`, another car than the one before: what didn't fit in that one is no concern of it.
-pub(super) fn drive_another(peer: &mut Peer, spec: CarSpec, baked: &mut BakedMaps) {
+/// `peer` drives another car than the one before from now on, in `condition`: what didn't fit
+/// in that one is no concern of it.
+fn drive_another(peer: &mut Peer, (spec, condition): (CarSpec, Condition), baked: &mut BakedMaps) {
     peer.fitting.known.clear();
-    drive(peer, spec, baked);
+    peer.shadow.set_another(spec, condition, baked);
+    tell_car(peer);
 }
 
 /// The parents' gift: the server's start car, factory-built, for a player in the garage
@@ -145,8 +141,8 @@ fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Resul
     });
     info!("Player {}: given the start car", peer.id);
     let spec = CarSpec::of(&setup);
-    peer.shadow.set_condition(new_condition(catalogue, &spec));
-    drive_another(peer, spec, baked);
+    let condition = new_condition(catalogue, &spec);
+    drive_another(peer, (spec, condition), baked);
     Ok(())
 }
 
@@ -202,8 +198,7 @@ fn try_act(
             start: false,
         };
         peer.shadow.anchor(spot);
-        peer.shadow.set_condition(picked.condition);
-        drive_another(peer, picked.spec, baked);
+        drive_another(peer, (picked.spec, picked.condition), baked);
         return Ok(());
     }
     if stash == Stash::FreeCar {
@@ -309,25 +304,26 @@ fn try_act(
                 return Err("Cars are switched at the garage park".into());
             }
             owned.cars.get(usize::from(car)).ok_or_else(none)?;
-            let Some((_, now)) = peer.shadow.kept() else {
-                return Err("Your car isn't there yet".into());
-            };
-            let condition = Condition::of(now);
-            // The wear on its parts, for what the player is told.
-            condition.put_on(catalogue, &mut spec.car);
-            let picked = owned.cars.remove(usize::from(car));
-            owned
-                .cars
-                .insert(usize::from(car), Parked { spec, condition });
+            let parked = parked(&peer.shadow, catalogue)?;
+            let picked = std::mem::replace(&mut owned.cars[usize::from(car)], parked);
             owned.touch();
-            peer.shadow.set_condition(picked.condition);
-            drive_another(peer, picked.spec, baked);
+            drive_another(peer, (picked.spec, picked.condition), baked);
             return Ok(());
         }
     }
     owned.touch();
     drive(peer, spec, baked);
     Ok(())
+}
+
+/// The car driven as it's parked in the garage, its wear on its parts (for what the player is
+/// told); or why it can't be.
+pub(super) fn parked(shadow: &Shadow, catalogue: &Catalogue) -> Result<Parked, String> {
+    let (mut spec, condition) = (shadow.whole())
+        .filter(|_| shadow.latest().is_some())
+        .ok_or("Your car isn't there yet")?;
+    condition.put_on(catalogue, &mut spec.car);
+    Ok(Parked { spec, condition })
 }
 
 /// Does the works `peer` asked for (request `id`) at the shop their car is at, all or
@@ -357,9 +353,7 @@ pub fn work(
     if let Some(car) = peer.shadow.spec().map(|spec| spec.car.clone()) {
         tell_fit(peer, catalogue, &car, &misfits);
     }
-    if let Some(spec) = peer.shadow.driven().cloned() {
-        peer.tell(&ToClient::YourCar(Box::new(spec)));
-    }
+    tell_car(peer);
     tell(peer, shops, why);
     peer.tell(&ToClient::Done { id });
 }
@@ -457,8 +451,8 @@ struct Worked<'s> {
     price: i64,
     /// Where parts bought to be shipped go (`shipping`).
     shipped: Vec<(Option<&'s str>, Item)>,
-    /// How the car is that they're done on, if it's not one still being built.
-    condition: Option<Condition>,
+    /// How the car is that they're done on.
+    condition: Condition,
     /// Nothing's any different.
     same: bool,
 }
@@ -496,9 +490,7 @@ fn try_work(
     }
     // The car is as worn as the parts in it now: a new part is new, one brought as worn
     // as it was (the server says so, not the game).
-    let condition = condition.map(|condition| {
-        Condition::of_parts(catalogue, &done.spec.car, condition.fuel, condition.grade)
-    });
+    let condition = Condition::of_parts(catalogue, &done.spec.car, condition.fuel, condition.grade);
     if done.held != peer.owned.held_at(&shop.name) {
         *peer.owned.held_at_mut(&shop.name) = done.held;
         peer.owned.touch();
@@ -511,10 +503,7 @@ fn try_work(
         peer.owned.touch();
     }
     peer.shadow.counted = counted;
-    peer.shadow.set_spec(done.spec, baked);
-    if let Some(condition) = condition {
-        peer.shadow.set_condition(condition);
-    }
+    peer.shadow.worked(done.spec, condition, baked);
     let baking = peer.shadow.pending();
     let mut said = Vec::new();
     if !done.thrown.is_empty() {
@@ -545,18 +534,12 @@ fn worked_out<'s>(
 ) -> Result<Worked<'s>, Refusal> {
     let here = peer.at_shop().filter(|&i| i < shops.len());
     let shop = here.map(|i| &shops[i]).ok_or("Stop at a shop for that")?;
-    let mut spec = peer.shadow.spec().cloned().ok_or("You have no car yet")?;
+    let (mut spec, condition) = peer.shadow.whole().ok_or("You have no car yet")?;
     if peer.shadow.lent() {
         return Err("Not while you drive a lent car".into());
     }
-    // The parts as worn as the car is now (unless the car driven is still the one before
-    // a change whose maps are baking: then the parts are as they went in).
-    let condition = (peer.shadow.kept())
-        .filter(|_| !peer.shadow.pending())
-        .map(|(_, car)| Condition::of(car));
-    if let Some(condition) = &condition {
-        condition.put_on(catalogue, &mut spec.car);
-    }
+    // The parts as worn as the car is now.
+    condition.put_on(catalogue, &mut spec.car);
     let mut bench = Bench::new(catalogue, shop, &spec, peer.owned.held_at(&shop.name));
     for work in works {
         bench.work(work)?;
@@ -675,7 +658,7 @@ pub fn buy(
     }
     let spec = CarSpec::of(&CarSetup::of_trim(catalogue, &made.id).ok_or("No such car")?);
     let condition = new_condition(catalogue, &spec);
-    bought(peer, (spec, Some(condition)), catalogue, baked, trade_in)?;
+    bought(peer, (spec, condition), catalogue, baked, trade_in)?;
     Ok(made.name.clone())
 }
 
@@ -689,12 +672,12 @@ pub(super) fn spec_of_trim(catalogue: &Shared, trim: usize, car: &Item) -> Optio
     Some(spec)
 }
 
-/// A player bought a car (`spec`, in a condition if it's not just built): the one they drove goes
+/// A player bought a car (`spec`, in `condition`): the one they drove goes
 /// into their garage, with what's in its trunk (refused if the garage is full), unless it's
 /// traded in.
 pub(super) fn bought(
     peer: &mut Peer,
-    (spec, condition): (CarSpec, Option<Condition>),
+    (spec, condition): (CarSpec, Condition),
     catalogue: &Catalogue,
     baked: &mut BakedMaps,
     trade_in: bool,
@@ -702,22 +685,15 @@ pub(super) fn bought(
     if peer.shadow.lent() {
         return Err("Not while you drive a lent car".into());
     }
-    if let Some((old, car)) = peer.shadow.kept().filter(|_| !trade_in) {
+    if !trade_in && peer.shadow.latest().is_some() {
         if peer.owned.cars.len() >= GARAGE_CARS {
             return Err(format!("Your garage holds {GARAGE_CARS} cars at most"));
         }
-        let mut parked = Parked {
-            spec: old.clone(),
-            condition: Condition::of(car),
-        };
-        parked.condition.put_on(catalogue, &mut parked.spec.car);
+        let parked = parked(&peer.shadow, catalogue)?;
         peer.owned.cars.push(parked);
         peer.owned.touch();
     }
-    if let Some(condition) = condition {
-        peer.shadow.set_condition(condition);
-    }
-    drive_another(peer, spec, baked);
+    drive_another(peer, (spec, condition), baked);
     Ok(())
 }
 

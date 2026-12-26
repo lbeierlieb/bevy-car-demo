@@ -49,11 +49,12 @@ use crate::car::{Button, Car, DriverInput, ResetRule, Taken, heading};
 use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
 use crate::heli::HeliPose;
 use crate::heli::rescue::{Rescue, fly};
+use crate::items::Item;
 use crate::physics::collision::{Obb, Obstacles};
 use crate::physics::engine::maps::{EngineMaps, fingerprint};
 use crate::physics::fuel::Grade;
 use crate::physics::rigid_body::RigidBody;
-use crate::saved::Condition;
+use crate::saved::{self, Condition};
 use crate::sim::{Air, STEP, slipstream, step_car_in};
 use crate::snapshot;
 use crate::spec::CarSpec;
@@ -117,7 +118,7 @@ pub struct Shadow {
     spec: Option<CarSpec>,
     /// What it's to be built of once its engine's maps are baked (the car driving on as
     /// `spec` meanwhile), and whether it was built so since the player was last told.
-    pending: Option<CarSpec>,
+    pending: Option<Pending>,
     switched: bool,
     /// Its engine's maps being baked (`BakedMaps`), there when done; and who they're counted for
     /// (`Peer::counted`; none: nobody's asked for them).
@@ -160,9 +161,9 @@ pub struct Shadow {
     /// replaces was); or the state the player's game put it in (`put_state`).
     anchor: Option<Spot>,
     put: Option<Vec<u8>>,
-    /// The player's own car while they drive one lent for an event's round: its spec and
-    /// state (the player's game can't change the lent one's build meanwhile).
-    own: Option<(Option<CarSpec>, Car)>,
+    /// The player's own car while they drive one lent for an event's round (the player's
+    /// game can't change the lent one's build meanwhile).
+    own: Option<Own>,
     /// What R does with the car (the player's round's rules), and the rescue under way.
     pub rule: ResetRule,
     /// What the car runs into besides the map's houses and trees: the barriers of the
@@ -201,6 +202,46 @@ pub struct Shadow {
     /// The player in a shop's scene, by their latest input that came (not a guess): the
     /// engine is switched off (`Car::in_scene`), as their game does.
     scene: bool,
+}
+
+/// A change of a player's car that waits for its engine's maps.
+struct Pending {
+    spec: CarSpec,
+    since: Since,
+}
+
+/// What a car waiting for its maps is, seen from the one driving meanwhile.
+enum Since {
+    /// The same car, worked on: the driving one's tree as it was then, with its wear. What
+    /// that one has worn since is on the parts it still has.
+    Worked(Item),
+    /// Another car, in this condition: the one driving is no concern of it.
+    Another(Condition),
+}
+
+impl Pending {
+    /// The condition the car is to be in, with the one driving, built of `driven`, being in
+    /// `now`.
+    fn condition(&self, driven: &CarSpec, now: &Condition) -> Condition {
+        let was = match &self.since {
+            Since::Another(condition) => return condition.clone(),
+            Since::Worked(was) => was,
+        };
+        let catalogue = &self.spec.build.catalogue;
+        let (mut car, mut driven) = (self.spec.car.clone(), driven.car.clone());
+        now.put_on(catalogue, &mut driven);
+        saved::wear_on(catalogue, &mut car, was, &driven);
+        Condition::of_parts(catalogue, &car, now.fuel, now.grade)
+    }
+}
+
+/// A player's own car while they drive a lent one: what it's built of, the car, and a change
+/// of it whose maps are still baking.
+struct Own {
+    spec: Option<CarSpec>,
+    car: Car,
+    pending: Option<Pending>,
+    baking: Option<Ticket>,
 }
 
 /// Where the server puts a car: at rest at `at` (map x, z) facing `yaw`, with the
@@ -265,19 +306,55 @@ impl Shadow {
 
     /// The player's car is built of `spec` from now on.
     pub fn set_spec(&mut self, spec: CarSpec, baked: &mut BakedMaps) {
-        if self.spec() == Some(&spec) || self.own.is_some() {
+        if self.spec() == Some(&spec) {
             return;
         }
-        if self.spec.as_ref() == Some(&spec) {
-            // Back to what's driving: nothing waits any more.
-            self.pending = None;
-            self.baking = None;
+        let kept = self.pending.is_some() || self.car.is_none();
+        let condition = self.whole().filter(|_| kept).map(|(_, now)| now);
+        self.replace(spec, condition, false, baked);
+    }
+
+    /// The player's car, worked on: built of `spec` (its parts with their wear) from now on,
+    /// in `condition`.
+    pub fn worked(&mut self, spec: CarSpec, condition: Condition, baked: &mut BakedMaps) {
+        if self.spec() == Some(&spec) {
+            return;
+        }
+        self.replace(spec, Some(condition), false, baked);
+    }
+
+    /// Another car is the player's to drive from now on: built of `spec`, in `condition`.
+    pub fn set_another(&mut self, spec: CarSpec, condition: Condition, baked: &mut BakedMaps) {
+        self.replace(spec, Some(condition), true, baked);
+    }
+
+    /// The player's car is built of `spec` from now on, in `condition` (none: new, its tank
+    /// full), or `another` car than the one driven till now: at once, or once its engine's
+    /// maps are baked (`pending`).
+    fn replace(
+        &mut self,
+        mut spec: CarSpec,
+        condition: Option<Condition>,
+        another: bool,
+        baked: &mut BakedMaps,
+    ) {
+        if self.own.is_some() {
             return;
         }
         let hardware = spec.parts.hardware();
         let print = fingerprint(&hardware);
-        let maps = (spec.stock_maps()).or_else(|| baked.maps(print));
-        if maps.is_none() && self.car.is_some() && self.spec.is_some() {
+        // (Those of the car driving, if it's still that engine.)
+        let driving = || {
+            let engine = &self.car.as_ref()?.setup.engine;
+            (engine.parts.runs() && fingerprint(&engine.build.hardware) == print)
+                .then(|| engine.build.maps.clone())
+        };
+        let maps = (spec.stock_maps())
+            .or_else(|| baked.maps(print))
+            .or_else(driving);
+        if maps.is_none()
+            && let (Some(car), Some(driven)) = (&self.car, &self.spec)
+        {
             // The car drives on as it is until the new engine's maps are baked.
             if self
                 .baking
@@ -286,10 +363,25 @@ impl Shadow {
             {
                 self.baking = Some(baked.want(&hardware, self.counted.as_deref()));
             }
-            self.pending = Some(spec);
+            let waited_for = self.pending.as_ref().map(|pending| &pending.since);
+            let another = another || matches!(waited_for, Some(Since::Another(_)));
+            let catalogue = spec.build.catalogue.clone();
+            let since = match condition {
+                Some(condition) if another => Since::Another(condition),
+                condition => {
+                    if let Some(condition) = condition {
+                        condition.put_on(&catalogue, &mut spec.car);
+                    }
+                    let mut was = driven.car.clone();
+                    Condition::of(car).put_on(&catalogue, &mut was);
+                    Since::Worked(was)
+                }
+            };
+            self.pending = Some(Pending { spec, since });
             return;
         }
         self.pending = None;
+        self.condition = condition;
         self.build(spec, maps, baked);
     }
 
@@ -358,23 +450,32 @@ impl Shadow {
         std::mem::take(&mut self.switched)
     }
 
-    /// The car, once started, is in `condition` (a saved car's: its fuel and wear).
-    pub fn set_condition(&mut self, condition: Condition) {
-        self.condition = Some(condition);
-    }
-
-    /// The condition the car is to be in once it's started, if it's waiting for that.
-    pub fn condition_waiting(&self) -> Option<&Condition> {
-        self.condition.as_ref()
-    }
-
-    /// The player's own car as the server has it, while it has a state: what it's built of
-    /// and the car (their own while they drive a lent one), for saving.
-    pub fn kept(&self) -> Option<(&CarSpec, &Car)> {
-        match &self.own {
-            Some((spec, car)) => Some((spec.as_ref()?, car)),
-            None => Some((self.spec.as_ref()?, self.car.as_ref()?)),
-        }
+    /// The player's own car (theirs while they drive a lent one) as it's to be saved,
+    /// parked, traded in or worked on: what it's built of and its condition. With a change
+    /// waiting for its maps, that's the car changed, as worn and as full as the one driving
+    /// by now; one not started yet is as it's to start.
+    pub fn whole(&self) -> Option<(CarSpec, Condition)> {
+        let (spec, car, pending) = match &self.own {
+            Some(own) => (own.spec.as_ref()?, Some(&own.car), own.pending.as_ref()),
+            None => (
+                self.spec.as_ref()?,
+                self.car.as_ref(),
+                self.pending.as_ref(),
+            ),
+        };
+        let Some(car) = car else {
+            let condition = self.condition.clone().unwrap_or_else(|| {
+                let tank = spec.build.chassis().tank.litres;
+                let grade = Grade::petrol(spec.parts.octane());
+                Condition::of_parts(&spec.build.catalogue, &spec.car, tank, grade)
+            });
+            return Some((spec.clone(), condition));
+        };
+        let now = Condition::of(car);
+        Some(match pending {
+            Some(pending) => (pending.spec.clone(), pending.condition(spec, &now)),
+            None => (spec.clone(), now),
+        })
     }
 
     /// The driver's inputs in the steps up to `last`, the latest last, come by server
@@ -577,7 +678,7 @@ impl Shadow {
     /// What the car is built of, as the server has it: as it's to be, if a change waits
     /// for its engine's maps (what's changed further builds on).
     pub fn spec(&self) -> Option<&CarSpec> {
-        self.pending.as_ref().or(self.spec.as_ref())
+        (self.pending.as_ref().map(|pending| &pending.spec)).or(self.spec.as_ref())
     }
 
     /// What the car driving is built of (what the player's game is to build).
@@ -644,14 +745,11 @@ impl Shadow {
     }
 
     /// Takes the player's car away (their own, if they drive a lent one): what it's built
-    /// of and the car as it is (none if it never had a state). Afterwards there's no car,
-    /// as before the first; a car built anew later goes where `put` says.
-    pub fn take_car(&mut self) -> Option<(CarSpec, Car)> {
+    /// of and its condition (`whole`). Afterwards there's no car, as before the first; a car
+    /// built anew later goes where `put` says.
+    pub fn take_car(&mut self) -> Option<(CarSpec, Condition)> {
         self.unstrap();
-        let kept = match self.own.take() {
-            Some((spec, car)) => spec.map(|spec| (spec, car)),
-            None => (self.spec.take()).zip(self.car.take().or(self.built.take())),
-        };
+        let kept = self.whole();
         // (Moved: the player's game takes up whatever state comes next.)
         *self = Self {
             moved: self.moved.wrapping_add(1),
@@ -804,22 +902,28 @@ impl Shadow {
         let mut lent = spec_car(&spec, maps);
         // (Counting the player's presses on from where theirs is, too.)
         lent.keep_settings(&own);
-        self.own = Some((self.spec.replace(spec.clone()), own));
-        // (A change waiting for its maps is dropped: none is made away from a shop.)
-        self.pending = None;
-        self.baking = None;
+        // (A change of theirs waiting for its maps goes on waiting.)
+        self.own = Some(Own {
+            spec: self.spec.replace(spec.clone()),
+            car: own,
+            pending: self.pending.take(),
+            baking: self.baking.take(),
+        });
         self.built = None;
         self.car = Some(lent);
         self.put(terrain, spot);
         Some(spec)
     }
 
-    /// Gives the player their own car back at `spot`, as it was when the lent one came;
-    /// without one lent, only puts theirs there.
+    /// Gives the player their own car back at `spot`, as it was when the lent one came (a
+    /// change of it waiting for its maps is made once they're there); without one lent, only
+    /// puts theirs there.
     pub fn give_back(&mut self, terrain: &Terrain, spot: Spot) -> Option<CarSpec> {
-        let given = self.own.take().map(|(spec, mut own)| {
-            self.spec = spec;
-            self.baking = None;
+        let given = self.own.take().map(|own| {
+            self.spec = own.spec;
+            self.pending = own.pending;
+            self.baking = own.baking;
+            let mut own = own.car;
             self.built = None;
             // (It goes on counting presses where the lent car left off: those meanwhile
             // were the lent car's, and far ahead they'd look behind and count nothing.)
@@ -1128,22 +1232,21 @@ impl Shadow {
             return;
         };
         let Some(maps) = baked.maps(print) else {
+            // (Baked while a lent car was driven, and dropped for others' since.)
+            if !baked.coming(print)
+                && let Some(spec) = self.spec()
+            {
+                self.baking = Some(baked.want(&spec.parts.hardware(), self.counted.as_deref()));
+            }
             return;
         };
         self.baking = None;
-        if let Some(spec) = self.pending.take() {
-            if fingerprint(&spec.parts.hardware()) == print {
-                // The fuel it's to start with is what's in it now (a shop set its wear when
-                // the change was asked for).
-                if let (Some(condition), Some(car)) = (&mut self.condition, &self.car) {
-                    condition.fuel = car.fuel.litres();
-                    condition.grade = car.fuel.grade();
-                }
+        if self.pending.is_some() {
+            if let Some((spec, condition)) = self.whole() {
+                self.pending = None;
+                self.condition = Some(condition);
                 self.build(spec, Some(maps), baked);
                 self.switched = true;
-            } else {
-                // Changed again meanwhile: the other engine's turn.
-                self.set_spec(spec, baked);
             }
         } else if let Some(spec) = &self.spec {
             self.built = Some(spec_car(spec, maps));
@@ -1300,11 +1403,12 @@ mod tests {
         let terrain = Terrain::flat();
         let mut baked = BakedMaps::default();
         let mut shadow = Shadow::default();
-        shadow.set_spec(CarSpec::of(&CarSetup::default()), &mut baked);
-        shadow.anchor(SPOT);
-        if let Some(condition) = condition {
-            shadow.set_condition(condition);
+        let spec = CarSpec::of(&CarSetup::default());
+        match condition {
+            Some(condition) => shadow.set_another(spec, condition, &mut baked),
+            None => shadow.set_spec(spec, &mut baked),
         }
+        shadow.anchor(SPOT);
         shadow.take_inputs(8, &[DriverInput::default(); 8], 0, false);
         shadow.update(&terrain, &mut baked, (0, 0.0), 0.0, "Anna");
         shadow

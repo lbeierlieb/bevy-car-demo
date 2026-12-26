@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
-    let listener = LoopbackListener::default();
-    let mut server = server(&listener);
+/// The server with an engine shop where players start.
+pub(super) fn with_engine_shop(server: &mut App) {
     let shop = crate::shops::Shop {
         kind: crate::shops::ShopKind::named("engine"),
         name: "Engines".to_string(),
@@ -15,12 +13,13 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
     server.insert_resource(with.with_shops(vec![shop]));
-    let mut anna = driver(&listener, "Anna");
-    run(&mut [&mut server, &mut anna], 60);
-    let was = car(&mut anna).setup.engine.parts.hardware();
-    // Bored 0.75 mm over, with pistons to match.
-    let catalogue = car(&mut anna).setup.build.catalogue.clone();
-    let tree = car(&mut anna).setup.car.clone();
+}
+
+/// Asks the engine shop to bore `app`'s car's engine 0.75 mm over (`Parts::bore` 3), with new
+/// pistons to match: an engine whose maps have to be baked.
+pub(super) fn rebore(app: &mut App) {
+    let catalogue = car(app).setup.build.catalogue.clone();
+    let tree = car(app).setup.car.clone();
     let engine = crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::LongBlock).unwrap();
     let pistons = (catalogue.defs.iter())
         .position(|def| def.id == "b-series.pistons.b16")
@@ -31,9 +30,9 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
         crate::items::Kind::EnginePart(crate::catalogue::PISTONS),
     )
     .unwrap();
-    anna.world_mut().resource_mut::<Connection>().work(vec![
+    app.world_mut().resource_mut::<Connection>().work(vec![
         crate::fitting::Work::Rebore {
-            at: engine.clone(),
+            at: engine,
             size: 3,
         },
         crate::fitting::Work::Fit {
@@ -46,6 +45,17 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
             keep: Vec::new(),
         },
     ]);
+}
+
+#[test]
+fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    with_engine_shop(&mut server);
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 60);
+    let was = car(&mut anna).setup.engine.parts.hardware();
+    rebore(&mut anna);
     run(&mut [&mut server, &mut anna], 10);
     // The car runs on as it was while the server bakes the new engine's maps.
     let pending = |server: &mut App| {
@@ -84,7 +94,7 @@ fn cam_advanced(app: &mut App, degrees: f32) -> crate::physics::engine::parts::P
 
 /// Bakes on `server` that a test finishes by hand (`finish_bake`): each one
 /// started, with what it bakes.
-fn bakes_by_hand(server: &mut App) -> Arc<Mutex<Vec<(EngineHardware, Baking)>>> {
+pub(super) fn bakes_by_hand(server: &mut App) -> Arc<Mutex<Vec<(EngineHardware, Baking)>>> {
     let started: Arc<Mutex<Vec<(EngineHardware, Baking)>>> = Arc::default();
     let start = started.clone();
     server.insert_resource(crate::net::bakes::BakedMaps::started_by(Box::new(
@@ -98,7 +108,7 @@ fn bakes_by_hand(server: &mut App) -> Arc<Mutex<Vec<(EngineHardware, Baking)>>> 
 }
 
 /// A bake started by `bakes_by_hand` finished (with blank maps).
-fn finish_bake((hardware, baking): &(EngineHardware, Baking)) {
+pub(super) fn finish_bake((hardware, baking): &(EngineHardware, Baking)) {
     let maps = crate::physics::engine::maps::EngineMaps::blank();
     let packed = crate::physics::engine::store::pack(&maps.to_text(hardware));
     *baking.lock().unwrap() = Some((maps, packed));

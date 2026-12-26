@@ -251,6 +251,33 @@ impl Condition {
     }
 }
 
+/// Puts on `car` (a tree) the wear that came since it was made of a car worn as `was`, which
+/// wears as `now` by now: on every part of it that's still the one there was (in the same
+/// place, as worn as it was then).
+pub fn wear_on(catalogue: &Catalogue, car: &mut Item, was: &Item, now: &Item) {
+    if (car.def, car.variant) == (was.def, was.variant) && car.wear == was.wear {
+        car.wear = now.wear.clone();
+    }
+    let kinds = |item: &Item| item.def(catalogue).slots.iter().map(|slot| slot.kind);
+    let theirs: Vec<Kind> = kinds(was).collect();
+    let mut seen: Vec<Kind> = Vec::new();
+    let slots: Vec<Kind> = kinds(car).collect();
+    for (kind, part) in slots.into_iter().zip(&mut car.slots) {
+        // The slot as many of its kind on: on another part (a new block with the old one's
+        // head on it) that's the same place.
+        let nth = seen.iter().filter(|&&k| k == kind).count();
+        seen.push(kind);
+        let at = (theirs.iter().enumerate())
+            .filter(|(_, k)| **k == kind)
+            .nth(nth);
+        if let (Some(part), Some((at, _))) = (part, at)
+            && let (Some(Some(was)), Some(Some(now))) = (was.slots.get(at), now.slots.get(at))
+        {
+            wear_on(catalogue, part, was, now);
+        }
+    }
+}
+
 /// The shaft at `shaft`'s place (`drivetrain::SHAFTS`) in a car's tree: see
 /// `items::shafts`.
 fn shaft_mut<'a>(catalogue: &Catalogue, car: &'a mut Item, shaft: usize) -> Option<&'a mut Item> {

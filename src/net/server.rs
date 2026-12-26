@@ -73,7 +73,7 @@ const MAP_RATE: f64 = 1.0;
 const CHAT_LINES: usize = 5;
 const CHAT_WINDOW: f64 = 10.0;
 /// How often the cars of players with an account are saved (s; and when they leave).
-const SAVE_EVERY: f64 = 60.0;
+pub(super) const SAVE_EVERY: f64 = 60.0;
 /// How often everyone's ping is sent (per second).
 const PING_RATE: f64 = 0.5;
 /// How near other players are shown on the map by default (m).
@@ -1390,19 +1390,12 @@ fn admit(
         .then(|| server.garage_near(server.spawn.at))
         .flatten();
     if home.is_none() {
-        let spec = match saved {
-            Some((spec, condition)) => {
-                peer.shadow.set_condition(condition);
-                spec
-            }
-            None => {
-                let spec = CarSpec::of(&CarSetup::start_car(catalogue));
-                peer.shadow
-                    .set_condition(super::stash::new_condition(catalogue, &spec));
-                spec
-            }
-        };
-        peer.shadow.set_spec(spec.clone(), baked);
+        let (spec, condition) = saved.unwrap_or_else(|| {
+            let spec = CarSpec::of(&CarSetup::start_car(catalogue));
+            let condition = super::stash::new_condition(catalogue, &spec);
+            (spec, condition)
+        });
+        peer.shadow.set_another(spec.clone(), condition, baked);
         peer.tell(&ToClient::YourCar(Box::new(spec)));
     }
     peer.tell(&ToClient::Shops(server.shops.clone()));
@@ -1427,7 +1420,7 @@ fn admit(
 const NO_CAR: &str = "You have no car: pick one of yours to drive out in";
 
 /// Saves what `peer` owns, if they have an account: everything if anything but their car
-/// driven changed since it was last saved, else that car (if the server has it).
+/// driven changed since it was last saved, else that car.
 fn save(peer: &mut Peer, accounts: &Accounts, catalogue: &Catalogue) {
     let Some(account) = peer.account else {
         return;
@@ -1436,9 +1429,8 @@ fn save(peer: &mut Peer, accounts: &Accounts, catalogue: &Catalogue) {
     if peer.owned.revision != peer.owned_saved && peer.market_waiting == 0 {
         accounts.save_all(account, super::stash::belongings(peer, catalogue));
         peer.owned_saved = peer.owned.revision;
-    } else if let Some((spec, car)) = peer.shadow.kept() {
-        let condition = crate::saved::Condition::of(car);
-        accounts.save(account, crate::saved::write(catalogue, spec, &condition));
+    } else if let Some((spec, condition)) = peer.shadow.whole() {
+        accounts.save(account, crate::saved::write(catalogue, &spec, &condition));
     }
 }
 

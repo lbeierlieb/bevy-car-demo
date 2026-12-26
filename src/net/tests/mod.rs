@@ -32,6 +32,8 @@ mod leaving;
 mod links;
 mod logs;
 #[cfg(not(target_arch = "wasm32"))]
+mod pending;
+#[cfg(not(target_arch = "wasm32"))]
 mod players;
 mod race;
 mod shops;

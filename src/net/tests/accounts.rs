@@ -595,11 +595,11 @@ fn a_player_back_without_a_car_drives_out_of_the_garage() {
     ));
     {
         let mut peer = peer_mut(&mut server, "Anna");
-        let (spec, car) = peer.shadow.take_car().expect("a car");
+        let (spec, condition) = peer.shadow.take_car().expect("a car");
         // (Its tank run dry.)
         let condition = crate::saved::Condition {
             fuel: 0.0,
-            ..crate::saved::Condition::of(&car)
+            ..condition
         };
         peer.owned.cars.push(Parked { spec, condition });
         peer.owned.touch();

@@ -161,6 +161,11 @@ impl BakedMaps {
         Ticket { print, _wanted }
     }
 
+    /// Whether the maps with fingerprint `print` are asked for and not there yet.
+    pub fn coming(&self, print: u64) -> bool {
+        self.orders.iter().any(|order| order.print == print)
+    }
+
     /// How many bakes come before `ticket`'s (none: it's running, or done).
     pub fn before(&self, ticket: &Ticket) -> usize {
         let at = (self.orders.iter()).position(|order| order.print == ticket.print);

@@ -14,7 +14,7 @@ use super::accounts::{Accounts, CAR, MarketReply, OfferRow, PART};
 use super::bakes::BakedMaps;
 use super::protocol::ToClient;
 use super::server::Peer;
-use super::stash::{bought, drive, spec_of_trim, tell};
+use super::stash::{bought, drive, parked, spec_of_trim, tell};
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
 use crate::items::Item;
@@ -304,14 +304,11 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
                 .ok_or("Someone bought that just before you")?;
             let ware = wares.cars[place].clone();
             // What the dealer pays for the car traded in.
-            let credit = match peer.shadow.kept().filter(|_| trade_in) {
-                Some((spec, car)) => {
-                    let mut tree = spec.car.clone();
-                    Condition::of(car).put_on(catalogue, &mut tree);
-                    trade::trade_in_price(catalogue, &tree, &spec.cargo)
-                }
-                None if trade_in => return Err("Your car isn't there yet".into()),
-                None => 0,
+            let credit = if trade_in {
+                let old = parked(&peer.shadow, catalogue)?.spec;
+                trade::trade_in_price(catalogue, &old.car, &old.cargo)
+            } else {
+                0
             };
             let price = ware.price - credit;
             if peer.money < price {
@@ -326,13 +323,7 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
             let tank = spec.build.chassis().tank.litres * USED_TANK;
             let grade = crate::physics::fuel::Grade::petrol(spec.parts.octane());
             let condition = Condition::of_parts(catalogue, &spec.car, tank, grade);
-            bought(
-                peer,
-                (spec, Some(condition)),
-                catalogue,
-                desk.baked,
-                trade_in,
-            )?;
+            bought(peer, (spec, condition), catalogue, desk.baked, trade_in)?;
             desk.stocks
                 .of(at, shop, catalogue, desk.now)
                 .cars
