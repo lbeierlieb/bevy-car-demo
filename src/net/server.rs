@@ -540,24 +540,17 @@ struct Told {
 }
 
 impl Peer {
-    /// An AI driver called `name` (player `id`, car `car`), its car `shadow` (`direct`,
-    /// built): there from now on, never timed out, until the round's over.
-    pub(crate) fn bot(
-        id: PlayerId,
-        car: CarId,
-        name: String,
-        shadow: Shadow,
-        bot: crate::events::ai::Bot,
-    ) -> Self {
+    /// Somebody just come over `link` (player `id`, car `car`), last heard from at `heard`:
+    /// nobody yet, without a car.
+    fn new(id: PlayerId, car: CarId, link: Box<dyn Link>, heard: f64) -> Self {
         Self {
             id,
             car,
-            link: Box::new(super::link::Nowhere),
-            name: Some(name),
+            link,
+            name: None,
             account: None,
             logging_in: false,
-            // (Always heard from: never frozen or dropped.)
-            heard: f64::INFINITY,
+            heard,
             inbox: VecDeque::new(),
             retuned: f64::NEG_INFINITY,
             state: None,
@@ -568,7 +561,7 @@ impl Peer {
             told: HashMap::new(),
             tint_told: None,
             chatted: VecDeque::new(),
-            shadow,
+            shadow: Shadow::default(),
             ghost: false,
             at_marker: None,
             home: None,
@@ -589,8 +582,27 @@ impl Peer {
             following: None,
             travel_asked: None,
             wakes: Default::default(),
-            bot: Some(bot),
+            bot: None,
             timed: None,
+        }
+    }
+
+    /// An AI driver called `name` (player `id`, car `car`), its car `shadow` (`direct`,
+    /// built): there from now on, never timed out, until the round's over.
+    pub(crate) fn bot(
+        id: PlayerId,
+        car: CarId,
+        name: String,
+        shadow: Shadow,
+        bot: crate::events::ai::Bot,
+    ) -> Self {
+        // (Always heard from: never frozen or dropped.)
+        let heard = f64::INFINITY;
+        Self {
+            name: Some(name),
+            shadow,
+            bot: Some(bot),
+            ..Self::new(id, car, Box::new(super::link::Nowhere), heard)
         }
     }
 
@@ -831,48 +843,7 @@ fn accept(
 ) {
     while let Some(link) = server.listener.accept() {
         let id = server.next_player();
-        commands.spawn(Peer {
-            id,
-            car: numbers.take(),
-            link,
-            name: None,
-            account: None,
-            logging_in: false,
-            heard: now(&time),
-            inbox: VecDeque::new(),
-            retuned: f64::NEG_INFINITY,
-            state: None,
-            looks: None,
-            looks_of: None,
-            fitting: Default::default(),
-            revision: 0,
-            told: HashMap::new(),
-            tint_told: None,
-            chatted: VecDeque::new(),
-            shadow: Shadow::default(),
-            ghost: false,
-            at_marker: None,
-            home: None,
-            owned: Owned::default(),
-            owned_saved: 0,
-            money: 0,
-            money_changes: 0,
-            fuel_owed: 0.0,
-            tunes: Default::default(),
-            market_waiting: 0,
-            buying: None,
-            offering: VecDeque::new(),
-            clock_told: f64::NEG_INFINITY,
-            weather_told: None,
-            logging: Default::default(),
-            trial: None,
-            follow_asked: None,
-            following: None,
-            travel_asked: None,
-            wakes: Default::default(),
-            bot: None,
-            timed: None,
-        });
+        commands.spawn(Peer::new(id, numbers.take(), link, now(&time)));
     }
 }
 
