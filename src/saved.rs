@@ -19,7 +19,7 @@
 //! ```
 //!
 //! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
-//! item and what's in it are dropped, unless `REPLACED` names the part that took its place), a slot gone (so is what was in it), a knob gone or
+//! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
 //! engine part, horn, sound deadening, bushings, top mounts or cluster slot new
 //! (`fill_new_slots`: an engine part slot filled with the engine version's factory part
@@ -36,7 +36,6 @@ use crate::net::wire::{decode_with, encode};
 use crate::physics::drivetrain::{FRONT_SHAFTS, MAX_GEARS, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::damage::Damage;
 use crate::physics::engine::ecu::Ecu;
-use crate::physics::engine::parts::Effect;
 use crate::physics::exhaust::Stage;
 use crate::physics::fuel::{Fuel, Grade};
 use crate::physics::tire::RIBS;
@@ -54,12 +53,6 @@ const EMPTY: &str = "empty";
 
 /// A made part's own shape is a field `shape=…` after its knobs (`tubes::Shape::text`).
 const SHAPE: &str = "shape";
-
-/// Parts another one took the place of (the old id, the new one): saved, they come back as that.
-const REPLACED: &[(&str, &str)] = &[
-    // Every Pipit has the wide body, its one fender drawn for it.
-    ("pipit.fender.wide", "pipit.fender"),
-];
 
 /// Where the loose parts carried begin.
 const CARGO: &str = "cargo";
@@ -448,7 +441,6 @@ impl Parts {
             item: None,
             empty: Vec::new(),
         };
-        let id = (REPLACED.iter().find(|(old, _)| old == id)).map_or(*id, |(_, new)| *new);
         let Some(def) = crate::items::by_id(catalogue, id) else {
             bevy::log::warn!("A saved part {id} isn't in the catalogue any more");
             self.stack.push(read);
@@ -464,13 +456,9 @@ impl Parts {
             return Ok(());
         }
         let mut item = Item::new(catalogue, def, 0);
-        // (By its name in cars saved before the paints had ids.)
         item.paint = made.painted.then(|| {
-            (catalogue
-                .paints
-                .iter()
-                .position(|p| p.id == *paint || p.name == *paint))
-            .unwrap_or_else(|| catalogue.chassis.first().map_or(0, |c| c.paint))
+            (catalogue.paints.iter().position(|p| p.id == *paint))
+                .unwrap_or_else(|| catalogue.chassis.first().map_or(0, |c| c.paint))
         });
         item.variant = size.unwrap_or(0);
         for (name, value) in knobs.iter().filter_map(|knob| knob.split_once('=')) {
@@ -574,40 +562,6 @@ fn fill_new_slots(
     empty: &[String],
 ) {
     fill_slots_in(catalogue, item, engine, empty, false);
-}
-
-/// An engine without a turbo has "None" for its diverter valve
-/// (its block's file lists none), but nothing takes the valve out with the
-/// turbo: a car read with the stock (recirculating) valve and no turbo (taken off since
-/// the valve went in), where it does nothing, gets "None" in its place (the valve is
-/// gone). A vented valve stays.
-fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
-    use crate::catalogue::DIVERTER;
-    let turbo = (car.all().iter()).any(|item| {
-        let def = item.def(catalogue);
-        !def.absent && def.kind == Kind::Turbo
-    });
-    let slots = car.def(catalogue).slots.clone();
-    for (slot, place) in slots.iter().zip(&mut car.slots) {
-        let Kind::EnginePart(s) = slot.kind else {
-            continue;
-        };
-        let idle = s == DIVERTER && !turbo;
-        let recirculates = |item: &Item| match item.def(catalogue).does {
-            Does::EnginePart { slot, part } => {
-                let part = &catalogue.slots[slot].parts[part];
-                !item.def(catalogue).absent && !part.effects.contains(&Effect::Vented)
-            }
-            _ => false,
-        };
-        if !idle || !place.as_ref().is_some_and(recirculates) {
-            continue;
-        }
-        let none = (catalogue.defs.iter()).position(|def| def.absent && slot.takes(def));
-        if let Some(none) = none {
-            *place = Some(Item::new(catalogue, none, 0));
-        }
-    }
 }
 
 /// `fill_new_slots` in `item`, inside a long block of the engine version `engine`
@@ -787,12 +741,11 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
             fuel = Some((*litres, grade));
         }
     }
-    let mut car = car_parts
+    let car = car_parts
         .finish(catalogue)
         .into_iter()
         .next()
         .ok_or("no chassis")?;
-    drop_idle_charge_parts(catalogue, &mut car);
     let loose = |item: &Item| {
         item.def(catalogue).kind != crate::items::Kind::Chassis && item.fine(catalogue)
     };
@@ -1187,27 +1140,6 @@ mod tests {
         let text = write(&catalogue, &bare, &Condition::of(&car));
         let (read_back, _) = read(&catalogue, &text).expect("a car");
         assert!(Cluster::of(&catalogue, &read_back.car).is_none());
-    }
-
-    /// The fenders of the Pipit's old widebody kit come back as its one fender, on a car and loose;
-    /// the flares that were welded on are part of its shell now.
-    #[test]
-    fn an_old_widebody_pipit_has_the_wide_body_everyone_has() {
-        let catalogue = crate::catalogue::builtin();
-        let old = include_str!("catalogue/testdata/saved/pipit.1-6-r4.car");
-        assert_eq!(old.matches("\tpipit.fender.wide\t").count(), 2);
-        assert_eq!(old.matches("\tpipit.flares.rear\t").count(), 1);
-        let (spec, _) = read(&catalogue, old).expect("a car");
-        assert_eq!(
-            spec.car,
-            crate::catalogue::trim(&catalogue, "pipit.1-6-r4").car
-        );
-        let fender = Kind::Body(crate::items::Panel::Fender);
-        let fender = spec.car.find(&catalogue, fender).unwrap();
-        let text = write_items(&catalogue, std::slice::from_ref(fender));
-        let loose = text.replace("\tpipit.fender\t", "\tpipit.fender.wide\t");
-        assert_ne!(loose, text);
-        assert_eq!(read_items(&catalogue, &loose), std::slice::from_ref(fender));
     }
 
     /// What's in a part gone from the catalogue goes with it.

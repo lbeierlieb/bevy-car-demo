@@ -465,8 +465,7 @@ What was decided for each, and what to watch out for before changing it.
     isn't in the car's own figures, the R4's works.
   - Its setup holds only with the masses, the track and the places it was tuned with: the wide subframes weigh what
     wide fenders and flares would too, their `wider` makes the track, and `front_overhang`, `hull_overhang` and
-    `hung_overhang` in its chassis keep where things are. Old cars' widebody fenders come back as the one fender (`REPLACED` in `saved.rs`); their
-    flares go, the shell has them.
+    `hung_overhang` in its chassis keep where things are.
   - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
     by what its parts do (as the Harlow's trims). Accepted as it is unless the user
     says otherwise (the backlog).

@@ -4,8 +4,8 @@ fuel 21.5 95 0
 part	0	-	pipit	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Front bumper	pipit.front-bumper	mushroom	0
 part	1	Bonnet	pipit.bonnet	mushroom	0
-part	1	Left fender	pipit.fender.wide	mushroom	0
-part	1	Right fender	pipit.fender.wide	mushroom	0
+part	1	Left fender	pipit.fender	mushroom	0
+part	1	Right fender	pipit.fender	mushroom	0
 part	1	Left door	pipit.door	mushroom	0
 part	2	Mirror	pipit.mirror	mushroom	0	Mirror sideways=0	Mirror up=0
 part	1	Right door	pipit.door	mushroom	0
@@ -94,7 +94,6 @@ part	2	Rear axle drive	pipit.rear-axle-drive	-	3.94:1
 part	3	Differential	pipit.differential.rear.open	-	0
 part	2	Rear drive shafts	pipit.rear-drive-shafts	-	0
 part	1	Floor tunnel	pipit.tunnel	-	0
-part	1	Rear flares	pipit.flares.rear	mushroom	0
 part	1	Prop shaft	pipit.prop-shaft	-	0
 part	1	Front pipe	pipit.exhaust.t16t.front-pipe	-	0
 part	1	Catalyst	pipit.exhaust.t16t.catalyst	-	0

@@ -219,8 +219,7 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
    adjust:: cargo:: items:: sim:: wire_bytes storage::` (the last: all models packed have a bound). Expected to change: `fingerprint.txt` (`CAR_SIM_BLESS=1`; read its diff:
    a stock car must not be in it), `wire_bytes.txt` (`write_wire_bytes`; the game's data only), tests that state how far the old wing reached, and the lists of remade cars in tests (lamps,
    mirrors, widebody pieces, plan outlines), where the car joins.
-   A part that goes away because another took its place: `REPLACED` in `src/saved.rs`, and the trim's old saved
-   car stays as it is, the proof that old cars load. Print the driving figures of the old car before the
+   A part that goes away takes the trim's saved car (`src/catalogue/testdata/saved`) with it: write it anew. Print the driving figures of the old car before the
    first change (`balance_by_speed`, `road_car_balance`, `coast_turn_ins`, `pedal_steps`).
    `every_swap_that_drives_goes_in` belongs to the room as much as `every_factory_car_fits`: run both right after
    the first `space.py`, before laying a pipe, as the room must take the family's other engines too.
