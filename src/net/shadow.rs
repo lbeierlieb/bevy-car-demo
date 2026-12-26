@@ -477,8 +477,13 @@ impl Shadow {
     /// The driver's inputs in the steps up to `last`, the latest last, come by server
     /// step `tick`. After a stall of the server's own (`stalled`: they came meanwhile,
     /// when isn't known) they're only kept: the offset follows the way to the player,
-    /// never the server's hiccups.
+    /// never the server's hiccups. (Not those `TOO_EARLY` even so: the offset would have to
+    /// be set afresh for them, and none that come after would be new.)
     pub fn take_inputs(&mut self, last: u32, inputs: &[DriverInput], tick: u32, stalled: bool) {
+        let due = |offset: u32| steps_after(last.wrapping_sub(offset), tick);
+        if stalled && self.offset.map(due).is_some_and(|early| early > TOO_EARLY) {
+            return;
+        }
         let first = last.wrapping_sub(inputs.len() as u32 - 1);
         for (i, input) in inputs.iter().enumerate() {
             let step = first.wrapping_add(i as u32);
@@ -1353,6 +1358,30 @@ mod tests {
         shadow.step(3, 0.0, &terrain, |_| Vec::new());
         shadow.finish_step(&terrain);
         assert!(shadow.taken(), "R was lost");
+    }
+
+    /// Inputs numbered far ahead that come after a stall of the server's (when nothing says how
+    /// early they are) don't have it keep all that follow for good.
+    #[test]
+    fn inputs_far_in_the_future_arent_kept() {
+        let terrain = Terrain::flat();
+        let spec = CarSpec::of(&CarSetup::default());
+        let mut shadow = Shadow {
+            car: Some(spec_car(&spec, spec.stock_maps().unwrap())),
+            offset: Some(0),
+            ..default()
+        };
+        shadow.take_inputs(4, &[DriverInput::default(); 4], 0, false);
+        shadow.take_inputs(1 << 30, &[DriverInput::default()], 0, true);
+        for tick in 1..=300 {
+            // (All before the last one that came, and all long after the step driven.)
+            let last = 10_000 + tick * 100;
+            shadow.take_inputs(last, &[DriverInput::default(); 100], tick, false);
+            shadow.step(tick, 0.0, &terrain, |_| Vec::new());
+            shadow.finish_step(&terrain);
+        }
+        let kept = shadow.inputs.len();
+        assert!(kept < 1_000, "{kept} inputs kept");
     }
 
     /// When an input comes late the offset moves back and steps already driven are driven
