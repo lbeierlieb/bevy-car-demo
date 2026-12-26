@@ -2899,21 +2899,24 @@ mod tests {
             .unwrap()
     }
 
-    /// Every factory car round the ring at the difficulties' skills (prints their laps).
+    /// Every factory car (trim) round the ring at easy's and medium's skill and one over
+    /// hard's (prints their laps).
     #[test]
     #[ignore]
     fn every_car_laps_the_ring() {
-        for (index, chassis) in crate::catalogue::builtin().chassis.iter().enumerate() {
-            for (option, engine) in chassis.engines.iter().enumerate() {
-                for skill in [0.78, 0.88, 1.0] {
-                    laps(
-                        &format!("{} {engine} at skill {skill}", chassis.name),
-                        CarSetup::factory(index, option),
-                        skill,
-                    );
+        let catalogue = crate::catalogue::builtin();
+        let mut failed = Vec::new();
+        for trim in &catalogue.trims {
+            let setup = CarSetup::of_trim(&catalogue, &trim.id).expect("a trim makes a car");
+            for skill in [0.78, 0.88, 1.0] {
+                let name = format!("{} at skill {skill}", trim.name);
+                let drive = || laps(&name, setup.clone(), skill);
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(drive)).is_err() {
+                    failed.push(name);
                 }
             }
         }
+        assert!(failed.is_empty(), "failed: {failed:?}");
     }
 
     /// The user's own routes in the repo's events list (the embedded copy), resolved along
@@ -3262,8 +3265,9 @@ mod tests {
         two_bots_on("Geracher Dorfrunde");
     }
 
-    /// Every factory car at the difficulties' skills alone on each of the user's routes
-    /// (prints how each went).
+    /// Every chassis with each of its engines (not each trim: no automatic, all-wheel drive
+    /// or drift ones) at easy's and medium's skill and one over hard's, alone on each of the
+    /// user's routes (prints how each went).
     #[test]
     #[ignore]
     fn every_car_drives_the_users_routes() {

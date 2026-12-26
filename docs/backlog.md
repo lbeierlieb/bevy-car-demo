@@ -324,8 +324,11 @@ settled with the user.
   where one tire is over a kerb its wheel hasn't met yet in the state
   (`how_far_off_a_watched_car_is_drawn`). The plane through the other three tires was
   tried and was worse.
-- AI drivers: the Skerry doesn't finish the RING and is rescued twice a lap of the
-  Grubenholz-Schleife; no route test drives it (`measure_routes`, `AI_CARS=Skerry`).
+- AI drivers: the Skerry (2.0 and 2.0S, at every skill) doesn't finish the RING and
+  gets stuck or rescued on the Grubenholz-Schleife (2.0 at every skill, 2.0S from
+  medium's up), so `every_car_laps_the_ring` and `every_car_drives_the_users_routes` fail;
+  every other trim laps both cleanly, and all do the Hillclimb and the Dorfrunde. Not
+  every trim has been tried on the user's other routes.
 - AI drivers: the ignored `passing_and_getting_back_hold_up` fails 7 of its 74 cases: nose
   to a wall after the start; round a car on pole on the two sprints.
 - AI drivers: eight cars leaving a grid on a narrow on-ramp (the Güßbach loop's,
