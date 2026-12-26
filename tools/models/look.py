@@ -362,7 +362,7 @@ class Scene:
         lit += (gloss * 0.7 * np.clip(mirror @ SUN, 0, 1) ** 90)[:, None]
         lit[tone == MARK] = color[tone == MARK]
         if self.how == "stripes":
-            bands = np.isin(tone, [TONES.index("Paint"), TONES.index("Glass")])
+            bands = np.isin(tone, [TONES.index("Paint"), TONES.index("Glass"), TONES.index("Cladding")])
             # Even stripes by how high the mirrored direction points: straight, evenly
             # spreading lines on a clean surface.
             s = np.floor(np.degrees(np.arcsin(np.clip(mirror[bands][:, 2], -1, 1))) / 5) % 2

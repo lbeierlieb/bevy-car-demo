@@ -900,7 +900,7 @@ def arch(sheet, centre, radius, n=22, off_by=0.0022):
     return out
 
 
-def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, keep=False):
+def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, keep=False, liner=None, lined=True):
     """Closes the skin below: the wheel wells and the floor, from the sheet's edge.
     `openings`: each wheel's (middle (x, z), radius, the well's inner wall across). `ends`:
     the meshes the floor ahead of the first opening and behind the last one goes to. `pan`:
@@ -909,7 +909,9 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, 
     a third figure is at that height instead, a fold across the floor there. `lips`: per opening the mesh the first 15 mm of
     its well go to (the wing's own lip: with the wing off, the shell stays behind it; or what says it for a piece from a point to the next) or None.
     `keep`: the floor between the wheels stays the shell's (without it, it goes with the front bumper,
-    as on the five cars made before that was seen: see the backlog)."""
+    as on the five cars made before that was seen: see the backlog). `liner`: (radius, how far behind the
+    lip): the wells narrower than their openings, a ring round behind the lips closing the gap, in `Trim` (`space.py` takes the `Dark` for the well). `lined`: the last wells have an
+    inside of their own (else the car lays something simpler before them, and the lips' insides are the cabin's)."""
     follow = {}
     edges = {(t[j], t[(j + 1) % 3]) for t in tris for j in range(3)}
     for a, b in edges:
@@ -936,13 +938,17 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, 
             run.append(where[path[i + len(run)]])
         i += len(run)
         wall = openings[k][2]
-        lining = "Trim" if k == len(openings) - 1 else None  # (the rear ones are seen from the boot)
+        lining = "Trim" if lined and k == len(openings) - 1 else None  # (the rear ones are seen from the boot)
         inner = [(q[0], wall, q[2]) for q in run]
         rim = run
         if lips and lips[k]:
             rim = [(q[0], q[1] - 0.015, q[2]) for q in run]
+            if liner:
+                (cx, cz), r, _ = openings[k]
+                rim = [(cx + (q[0] - cx) * liner[0] / r, q[1] - liner[1], cz + max(q[2] - cz, 0) * liner[0] / r + min(q[2] - cz, 0)) for q in run]
+                inner = [(q[0], wall, q[2]) for q in rim]
             for p0, p1, q0, q1 in zip(run, run[1:], rim, rim[1:]):
-                (lips[k](p0, p1) if callable(lips[k]) else lips[k]).face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", "Inside", skin=True)
+                (lips[k](p0, p1) if callable(lips[k]) else lips[k]).face([P(*p1), P(*p0), P(*q0), P(*q1)], "Trim" if liner else "Dark", "Inside" if lined else "Trim", skin=True)
         for p0, p1, q0, q1 in zip(rim, rim[1:], inner, inner[1:]):
             shell.face([P(*p1), P(*p0), P(*q0), P(*q1)], "Dark", lining, skin=True)
         n = len(inner)

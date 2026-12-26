@@ -17,7 +17,7 @@ import look
 
 TONE = {name: i for i, name in enumerate(look.TONES)}
 INSIDES = [TONE[t] for t in ("Inside", "Trim", "Carpet", "Headliner")]
-SKIN_TONES = [TONE["Paint"], TONE["Glass"]]
+SKIN_TONES = [TONE["Paint"], TONE["Glass"], TONE["Cladding"]]
 
 
 # --- What the game says of the car ----------------------------------------------------------
@@ -38,6 +38,8 @@ def chassis(name):
     for key in ("deck", "cabin", "plan", "openings"):
         found = re.search(rf"\b{key}: (\[[^\]]*\])", body)
         out[key] = [tuple(p) for p in ast.literal_eval(found[1])] if found else []
+    found = re.search(r"\bdash_depth: ([\d.]+)", body)
+    out["dash_depth"] = float(found[1]) if found else None
     for key in ("length", "width", "front_overhang", "floor", "nose", "tail", "bumpers", "open_wheels"):
         value = re.search(rf"\b{key}: (\([^)]*\)|[\w.]+)", body)[1]
         out[key] = ast.literal_eval(value.capitalize() if value in ("true", "false") else value)
@@ -68,13 +70,14 @@ def stand_ins(model):
         return []
     ex, ez, ea = c["eye"]
     reach = number("src/cockpit.rs", r"DASH_REACH: f32 = ([\d.]+)")
+    deep_dash = c["dash_depth"] or number("src/cockpit.rs", r"DASH_DEPTH: f32 = ([\d.]+)")
     cabin = number("src/body.rs", r"const CABIN_WIDTH: f32 = ([\d.]+)")
     start = c["cabin"][0][0] if len(c["cabin"]) > 2 else c["openings"][0][0]
     deep = min(max(ex - reach - 0.004 - start, 0.1), 0.4)
     nose = c["bumpers"][0] + 0.03
     cushion = min(c["floor"] + 0.28, ez - 0.68)
     boxes = [
-        ("the cockpit's dash", (ex - reach - 0.175, 0, ez - 0.22), (0.35, 2 * cabin * half_width(c, ex), 0.10)),
+        ("the cockpit's dash", (ex - reach - deep_dash / 2, 0, ez - 0.22), (deep_dash, 2 * cabin * half_width(c, ex), 0.10)),
         ("the dash block", (start + deep / 2, 0, height(c["deck"], start + 0.2) - 0.10), (deep, 2 * cabin * half_width(c, start + 0.3), 0.16)),
         ("the gauges", (ex - 0.465, -ea, ez - 0.15), (0.08, 0.36, 0.16)),
         ("the radiator", (nose, 0, c["floor"] + 0.30), (0.05, 1.5 * half_width(c, nose), 0.34)),

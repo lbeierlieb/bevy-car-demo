@@ -33,7 +33,7 @@ TONES = {
     "Headliner": (0.42, 0.42, 0.4),
     # The lamps, one tone per job (see "Lamps" in CLAUDE.md): a model with any of these
     # has its lenses where they are; one with none has `Lamp` and `TailLamp` cut by the
-    # game (the older models).
+    # game (the lorry, the tractors).
     "HeadLamp": (0.95, 0.93, 0.8),
     "TailLight": (0.6, 0.03, 0.03),  # lit at night only
     "BrakeLamp": (0.75, 0.04, 0.03),  # lit braking only (e.g. high up in the middle)
@@ -47,8 +47,7 @@ TONES = {
     # by it (on `Mirror.L`/`.R` the door mirrors, on the `Shell` the interior one) and
     # shows what each sees on it.
     "Mirror": (0.55, 0.58, 0.62),
-    # Unpainted body panels (the Bothy's): paler than `Trim`, so their shapes show. (The game has
-    # to learn it with the first model that comes into the catalogue with it.)
+    # Unpainted body panels (the Bothy's): paler than `Trim`, so their shapes show.
     "Cladding": (0.255, 0.255, 0.265),
 }
 TONE_INDEX = {name: i for i, name in enumerate(TONES)}

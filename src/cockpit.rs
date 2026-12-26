@@ -20,9 +20,11 @@ use crate::looks::Motion;
 
 /// The cluster's face leans back towards the driver.
 const GAUGE_TILT: f32 = 0.35;
-/// How far ahead of the eye the dashboard's rear face is (it's 0.35 m deep); the cluster
+/// How far ahead of the eye the dashboard's rear face is (it's `DASH_DEPTH` deep); the cluster
 /// and the steering wheel stand nearer.
 pub(crate) const DASH_REACH: f32 = 0.43;
+/// How deep the dashboard is, where a body doesn't say (`Body::dash_depth`).
+const DASH_DEPTH: f32 = 0.35;
 /// The standard slot every cluster fits (`cluster::SLOT_WIDTH` by `SLOT_HEIGHT`, any
 /// car's): its face's middle from the driver's eye, a little below and ahead of it, behind
 /// the steering wheel, leaning back by `GAUGE_TILT`. The dashboard has a hood over it.
@@ -230,6 +232,7 @@ fn add_interior(
                 None => [body.cabin_half_width(eye_x), 0.0],
             };
             let width = 2.0 * half;
+            let depth = body.dash_depth.unwrap_or(DASH_DEPTH);
             let mut fixed_dash =
                 |transform: Transform, mesh: &Handle<Mesh>, material: &Handle<_>| {
                     if !body.open_wheels {
@@ -238,8 +241,12 @@ fn add_interior(
                 };
             fixed_dash(
                 block(
-                    Vec3::new(0.0, eye.y - 0.22 - low / 2.0, eye.z - DASH_REACH - 0.175),
-                    Vec3::new(width, 0.1 - low, 0.35),
+                    Vec3::new(
+                        0.0,
+                        eye.y - 0.22 - low / 2.0,
+                        eye.z - DASH_REACH - depth / 2.0,
+                    ),
+                    Vec3::new(width, 0.1 - low, depth),
                 ),
                 &cube,
                 &plastic,

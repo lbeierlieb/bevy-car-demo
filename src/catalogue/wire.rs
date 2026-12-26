@@ -115,6 +115,7 @@ fields!(Body {
     front_overhang,
     hull_overhang,
     hung_overhang,
+    dash_depth,
     floor,
     deck,
     cabin,

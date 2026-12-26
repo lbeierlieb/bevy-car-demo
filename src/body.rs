@@ -38,6 +38,8 @@ pub(crate) const METAL: [f32; 3] = [0.6, 0.62, 0.65];
 pub(crate) const TRIM: [f32; 3] = [0.1, 0.1, 0.11];
 pub(crate) const CARPET: [f32; 3] = [0.06, 0.06, 0.065];
 const HEADLINER: [f32; 3] = [0.42, 0.42, 0.4];
+/// Unpainted plastic body panels: paler than the trim, so their shapes show.
+const CLADDING: [f32; 3] = [0.255, 0.255, 0.265];
 /// Painted panels' insides in the engine bay, darker than their outsides.
 const BAY: f32 = 0.7;
 
@@ -70,6 +72,10 @@ pub struct Body {
     /// keep driving as they did.
     #[cfg_attr(any(test, server), serde(default))]
     pub hung_overhang: Option<f32>,
+    /// How deep the cockpit's dashboard is, if not `cockpit::DASH_DEPTH`: less where the windscreen
+    /// comes back so far at its sides that the dash's front corners would stand out through it.
+    #[cfg_attr(any(test, server), serde(default))]
+    pub dash_depth: Option<f32>,
     /// Height of the floor above the ground.
     pub floor: f32,
     /// The top of the lower body from nose to tail, as (x, y) points.
@@ -819,7 +825,9 @@ mod tests {
                     .map(|p| p.x * side)
                     .fold(0.0, f32::max)
             };
-            let remade = ["Shrike", "Corwin", "Vireo", "Aldine", "Tessel", "Harlow"];
+            let remade = [
+                "Shrike", "Corwin", "Vireo", "Aldine", "Tessel", "Harlow", "Bothy",
+            ];
             if !remade.contains(&chassis.name.as_str()) {
                 assert_eq!(
                     positions(&mesh(chassis, &wide)),

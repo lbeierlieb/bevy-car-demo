@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex};
 use bevy::prelude::*;
 
 use super::{
-    BAY, Builder, CARPET, DARK, Dress, GLASS, HEADLINER, LAMP, METAL, Side, TAIL_LAMP, TRIM,
-    face_normal,
+    BAY, Builder, CARPET, CLADDING, DARK, Dress, GLASS, HEADLINER, LAMP, METAL, Side, TAIL_LAMP,
+    TRIM, face_normal,
 };
 use crate::items::Panel;
 
@@ -49,9 +49,9 @@ static MODELS: Mutex<Option<HashMap<u64, Option<Arc<Model>>>>> = Mutex::new(None
 static CAME: AtomicU32 = AtomicU32::new(0);
 
 /// How many tones there are.
-const TONES: usize = 20;
+const TONES: usize = 21;
 
-/// The lamps' tones (`car.py`'s `TONES`): the older models' head lamps (in the front
+/// The lamps' tones (`car.py`'s `TONES`): the lorry's and tractors' head lamps (in the front
 /// half) and tail lamps, cut by the game (`Model::cut_lamps`), then one per job, each
 /// face a lens where it is (`Model::marked_lamps`, `Lens::of`).
 const LAMP_TONE: u8 = 4;
@@ -67,6 +67,8 @@ const FOG_LAMP: u8 = 17;
 const REAR_FOG: u8 = 18;
 /// A mirror's reflecting glass (`Model::mirrors`).
 const MIRROR_TONE: u8 = 19;
+/// Unpainted body panels (the Bothy's).
+const CLADDING_TONE: u8 = 20;
 /// The mirrors' glass where no view is drawn on it: a dull silver.
 const MIRROR_GLASS: [f32; 3] = [0.3, 0.32, 0.35];
 
@@ -94,6 +96,7 @@ fn color(tone: u8, paint: [f32; 3]) -> [f32; 3] {
         INDICATOR => AMBER,
         REVERSE_LAMP => REVERSE_WHITE,
         MIRROR_TONE => MIRROR_GLASS,
+        CLADDING_TONE => CLADDING,
         _ => HEADLINER,
     }
 }
@@ -541,7 +544,7 @@ impl Model {
     }
 
     /// The pieces with lamps marked by job that `dress` hasn't got (a bit each, by their place): their
-    /// lenses go with them. None on a whole car, and none of an older model's, whose lamps are cut
+    /// lenses go with them. None on a whole car, and none of a lorry's or tractor's, whose lamps are cut
     /// from all of it.
     pub(crate) fn lamps_off(&self, dress: &Dress) -> u64 {
         let panel = |piece: &Piece| match piece.part {
@@ -653,12 +656,12 @@ impl Model {
         }
     }
 
-    /// The lenses of an older model, marking its lamps only as `Lamp` and `TailLamp`: the
+    /// The lenses of a model (the lorry's, the tractors') marking its lamps only as `Lamp` and `TailLamp`: the
     /// head lamps (lamp-coloured faces in the front half; behind, the number plate's) but
     /// their outer edges, the tail lamps split into the inner parts that are the reverse
     /// lamps, the outer edges and what's between (`split_tail`), the outer edges front
     /// and rear by side (the indicators, `split_heads`), the head lamps' centres and the
-    /// reverse lamps', one each side. To be dropped once every model is remade.
+    /// reverse lamps', one each side.
     fn cut_lamps(&self) -> Lamps {
         let mut heads = Vec::new();
         let mut tails = Vec::new();
@@ -811,8 +814,8 @@ fn shade(triangles: &[([Vec3; 3], u8)], angle: f32) -> Vec<[Vec3; 3]> {
 
 /// A model's lamp lenses (`Model::lamps`), in the design frame.
 pub struct Lamps {
-    /// Each lens's triangles (as `night::lenses_mesh` merges them, in this order; an
-    /// older model's cut lenses all seven, some maybe empty).
+    /// Each lens's triangles (as `night::lenses_mesh` merges them, in this order; cut
+    /// lenses all seven, some maybe empty).
     pub lenses: Vec<(Lens, Mesh)>,
     /// The head lamps' and the reverse lamps' centres, left first.
     pub heads: Vec<Vec3>,
@@ -821,18 +824,18 @@ pub struct Lamps {
 
 /// What a lens is: its code in the lenses' mesh (`night::lenses_mesh`, the vertex
 /// colour's red), as `shaders/lamps.wesl` reads it to light it by the car's lamps' tag
-/// (`night::lamp_tag`). The first seven are the older models' cut lamps (`Model::
+/// (`night::lamp_tag`). The first seven are cut lamps (`Model::
 /// cut_lamps`), the rest the lenses of a model marking each lamp's job (`Lens::of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Lens {
-    /// The head lamps (an older model's but their outer edges).
+    /// The head lamps (cut: but their outer edges).
     Head = 0,
-    /// Tail and brake in one red lens (an older model's tail lamps' middles).
+    /// Tail and brake in one red lens (cut: the tail lamps' middles).
     TailBrake = 1,
-    /// An older model's tail lamps' inner parts: tail, brake and reverse in one.
+    /// Cut tail lamps' inner parts: tail, brake and reverse in one.
     CutReverse = 2,
-    /// An older model's head and tail lamps' outer edges: amber while their side
+    /// Cut head and tail lamps' outer edges: amber while their side
     /// indicates (lit in the blink), else as the lamp they're part of.
     CutFrontLeft = 3,
     CutFrontRight = 4,
@@ -1213,7 +1216,8 @@ mod tests {
 
     #[test]
     fn every_models_tail_lamps_have_a_reverse_part_inside_on_both_sides() {
-        for (name, text) in crate::catalogue::models::all() {
+        for (name, text) in crate::catalogue::models::all().chain(crate::catalogue::models::rigs())
+        {
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             if model.marks_lamps() {
                 continue;
@@ -1274,7 +1278,8 @@ mod tests {
     /// both sides, a third of the lamp seen from the front or behind.
     #[test]
     fn every_models_lamps_have_indicators_at_the_outer_edges() {
-        for (name, text) in crate::catalogue::models::all() {
+        for (name, text) in crate::catalogue::models::all().chain(crate::catalogue::models::rigs())
+        {
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             if model.marks_lamps() {
                 continue;
@@ -1501,14 +1506,13 @@ mod tests {
         })
     }
 
-    /// The models that mark their lamps only by `Lamp` and `TailLamp` (every one not yet
-    /// remade) have the lamps they had before the explicit tones, to the bit: the same
+    /// The models that mark their lamps only by `Lamp` and `TailLamp` (traffic's lorry and
+    /// tractors) have the lamps they had before the explicit tones, to the bit: the same
     /// lens meshes (each side's head and tail lamps cut into indicators and reverse lamps)
     /// and the same lights' places. `LAMPS_DIGESTS=1` prints the digests.
     #[test]
     fn old_models_lamps_are_cut_as_they_always_were() {
         const DIGESTS: &[(&str, u64)] = &[
-            ("bothy", 0x8fdea3174e7bad69),
             ("lorry", 0x0ea769e1025c554c),
             ("tractor", 0xfc72558dcf3c2ba0),
             ("tractor_cultivator", 0xe2607c5b85386276),
@@ -1524,7 +1528,7 @@ mod tests {
             }
             match DIGESTS.iter().find(|d| d.0 == name) {
                 Some(&(_, old)) => assert_eq!(digest, old, "{name}'s lamps changed"),
-                // (A model remade with the lamps' tones isn't cut.)
+                // (A model with the lamps' tones isn't cut.)
                 None => assert!(model.marks_lamps(), "{name}: no digest"),
             }
         }
@@ -1624,7 +1628,7 @@ mod tests {
             (REVERSE_LAMP, [-300, 700, 2000], back),
             (REVERSE_LAMP, [300, 700, 2000], back),
             (REAR_FOG, [-400, 400, 2000], back),
-            // An older model's tones: colours only.
+            // The cut lamps' tones: colours only.
             (LAMP_TONE, [0, 500, -2000], fwd),
             (TAIL_LAMP_TONE, [0, 500, 2000], back),
         ]);
@@ -1696,14 +1700,14 @@ mod tests {
         assert_eq!(kinds, [&cut[..], &edges[..]].concat());
     }
 
-    /// The remade models (the Corwin, the Vireo, the Aldine, the Shrike, the Tessel, the Harlow, the Pipit, the Skerry, the Merrow, the Linnet: all but the Bothy) have a flat glass per mirror, facing the
-    /// driver's eye: a door mirror each side and the interior one; the others none.
+    /// Every car's model has a flat glass per mirror, facing the driver's eye: a door mirror
+    /// each side and the interior one.
     #[test]
     fn remade_models_mirrors_face_their_drivers() {
         for chassis in &crate::catalogue::builtin().chassis {
             let model = Model::get(chassis.body.model).unwrap();
             let mirrors = model.mirrors(&Dress::stock([1.0; 3]));
-            // The remade models have mirrors, each its own convex door mirrors.
+            // Each has its own convex door mirrors.
             let convex = match chassis.name.as_str() {
                 "Corwin" => [0.35, 0.7],
                 "Vireo" => [0.2, 0.5],
@@ -1715,6 +1719,7 @@ mod tests {
                 "Skerry" => [0.45, 0.45],
                 "Merrow" => [0.25, 0.5],
                 "Linnet" => [0.25, 0.5],
+                "Bothy" => [0.25, 0.5],
                 _ => {
                     assert!(mirrors.is_empty() && !model.has_interior_mirror());
                     assert_eq!(model.convex, [0.0; 2], "{}", chassis.name);
