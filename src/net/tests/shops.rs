@@ -249,9 +249,7 @@ fn parts_loaded_and_unloaded_leave_the_car_as_worn_and_as_full() {
     let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
     let mut peer = peers.single_mut(server.world_mut()).unwrap();
     let catalogue = peer.shadow.spec().unwrap().build.catalogue.clone();
-    let clutch = (catalogue.defs.iter())
-        .position(|def| def.id == "clutch.b-series")
-        .unwrap();
+    let clutch = crate::items::by_id(&catalogue, "clutch.b-series").unwrap();
     (peer.owned.parts).push(crate::items::Item::new(&catalogue, clutch, 0));
     for (stash, carried) in [(Stash::Load { item: 0 }, 1), (Stash::Unload { item: 0 }, 0)] {
         (anna.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::Stash(stash));

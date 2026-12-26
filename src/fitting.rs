@@ -151,10 +151,7 @@ pub enum Work {
 /// (none: it's a car's own).
 pub fn slot_kinds(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<(Kind, Option<Kind>)> {
     let (&last, rest) = path.split_last()?;
-    let mut holder = car;
-    for &place in rest {
-        holder = holder.slots.get(usize::from(place))?.as_ref()?;
-    }
+    let holder = item_at(car, rest)?;
     let slot = holder.def(catalogue).slots.get(usize::from(last))?;
     let holder_kind = Some(holder.def(catalogue).kind).filter(|&kind| kind != Kind::Chassis);
     Some((slot.kind, holder_kind))
@@ -266,6 +263,7 @@ pub fn slot_in<'a>(
     let (root, rest) = root_of(car, cargo, held, path)?;
     slot_at(catalogue, root, rest)
 }
+
 /// Knob `n` of the part at `path` in `car` (itself: an empty one) set to `value`, if it's there.
 pub fn set_knob_at(car: &mut Item, path: &[u8], n: u8, value: f32) {
     if let Some(knob) = item_mut(car, path).and_then(|part| part.knobs.get_mut(usize::from(n))) {
@@ -1171,11 +1169,8 @@ impl<'a> Bench<'a> {
         item_in((&self.car, &self.cargo, &self.held), path)
     }
 
-    fn slot_def(&self, path: &[u8]) -> Option<&crate::items::SlotDef> {
-        let (root, path) = root_of(&self.car, &self.cargo, &self.held, path)?;
-        let (&last, rest) = path.split_last()?;
-        let holder = item_at(root, rest)?;
-        holder.def(self.catalogue).slots.get(usize::from(last))
+    fn slot_def(&self, path: &[u8]) -> Option<&'a SlotDef> {
+        slot_in(self.catalogue, (&self.car, &self.cargo, &self.held), path)
     }
 
     /// The part `supply` says, taken from the trunk or what's held, or made new.
@@ -1929,7 +1924,7 @@ mod tests {
     }
 
     fn def(catalogue: &Catalogue, id: &str) -> u16 {
-        catalogue.defs.iter().position(|d| d.id == id).unwrap() as u16
+        crate::items::by_id(catalogue, id).unwrap() as u16
     }
 
     fn new(catalogue: &Catalogue, id: &str) -> Supply {

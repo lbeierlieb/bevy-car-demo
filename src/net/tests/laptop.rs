@@ -18,7 +18,7 @@ fn programmable(laptop: bool) -> CarSpec {
         let wanted = match slot.kind {
             Kind::Ecu => def(&Does::Ecu(place)),
             Kind::Gadget(Gadget::Laptop) if laptop => {
-                (catalogue.defs.iter()).position(|d| d.id == "laptop.tuning")
+                crate::items::by_id(&catalogue, "laptop.tuning")
             }
             _ => continue,
         };
@@ -77,7 +77,7 @@ fn without_a_laptop_or_with_a_factory_ecu_the_server_says_no() {
     let laptop = (slots.iter())
         .position(|slot| slot.kind == Kind::Gadget(Gadget::Laptop))
         .unwrap();
-    let def = (catalogue.defs.iter()).position(|d| d.id == "laptop.tuning");
+    let def = crate::items::by_id(&catalogue, "laptop.tuning");
     spec.car.slots[laptop] = Some(Item::new(&catalogue, def.unwrap(), 0));
     let limit = spec.ecu.rev_limit;
     let (ours, theirs, why) = anna_retunes(spec);

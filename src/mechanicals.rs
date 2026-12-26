@@ -1442,7 +1442,7 @@ mod tests {
         let stock = &crate::catalogue::trim(&catalogue, "vireo.1-6").car;
         let fitted = |catalogue: &Catalogue, car: &mut Item, ids: &[&str]| {
             for id in ids {
-                let def = (catalogue.defs.iter()).position(|d| d.id == *id).unwrap();
+                let def = crate::items::by_id(catalogue, id).unwrap();
                 let kind = catalogue.defs[def].kind;
                 let item = crate::items::find_mut(catalogue, car, kind).unwrap();
                 item.def = def;
@@ -1487,7 +1487,7 @@ mod tests {
 
     /// `car` with the manifold `id` on its engine and the turbo `turbo` on every mount.
     fn with_manifold(catalogue: &Catalogue, car: &Item, id: &str, turbo: Option<&str>) -> Item {
-        let def = |id: &str| (catalogue.defs.iter()).position(|d| d.id == id).unwrap();
+        let def = |id: &str| crate::items::by_id(catalogue, id).unwrap();
         let mut car = car.clone();
         // The part with the manifold's slot (the head), wherever it is.
         fn holder<'a>(catalogue: &Catalogue, item: &'a mut Item) -> Option<&'a mut Item> {

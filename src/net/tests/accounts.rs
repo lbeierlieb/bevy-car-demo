@@ -125,10 +125,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     let clutch = |anna: &mut App| {
         let car = &car(anna).setup.car;
         let slot = crate::fitting::path_of(&catalogue, car, crate::items::Kind::Clutch).unwrap();
-        let def = catalogue
-            .defs
-            .iter()
-            .position(|d| d.id == "clutch.b-series-sport");
+        let def = crate::items::by_id(&catalogue, "clutch.b-series-sport");
         let work = crate::fitting::Work::Fit {
             slots: vec![slot],
             supply: crate::fitting::Supply::Part {
@@ -485,7 +482,7 @@ fn players_trade_at_the_marketplace() {
     let catalogue = car(&mut anna).setup.build.catalogue.clone();
     // Three parts in Anna's garage, there for the test.
     let clutch = |id: &str| {
-        let def = catalogue.defs.iter().position(|d| d.id == id).unwrap();
+        let def = crate::items::by_id(&catalogue, id).unwrap();
         crate::items::Item::new(&catalogue, def, 0)
     };
     let parts = [
@@ -612,9 +609,7 @@ fn two_offers_bought_at_once_are_paid_and_stored_for_both() {
     let mut cleo = account_driver(&listener, "Cleo", "");
     log_in(&mut server, &mut cleo);
     let catalogue = car(&mut anna).setup.build.catalogue.clone();
-    let clutch = (catalogue.defs.iter())
-        .position(|def| def.id == "clutch.b-series")
-        .unwrap();
+    let clutch = crate::items::by_id(&catalogue, "clutch.b-series").unwrap();
     let part = crate::items::Item::new(&catalogue, clutch, 0);
     let ask = |player: &mut App, trade: Trade| {
         (player.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::Trade(trade));

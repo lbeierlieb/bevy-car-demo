@@ -449,7 +449,7 @@ impl Parts {
             empty: Vec::new(),
         };
         let id = (REPLACED.iter().find(|(old, _)| old == id)).map_or(*id, |(_, new)| *new);
-        let Some(def) = catalogue.defs.iter().position(|def| def.id == id) else {
+        let Some(def) = crate::items::by_id(catalogue, id) else {
             bevy::log::warn!("A saved part {id} isn't in the catalogue any more");
             self.stack.push(read);
             return Ok(());
@@ -891,9 +891,8 @@ mod tests {
                     spec.ecu.spark.set_cell(&[3, 4], 17.25);
                 }
                 // And a silencer in the trunk (a formula car has none).
-                let silencer = (catalogue.defs.iter())
-                    .position(|def| def.id == "vireo.exhaust.b16.silencer")
-                    .unwrap();
+                let silencer =
+                    crate::items::by_id(&catalogue, "vireo.exhaust.b16.silencer").unwrap();
                 if !made.hold.areas.is_empty() {
                     spec.cargo = vec![Item::new(&catalogue, silencer, 0)];
                 }
@@ -1131,8 +1130,7 @@ mod tests {
         assert_eq!(read_back.build.deadening, 0.0);
         // The light one: lighter than the full one, part of its deadening.
         let mut tree = spec.car.clone();
-        let light = (catalogue.defs.iter())
-            .position(|def| def.id == "vireo.sound-deadening.light")
+        let light = crate::items::by_id(&catalogue, "vireo.sound-deadening.light")
             .expect("the Vireo's light one");
         for (slot, place) in slots.iter().zip(&mut tree.slots) {
             if slot.kind == Kind::Deadening {

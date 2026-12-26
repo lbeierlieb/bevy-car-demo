@@ -58,7 +58,7 @@ pub fn all(catalogue: &Catalogue, contents: &Contents) -> Result<Geometries, Str
     for (d, def) in catalogue.defs.iter().enumerate() {
         all[d] = figured(catalogue, def).map(Arc::new);
     }
-    let place = |id: &str| catalogue.defs.iter().position(|def| def.id == id);
+    let place = |id: &str| crate::items::by_id(catalogue, id);
     let mut said = Vec::new();
     let shells = super::chassis::shells(contents);
     for space in &contents.spaces {

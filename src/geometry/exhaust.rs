@@ -777,7 +777,7 @@ mod tests {
                 let slot = slot.unwrap();
                 car.slots[slot] = id.map(|id| {
                     let id = format!("vireo.exhaust.{id}");
-                    let def = catalogue.defs.iter().position(|def| def.id == id);
+                    let def = crate::items::by_id(&catalogue, &id);
                     Item::new(&catalogue, def.unwrap_or_else(|| panic!("{id}")), 0)
                 });
             }

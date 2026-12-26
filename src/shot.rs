@@ -253,9 +253,8 @@ fn logs(
     {
         for id in due(&spec) {
             let catalogue = &car.setup.build.catalogue;
-            let def = (catalogue.defs.iter())
-                .position(|def| def.id == id)
-                .unwrap_or_else(|| panic!("ECU: no part {id}"));
+            let def =
+                crate::items::by_id(catalogue, &id).unwrap_or_else(|| panic!("ECU: no part {id}"));
             let kind = catalogue.defs[def].kind;
             let slot = crate::fitting::path_of(catalogue, &car.setup.car, kind)
                 .unwrap_or_else(|| panic!("ECU: no slot for {id}"));
@@ -956,9 +955,8 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
         let mut part = match assembly {
             Some(assembly) => assembly.item.clone(),
             None => {
-                let def = (catalogue.defs.iter())
-                    .position(|d| d.id == id)
-                    .unwrap_or_else(|| panic!("no part {id}"));
+                let def =
+                    crate::items::by_id(catalogue, id).unwrap_or_else(|| panic!("no part {id}"));
                 Item::new(catalogue, def, paint)
             }
         };

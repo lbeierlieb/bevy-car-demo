@@ -3715,8 +3715,7 @@ mod tests {
         let parts = build.install(parts).unwrap();
         let mut car = trim.car.clone();
         let front = find_mut(&catalogue, &mut car, Kind::FrontSubframe).unwrap();
-        let mounts = (catalogue.defs.iter())
-            .position(|def| def.id == "merrow.engine-mounts.d-series")
+        let mounts = by_id(&catalogue, "merrow.engine-mounts.d-series")
             .expect("mounts of the D series' own");
         front.slots[0] = Some(Item::new(&catalogue, mounts, 0));
         let car = assemble(&catalogue, Some(&car), &build, &parts).unwrap();
@@ -3800,7 +3799,7 @@ mod tests {
         }
         let mut car = crate::catalogue::trim(&catalogue, "vireo.1-6").car.clone();
         let slots = car.def(&catalogue).slots.clone();
-        let def = |id: &str| catalogue.defs.iter().position(|d| d.id == id).unwrap();
+        let def = |id: &str| by_id(&catalogue, id).unwrap();
         let mut sensors = 0;
         for (slot, place) in slots.iter().zip(&mut car.slots) {
             let id = match slot.kind {

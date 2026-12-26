@@ -325,7 +325,7 @@ mod tests {
     use crate::catalogue::builtin;
 
     fn def(catalogue: &Catalogue, id: &str) -> Item {
-        let def = catalogue.defs.iter().position(|d| d.id == id).expect(id);
+        let def = crate::items::by_id(catalogue, id).expect(id);
         Item::new(catalogue, def, 0)
     }
 

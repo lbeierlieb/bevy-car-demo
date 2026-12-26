@@ -21,9 +21,7 @@ pub(super) fn rebore(app: &mut App) {
     let catalogue = car(app).setup.build.catalogue.clone();
     let tree = car(app).setup.car.clone();
     let engine = crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::LongBlock).unwrap();
-    let pistons = (catalogue.defs.iter())
-        .position(|def| def.id == "b-series.pistons.b16")
-        .unwrap() as u16;
+    let pistons = crate::items::by_id(&catalogue, "b-series.pistons.b16").unwrap() as u16;
     let pistons_at = crate::fitting::path_of(
         &catalogue,
         &tree,

@@ -812,7 +812,7 @@ mod tests {
             let mut car = car.clone();
             let slots = &car.def(&catalogue).slots;
             let at = (slots.iter()).position(|slot| slot.kind == Kind::Piping(stage));
-            let def = part.map(|id| catalogue.defs.iter().position(|def| def.id == id).unwrap());
+            let def = part.map(|id| crate::items::by_id(&catalogue, id).unwrap());
             car.slots[at.unwrap()] = def.map(|def| Item::new(&catalogue, def, 0));
             let (_, parts) = car.resolve(&catalogue).unwrap();
             let rows = tree_rows(&catalogue, (&car, &parts), &|_| true, &|_| false);

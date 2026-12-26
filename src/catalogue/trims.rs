@@ -3,7 +3,6 @@
 //! trim that doesn't make a car that runs and drives is refused, with its file and why.
 
 use super::files::{self, Contents, Pick};
-use super::items::find_part;
 use super::roles::Role;
 use super::{Shared, chassis};
 use crate::items::{self, Does, Item, Kind, Trim, assemble};
@@ -47,7 +46,7 @@ fn listed(
 ) -> Result<Vec<Part>, String> {
     let part = |&(role, ref pick): &(Role, Pick)| {
         let id = &pick.part;
-        let def = (find_part(catalogue, id))
+        let def = (items::by_id(catalogue, id))
             .ok_or_else(|| format!("there's no {id}, which the {name} has"))?;
         let variants = &catalogue.defs[def].variants;
         let variant = match (&pick.variant, variants.is_empty()) {
@@ -72,7 +71,7 @@ fn built(
     name: &str,
 ) -> Result<Item, String> {
     let parts = listed(catalogue, contents, file, name)?;
-    let shell = find_part(catalogue, &file.chassis).ok_or("there's no such chassis")?;
+    let shell = items::by_id(catalogue, &file.chassis).ok_or("there's no such chassis")?;
     let paint = chassis::paint(contents, &file.paint)
         .ok_or_else(|| format!("there's no paint {:?}", file.paint))?;
     let mut engine = Parts::factory_in(catalogue, &file.engine)
@@ -154,7 +153,7 @@ impl Fitting<'_> {
             counts.push((slot.kind, n));
             // A wheel is what holds its rim and tire together.
             if slot.kind == Kind::Wheel && place.is_none() {
-                let wheel = find_part(catalogue, "wheel").ok_or("there's no wheel")?;
+                let wheel = items::by_id(catalogue, "wheel").ok_or("there's no wheel")?;
                 *place = Some(Item::new(catalogue, wheel, self.paint));
             }
             let front = match slot.kind {

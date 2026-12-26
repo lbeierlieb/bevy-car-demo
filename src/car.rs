@@ -3114,9 +3114,7 @@ pub mod tests_with_parts {
 
     /// The definition with the id `id`.
     pub fn def(catalogue: &Catalogue, id: &str) -> usize {
-        (catalogue.defs.iter())
-            .position(|def| def.id == id)
-            .unwrap_or_else(|| panic!("no part {id}"))
+        crate::items::by_id(catalogue, id).unwrap_or_else(|| panic!("no part {id}"))
     }
 
     /// `car` with a new part `id` (none: nothing) in every slot called one of `slots`,

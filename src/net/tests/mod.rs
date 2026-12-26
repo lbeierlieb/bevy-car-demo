@@ -483,9 +483,7 @@ fn fit_ecu(server: &mut App, player: &mut App, id: &str) {
     let catalogue = car(player).setup.build.catalogue.clone();
     let tree = car(player).setup.car.clone();
     let slot = crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::Ecu).unwrap();
-    let def = (catalogue.defs.iter())
-        .position(|def| def.id == id)
-        .unwrap() as u16;
+    let def = crate::items::by_id(&catalogue, id).unwrap() as u16;
     player
         .world_mut()
         .resource_mut::<Connection>()

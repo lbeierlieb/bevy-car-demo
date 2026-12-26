@@ -66,11 +66,6 @@ pub(super) fn with_items(
     Ok(catalogue)
 }
 
-/// The place of the part `id`.
-pub(super) fn find_part(catalogue: &Catalogue, id: &str) -> Option<usize> {
-    catalogue.defs.iter().position(|def| def.id == id)
-}
-
 /// The part a product's file makes: of `kind`, doing `does`, the rest as its envelope says.
 fn made<K: Sort>(catalogue: &Catalogue, product: &Product<K>, kind: Kind, does: Does) -> Def {
     // (What a size weighs by its kind's rule, where nothing's said.)
