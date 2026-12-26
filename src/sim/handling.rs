@@ -2012,6 +2012,24 @@ fn keys_and_pads_with_knuckles() {
     }
 }
 
+/// A Harlow with modified knuckles at full lock, saved and loaded, drives on to the bit as
+/// the saved one: the lock comes from the parts on both sides, nothing to snapshot.
+#[test]
+fn modified_knuckles_replay_to_the_bit() {
+    let flat = Terrain::flat();
+    let setup = with_knuckles("harlow.5-0", "knuckle.modified");
+    let mut car = Car::spawn_at(setup, &flat, 0.0, 0.0, 0.0);
+    car.parking_brake = false;
+    car.drivetrain.gear = 1;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    car.controls.throttle = 0.3;
+    car.controls.steer = 1.0;
+    for _ in 0..2 * CHASSIS_HZ as usize {
+        step_car(&mut car, &flat, dt);
+    }
+    crate::snapshot::assert_drives_on(&car, &flat);
+}
+
 /// Prints every trim's balance: the understeer gradient in steady turns (positive
 /// understeers) and what lifting, a little throttle and full throttle do in one, the wheel
 /// held (the yaw rate's growth and the tail swinging out):
