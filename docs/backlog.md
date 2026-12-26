@@ -49,8 +49,8 @@ settled with the user.
   is thinned past it, a little coarser ("Tire smoke and dirt" in the `visuals` skill).
 - Mirrors (Claude's choices): no shadows in them (bevy can't keep a camera out of the
   sun's cascades); presets (Low off, Medium all at low, High all at medium); drawn to
-  `mirrors::FAR` without the chunks' fine layer and the crops; the Corwin's aims
-  ("Mirrors" in the `visuals` skill, in `tools/models/CLAUDE.md`).
+  `mirrors::FAR` without the chunks' fine layer and the crops; each model's
+  aims ("Mirrors" in the `visuals` skill, in `tools/models/CLAUDE.md`).
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`terrain/lots.rs`, "Infected").
 - Instrument clusters (Claude's choices): one required slot on every shell, the
@@ -179,8 +179,6 @@ settled with the user.
 - Wide-track subframes are made only for the Pipit and the Shrike ("Parts with physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`catalogue/corwin/chassis.ron`,
   `catalogue/f-series/block/f47.ron`).
-- Car models: other cars' models could be made smooth-ready (crisp edges over the angle,
-  soft ones well under) and switched on ("Smooth shading" in `tools/models/CLAUDE.md`).
 - The Vireo's collision box still stands where its old body did, 4 cm ahead of the drawn one
   (`hull_overhang` in `catalogue/vireo/chassis.ron`): moved with the body, a car hitting a joined guard
   rail at 20 degrees gets 1.53 m less far than along its pieces
@@ -207,9 +205,8 @@ settled with the user.
 - The Pipit's new body, still weak: the A pillar hides more from the driver's seat than its old body's
   did (`SCREEN`, `DAYLIGHT` in `tools/models/pipit.py`; as the Vireo's), and the light over the rear bumper's
   corner is a little blotchy.
-- With the front bumper off, the other remade cars (all but the Harlow and the Pipit) also lack the floor between the
-  wheels: `surface.underneath` counts it to the bumper there. Its `keep` leaves it to the shell; turning it
-  on changes their models, so it waits for the next change to them.
+- With the front bumper off, the Aldine, Corwin, Shrike, Tessel and Vireo lack the floor between the wheels: `keep` of
+  `surface.underneath` leaves it to the shell, which changes their models, so it waits for the next change to them.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
@@ -521,7 +518,7 @@ Map, water, scenery:
   following the air) aren't tuned by driving ("Weather in the physics" in
   `src/physics/CLAUDE.md`).
 - Rain's look (`src/weather/`, "Rain and wet surfaces" in the `visuals` skill): no
-  wipers (the cockpit models have none); the rain falls under bridges and into
+  wipers moving (the models' are part of the shell); the rain falls under bridges and into
   underpasses; puddles are a noise, not the ground's low spots; tire marks don't fade
   on wet roads; no splashes where drops hit the ground; streaks don't lean with the
   car's speed; rigs (lorries, tractors) throw no spray, smoke or tire marks: they have
@@ -554,8 +551,6 @@ Map, water, scenery:
   ("The land" in `src/editor/CLAUDE.md`).
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
-- Mirrors ("Mirrors" in `tools/models/CLAUDE.md`): no shadows in them; past
-  `mirrors::FAR` only the sky (`visuals` skill, "Mirrors").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
   the boot's floor through the gap); other players' cars show the glass's flat tone.
 - Car glass mirrors one colour of sky (the fog's): no houses, trees, other cars or the
@@ -573,10 +568,8 @@ Map, water, scenery:
   and dirt").
 - Tire marks: only on asphalt and cobbles, no ruts or tracks left on grass, gravel or
   dirt (`tire_marks.rs`).
-- Widebody fenders and rear flares have model pieces only on the Shrike, the Vireo, the
-  Aldine, the Bothy, the Corwin, the Tessel and the Harlow; the other models draw a widebody fender as the stock one and no flares ("Car
-  models", "The chassis shop"; the welded blueprint: "Widebody pieces" in
-  `tools/models/CLAUDE.md`).
+- Widebody fenders and rear flares: the Merrow, Linnet, Pipit and Skerry have no pieces for them; a widebody fender is
+  drawn as the stock one there, flares not at all ("The chassis shop"; "Widebody pieces" in `tools/models/CLAUDE.md`).
 
 Sound:
 
@@ -1084,8 +1077,8 @@ Never measured:
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for
   later): another `cluster::Look` variant, its scales or layout set at a shop
   ("Instrument clusters").
-- Every car's own instrument cluster design as its model is remade (all but the Corwin
-  have the standard one; "Instrument clusters").
+- An instrument cluster design of its own for every car (all but the Corwin have the
+  standard one; "Instrument clusters").
 
 - A WebGPU web build beside the WebGL 2 one (user's idea, for when Firefox and Chrome on
   Linux ship WebGPU by default): bevy's main path (storage buffers, few mesh slabs), the

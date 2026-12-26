@@ -238,8 +238,9 @@ line in its `wheel.cfg`) and tap `KeyQ`.
 
 ## ECU logs
 
-The catalogue has no programmable ECU now (see "Items" in `src/catalogue/CLAUDE.md`), so
-the recipes that fit one wait for it to come back as a part.
+The catalogue has no programmable ECU: the recipes that fit one need a `CATALOGUE` with the tests'
+`ecu/` (`src/catalogue/testdata/parts`) added, and fit it with `FITIDS` (as "The ECU page with an
+aftermarket ECU" above).
 
 Hooks (`src/shot.rs`, `logs`): `ECU="id@frame;id@frame"` fits parts by id, each into the
 first slot of its kind (an ECU, injectors, a knock sensor; the car `PLACE`d at a shop
@@ -488,7 +489,7 @@ post-processing on (the default preset's).
 - Traffic signalling: `SIGNALLING=1 TRAFFICCAM="9,2.4,0"`, 240 frames (the nearest car
   with an indicator on: by day the roadster turning right at the junction by the
   stream); the shot may fall in the blink's dark part (0.3 of 0.7 s): try a few frames
-  more with `STEP=0.05` (`TIME=dusk`, 256 frames: a van signalling left).
+  more with `STEP=0.05`.
 - Traffic's hazards: a car broken down on the motorway's shoulder at night:
   `TRAFFIC=60 BREAKDOWNS=1 HAZARDS=1 STEP=0.05 PLACE="4695.18,1486.42,150"
   TRAFFICCAM="9,2.6,0,-5"`, 650 frames (`TIME=night`; `BREAKDOWNS=1` breaks one down

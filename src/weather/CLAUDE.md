@@ -19,7 +19,7 @@ Left out (the backlog): snow and ice, aquaplaning, wipers.
   now and then; a test wanting weather sets it). The game time is the clock's
   unwrapped (`GameClock::game_seconds`: days on from the server's start), so the
   weather goes by game hours at the server's day speed.
-- **The same bits everywhere**: the physics will read it (temperature, wet roads), so
+- **The same bits everywhere**: the physics reads it (temperature, wet roads), so
   only `+ - * /`, `floor`, `rem_euclid` and `maths` (libm) in `mod.rs` and
   `forecast.rs`; `the_weather_has_the_same_bits_everywhere` (run under node by
   `check.sh`, as `sim::same_bits`) hashes a long sweep against `SWEEP`: a change to the

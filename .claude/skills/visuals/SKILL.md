@@ -77,8 +77,8 @@ How the chunks stream and who builds them is in the headers of `src/scenery.rs` 
   the fog's colour; the copies fade out (a material each, blended) towards `FADE_END`,
   inside the sky dome, which hides what's beyond it (and the camera's far plane): no
   pop. Turbines' rotors are entities of their own (turning, opaque near, fading far).
-  On Gerach a handful, a few thousand triangles: frame times in a shot were the same
-  with and without them (`CAR_SIM_NO_FAR` leaves them out, for comparing).
+  On Gerach a handful, a few thousand triangles (`CAR_SIM_NO_FAR` leaves them out, for comparing
+  frame times).
   A power line's support beyond the map's chunks (`Terrain::power`, not a thing) is a
   far copy seen near too (`FarCopy::near`: opaque within the fog, fading beyond). The
   copies, rotors and lights are made from `tall::list` (every tall thing with its place
@@ -437,7 +437,7 @@ before a server has told its weather, there's none of it.
   only, a strip just inside the glass along the cabin's outline from the windscreen's
   foot to the roof (`screen::strip`), drawn only from the driver's view while it rains;
   the dash, the pillars and the lining are nearer and hide it off the glass. No wipers
-  (the models have none: the backlog).
+  over them (the models' are part of the shell and stand still: the backlog).
 - Shots: "Weather" in the `screenshots` skill's `recipes.md`.
 
 ## Cars' meshes (`src/visuals.rs`)

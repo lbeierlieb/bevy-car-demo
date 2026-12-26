@@ -89,9 +89,8 @@ and wide enough for a clear pool on road and sidewalk, not so bright that the gr
 washes out close by (`LIGHT`, `RANGE`, `BEAM`: check a night street with a lantern near
 the camera when changing them).
 - `CAR_SIM_NO_STREET_LIGHTS` (env) spawns no pool: for comparing frame times.
-- Cost in a shot (lavapipe, a night street, 50 frames): about 2 % with the pool against
-  without. `WGPU_SETTINGS_PRIO=webgl2` quits in shots here on a 306 MB "general mesh
-  slab" also without lanterns or garden things (the backlog).
+- The pool costs little (a night street with and without it). `WGPU_SETTINGS_PRIO=webgl2` quits
+  in shots here on a 306 MB "general mesh slab" also without lanterns or garden things (the backlog).
 
 ## Aviation lights (`things/tall.rs`)
 

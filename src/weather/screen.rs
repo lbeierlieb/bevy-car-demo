@@ -3,7 +3,7 @@
 //! to its top (`Body::cabin`), drawn by `shaders/drops.wesl` (drops landing and drying
 //! away by bevy's `globals.time`). Shown only from the driver's view while the rain shows;
 //! the material is told the rain's amount (eased in the shader) and the drops' colour only
-//! when they change. No wipers (the models have none).
+//! when they change. No wipers move over it (the models' are part of the shell).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
