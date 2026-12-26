@@ -261,6 +261,26 @@ fn turn_to(setup: &crate::car::CarSetup, kind: MirrorKind) -> f32 {
     yaw - yaw.clamp(-IN_VIEW, IN_VIEW)
 }
 
+/// The knobs of the part at `path` of `car`, as they're set.
+fn live(car: &Item, path: &[u8]) -> [f32; 2] {
+    let part = crate::fitting::item_at(car, path);
+    [0, 1].map(|n| {
+        part.and_then(|part| part.knobs.get(n))
+            .copied()
+            .unwrap_or(0.0)
+    })
+}
+
+/// Asks for the knobs of `draft` that `car` hasn't got yet.
+fn ask(connection: &mut Connection, car: &Item, (path, knobs): &(Vec<u8>, [f32; 2])) {
+    let on_car = live(car, path);
+    for n in 0..2 {
+        if knobs[n] != on_car[n] {
+            connection.adjust(path, n as u8, knobs[n]);
+        }
+    }
+}
+
 /// The window, low in the middle over the dash, so the road and the mirrors stay in view.
 fn window(
     mut contexts: EguiContexts,
@@ -272,6 +292,12 @@ fn window(
     time: Res<Time<Real>>,
 ) -> Result {
     if !adjusting.open {
+        // (Closed right after a slider moved: its last value is still to be asked for.)
+        if let (Some(draft), Some(mut connection), Ok(car)) =
+            (adjusting.draft.take(), connection, cars.single())
+        {
+            ask(&mut connection, &car.setup.car, &draft);
+        }
         return Ok(());
     }
     let (Ok(car), Some(mut connection), Ok(mut camera)) =
@@ -282,7 +308,7 @@ fn window(
     };
     let speed = car.body.velocity.length();
     if away.0 || speed > DRIVES {
-        adjusting.open = false;
+        (adjusting.open, adjusting.draft) = (false, None);
         return Ok(());
     }
     if std::mem::take(&mut adjusting.sit) {
@@ -308,14 +334,6 @@ fn window(
         adjusting.refusal = Some(*at);
         adjusting.draft = None;
     }
-    let live = |path: &[u8]| {
-        let part = crate::fitting::item_at(tree, path);
-        [0, 1].map(|n| {
-            part.and_then(|part| part.knobs.get(n))
-                .copied()
-                .unwrap_or(0.0)
-        })
-    };
     let mut reset = false;
     kit::Panel::new("adjust", "Seat and mirrors")
         .place(Place::Low)
@@ -335,7 +353,7 @@ fn window(
                 kit::note(ui, "The car hasn't got one.");
                 return;
             };
-            let on_car = live(&path);
+            let on_car = live(tree, &path);
             let (_, mut knobs) = (adjusting.draft.take())
                 .filter(|(at, _)| *at == path)
                 .unwrap_or_else(|| (path.clone(), on_car));
@@ -371,15 +389,10 @@ fn window(
                 adjusting.draft = Some((path, knobs));
             }
         });
-    if let Some((path, knobs)) = &adjusting.draft
+    if let Some(draft) = &adjusting.draft
         && (reset || now - adjusting.sent >= GAP)
     {
-        let on_car = live(path);
-        for n in 0..2 {
-            if knobs[n] != on_car[n] {
-                connection.adjust(path, n as u8, knobs[n]);
-            }
-        }
+        ask(&mut connection, tree, draft);
         adjusting.sent = now;
     }
     Ok(())

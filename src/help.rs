@@ -476,7 +476,7 @@ fn text(
     detail: &str,
 ) -> (String, String) {
     // What the profile in use has bound to an action: "[I]", "[E] or [button 4]".
-    let key = |_default: &str, action| {
+    let key = |action| {
         let names: Vec<String> = (config.profile().labels(action).into_iter())
             .map(|label| format!("[{label}]"))
             .collect();
@@ -550,7 +550,7 @@ fn text(
                 "The clutch dragged it below idle. Hold {} to start it again. To pull \
                  away, give a little gas and let the clutch out slowly; press the clutch \
                  whenever you stop.",
-                key("I", Action::Ignition)
+                key(Action::Ignition)
             ),
         ),
         Hint::Stalled => (
@@ -558,7 +558,7 @@ fn text(
             format!(
                 "Pulling away in too high a gear, the clutch dragged it below idle. Hold \
                  {} to start it again, and pull away in first or second.",
-                key("I", Action::Ignition)
+                key(Action::Ignition)
             ),
         ),
         Hint::Off => (
@@ -566,7 +566,7 @@ fn text(
             format!(
                 "Hold {} until it fires up: the starter turns it over. Pressed while the \
                  engine runs, it switches it off.",
-                key("I", Action::Ignition)
+                key(Action::Ignition)
             ),
         ),
         Hint::StartInGear => (
@@ -574,8 +574,8 @@ fn text(
             format!(
                 "The starter only turns the engine with the lever in P or N. Press {} to \
                  move the lever towards P (S, D, N, R, P), then hold {}.",
-                key("Q", Action::ShiftDown),
-                key("I", Action::Ignition)
+                key(Action::ShiftDown),
+                key(Action::Ignition)
             ),
         ),
         Hint::Reverse if lever.is_some() => (
@@ -583,9 +583,9 @@ fn text(
             format!(
                 "Brake to a stop with {}, then press {} to move the lever from N into R \
                  (and on into P). {} moves it the other way: R, N, D, then S.",
-                key("S", Action::Brake),
-                key("Q", Action::ShiftDown),
-                key("E", Action::ShiftUp)
+                key(Action::Brake),
+                key(Action::ShiftDown),
+                key(Action::ShiftUp)
             ),
         ),
         Hint::Neutral if lever.is_some() => (
@@ -597,7 +597,7 @@ fn text(
             format!(
                 "The engine turns, but nothing drives the wheels. Press {} to move the \
                  lever into D (drive; once more for S, sport).",
-                key("E", Action::ShiftUp)
+                key(Action::ShiftUp)
             ),
         ),
         Hint::Reverse => (
@@ -605,15 +605,15 @@ fn text(
             if shifter {
                 format!(
                     "Brake to a stop with {}, then move the shifter into reverse.",
-                    key("S", Action::Brake)
+                    key(Action::Brake)
                 )
             } else {
                 format!(
                     "Brake to a stop with {}, then press {} in neutral to shift into \
                      reverse (R). {} shifts back up into neutral and first.",
-                    key("S", Action::Brake),
-                    key("Q", Action::ShiftDown),
-                    key("E", Action::ShiftUp)
+                    key(Action::Brake),
+                    key(Action::ShiftDown),
+                    key(Action::ShiftUp)
                 )
             },
         ),
@@ -628,7 +628,7 @@ fn text(
                 format!(
                     "The engine turns, but nothing drives the wheels. Press {} to shift up \
                      into first gear.",
-                    key("E", Action::ShiftUp)
+                    key(Action::ShiftUp)
                 )
             },
         ),
@@ -644,7 +644,7 @@ fn text(
                         "Move the shifter".to_string()
                     }
                 } else {
-                    format!("Press {} to shift", key("E", Action::ShiftUp))
+                    format!("Press {} to shift", key(Action::ShiftUp))
                 }
             ),
         ),
@@ -653,7 +653,7 @@ fn text(
             format!(
                 "Press {} (or \"Reset the car\" in the menu, [Esc]) and a helicopter carries \
                  the car back to the road.",
-                key("R", Action::Reset)
+                key(Action::Reset)
             ),
         ),
         Hint::Fading => (
