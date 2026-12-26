@@ -14,7 +14,7 @@ use crate::maths;
 use bevy::prelude::*;
 
 use super::wayside::Frame;
-use super::{Thing, beam, ring};
+use super::{Thing, beam, ring, taper};
 use crate::terrain::FlatMesh;
 use crate::terrain::format::{power, thing};
 
@@ -368,37 +368,6 @@ fn pole(f: &Frame, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
     if detailed {
         // The danger sign.
         f.plate(mesh, 0.0, r0 + 0.02, 2.6, 0.12, 0.1, SIGN);
-    }
-}
-
-/// A tube narrowing from `r0` to `r1` round `base`, from `y0` to `y1` above it.
-#[allow(clippy::too_many_arguments)]
-fn taper(
-    mesh: &mut FlatMesh,
-    base: Vec3,
-    r0: f32,
-    r1: f32,
-    y0: f32,
-    y1: f32,
-    sides: usize,
-    color: [f32; 4],
-) {
-    let at = |k: usize, r: f32, y: f32| {
-        let a = Vec2::from_angle(k as f32 * std::f32::consts::TAU / sides as f32) * r;
-        base + Vec3::new(a.x, y, a.y)
-    };
-    for k in 0..sides {
-        let out = (at(k, r0, 0.0) + at(k + 1, r0, 0.0)) / 2.0 - base;
-        mesh.facing(
-            [at(k, r0, y0), at(k + 1, r0, y0), at(k, r1, y1)],
-            color,
-            out,
-        );
-        mesh.facing(
-            [at(k + 1, r0, y0), at(k + 1, r1, y1), at(k, r1, y1)],
-            color,
-            out,
-        );
     }
 }
 

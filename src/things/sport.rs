@@ -9,7 +9,7 @@ use crate::maths;
 use bevy::prelude::*;
 
 use super::wayside::Frame;
-use super::{Thing, beam};
+use super::{Thing, beam, taper};
 use crate::terrain::format::pitch::{self, sport, surface};
 use crate::terrain::format::thing;
 use crate::terrain::{FlatMesh, Patch, Terrain};
@@ -141,7 +141,7 @@ pub fn draw(terrain: &Terrain, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
         thing::FLOODLIGHT => {
             // A tapered mast; at its top a frame of lamps facing the pitch (+w), tilted.
             let segments = if detailed { 8 } else { 4 };
-            ring_taper(
+            taper(
                 mesh,
                 f.at(0.0, 0.0, 0.0),
                 0.2,
@@ -208,37 +208,6 @@ fn goal(f: &Frame, half: f32, high: f32, back: f32, mesh: &mut FlatMesh, detaile
             let (w, y) = (near + (far - near) * s, top * (1.0 - s));
             beam(mesh, f.at(-post, w, y), f.at(post, w, y), 0.008, NET);
         }
-    }
-}
-
-/// A tube narrowing from `r0` to `r1` round `base`, from `y0` to `y1` above it.
-#[allow(clippy::too_many_arguments)]
-fn ring_taper(
-    mesh: &mut FlatMesh,
-    base: Vec3,
-    r0: f32,
-    r1: f32,
-    y0: f32,
-    y1: f32,
-    sides: usize,
-    color: [f32; 4],
-) {
-    let at = |k: usize, r: f32, y: f32| {
-        let a = Vec2::from_angle(k as f32 * std::f32::consts::TAU / sides as f32) * r;
-        base + Vec3::new(a.x, y, a.y)
-    };
-    for k in 0..sides {
-        let out = (at(k, r0, 0.0) + at(k + 1, r0, 0.0)) / 2.0 - base;
-        mesh.facing(
-            [at(k, r0, y0), at(k + 1, r0, y0), at(k, r1, y1)],
-            color,
-            out,
-        );
-        mesh.facing(
-            [at(k + 1, r0, y0), at(k + 1, r1, y1), at(k, r1, y1)],
-            color,
-            out,
-        );
     }
 }
 

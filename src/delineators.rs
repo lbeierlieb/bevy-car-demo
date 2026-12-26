@@ -269,8 +269,8 @@ fn posts_watched(terrain: &Terrain, junctions: &Junctions) -> (Vec<Post>, Vec<us
             if junctions.iter().any(|&j| (j - s).abs() < JUNCTION_GAP) {
                 continue;
             }
-            let middle = point_at(road, s);
-            let along = (point_at(road, s + 0.5) - point_at(road, s - 0.5)).normalize_or(Vec2::X);
+            let middle = road.point_at(s);
+            let along = (road.point_at(s + 0.5) - road.point_at(s - 0.5)).normalize_or(Vec2::X);
             let rightward = Vec2::new(-along.y, along.x);
             let places: Vec<(bool, Vec2)> = (sides.iter())
                 .map(|&right| {
@@ -314,16 +314,6 @@ fn posts_watched(terrain: &Terrain, junctions: &Junctions) -> (Vec<Post>, Vec<us
     unsure.sort_unstable();
     unsure.dedup();
     (out, unsure)
-}
-
-/// The point `along` metres along a road's centreline.
-fn point_at(road: &Road, along: f32) -> Vec2 {
-    let (points, at) = (&road.points, &road.along);
-    let i = at
-        .partition_point(|&a| a <= along)
-        .clamp(1, points.len() - 1);
-    let span = (at[i] - at[i - 1]).max(1e-6);
-    points[i - 1].lerp(points[i], ((along - at[i - 1]) / span).clamp(0.0, 1.0))
 }
 
 /// One post on the ground, slightly tapered, white with a black band, and its

@@ -338,6 +338,16 @@ impl Road {
         width
     }
 
+    /// The point `along` metres along its centreline.
+    pub fn point_at(&self, along: f32) -> Vec2 {
+        let (points, at) = (&self.points, &self.along);
+        let i = at
+            .partition_point(|&a| a <= along)
+            .clamp(1, points.len() - 1);
+        let span = (at[i] - at[i - 1]).max(1e-6);
+        points[i - 1].lerp(points[i], ((along - at[i - 1]) / span).clamp(0.0, 1.0))
+    }
+
     /// The point of segment `i` nearest `p`, and how far along the road it is (m from the
     /// first point; `width_at` takes it). Reckoned on the segment's length squared, as the
     /// clearances have always had it (`Gathered::road` reckons otherwise: keep them apart).

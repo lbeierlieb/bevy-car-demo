@@ -948,7 +948,7 @@ fn paint(
     // middle).
     let block: Vec<(f32, f32)> = phase.pattern(length, BLOCK, (0.0, BLOCK));
     let village: Vec<bool> = (block.iter())
-        .map(|&(a, b)| houses.built_up(point_at(road, (a + b) / 2.0)))
+        .map(|&(a, b)| houses.built_up(road.point_at((a + b) / 2.0)))
         .collect();
     let blocks = 0..block.len();
     // Unclassified roads are painted outside villages only.
@@ -1547,25 +1547,15 @@ fn under_ramps(
                 (from + (s + 1) as f32 * RAMP_STEP).min(to),
             );
             let mid = (a + c) / 2.0;
-            let ahead = (point_at(road, mid + 0.5) - point_at(road, mid - 0.5)).normalize_or_zero();
+            let ahead = (road.point_at(mid + 0.5) - road.point_at(mid - 0.5)).normalize_or_zero();
             let right = Vec2::new(-ahead.y, ahead.x);
             let offset = layout.section(road, mid).lines[n].offset;
-            if on_ramp(point_at(road, mid) + right * offset) {
+            if on_ramp(road.point_at(mid) + right * offset) {
                 inside.push((a, c));
             }
         }
     }
     merge(inside)
-}
-
-/// The point `along` metres along a road's centreline.
-fn point_at(road: &Road, along: f32) -> Vec2 {
-    let (points, at) = (&road.points, &road.along);
-    let i = at
-        .partition_point(|&a| a <= along)
-        .clamp(1, points.len() - 1);
-    let span = (at[i] - at[i - 1]).max(1e-6);
-    points[i - 1].lerp(points[i], ((along - at[i - 1]) / span).clamp(0.0, 1.0))
 }
 
 /// Stretches sorted and joined where they touch or overlap.
@@ -1912,7 +1902,7 @@ mod tests {
                     .count();
                 let road = &terrain.roads[z.road];
                 assert_eq!(bars > 0, paintable(road), "{z:?}");
-                let at = point_at(road, z.along);
+                let at = road.point_at(z.along);
                 println!(
                     "  road {} ({:?}, {:?}) at ({:.0}, {:.0}): {bars} bars",
                     z.road, road.class, road.kind, at.x, at.y
@@ -1962,7 +1952,7 @@ mod tests {
         by_road.sort_by(|a, b| b.1.total_cmp(&a.1));
         for &(all, solid, r) in by_road.iter().take(12) {
             let road = &terrain.roads[r];
-            let middle = point_at(road, all / 2.0);
+            let middle = road.point_at(all / 2.0);
             println!(
                 "  road {r} ({:?}, {:.1} m wide) at ({:.0}, {:.0}): {solid:.0} of {all:.0} m",
                 road.class, road.width, middle.x, middle.y

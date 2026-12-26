@@ -79,7 +79,7 @@ impl Drains {
                     if along < CLEAR
                         || along > total - CLEAR
                         || across.iter().any(|a| (a - along).abs() < CLEAR)
-                        || !houses.built_up(super::point_at(road, along))
+                        || !houses.built_up(road.point_at(along))
                     {
                         continue;
                     }

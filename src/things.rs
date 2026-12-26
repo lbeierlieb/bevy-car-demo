@@ -506,6 +506,37 @@ fn frustum_between(
     mesh.facing([t[0], t[2], t[3]], color, Vec3::Y);
 }
 
+/// A tube narrowing from `r0` to `r1` round `base`, from `y0` to `y1` above it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn taper(
+    mesh: &mut FlatMesh,
+    base: Vec3,
+    r0: f32,
+    r1: f32,
+    y0: f32,
+    y1: f32,
+    sides: usize,
+    color: [f32; 4],
+) {
+    let at = |k: usize, r: f32, y: f32| {
+        let a = Vec2::from_angle(k as f32 * std::f32::consts::TAU / sides as f32) * r;
+        base + Vec3::new(a.x, y, a.y)
+    };
+    for k in 0..sides {
+        let out = (at(k, r0, 0.0) + at(k + 1, r0, 0.0)) / 2.0 - base;
+        mesh.facing(
+            [at(k, r0, y0), at(k + 1, r0, y0), at(k, r1, y1)],
+            color,
+            out,
+        );
+        mesh.facing(
+            [at(k + 1, r0, y0), at(k + 1, r1, y1), at(k, r1, y1)],
+            color,
+            out,
+        );
+    }
+}
+
 /// A square beam `half` thick from `a` to `b`, any way; no ends.
 pub(crate) fn beam(mesh: &mut FlatMesh, a: Vec3, b: Vec3, half: f32, color: [f32; 4]) {
     let along = (b - a).normalize_or(Vec3::Y);

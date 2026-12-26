@@ -20,7 +20,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::wayside::Frame;
-use super::{METAL, Thing, beam, disc, ring};
+use super::{METAL, Thing, beam, disc, ring, taper};
 use crate::graphics::{Graphics, ViewDistance};
 use crate::scenery::Reload;
 use crate::terrain::format::thing;
@@ -196,38 +196,6 @@ fn lights_on(f: &Frame, t: &Thing) -> Vec<Vec3> {
 /// Draws one of these.
 pub fn draw(terrain: &Terrain, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
     draw_in(&frame_of(terrain, t), t, mesh, detailed);
-}
-
-/// A tube narrowing from `r0` to `r1` round `base`, from `y0` to `y1` above it.
-#[allow(clippy::too_many_arguments)]
-fn taper(
-    mesh: &mut FlatMesh,
-    base: Vec3,
-    r0: f32,
-    r1: f32,
-    y0: f32,
-    y1: f32,
-    sides: usize,
-    color: [f32; 4],
-) {
-    let at = |k: usize, r: f32, y: f32| {
-        let a = Vec2::from_angle(k as f32 * std::f32::consts::TAU / sides as f32) * r;
-        base + Vec3::new(a.x, y, a.y)
-    };
-    for k in 0..sides {
-        let mid = (at(k, r0, 0.0) + at(k + 1, r0, 0.0)) / 2.0 - base;
-        let out = mid + Vec3::Y * (r0 - r1) / (y1 - y0).max(0.01) * mid.length();
-        mesh.facing(
-            [at(k, r0, y0), at(k + 1, r0, y0), at(k, r1, y1)],
-            color,
-            out,
-        );
-        mesh.facing(
-            [at(k + 1, r0, y0), at(k + 1, r1, y1), at(k, r1, y1)],
-            color,
-            out,
-        );
-    }
 }
 
 /// A square pyramid roof of half side `half` at `y0`, its apex at `apex`.
