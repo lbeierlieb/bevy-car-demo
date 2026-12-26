@@ -1299,8 +1299,14 @@ fn receive(
             continue;
         };
         match message {
-            ToClient::Welcome { you, car, chat } => {
-                info!("Joined the server as player {you}");
+            ToClient::Welcome {
+                you,
+                name,
+                car,
+                chat,
+            } => {
+                info!("Joined the server as player {you}, {name}");
+                connection.name = name;
                 connection.status = Status::Joined { you };
                 connection.password.clear();
                 connection.car = Some(car);

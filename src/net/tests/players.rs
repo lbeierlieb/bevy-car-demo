@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// Two of one name asked for: the second is told the name the others see it under, which its own
+/// menu shows.
+#[test]
+fn a_player_is_told_the_name_it_goes_by() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut first = player(&listener, "Anna", 0.0);
+    run(&mut [&mut server, &mut first], 60);
+    let mut second = player(&listener, "Anna", 8.0);
+    run(&mut [&mut server, &mut first, &mut second], 60);
+    assert_eq!(connection(&first).name, "Anna");
+    assert_eq!(connection(&second).name, "Anna 2");
+}
+
 /// A whole car put on a player's (`ToServer::PutSpec`, how the screenshots dress a
 /// car): a server that trusts placements builds it, even one no shop would (no
 /// bonnet); any other server ignores it.

@@ -642,6 +642,7 @@ fn samples() -> Vec<Sample> {
         "Welcome",
         ToClient::Welcome {
             you: 3,
+            name: "Anna 2".into(),
             car: 70_000,
             chat: true,
         },

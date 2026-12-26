@@ -1494,10 +1494,9 @@ fn online_screen(
             .and_then(|&e| connection.events.get(usize::from(e)))
             .map_or(String::new(), |event| format!("{}   ", event.name))
     };
-    let name = online.start.as_ref().map_or("", |m| m.name());
     kit::info(
         ui,
-        &format!("You: {name}"),
+        &format!("You: {}", connection.name),
         &format!("{}{}", event(you), ping(you)),
     );
     let mut watch = None;

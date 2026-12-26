@@ -1370,6 +1370,7 @@ fn admit(
     let car_id = peer.car;
     peer.tell(&ToClient::Welcome {
         you: id,
+        name: name.clone(),
         car: car_id,
         chat: server.chat,
     });

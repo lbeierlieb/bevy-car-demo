@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Bolts, Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 292;
+pub const PROTOCOL: u32 = 293;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -192,6 +192,9 @@ pub enum ToServer {
 pub enum ToClient {
     Welcome {
         you: PlayerId,
+        /// What we're called here: the name asked for may be another player's already
+        /// (`accounts::told_apart`), and an account's is as it was made.
+        name: String,
         /// Our car's number (the server sends our own car's state like any other while it
         /// has it, see `Yours::taken`).
         car: CarId,
@@ -592,7 +595,7 @@ tagged!(ToServer {
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
 tagged!(ToClient {
-    0 => Welcome { you, car, chat },
+    0 => Welcome { you, name, car, chat },
     1 => Refused(why),
     2 => Joined { id, name, ai },
     3 => Left { id },
