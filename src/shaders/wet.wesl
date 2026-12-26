@@ -1,6 +1,7 @@
 //! The cars' material (`visuals::CarMaterial`): the standard material, darker and
-//! glossier where the car is wet after wading, up to the water's line in the mesh's own
-//! frame (the body's: metres over the ground), with a ragged edge of drops over it.
+//! glossier where the car is wet: in the rain all over, after wading up to the water's
+//! line in the mesh's own frame (the body's: metres over the ground), with a ragged edge
+//! of drops over it.
 //! Dry (wetness 0) it's the standard material as it is, but for the glass: the faces
 //! whose vertex colour's alpha is under 0.75 (`body::model`'s `GLASS_ALPHA`) are drawn
 //! smooth as glass (a small, sharp highlight of the sun and the lamps) and mirror the
@@ -26,7 +27,8 @@ const GLASS_MIRROR: f32 = 0.85;
 const GLASS_GROUND: f32 = 0.3;
 
 struct Wet {
-    // How wet (x, 0..1), up to where (y, m in the mesh's frame; very high: all of it).
+    // How wet (x, 0..1), up to where (y, m in the mesh's frame; very high: all of it), how
+    // wet over that (z, by the rain).
     look: vec4<f32>,
 }
 
@@ -75,7 +77,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let drops = step(0.78, noise(local.zy * vec2(28.0, 40.0) + local.x * 13.0))
             * (1.0 - smoothstep(line, line + 0.12, local.y));
         let below = 1.0 - smoothstep(line - 0.04, line + 0.01, local.y);
-        let w = wetness * max(below, 0.7 * drops);
+        let w = max(wetness * max(below, 0.7 * drops), wet.look.z);
         let base = pbr_input.material.base_color;
         pbr_input.material.base_color = vec4(base.rgb * (1.0 - 0.4 * w), base.a);
         pbr_input.material.perceptual_roughness = mix(

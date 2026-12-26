@@ -66,7 +66,8 @@ const DRYING_WET: f32 = 0.25;
 /// The material of every car mesh (see the module).
 pub type CarMaterial = ExtendedMaterial<StandardMaterial, WetLook>;
 
-/// How wet a car mesh looks: wetness (x, 0..1) and up to where (y, m in its own frame).
+/// How wet a car mesh looks: wetness (x, 0..1), up to where (y, m in its own frame) and
+/// how wet over that (z).
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 pub struct WetLook {
     #[uniform(100)]
@@ -376,37 +377,43 @@ impl Shared {
 }
 
 /// How a car's meshes look: a ghost's (see-through, never wet), or solid and how wet up
-/// to where, in steps (see `WET_STEPS`, `LINE_STEP`).
+/// to where, in steps (see `WET_STEPS`, `LINE_STEP`), and how wet over that line.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Finish {
     ghost: bool,
     wet: u8,
     line: u8,
+    over: u8,
 }
 
 impl Finish {
-    /// A car's: a ghost's, or as wet as `wade` says, or as the rain makes all of it
-    /// (`rained`, 0..1), whichever is wetter.
+    /// A car's: a ghost's, or as wet as the rain makes all of it (`rained`, 0..1), and up
+    /// to the water's line as `wade` says where that's wetter.
     fn of(ghost: bool, wade: Option<&Wade>, rained: f32) -> Self {
-        let waded = wade.filter(|wade| !ghost && wade.wet > 0.0);
-        let rained = if ghost { 0.0 } else { rained.clamp(0.0, 1.0) };
-        match waded {
-            Some(wade) if wade.wet >= rained => Self {
+        if ghost {
+            return Self { ghost, ..default() };
+        }
+        let steps = |wet: f32| (wet.clamp(0.0, 1.0) * WET_STEPS).ceil() as u8;
+        let rained = steps(rained);
+        match wade {
+            Some(wade) if steps(wade.wet) > rained => Self {
                 ghost,
-                wet: (wade.wet * WET_STEPS).ceil() as u8,
+                wet: steps(wade.wet),
                 line: (wade.line / LINE_STEP).ceil().clamp(1.0, LINE_STEPS) as u8,
+                over: rained,
             },
-            _ if rained > 0.0 => Self {
+            _ if rained > 0 => Self {
                 ghost,
-                wet: (rained * WET_STEPS).ceil() as u8,
+                wet: rained,
                 line: RAINED,
+                over: rained,
             },
-            _ => Self { ghost, ..default() },
+            _ => Self::default(),
         }
     }
 
-    /// The shader's wetness and line for the body (and what's under it), and for the
-    /// wheels and suspension.
+    /// The shader's wetness, line and wetness over it for the body (and what's under it),
+    /// and for the wheels and suspension.
     fn looks(self) -> (Vec4, Vec4) {
         let wet = f32::from(self.wet) / WET_STEPS;
         let line = if self.line == RAINED {
@@ -415,7 +422,7 @@ impl Finish {
             f32::from(self.line) * LINE_STEP
         };
         (
-            Vec4::new(wet, line, 0.0, 0.0),
+            Vec4::new(wet, line, f32::from(self.over) / WET_STEPS, 0.0),
             Vec4::new(wet, ALL_WET, 0.0, 0.0),
         )
     }
@@ -1896,5 +1903,19 @@ mod tests {
         world.get_mut::<Motion>(car).unwrap().wheels[1].flat = false;
         frame.run(&mut world);
         assert!(tire_meshes(&mut world).iter().all(|(_, flat)| !flat));
+    }
+
+    /// A car wetter from wading than the rain makes it is as wet over the water's line as
+    /// the rain makes it, and dry there without rain.
+    #[test]
+    fn a_waded_car_is_wet_all_over_in_the_rain() {
+        let mut wade = Wade::default();
+        (wade.wet, wade.line) = (1.0, 0.4);
+        let over = |rained: f32| Finish::of(false, Some(&wade), rained).looks().0;
+        assert_eq!((over(0.0).x, over(0.0).z), (1.0, 0.0));
+        let look = over(0.5);
+        assert!(look.x == 1.0 && look.y < 1.0 && look.z >= 0.5, "{look}");
+        let ghost = Finish::of(true, Some(&wade), 0.5).looks().0;
+        assert_eq!((ghost.x, ghost.z), (0.0, 0.0));
     }
 }
