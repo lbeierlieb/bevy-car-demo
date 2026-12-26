@@ -117,8 +117,9 @@ pub fn draw(terrain: &Terrain, t: &Thing, mesh: &mut FlatMesh, detailed: bool) {
                 f.cuboid(mesh, l, 0.0, 0.05, 0.05, -0.2, h + 0.1, color);
             }
             let band = post - 0.6;
-            f.plate(mesh, 0.0, 0.0, h - 0.5, band, 0.47, DARK_NET);
-            f.plate(mesh, 0.0, 0.0, h - 0.5, band, 0.47, DARK_NET);
+            for w in [-0.005, 0.005] {
+                f.plate(mesh, 0.0, w, h - 0.5, band, 0.47, DARK_NET);
+            }
             beam(
                 mesh,
                 f.at(-post, 0.0, h - 0.03),
@@ -670,5 +671,32 @@ mod tests {
         for t in terrain.things.iter().filter(|t| is_sport(t.kind)) {
             super::super::wayside::tests::stands_clear(&terrain, t);
         }
+    }
+
+    /// A volleyball net is seen from both sides: its faces look as much one way as the
+    /// other.
+    #[test]
+    fn a_volleyball_net_has_two_sides() {
+        let terrain = Terrain::flat();
+        let net = Thing {
+            kind: thing::VOLLEY_NET,
+            variant: 0,
+            at: Vec2::ZERO,
+            angle: 0.0,
+            height: 2.4,
+        };
+        let mut mesh = FlatMesh::default();
+        draw(&terrain, &net, &mut mesh, false);
+        let mut faces = [0.0f32; 2];
+        for ((t, c), n) in
+            (mesh.positions.chunks(3).zip(mesh.colors.chunks(3))).zip(mesh.normals.chunks(3))
+        {
+            if c[0] == DARK_NET && n[0][2].abs() > 0.9 {
+                let [a, b, c] = [t[0], t[1], t[2]].map(Vec3::from);
+                faces[usize::from(n[0][2] > 0.0)] += (b - a).cross(c - a).length() / 2.0;
+            }
+        }
+        println!("{faces:?} m2 to each side");
+        assert!(faces[0] > 1.0 && (faces[0] - faces[1]).abs() < 0.01);
     }
 }
