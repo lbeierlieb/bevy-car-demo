@@ -55,9 +55,8 @@ pub(super) fn rebore_row(
     }
 }
 
-/// The slot of a block's pistons (the parts that come in its bore sizes).
 /// The path of the pistons' slot in `block`'s tree (on the rods on the crank), and their
-/// kind.
+/// kind: the parts that come in its bore sizes.
 pub(super) fn pistons_slot(catalogue: &Catalogue, block: &Item) -> Option<(Path, Kind)> {
     let kind = (catalogue.defs.iter())
         .find(|def| def.bores && def.kind != Kind::LongBlock)?

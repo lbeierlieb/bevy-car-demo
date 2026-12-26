@@ -73,9 +73,9 @@ pub enum Stage {
     Settle,
     /// Full throttle to the rev limiter, sampling.
     Pull,
-    /// Off the throttle in neutral, the rollers braked to a stop.
     /// Held at an rpm in the pull gear by the brake, at a set throttle, until stopped.
     Hold,
+    /// Off the throttle in neutral, the rollers braked to a stop.
     Coast,
     Done,
 }
