@@ -119,6 +119,7 @@ enum Hint {
     BareRim,
     Flat,
     Stalled,
+    Crashed,
     Off,
     StartInGear,
     Neutral,
@@ -138,7 +139,7 @@ enum Hint {
 }
 
 impl Hint {
-    const ALL: [Hint; 29] = [
+    const ALL: [Hint; 30] = [
         Hint::MapEdge,
         Hint::NoEngine,
         Hint::Lacking,
@@ -152,6 +153,7 @@ impl Hint {
         Hint::BareRim,
         Hint::Flat,
         Hint::StartInGear,
+        Hint::Crashed,
         Hint::Stalled,
         Hint::Off,
         Hint::Neutral,
@@ -327,6 +329,8 @@ fn hints(
         Hint::PropShaft => broken(PROP_SHAFT, 1) && !drivetrain.broken(REAR_SHAFTS),
         Hint::NoFuel => gas && no_fuel && !blown,
         Hint::Stalled => gas && !running && !off && !cranking && !blown && !no_fuel,
+        // (Gas or not: nothing the driver did switched it off.)
+        Hint::Crashed => car.impact.cut && off && !cranking && !blown && !no_fuel,
         Hint::Off => gas && off && !cranking && !blown,
         Hint::StartInGear => automatic && start_in_gear && !blown,
         Hint::Reverse => reverse,
@@ -561,6 +565,18 @@ fn text(
                  {} to start it again, and pull away in first or second.",
                 key(Action::Ignition)
             ),
+        ),
+        Hint::Crashed if lever.is_some() => (
+            "The crash switched the engine off".into(),
+            format!(
+                "Press {} to move the lever into N or P, then hold {} until it fires up.",
+                key(Action::ShiftDown),
+                key(Action::Ignition)
+            ),
+        ),
+        Hint::Crashed => (
+            "The crash switched the engine off".into(),
+            format!("Hold {} until it fires up again.", key(Action::Ignition)),
         ),
         Hint::Off => (
             "The engine is off".into(),
