@@ -13,8 +13,8 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::near::{LEVELS, Piece};
 use super::{
-    BACKGROUND, HOUSE, HOUSES_BELOW, Layers, MapCar, MapCars, MapLines, MapMarks, MapView, OFF_BY,
-    TEXT, TOLERANCES, arrow, cut_line,
+    BACKGROUND, HOUSE, HOUSES_BELOW, Layers, MapCar, MapCars, MapLines, MapMarks, MapTargets,
+    MapView, OFF_BY, TEXT, TOLERANCES, arrow, cut_line,
 };
 use crate::car::{Away, Car};
 use crate::dyno::DynoView;
@@ -55,6 +55,8 @@ const HOUSES_FADE: f32 = 0.2;
 const OURS: f32 = 10.0;
 const OTHERS: f32 = 6.5;
 const MARKS: f32 = 0.7;
+/// The size of an arrow at the edge.
+const POINTER: f32 = 9.0;
 /// The one of `MapCars` within this of the watched car is that one (m).
 const SAME_CAR: f32 = 40.0;
 
@@ -409,6 +411,7 @@ struct Shown<'a> {
     marks: &'a MapMarks,
     lines: &'a MapLines,
     cars: &'a [MapCar],
+    targets: &'a MapTargets,
     /// The car we watch, found among `cars`.
     watched: Option<usize>,
     /// Our car's nose (map) and paint, or the watched one's.
@@ -513,6 +516,13 @@ fn paint(
         egui::StrokeKind::Outside,
     );
     north(painter, &window, lie);
+    for target in shown.targets.0.values().flatten() {
+        if let Some((at, way)) = pointing(&window, lie, target.at) {
+            let [r, g, b] = target.color;
+            let color = Color::srgb_u8(r, g, b);
+            arrow(painter, at, way, POINTER, color, Color32::BLACK);
+        }
+    }
     // (On a dark one, to stand out from any ground in any paint.)
     let forward = lie.turned(shown.forward);
     let (dark, size) = (Color::BLACK, OURS + 2.5);
@@ -567,6 +577,17 @@ fn ground(
     painter.add(mesh);
 }
 
+/// The arrow at the window's edge to `target` (a map point): where its middle is and which way it
+/// points, both on the way there from the car. None in view: its mark is there.
+fn pointing(window: &Window, lie: Lie, target: Vec2) -> Option<(Pos2, Vec2)> {
+    let inside = window.shrunk(POINTER + 2.0);
+    if inside.holds(lie.to_screen(target)) {
+        return None;
+    }
+    let way = lie.turned(target - lie.center).try_normalize()?;
+    Some((inside.edge(lie.pivot, vec2(way.x, way.y)), way))
+}
+
 /// A small "N" at the edge, where north is.
 fn north(painter: &egui::Painter, window: &Window, lie: Lie) {
     const RADIUS: f32 = 8.0;
@@ -599,11 +620,15 @@ impl Hiding<'_> {
 #[allow(clippy::type_complexity)]
 fn show(
     (mut contexts, time): (EguiContexts, Res<Time>),
-    (view, terrain, display): (Res<MapView>, Res<Terrain>, Res<Display>),
-    hiding: Hiding,
-    ours: Query<(Entity, &Car, &Transform)>,
-    (watched, others): (Res<crate::camera::Watched>, Query<(&RemoteCar, &Transform)>),
-    (marks, lines, cars): (Res<MapMarks>, Res<MapLines>, Res<MapCars>),
+    (view, terrain): (Res<MapView>, Res<Terrain>),
+    (display, hiding): (Res<Display>, Hiding),
+    (ours, watched, others): (
+        Query<(Entity, &Car, &Transform)>,
+        Res<crate::camera::Watched>,
+        Query<(&RemoteCar, &Transform)>,
+    ),
+    (marks, lines): (Res<MapMarks>, Res<MapLines>),
+    (cars, targets): (Res<MapCars>, Res<MapTargets>),
     (mut room, mut follow): (ResMut<Room>, Local<Follow>),
 ) -> Result {
     // Where the car is drawn: at the frame's time (`car::Ahead`).
@@ -657,6 +682,7 @@ fn show(
         marks: &marks,
         lines: &lines,
         cars: &cars.0,
+        targets: &targets,
         watched: same,
         forward: toward(heading),
         color: same.map_or(color, |i| cars.0[i].color),
@@ -696,6 +722,7 @@ pub(super) fn paint_round(
         marks: &MapMarks::default(),
         lines: &MapLines::default(),
         cars: &[],
+        targets: &MapTargets::default(),
         watched: None,
         forward: Vec2::X,
         color: Color::WHITE,
@@ -849,6 +876,42 @@ mod tests {
             let at = window.edge(from, way);
             assert!(window.shrunk(-0.01).holds(at) && !window.shrunk(0.01).holds(at));
             assert!((at - from).normalized().dot(way) > 0.9999);
+        }
+    }
+
+    /// Something out of view is an arrow at the edge pointing there: behind the car at the bottom,
+    /// on its right at the right, as far out as it may be; in view there's none.
+    #[test]
+    fn whats_out_of_view_is_an_arrow_at_the_edge() {
+        let rect = Rect::from_min_size(Pos2::new(14.0, 500.0), vec2(220.0, 190.0));
+        let window = Window::new(rect, CORNER);
+        // Heading west, 2 m a point.
+        let lie = Lie {
+            pivot: rect.center() + vec2(0.0, 30.0),
+            center: Vec2::new(500.0, -300.0),
+            up: Vec2::NEG_X,
+            scale: 2.0,
+        };
+        let to =
+            |east: f32, south: f32| pointing(&window, lie, lie.center + Vec2::new(east, south));
+        assert!(to(-100.0, 0.0).is_none(), "in view ahead");
+        assert!(to(0.0, 0.0).is_none(), "under the car");
+        let (at, way) = to(3000.0, 0.0).unwrap();
+        assert!((way - Vec2::Y).length() < 1e-5, "behind: {way}");
+        assert!((at.x - lie.pivot.x).abs() < 0.01);
+        assert!((at.y - (rect.bottom() - POINTER - 2.0)).abs() < 0.01);
+        // North is on its right.
+        let (at, way) = to(0.0, -9000.0).unwrap();
+        assert!((way - Vec2::X).length() < 1e-5, "{way}");
+        assert!((at.x - (rect.right() - POINTER - 2.0)).abs() < 0.01);
+        // Wherever it is, the arrow is whole in the window and on the way there.
+        for k in 0..64 {
+            let angle = k as f32 / 64.0 * TAU;
+            let target = lie.center + Vec2::from_angle(angle) * 2000.0;
+            let (at, way) = pointing(&window, lie, target).unwrap();
+            assert!(window.shrunk(POINTER).holds(at));
+            let there = (lie.to_screen(target) - at).normalized();
+            assert!(there.dot(vec2(way.x, way.y)) > 0.9999);
         }
     }
 

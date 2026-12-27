@@ -92,6 +92,13 @@ fn a_made_up_game_shows_as_its_view_says() {
                 white,
                 20.0,
             ),
+            Piece::new(
+                view::PieceKind::Arrow {
+                    to: view::Target::Point(Vec2::new(40.0, -30.0)),
+                },
+                Rgba::rgb(80, 255, 80),
+                20.0,
+            ),
         ])],
         objects: vec![Object {
             id: 5,
@@ -136,6 +143,16 @@ fn a_made_up_game_shows_as_its_view_says() {
     assert_eq!(gates(all[1]), 1);
     let marks = all[1].world().resource::<crate::map::MapMarks>();
     assert_eq!(marks.0.get("event").map(Vec::len), Some(1));
+    // The minimap points where its bar's arrow does.
+    let pointed = |app: &App| {
+        let targets = app.world().resource::<crate::map::MapTargets>();
+        targets.0.values().flatten().copied().collect::<Vec<_>>()
+    };
+    let there = crate::map::MapTarget {
+        at: Vec2::new(40.0, -30.0),
+        color: [80, 255, 80],
+    };
+    assert_eq!(pointed(all[1]), [there]);
     // Its bar: the timer runs on here.
     let words = |app: &App| {
         let now = app.world().resource::<Time<Real>>().elapsed_secs_f64();
@@ -203,4 +220,5 @@ fn a_made_up_game_shows_as_its_view_says() {
     assert!(!connection(all[1]).in_private_round());
     let marks = all[1].world().resource::<crate::map::MapMarks>();
     assert!(marks.0.get("event").is_none_or(Vec::is_empty));
+    assert!(pointed(all[1]).is_empty());
 }

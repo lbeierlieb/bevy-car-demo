@@ -120,6 +120,10 @@ standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/C
   - What's up is the car's heading, eased (`Up`), not the way it moves: reversing, standing and
     sliding leave it calm, a spin turns it no faster than `FASTEST_TURN`. Our car is where its
     entity is drawn (`car::Ahead`).
+  - What the driver is pointed at (`MapTargets`: where an event's bar has an arrow, so a race's
+    next gate and a hunt's hunted, `events::bar`'s `point`) is an arrow at its edge while it's
+    out of view. Only what the bar gives the direction of (a hunted player is told how near the
+    hunters are, not where); no shops, since a player can't choose one.
   - Hidden while the map, a menu (`MenuFocus::active`), a shop's scene (`Away`) or the dyno's room
     is open. Whatever else goes in the bottom left corner stands above it, by `Room` (the chat).
   - Its settings are on the Display screen, kept in `display.cfg`; its place is held clear of

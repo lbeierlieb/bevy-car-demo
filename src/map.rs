@@ -59,6 +59,7 @@ impl Plugin for MapPlugin {
             .init_resource::<MapMarks>()
             .init_resource::<MapLines>()
             .init_resource::<MapLegend>()
+            .init_resource::<MapTargets>()
             .init_resource::<MapCars>()
             .add_message::<MapClicked>()
             .add_systems(Update, toggle.in_set(crate::menu::nav::MenuSet::Windows))
@@ -117,6 +118,18 @@ pub struct MapLine {
     pub color: [u8; 3],
     /// Screen points wide.
     pub width: f32,
+}
+
+/// Where the app points the driver now (a race's next gate, whom an event's bar points at), each
+/// part's under its own key: out of the minimap's view, an arrow at its edge. The map (M), which
+/// shows all of itself, leaves it to the marks.
+#[derive(Resource, Default)]
+pub struct MapTargets(pub BTreeMap<&'static str, Vec<MapTarget>>);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapTarget {
+    pub at: Vec2,
+    pub color: [u8; 3],
 }
 
 /// What the marks' colours mean, listed in a corner of the map (under keys like
@@ -276,9 +289,10 @@ fn on_screen(screen: Rect, stroke: Stroke) -> impl Fn(Pos2, Pos2) -> Option<(Pos
     move |a, b| (clip.intersects(Rect::from_two_pos(a, b))).then_some((a, b))
 }
 
-/// Puts `points` (map points, `to_screen` taking them onto the screen) as a line into `drawn`: of each
-/// stretch between two what `cut` leaves of it (nothing, or from where to where), skipping points
-/// closer than `MIN_STEP` to the last one drawn (the last point is always drawn).
+/// Puts `points` (map points, `to_screen` taking them onto the screen) as a line into `drawn`:
+/// of each stretch between two what `cut` leaves of it (nothing, or from where to where),
+/// skipping points closer than `MIN_STEP` to the last one drawn (the last point is always
+/// drawn).
 fn cut_line(
     drawn: &mut Vec<Shape>,
     points: &[Vec2],
@@ -314,10 +328,10 @@ fn cut_line(
     }
 }
 
-/// The simplified roads' tolerances (metres off the source line at most, Douglas–Peucker;
-/// the source, its points about a metre apart, is drawn closer in). The minimap draws the finer
-/// ones (`near::LEVELS`). A coarser level (32 m) would need 64 m a point, farther out than the map zooms (1.5 times the whole
-/// map's fit) on any usual window.
+/// The simplified roads' tolerances (metres off the source line at most, Douglas–Peucker; the
+/// source, its points about a metre apart, is drawn closer in). The minimap draws the finer
+/// ones (`near::LEVELS`). A coarser level (32 m) would need 64 m a point, farther out than the
+/// map zooms (1.5 times the whole map's fit) on any usual window.
 const TOLERANCES: [f32; 3] = [0.5, 2.0, 8.0];
 /// A level is drawn once its tolerance is at most this part of a screen point.
 const OFF_BY: f32 = 0.5;
@@ -1147,11 +1161,31 @@ mod tests {
         }
         measure("nothing", 0.0, &mut |_| ());
         let mut follow = minimap::Follow::default();
+        // (The busiest place there is, a kilometre apart, at the farthest zoom.)
+        let mut busiest = (0, Vec2::ZERO);
+        for y in (0..)
+            .map(|k| lo.y + k as f32 * 1000.0)
+            .take_while(|y| *y < hi.y)
+        {
+            for x in (0..)
+                .map(|k| lo.x + k as f32 * 1000.0)
+                .take_while(|x| *x < hi.x)
+            {
+                let at = Vec2::new(x, y);
+                let (_, _, points, _) = frame(&mut |painter| {
+                    minimap::paint_round(painter, &view, &terrain, (at, 5.0), &mut follow);
+                });
+                if points > busiest.0 {
+                    busiest = (points, at);
+                }
+            }
+        }
         for (what, center) in [
             ("minimap, Baunach", baunach),
             ("minimap, motorway junction", junction),
+            ("minimap, the busiest place", busiest.1),
         ] {
-            for scale in [1.0, 4.0] {
+            for scale in [1.0, 4.0, 5.0] {
                 measure(what, scale, &mut |painter| {
                     minimap::paint_round(painter, &view, &terrain, (center, scale), &mut follow);
                 });

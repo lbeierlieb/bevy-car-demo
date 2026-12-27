@@ -871,7 +871,7 @@ Traffic, events, the rest:
   no best times list; R does nothing during a run; an automatic's AI differs by
   difficulty only in its reaction (`dragster.rs`; "Drag races").
 - Events: a car hunt's own chat lines ("Car Hunt"); races: saving best times, rolling
-  starts, a minimap ("Races and time trials").
+  starts ("Races and time trials").
 - Infected: never played by people (balance of the spread time and duration untried);
   traffic drives through the fence ("Infected").
 - AI drivers: the grip shares aren't retuned, and `events::ai::Grip` doesn't count on

@@ -12,11 +12,12 @@ use bevy_egui::egui::{self, Align, Align2, Color32, Layout, text::LayoutJob};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::lobby::you;
-use super::objects::{Lit, clock_now};
+use super::objects::{Lit, MAP_KEY, clock_now};
 use super::view::{self, Clock, Cue, HudLine, Lamp, Piece, PieceKind, Rgba};
 use crate::audio::effects::{Call, Effects};
 use crate::camera::ChaseCamera;
 use crate::car::Car;
+use crate::map::{MapTarget, MapTargets};
 use crate::net::Connection;
 
 /// A cue is only played this soon after its time (s): joining late, or the clock
@@ -43,6 +44,8 @@ impl Plugin for BarPlugin {
             cues.after(super::lobby::follow)
                 .run_if(resource_exists::<Connection>),
         )
+        .init_resource::<MapTargets>()
+        .add_systems(Update, point.after(super::lobby::follow))
         .add_systems(EguiPrimaryContextPass, window);
     }
 }
@@ -165,6 +168,50 @@ pub(crate) fn words_now(connection: &Connection, now: f64, line: &HudLine) -> St
         .filter_map(|piece| words(&scene, piece))
         .map(|(text, _)| text)
         .collect()
+}
+
+/// The minimap points where the bar's arrows do (a race's next gate, a hunt's hunted), in their
+/// colours: only what the bar gives the direction of.
+fn point(
+    connection: Option<Res<Connection>>,
+    time: Res<Time<Real>>,
+    cars: Query<&Car>,
+    mut targets: ResMut<MapTargets>,
+) {
+    let wanted = connection.as_deref().map_or_else(Vec::new, |connection| {
+        let scene = Scene {
+            connection,
+            now: time.elapsed_secs_f64(),
+            car: cars.single().ok().map(place),
+        };
+        let hud = (connection.view.as_ref())
+            .filter(|_| you(connection).is_some())
+            .map_or(&[][..], |view| &view.hud[..]);
+        (hud.iter())
+            .filter(|line| line.shown(|clock| scene.clock(clock)))
+            .flat_map(|line| &line.pieces)
+            .filter_map(|piece| {
+                let PieceKind::Arrow { to } = &piece.kind else {
+                    return None;
+                };
+                let [r, g, b, _] = piece.color.0;
+                scene.target(to).map(|at| MapTarget {
+                    at,
+                    color: [r, g, b],
+                })
+            })
+            .collect()
+    });
+    let before = targets.0.get(MAP_KEY).map_or(&[][..], |list| &list[..]);
+    if before != wanted {
+        targets.0.insert(MAP_KEY, wanted);
+    }
+}
+
+/// Where a car is and which way it faces (x, z), for a `Scene`.
+fn place(car: &Car) -> (Vec2, Vec2) {
+    let forward = (car.body.rotation * Vec3::NEG_Z).xz();
+    (car.body.position.xz(), forward.normalize_or(Vec2::NEG_Y))
 }
 
 /// Draws a line's pieces left to right (text pieces running on as one text).
@@ -291,14 +338,10 @@ fn window(
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?;
-    let car = cars.single().ok().map(|car| {
-        let forward = (car.body.rotation * Vec3::NEG_Z).xz();
-        (car.body.position.xz(), forward.normalize_or(Vec2::NEG_Y))
-    });
     let scene = Scene {
         connection: &connection,
         now: time.elapsed_secs_f64(),
-        car,
+        car: cars.single().ok().map(place),
     };
     let lines: Vec<&HudLine> = (view.hud.iter())
         .filter(|line| line.shown(|clock| scene.clock(clock)))

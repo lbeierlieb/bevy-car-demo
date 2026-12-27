@@ -26,7 +26,7 @@ const BOARD_SIDE: f32 = 0.11;
 const BOARD_END: f32 = 0.2;
 const LAMP_OUT: f32 = 0.06;
 /// The key of the view's marks on the map (`MapMarks`, `MapLines`, `MapLegend`).
-const MAP_KEY: &str = "event";
+pub(super) const MAP_KEY: &str = "event";
 
 pub struct ObjectsPlugin;
 
