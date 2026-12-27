@@ -119,7 +119,9 @@ pub(super) fn cue(
         let flat = motion.wheels.each_ref().map(|wheel| wheel.flat);
         let before = seen.get(&entity).copied().unwrap_or(flat);
         still.insert(entity, flat);
-        let (Some(camera), false) = (camera, quiet) else {
+        // (While the server has our car, it's heard as the server sends it.)
+        let twice = spectating.0.is_some() && ours.contains(entity);
+        let (Some(camera), false) = (camera, quiet || twice) else {
             continue;
         };
         let at = transform.translation();

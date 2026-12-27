@@ -1730,6 +1730,19 @@ impl Car {
     }
 }
 
+impl Car {
+    /// Takes up a saved state (`snapshot`) but for the body's place and motion: all its
+    /// gauges show of the car while the server has it. Nothing if it isn't this car's.
+    pub fn load_inside(&mut self, state: &[u8]) {
+        let body = self.body.clone();
+        if crate::snapshot::load(self, state) {
+            self.body = body;
+            // (The body weighs what's in the tank.)
+            self.load_fuel();
+        }
+    }
+}
+
 /// Yaw angle of an orientation's forward (-z) direction.
 pub fn heading(rotation: Quat) -> f32 {
     let forward = rotation * Vec3::NEG_Z;

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Shape, Stroke, pos2, vec2};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::car::{Car, Spectating};
+use crate::car::{Car, ServerDriven, Spectating};
 use crate::dyno::DynoView;
 use crate::items::Gadgets;
 use crate::menu::MEDIUM;
@@ -140,7 +140,7 @@ fn server_notice(
 
 fn hud(
     mut contexts: EguiContexts,
-    cars: Query<(Entity, &Car)>,
+    cars: Query<(Entity, &Car, Has<ServerDriven>)>,
     dyno: Option<Res<DynoView>>,
     time: Res<Time>,
     mut needles: Local<Needles>,
@@ -154,9 +154,9 @@ fn hud(
     // In the dyno's room, the copy running on the rollers (at their speed), not the car
     // parked at the shop.
     let on_rollers = dyno.as_deref().and_then(DynoView::on_rollers);
-    let Some((entity, car, rollers)) = on_rollers
-        .map(|(car, speed)| (Entity::PLACEHOLDER, car, Some(speed)))
-        .or_else(|| (cars.single().ok()).map(|(entity, car)| (entity, car, None)))
+    let Some((entity, car, rollers, taken)) = on_rollers
+        .map(|(car, speed)| (Entity::PLACEHOLDER, car, Some(speed), false))
+        .or_else(|| (cars.single().ok()).map(|(entity, car, taken)| (entity, car, None, taken)))
     else {
         return Ok(());
     };
@@ -246,8 +246,12 @@ fn hud(
             let failure = car.drivetrain.engine.damage.failures(cylinders).pop();
             if !car.drivetrain.running {
                 let blown = car.drivetrain.engine.blown(&engine.build.hardware);
-                // The starter's input in the profile in use.
+                // The starter's input in the profile in use (none while the server has the
+                // car: the driver can't).
                 let starter = || {
+                    if taken {
+                        return String::new();
+                    }
                     let bound = config.as_deref().map_or_else(Vec::new, |config| {
                         config.profile().labels(crate::input::Action::Ignition)
                     });

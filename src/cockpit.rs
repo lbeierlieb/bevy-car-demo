@@ -15,7 +15,8 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 use crate::body::{Body, Wheels};
-use crate::car::Car;
+use crate::camera::ChaseCamera;
+use crate::car::{Car, Spectating};
 use crate::cluster::{SLOT_HEIGHT, SLOT_WIDTH};
 
 /// The cluster's face leans back towards the driver.
@@ -40,8 +41,33 @@ pub struct CockpitPlugin;
 impl Plugin for CockpitPlugin {
     fn build(&self, app: &mut App) {
         // After the client's despawns (in `car::Placed`): `add_interior` adds to our car.
-        app.add_plugins(cluster::ClusterPlugin)
-            .add_systems(Update, (add_interior.after(crate::car::Placed), turn_wheel));
+        app.add_plugins(cluster::ClusterPlugin).add_systems(
+            Update,
+            (add_interior.after(crate::car::Placed), turn_wheel, show),
+        );
+    }
+}
+
+/// What the interior is made of, each a child of the car it's in.
+#[derive(Component)]
+struct Interior;
+
+/// Carried by the server (`net::client::spectate`), our car is hidden and the server's copy
+/// drawn in its place, which has no interior: from the driver's seat ours is shown all the
+/// same (its instruments are the server's car's).
+fn show(
+    spectating: Option<Res<Spectating>>,
+    cameras: Query<&ChaseCamera>,
+    mut parts: Query<&mut Visibility, With<Interior>>,
+) {
+    let carried = spectating.is_some_and(|s| s.notice().is_some());
+    let wanted = if carried && cameras.iter().any(ChaseCamera::driver) {
+        Visibility::Visible
+    } else {
+        Visibility::Inherited
+    };
+    for mut visibility in &mut parts {
+        visibility.set_if_neq(wanted);
     }
 }
 
@@ -139,6 +165,7 @@ fn add_interior(
         commands.entity(entity).with_children(|parent| {
             let mut fixed = |transform: Transform, mesh: &Handle<Mesh>, material: &Handle<_>| {
                 parent.spawn((
+                    Interior,
                     transform,
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
@@ -202,6 +229,7 @@ fn add_interior(
             let wheel = wheel_mount(eye);
             let mut part = |local: Transform, mesh: &Handle<Mesh>, material: &Handle<_>| {
                 parent.spawn((
+                    Interior,
                     WheelPart {
                         car: entity,
                         mount: wheel,

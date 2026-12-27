@@ -140,6 +140,7 @@ fn taps(
             "Escape" => (KeyCode::Escape, Key::Escape),
             "Space" => (KeyCode::Space, Key::Space),
             "Tab" => (KeyCode::Tab, Key::Tab),
+            "KeyI" => (KeyCode::KeyI, Key::Character("i".into())),
             "KeyT" => (KeyCode::KeyT, Key::Character("t".into())),
             "KeyE" => (KeyCode::KeyE, Key::Character("e".into())),
             "KeyQ" => (KeyCode::KeyQ, Key::Character("q".into())),

@@ -137,7 +137,12 @@ fn fit(
         let pieces = cluster.map_or_else(|| empty().pieces(), Cluster::pieces);
         let mut root = Entity::PLACEHOLDER;
         commands.entity(entity).with_children(|parent| {
-            let mut slot = parent.spawn((slot_mount(car.setup.eye), Visibility::default()));
+            let slot = (
+                super::Interior,
+                slot_mount(car.setup.eye),
+                Visibility::default(),
+            );
+            let mut slot = parent.spawn(slot);
             root = slot.id();
             slot.with_children(|slot| {
                 for piece in pieces.unwrap_or_default() {

@@ -38,6 +38,12 @@ never fogged, and a far one is drawn nearer and shrunk to look as big
   `car::ServerDriven` on the active car: not driven, simulated, predicted, checked or
   force-fed, hidden, the engine hushed, its body and `Transform` following the remote
   car of our number (`client::spectate`), which is drawn and heard like any other.
+  Its gauges, HUD and cluster alike, are the server's car's (user's decision):
+  `predict::reconcile` loads the state each `Yours` brings, all but the body
+  (`Car::load_inside`; a state of another car changes nothing), and `spectate` sets the
+  revs and the wheels' speed every frame from the remote car. Watching another player
+  (`Taken::Held`) loads nothing. The remote car has no interior: from the driver's seat
+  ours is shown in it (`Interior` in `cockpit.rs`), though our car is hidden.
 - **`spectate` runs in `car::Placed`, and the camera after it.** With the camera before
   it, the carried car is seen in two places a frame's travel apart.
 - Set down, the server gives the car back as a move (`Yours::moved`, no notice) and the

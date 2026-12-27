@@ -9,7 +9,9 @@
 //!
 //! While the server has our car (the rescue helicopter carrying it, or held while we watch another: `Yours::taken`), we
 //! neither drive nor predict it: it's shown as the server sends it (`client::spectate`),
-//! until the server gives it back as a move. Where the server starts or moves our car (a
+//! until the server gives it back as a move. While it's carried its gauges are the server's
+//! car's: every state of it that comes is loaded into ours but for where it is
+//! (`Car::load_inside`). Where the server starts or moves our car (a
 //! car built anew, on joining, to an event's spots and back, filled up, run on a dyno), it
 //! says so with the state (`Yours::moved`), which is then taken up whatever we had. Our
 //! first car is built from that state (`Prediction::start`): before it, we have none.
@@ -29,7 +31,7 @@ use bevy::prelude::*;
 use super::Connection;
 use super::client::{SolidCars, Status, meet_again, others_at, trains_at, wakes_at};
 use super::protocol::Yours;
-use crate::car::{Car, Correction, DriverInput, Spectating, StepInput};
+use crate::car::{Car, Correction, DriverInput, Spectating, StepInput, Taken};
 use crate::looks::Ghost;
 use crate::sim::{STEP, step_car};
 use crate::snapshot;
@@ -222,8 +224,8 @@ pub fn note_step(
 /// (ours stands; the run's end comes as a move); and a shop shows settings on our car
 /// that the server's car hasn't got yet (`shops::set`: its states would be loaded into a
 /// car set otherwise, until it starts the car built so, a move). Everything the server
-/// does to a car in a shop comes as a move. While the server has the car, only notes
-/// that (and what it says about it).
+/// does to a car in a shop comes as a move. While the server has the car, notes that (and
+/// what it says about it) and, carried, takes up what its gauges show.
 pub fn reconcile(
     mut prediction: ResMut<Prediction>,
     connection: Res<Connection>,
@@ -261,8 +263,14 @@ pub fn reconcile(
     {
         spectating.0.clone_from(&yours.taken);
     }
-    if yours.taken.is_some() {
+    if let Some(taken) = &yours.taken {
         prediction.history.clear();
+        // (One that doesn't load is of a car we haven't got yet: with its next state.)
+        if matches!(taken, Taken::Rescued(_))
+            && let Ok((mut car, _)) = cars.single_mut()
+        {
+            car.load_inside(&yours.state);
+        }
         return;
     }
     let moved = yours.moved != prediction.moved;

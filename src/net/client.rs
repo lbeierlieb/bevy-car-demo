@@ -1147,6 +1147,22 @@ impl RemoteCar {
         self.met + f64::from(self.ahead)
     }
 
+    /// How fast its engine turned (rpm) as it was last drawn (`shown_at`): between the
+    /// states around it.
+    fn revs(&self) -> Option<f32> {
+        let time = self.shown_at();
+        let rpm = |state: &CarState| state.motion.engine.rpm;
+        match self.states.iter().position(|state| state.time > time) {
+            Some(after) if after > 0 => {
+                let (a, b) = (&self.states[after - 1], &self.states[after]);
+                let share = ((time - a.time) / (b.time - a.time)) as f32;
+                Some(rpm(a) + (rpm(b) - rpm(a)) * share)
+            }
+            Some(_) => self.states.front().map(rpm),
+            None => self.states.back().map(rpm),
+        }
+    }
+
     /// Its quick travel's rocket at `time` (the server's clock), as `at` has the car: the
     /// clock between the states around it, carried on from the latest (not while it holds).
     pub fn rocket_at(&self, time: f64) -> Option<super::protocol::RocketState> {
@@ -1939,8 +1955,10 @@ fn follow_trip(
 
 /// While the server has our car (`Spectating`): it isn't driven or simulated here
 /// (`ServerDriven`), and it's hidden, following our car as the server sends it to everyone,
-/// which is drawn (and heard, helicopter and all) like any other car instead. Given back,
-/// ours is shown again and the server's copy hidden until it's gone.
+/// which is drawn (and heard, helicopter and all) like any other car instead. Carried, its
+/// gauges are the server's too: `predict::reconcile` loads its states ten times a second,
+/// and its revs and its wheels' speed follow the copy every frame here. Given back, ours is
+/// shown again and the server's copy hidden until it's gone.
 #[allow(clippy::type_complexity)]
 fn spectate(
     mut commands: Commands,
@@ -1953,14 +1971,15 @@ fn spectate(
         Has<ServerDriven>,
         Option<&Visibility>,
     )>,
-    remote: Query<(Entity, &RemoteCar, &Transform, Option<&Visibility>), Without<Car>>,
+    remote: Query<(Entity, &RemoteCar, &Transform, &Moving, Option<&Visibility>), Without<Car>>,
 ) {
-    let on = spectating.is_some_and(|s| s.0.is_some());
+    let on = spectating.as_ref().is_some_and(|s| s.0.is_some());
+    let carried = spectating.is_some_and(|s| s.notice().is_some());
     // Held on a streamed map where the ground isn't here (`predict::reconcile`): not
     // driven or simulated here either, but shown as ours, the server's states loaded.
     let held = !on && prediction.holding();
     let mut seen = None;
-    for (entity, car, transform, visibility) in &remote {
+    for (entity, car, transform, moving, visibility) in &remote {
         if Some(car.id) != connection.car {
             continue;
         }
@@ -1973,7 +1992,7 @@ fn spectate(
             commands.entity(entity).insert(wanted);
         }
         let velocity = car.latest().map_or(Vec3::ZERO, |state| state.velocity);
-        seen = Some((*transform, velocity));
+        seen = Some((*transform, velocity, car.revs(), moving.rolling));
     }
     if let Ok((entity, mut car, mut transform, driven, visibility)) = cars.single_mut() {
         if (on || held) && !driven {
@@ -1989,12 +2008,18 @@ fn spectate(
         if visibility.is_some_and(|v| *v != wanted) || (visibility.is_none() && on) {
             commands.entity(entity).insert(wanted);
         }
-        if on && let Some((at, velocity)) = seen {
+        if on && let Some((at, velocity, revs, rolling)) = seen {
             car.body.position = at.translation;
             car.body.rotation = at.rotation;
             car.body.velocity = velocity;
             car.body.angular_velocity = Vec3::ZERO;
             *transform = at;
+            if carried {
+                car.drivetrain.rpm = revs.unwrap_or(car.drivetrain.rpm);
+                for (corner, rate) in car.corners.iter_mut().zip(rolling) {
+                    corner.omega = rate;
+                }
+            }
         }
     }
 }

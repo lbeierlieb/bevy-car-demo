@@ -36,6 +36,7 @@ mod pending;
 #[cfg(not(target_arch = "wasm32"))]
 mod players;
 mod race;
+mod rescue;
 mod shops;
 #[cfg(not(target_arch = "wasm32"))]
 mod streaming;
