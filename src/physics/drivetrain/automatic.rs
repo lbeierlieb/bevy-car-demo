@@ -251,6 +251,15 @@ impl Drivetrain {
         }
     }
 
+    /// The shift presses that put an automatic where its starter turns: N, unless it's in
+    /// P or N already (none for a manual).
+    pub fn presses_to_start(&self, engine: &EngineSetup) -> i8 {
+        if engine.automatic.is_none() || self.selector.starts() {
+            return 0;
+        }
+        Selector::Neutral.place() - self.selector.place()
+    }
+
     /// The lever moved `steps` (positive: shift up, towards D and S) one position at a time, the
     /// car at `speed` (m/s, forward) with the driven wheels at `wheel_omega`. P only goes
     /// in (nearly) standing, R not while rolling forward; a refused move stops the lever
@@ -377,8 +386,8 @@ impl Drivetrain {
         let synced = self.crank(cranking, dt);
         self.in_gear += dt;
         let pedal = self.pedal.take().unwrap_or(throttle);
-        // The test drivers and the AI put it in D.
-        if self.automatic && self.selector == Selector::Neutral {
+        // The test drivers and the AI put it in D, once its engine can take it there.
+        if self.automatic && self.running && self.selector == Selector::Neutral {
             self.select(engine, Selector::Drive, wheel_omega);
         }
         // The pedals (set before each step) go to the controller and are used up.

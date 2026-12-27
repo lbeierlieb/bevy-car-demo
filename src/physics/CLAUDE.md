@@ -332,6 +332,19 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     in driving, jumps, kerbs or slow rollovers: `caps_never_act_in_driving`
     (`sim/crashes.rs`).
   - No body damage, no wheel collisions. Crashes feed `Car::knocks` (sound, rumble).
+  - **A hard crash switches the engine off** (`sim/impact.rs`; user's decision: a bit of a
+    penalty, the same in every event, no damage; the ignition starts it again, nothing
+    else does, and a rescue leaves it off). What counts is the velocity the body's
+    contacts take off the car within a moment (`impact::LOST`; wheels never count).
+    **A car that is rammed keeps its engine** (user's decision): against a car, traffic or
+    a train only the car's own closing speed's share counts (`impact::own_share`). It's in
+    the snapshot (`Car::impact`), so the game predicts it and replays agree; `Car::knocks`
+    isn't, never build a rule on it. Any new contact on a car's body has to go through
+    `Car::struck`. Off by a crash, `Impact::cut` stays set until the engine runs again
+    (the hint in `help.rs` goes by it). Choose `LOST` by what `what_knocks_take` prints
+    (ignored test: kerbs, fields, jumps, walls, rams).
+  - A ghost (`Shadow`'s, in events without collisions) meets no cars but still walls and
+    the ground: a crash into those switches its engine off too.
 - **Wading** (user's decision: water is shallow and drivable, a car slows hard and throws
   spray but always gets through; nobody gets stuck). The ground in water is its bed, at
   most `terrain::water::MAX_DEPTH` under the surface; `Terrain::wading` says how deep a

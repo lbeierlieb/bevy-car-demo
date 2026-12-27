@@ -17,7 +17,7 @@ never fogged, and a far one is drawn nearer and shrunk to look as big
   `src/editor/CLAUDE.md`). It hooks the car, carries it over land, trees and houses and
   sets it down at the drive spot (see "Server authority"), where `Car::place` unhooks it.
 - The car is in neutral with the parking brake on from the call and once set down. The
-  engine is left as it was: running, stalled, switched off or blown (user's decision).
+  engine is left as it was: running, stalled, switched off (by a crash too) or blown (user's decision).
   So it is by the special rescue and the put-back after the simulation blew up
   (`Shadow::recover`), all through `Car::place`. The special rescue (`ToServer::Rescue`)
   takes no car out of a round, whoever's it is: there only the round's rules rescue.

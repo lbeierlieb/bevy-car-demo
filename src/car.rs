@@ -1339,6 +1339,8 @@ pub struct Car {
     /// The ignition button switched the engine off and is still held (it doesn't crank
     /// until let go).
     pub switching_off: bool,
+    /// What its body's crashes did to it lately: a hard one switches the engine off.
+    pub impact: crate::sim::impact::Impact,
     /// The driver was in a shop's scene last step (`in_scene`): coming out starts the
     /// engine.
     pub scene: bool,
@@ -1400,6 +1402,7 @@ impl Car {
             knocks: 0.0,
             parking_brake: true,
             switching_off: false,
+            impact: default(),
             scene: false,
             hold: 0.0,
             climate: None,
@@ -1471,6 +1474,7 @@ impl Car {
         // A hold goes on, and so does a shop's scene.
         placed.hold = self.hold;
         placed.scene = self.scene;
+        placed.impact = self.impact.kept();
         *self = placed;
     }
 
@@ -1488,6 +1492,7 @@ impl Car {
         if same_engine {
             car.drivetrain.engine = self.drivetrain.engine;
             car.drivetrain.keep_engine_state(&self.drivetrain);
+            car.impact = self.impact.kept();
         } else {
             car.drivetrain.stop();
         }
@@ -1688,6 +1693,7 @@ impl crate::snapshot::Snapshot for Car {
         self.fuel.save(out);
         self.parking_brake.save(out);
         self.switching_off.save(out);
+        self.impact.save(out);
         self.scene.save(out);
         self.hold.save(out);
         self.climate.save(out);
@@ -1707,6 +1713,7 @@ impl crate::snapshot::Snapshot for Car {
         self.fuel.load(r)?;
         self.parking_brake.load(r)?;
         self.switching_off.load(r)?;
+        self.impact.load(r)?;
         self.scene.load(r)?;
         self.hold.load(r)?;
         self.climate.load(r)?;
@@ -2212,6 +2219,7 @@ impl Car {
         self.hold = (self.hold - dt).max(0.0);
         // (Taken up whatever: presses while nobody's at the wheel count for nothing.)
         let pressed = input.presses.count(&mut self.controls.counted);
+        self.impact.away = input.away;
         if pressed.any(Button::Park) {
             self.park();
         }

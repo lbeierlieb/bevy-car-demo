@@ -14,6 +14,7 @@ use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ChassisFrame, Corner, Kept, Linkage, Partner};
 use crate::terrain::{GroundNear, Terrain};
 
+pub mod impact;
 pub mod slipstream;
 pub use slipstream::Air;
 pub mod steering;
@@ -130,7 +131,24 @@ pub fn collide_cars(a: &mut Car, b: &mut Car, dt: f32) -> bool {
     let Some(contact) = hull_a.contact(&hull_b) else {
         return false;
     };
+    // Each its own share of the crash (`impact::own_share`).
+    let turned = collision::Contact {
+        normal: -contact.normal,
+        ..contact
+    };
+    let shares = [
+        impact::own_share(&a.body, &b.body, &contact),
+        impact::own_share(&b.body, &a.body, &turned),
+    ];
+    let before = [&a.body, &b.body].map(impact::motion);
     let impulse = collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
+    for (car, (share, before)) in [&mut *a, &mut *b]
+        .into_iter()
+        .zip(shares.into_iter().zip(before))
+    {
+        let change = impact::motion(&car.body) - before;
+        car.struck(share * change);
+    }
     a.knocks += impulse / a.body.mass;
     b.knocks += impulse / b.body.mass;
     true
@@ -151,8 +169,12 @@ pub fn push_off<'a>(
         let other = other.placed(body.position, body.rotation);
         if let Some(contact) = hull.contact(&other) {
             let mut body = body.clone();
+            let share = impact::own_share(&car.body, &body, &contact);
+            let before = impact::motion(&car.body);
             let impulse =
                 collision::resolve(&mut car.body, Some(&mut body), &[contact], OBSTACLE, dt);
+            let change = impact::motion(&car.body) - before;
+            car.struck(share * change);
             touched(car, i, impulse, body);
         }
     }
@@ -347,6 +369,7 @@ pub fn step_car_in(
     }
     let velocity = body.velocity;
     body.integrate_velocity(dt);
+    let before = impact::motion(body);
     // The body's box against the ground, then against houses and trees, before it moves.
     let hull = setup.hull.placed(body.position, body.rotation);
     let mut contacts = CONTACTS.take();
@@ -362,6 +385,7 @@ pub fn step_car_in(
     touched |= !contacts.is_empty();
     *knocks += collision::resolve(body, None, &contacts, OBSTACLE, dt) / body.mass;
     CONTACTS.set(contacts);
+    let change = impact::motion(body) - before;
     // After a hard hit the spin stays held (whatever spins it up in the air) until the car
     // is back on its wheels for a while with its body touching nothing.
     if body.wreck > 0.0 {
@@ -378,6 +402,7 @@ pub fn step_car_in(
     car.fuel.step(&car.setup.tank, flow, felt, dt);
     car.fuel.distance += f64::from(car.body.velocity.length() * dt);
     car.load_fuel();
+    car.step_impact(change);
 }
 
 /// The torque the step put through each front drive shaft (the more of the two), each rear

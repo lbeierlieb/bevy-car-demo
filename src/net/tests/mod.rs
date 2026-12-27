@@ -21,6 +21,7 @@ mod accounts;
 mod adjust;
 mod authority;
 mod bakes;
+mod crash;
 mod drag;
 mod events;
 mod fit;

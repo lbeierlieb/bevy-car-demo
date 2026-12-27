@@ -155,6 +155,7 @@ How the drivetrain takes these is in "Cars"; here is what the input side must kn
 
 - Starter: the ignition button held runs it (`Drivetrain::starter`); pressed while the
   engine runs it switches it off. Nothing restarts a stalled engine by itself.
+  A hard crash switches it off as the button does: still held, it cranks only once let go.
 - Without a bound clutch pedal the clutch is automatic; the pedal's curve is
   `drivetrain::ENGAGEMENT`. Paddles shift with the automatic clutch even with a pedal.
 - H-shifter: each gate is a button held while the lever is in it; neutral is "no gate

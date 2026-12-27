@@ -20,6 +20,10 @@ settled with the user.
   the car as a clamshell; the engine left running inside, heard faintly; the hold for
   the map at most 60 s, then it lands anyway; the travel notes in a topic note of their
   own (`src/travel/CLAUDE.md`, not the helicopters'); see "Quick travel".
+- A hard crash switching the engine off (Claude's choices): the velocity it takes
+  (`impact::LOST`: a wall at about 30 km/h, a standing car or head-on at about 50); landing
+  hard on the belly counts; a car rammed into a wall counts as crashing there; ghosts lose
+  theirs at walls too; "Collisions" in `src/physics/CLAUDE.md`.
 - Directions on the map (Claude's choices): violet; hidden in events with something of
   their own on the map; the distance on a small panel over the minimap, no time; "Set
   destination" on G and the pad's Select; a turn round costs 25 s, tracks and service roads
