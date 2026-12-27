@@ -143,7 +143,10 @@ the strip; recipes in `recipes.md`, "Drag races").
 - `EYE="x,z,height,tx,tz[,1]"`: from (x, z), `height` m above the ground, looking at
   (tx, tz) 1.5 m up; a sixth value `1` moves the eye onto the nearest road's right-hand
   lane (a view down a street; recipes in `recipes.md`, "Villages"); a seventh value
-  looks at (tx, tz) that high up instead (tall things; the sixth `0` then).
+  looks at (tx, tz) that high up instead (tall things; the sixth `0` then). Several `;`
+  apart are looked from in turn, one shot run for many places: `EYETURNS="300,60"` is
+  the frame the second takes over and how many each has from there, with
+  `ALSO="299;359;…"` saving one picture each.
 - `BUILDINGS="simple|detailed"` sets the houses' level of detail (the graphics setting,
   which is saved: pass it in every village shot).
 - `PRESET="lowest|low|medium|high"` sets the graphics preset (before `BUILDINGS`, `WATER`).

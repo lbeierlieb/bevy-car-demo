@@ -971,12 +971,23 @@ fn car_cam(
 pub fn map_cam(
     terrain: Res<crate::terrain::Terrain>,
     mut cams: Query<&mut Transform, crate::mirrors::MainView>,
+    mut frame: Local<u32>,
 ) {
+    *frame += 1;
     if let Ok(spec) = std::env::var("EYE") {
         // EYE="x,z,height,tx,tz": from (x, z), `height` m above the ground there, look at
         // (tx, tz) 1.5 m above the ground (a view down a street).
         // A sixth value `1`: the eye on the road nearest (x, z), in its right-hand lane; a
         // seventh: how high above the ground the target is (m, for tall things).
+        // Several, `;` apart, each in turn: EYETURNS="from,frames" is the frame the second
+        // takes over and how many frames each has from there.
+        let eyes: Vec<&str> = spec.split(';').collect();
+        let turn = std::env::var("EYETURNS").map_or(0, |turns| {
+            let (from, each) = turns.split_once(',').unwrap();
+            let (from, each): (u32, u32) = (from.parse().unwrap(), each.parse().unwrap());
+            (*frame + each).saturating_sub(from) / each
+        });
+        let spec = eyes[(turn as usize).min(eyes.len() - 1)];
         let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
         let mut from = Vec2::new(v[0], v[1]);
         let up = v.get(6).copied().unwrap_or(1.5);
