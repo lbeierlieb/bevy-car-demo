@@ -639,19 +639,21 @@ impl Maker<'_> {
                     Signal::Revs => format!("{}", (value / 1000.0).round()),
                     _ => format!("{}", (value * 10.0).round() / 10.0),
                 };
-                // As tall as the room between two leaves the widest (on the whole scale, so
-                // its red part's are as tall as the others).
+                // As tall as the room between any two neighbours leaves them (on the whole
+                // scale, so its red part's are as tall as the others).
                 let all = scale.values(*every, Part::All)?;
-                let widest = all.iter().map(|&value| written(value).len()).max();
-                let widest = widest.unwrap_or(1);
-                if widest > 5 {
+                let long: Vec<usize> = all.iter().map(|&value| written(value).len()).collect();
+                if long.iter().any(|&long| long > 5) {
                     return Err("a scale's numbers have at most 5 characters".into());
                 }
+                let widest = (long.windows(2))
+                    .map(|two| (two[0] + two[1]) as f32 / 2.0)
+                    .fold(1.0, f32::max);
                 let step = every / (scale.range[1] - scale.range[0]);
                 let mut font = font.clone();
                 let middle = inset + 0.6 * font.height;
                 let room = scale.path.length(middle, scale.angles) * step;
-                let width = glyphs::PITCH * widest as f32 * font.stretch;
+                let width = glyphs::PITCH * widest * font.stretch;
                 font.height = font.height.min(room / width);
                 let inks = match now {
                     Some(now) => self.inks(Some(now), Some(colour))?,
