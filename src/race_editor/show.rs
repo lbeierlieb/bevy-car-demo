@@ -440,11 +440,8 @@ fn map(
         return;
     }
     shown.map_of = Some(key);
-    let line = (draft.route.line.len() >= 2).then(|| MapLine {
-        points: draft.route.line.clone(),
-        color: ROUTE,
-        width: 4.0,
-    });
+    let line =
+        (draft.route.line.len() >= 2).then(|| MapLine::new(draft.route.line.clone(), ROUTE, 4.0));
     lines.0.insert("race", line.into_iter().collect());
     let order = draft.pole_first();
     let spots = order.iter().enumerate().map(|(n, &i)| MapMark {

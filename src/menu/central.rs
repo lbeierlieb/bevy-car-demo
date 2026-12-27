@@ -981,7 +981,14 @@ fn sections(mode: Mode) -> &'static [(&'static str, &'static [Action])] {
         Mode::Map => &[(
             "",
             &[
-                MapZoomIn, MapZoomOut, MapUp, MapDown, MapLeft, MapRight, MapClose,
+                MapZoomIn,
+                MapZoomOut,
+                MapUp,
+                MapDown,
+                MapLeft,
+                MapRight,
+                MapDestination,
+                MapClose,
             ],
         )],
     }
@@ -1802,7 +1809,7 @@ mod tests {
         );
         assert_eq!(choose(Mode::Menus, 7, &|_| None), Picked::Guide);
         assert_eq!(
-            choose(Mode::Map, 6, &|_| None),
+            choose(Mode::Map, 7, &|_| None),
             Picked::Bind(Action::MapClose)
         );
     }

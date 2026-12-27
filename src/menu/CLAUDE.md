@@ -123,7 +123,7 @@ standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/C
   - What the driver is pointed at (`MapTargets`: where an event's bar has an arrow, so a race's
     next gate and a hunt's hunted, `events::bar`'s `point`) is an arrow at its edge while it's
     out of view. Only what the bar gives the direction of (a hunted player is told how near the
-    hunters are, not where); no shops, since a player can't choose one.
+    hunters are, not where), and the destination.
   - Hidden while the map, a menu (`MenuFocus::active`), a shop's scene (`Away`) or the dyno's room
     is open. Whatever else goes in the bottom left corner stands above it, by `Room` (the chat).
   - Its settings are on the Display screen, kept in `display.cfg`; its place is held clear of
@@ -131,6 +131,26 @@ standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/C
     (`it_keeps_to_its_corner`).
   - "Map data © OpenStreetMap contributors" stays on the map (M), a key away; the minimap has no
     room for it.
+- Directions (`src/map/directions.rs`, the game's): a click on the map, or "Set destination" at the
+  cross in its middle, sets the destination (a mark near it: that one, with its name); setting it
+  again there or the x beside its name clears it, as do arriving and leaving the server. The
+  client's alone, no message.
+  - The way is the quickest along the roads (`Times`: `traffic::network::speed` where the traffic
+    drives, slower on tracks and service roads), one-way roads their way only, turning round and
+    hairpins costing time, so it sets off the way the car heads. Nothing leads over the edge's
+    barricades. It's worked out again once the car has been off it for a moment; the old one
+    stays until then.
+  - It runs on the roads' graph and search shared with the races (`src/road_graph.rs`, with
+    each its own `Weigh`), not on the traffic's `Network`: that one lacks tracks and narrow roads, and
+    the game has none once joined.
+  - The graph is made when the first destination is set, kept for that map. It and each search are
+    on a thread of their own, on the web in `BUDGET` a frame: a new step in them must be small
+    (a road, a node), never a pass over all the roads' points.
+  - Following looks only at the way near where the car was on it (`Route::follow`), and a `MapLine`
+    is drawn only where its boxes are in view: a way across the whole map costs a frame what a
+    short one does.
+  - Hidden (kept, not followed, no click taken) while an event has something of its own on the map
+    or the car is in a private round; not followed on a trip by rocket.
 
 ### The kit (`kit.rs`)
 

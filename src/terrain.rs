@@ -801,6 +801,16 @@ struct Layout {
     table: Vec<u32>,
 }
 
+/// Where a map's edge is (`Terrain::outline`).
+pub struct Outline(Layout);
+
+impl Outline {
+    /// `Terrain::within`.
+    pub fn within(&self, p: Vec2, margin: f32) -> bool {
+        self.0.distance_out(p) > margin
+    }
+}
+
 impl Layout {
     fn new(
         lo: Vec2,
@@ -1093,6 +1103,12 @@ impl Terrain {
     /// map), exactly (holes too), up to `grid::LOOK` chunks (farther is that).
     pub fn edge_distance(&self, p: Vec2) -> f32 {
         self.layout.distance_out(p)
+    }
+
+    /// Where the map's edge is, by itself (small, unlike a clone of the map that others then
+    /// change).
+    pub fn outline(&self) -> Outline {
+        Outline(self.layout.clone())
     }
 
     /// A chunk's side (m).

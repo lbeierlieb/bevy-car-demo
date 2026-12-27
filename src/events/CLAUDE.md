@@ -174,7 +174,8 @@ then `x z` lines, its checkpoints, **each a gate**. A route needn't start at the
 `assets/events.cfg`; the `RING` test route is in `events/mod.rs`.
 
 - `events::resolve_route` (the server at startup, the race editor live) finds the way
-  along the roads between checkpoints (`routes.rs`) and refuses a route that can't be
+  along the roads between checkpoints (`routes.rs`, the shortest on `src/road_graph.rs`'s
+  graph, one-way roads either way) and refuses a route that can't be
   one (a checkpoint far from a road, turning back at one, too short, no grid), saying
   which. Turning back is the way out against the way in over `TURN_LOOK`, or a spur
   however short (`SPUR`, past the junction's own paving): the way in reaches the

@@ -104,14 +104,16 @@ pub enum Action {
     /// A menu button: opening the central menu (driving), or moving, choosing, going back
     /// and closing in menus.
     Menu(Nav),
-    /// The map's own (`Mode::Map`, only while it's open): held zooms and moves, and
-    /// closing it.
+    /// The map's own (`Mode::Map`, only while it's open): held zooms and moves,
+    /// setting the destination, closing it.
     MapZoomIn,
     MapZoomOut,
     MapUp,
     MapDown,
     MapLeft,
     MapRight,
+    /// The place in the map's middle is the destination (`map::directions`), or isn't any more.
+    MapDestination,
     MapClose,
 }
 
@@ -223,7 +225,7 @@ impl Nav {
 }
 
 impl Action {
-    pub const ALL: [Action; 47] = [
+    pub const ALL: [Action; 48] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -270,6 +272,7 @@ impl Action {
         Action::MapDown,
         Action::MapLeft,
         Action::MapRight,
+        Action::MapDestination,
         Action::MapClose,
     ];
 
@@ -285,6 +288,7 @@ impl Action {
             | Action::MapDown
             | Action::MapLeft
             | Action::MapRight
+            | Action::MapDestination
             | Action::MapClose => Mode::Map,
             _ => Mode::Driving,
         }
@@ -327,6 +331,7 @@ impl Action {
             Action::MapDown => "map_down".into(),
             Action::MapLeft => "map_left".into(),
             Action::MapRight => "map_right".into(),
+            Action::MapDestination => "map_destination".into(),
             Action::MapClose => "map_close".into(),
         }
     }
@@ -367,6 +372,7 @@ impl Action {
             Action::MapDown => "Move down".into(),
             Action::MapLeft => "Move left".into(),
             Action::MapRight => "Move right".into(),
+            Action::MapDestination => "Set destination".into(),
             Action::MapClose => "Close map".into(),
         }
     }
@@ -743,13 +749,15 @@ impl Profile {
             (Action::Menu(Nav::Confirm), Enter),
             (Action::Menu(Nav::Back), Escape),
             // The map's: zoomed as the chase camera, moved by the arrows (which always
-            // move it, `map::take_arrows`), closed by the key that opens it.
+            // move it, `map::take_arrows`), closed by the key that opens it; G goes to the
+            // place in its middle (a key driving has nothing on).
             (Action::MapZoomIn, BracketRight),
             (Action::MapZoomOut, Slash),
             (Action::MapUp, ArrowUp),
             (Action::MapDown, ArrowDown),
             (Action::MapLeft, ArrowLeft),
             (Action::MapRight, ArrowRight),
+            (Action::MapDestination, KeyG),
             (Action::MapClose, KeyM),
         ];
         Self {
@@ -804,6 +812,8 @@ impl Profile {
             (Action::MapDown, DPadDown),
             (Action::MapLeft, DPadLeft),
             (Action::MapRight, DPadRight),
+            // (The one button of the pad driving leaves free, but the left stick's.)
+            (Action::MapDestination, Select),
             (Action::MapClose, South),
         ];
         bindings.extend((buttons.into_iter()).map(|(action, input)| (action, button(input))));
@@ -1425,10 +1435,11 @@ pub struct WheelInput {
     /// The menu button (`Nav::Open`, driving's) pressed this frame.
     pub menu: bool,
     /// While the map is open: its zoom buttons held, its move buttons held (x right, y
-    /// down, each ±1), its close button pressed this frame.
+    /// down, each ±1), its "Set destination" and its close button pressed this frame.
     pub map_zoom_in: bool,
     pub map_zoom_out: bool,
     pub map_move: Vec2,
+    pub map_destination: bool,
     pub map_close: bool,
     /// The menu buttons of the Menus mode that count now (`Nav::bit`): held, and pressed
     /// this frame. Not the keyboard's `MENU_KEYS`, which the menus read themselves.
@@ -1853,6 +1864,7 @@ pub(crate) fn read_wheel(
             + map_move(Action::MapDown, Vec2::Y)
             + map_move(Action::MapLeft, Vec2::NEG_X)
             + map_move(Action::MapRight, Vec2::X),
+        map_destination: pressed(Action::MapDestination),
         map_close: pressed(Action::MapClose),
         nav_down,
         nav_pressed,
@@ -2957,6 +2969,7 @@ mod tests {
             (Action::MapDown, button(DPadDown), 1.0),
             (Action::MapLeft, button(DPadLeft), 1.0),
             (Action::MapRight, button(DPadRight), 1.0),
+            (Action::MapDestination, button(Select), 1.0),
             (Action::MapClose, button(South), 1.0),
         ];
         for action in Action::ALL {

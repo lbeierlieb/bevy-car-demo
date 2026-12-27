@@ -261,7 +261,7 @@ impl Plugin for CorePlugin {
             camera::CameraPlugin,
             ui::UiPlugin,
             (hud::HudPlugin, logs::view::LogsPlugin),
-            (map::MapPlugin, map::MinimapPlugin),
+            (map::MapPlugin, map::MinimapPlugin, map::DirectionsPlugin),
             audio::AudioPlugin,
             (
                 sky::SkyPlugin,

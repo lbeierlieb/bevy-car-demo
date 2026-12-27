@@ -13,8 +13,8 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::near::{LEVELS, Piece};
 use super::{
-    BACKGROUND, HOUSE, HOUSES_BELOW, Layers, MapCar, MapCars, MapLines, MapMarks, MapTargets,
-    MapView, OFF_BY, TEXT, TOLERANCES, arrow, cut_line,
+    BACKGROUND, Directions, HOUSE, HOUSES_BELOW, Layers, MapCar, MapCars, MapLines, MapMarks,
+    MapTargets, MapView, OFF_BY, PANEL, TEXT, TOLERANCES, arrow, cut_line,
 };
 use crate::car::{Away, Car};
 use crate::dyno::DynoView;
@@ -55,6 +55,8 @@ const HOUSES_FADE: f32 = 0.2;
 const OURS: f32 = 10.0;
 const OTHERS: f32 = 6.5;
 const MARKS: f32 = 0.7;
+/// How far the destination is stands above it, this high (points).
+const FAR: f32 = 24.0;
 /// The size of an arrow at the edge.
 const POINTER: f32 = 9.0;
 /// The one of `MapCars` within this of the watched car is that one (m).
@@ -479,17 +481,11 @@ fn paint(
     }
 
     for line in shown.lines.0.values().flatten() {
-        let [r, g, b] = line.color;
-        let stroke = Stroke::new(line.width, Color32::from_rgb(r, g, b));
-        let window = edge.for_line(stroke.width / 2.0);
         let to_screen = |p| lie.to_screen(p);
-        cut_line(
-            &mut drawn,
-            &line.points,
-            to_screen,
-            |a, b| window.cut(a, b),
-            stroke,
-        );
+        line.draw(&mut drawn, around, to_screen, |stroke| {
+            let window = edge.for_line(stroke.width / 2.0);
+            move |a, b| window.cut(a, b)
+        });
     }
     painter.extend(drawn);
     for mark in shown.marks.iter() {
@@ -617,7 +613,7 @@ impl Hiding<'_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show(
     (mut contexts, time): (EguiContexts, Res<Time>),
     (view, terrain): (Res<MapView>, Res<Terrain>),
@@ -629,6 +625,7 @@ fn show(
     ),
     (marks, lines): (Res<MapMarks>, Res<MapLines>),
     (cars, targets): (Res<MapCars>, Res<MapTargets>),
+    directions: Option<Res<Directions>>,
     (mut room, mut follow): (ResMut<Room>, Local<Follow>),
 ) -> Result {
     // Where the car is drawn: at the frame's time (`car::Ahead`).
@@ -696,17 +693,28 @@ fn show(
         &shown,
         &mut follow.scratch,
     );
+    if let Some((_, far)) = directions.as_deref().and_then(Directions::shown) {
+        let galley = painter.layout_no_wrap(far.into(), FontId::proportional(15.0), TEXT);
+        let size = vec2(galley.size().x + 16.0, FAR - 4.0);
+        let corner = rect.left_top() - vec2(FRAME, FRAME + FAR);
+        let panel = Rect::from_min_size(corner, size);
+        painter.rect_filled(panel, 6.0, PANEL);
+        let text = panel.center() - galley.size() / 2.0;
+        painter.galley(text, galley, TEXT);
+        room.0 += FAR;
+    }
     Ok(())
 }
 
 /// Paints the largest minimap turned by 30° round `center` at `scale` metres a point
-/// (`super::tests::map_view_cost`), with nothing on it but the land.
+/// (`super::tests::map_view_cost`), with nothing on it but the land and `lines`.
 #[cfg(test)]
 pub(super) fn paint_round(
     painter: &egui::Painter,
     view: &MapView,
     terrain: &Terrain,
     (center, scale): (Vec2, f32),
+    lines: &MapLines,
     follow: &mut Follow,
 ) {
     let layers = view.layers.as_ref().expect("built");
@@ -720,7 +728,7 @@ pub(super) fn paint_round(
     };
     let shown = Shown {
         marks: &MapMarks::default(),
-        lines: &MapLines::default(),
+        lines,
         cars: &[],
         targets: &MapTargets::default(),
         watched: None,

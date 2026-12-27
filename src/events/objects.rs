@@ -26,7 +26,7 @@ const BOARD_SIDE: f32 = 0.11;
 const BOARD_END: f32 = 0.2;
 const LAMP_OUT: f32 = 0.06;
 /// The key of the view's marks on the map (`MapMarks`, `MapLines`, `MapLegend`).
-pub(super) const MAP_KEY: &str = "event";
+pub(crate) const MAP_KEY: &str = "event";
 
 pub struct ObjectsPlugin;
 
@@ -564,11 +564,7 @@ fn marks(
                 points,
                 color,
                 width,
-            } => new_lines.push(MapLine {
-                points: points.clone(),
-                color: rgb(*color),
-                width: *width,
-            }),
+            } => new_lines.push(MapLine::new(points.clone(), rgb(*color), *width)),
             view::MapMark::Point {
                 at,
                 color,

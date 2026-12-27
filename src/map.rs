@@ -2,7 +2,7 @@
 //! colours as one image, with roads, houses and the cars drawn on top (the app's own,
 //! and whatever others it lists in `MapCars`, e.g. other players). Drag to move,
 //! scroll to zoom. A click is a `MapClicked` message for whatever the app does with it
-//! (the editor flies there). Driving goes
+//! (the editor flies there, the game sets the destination: `directions`). Driving goes
 //! on underneath. The ground image is built a few rows per frame from startup, so the
 //! map opens at once.
 
@@ -14,9 +14,11 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
+mod directions;
 mod minimap;
 mod near;
 
+pub use directions::{Directions, DirectionsPlugin};
 pub use minimap::{Minimap, MinimapPlugin, MinimapSize, Room, ShowMinimap};
 use near::Near;
 
@@ -114,10 +116,107 @@ pub struct MapLines(pub BTreeMap<&'static str, Vec<MapLine>>);
 
 pub struct MapLine {
     /// Map points (x east, z south).
-    pub points: Vec<Vec2>,
-    pub color: [u8; 3],
+    points: Vec<Vec2>,
+    color: [u8; 3],
     /// Screen points wide.
-    pub width: f32,
+    width: f32,
+    /// Drawn wider under it in this colour.
+    outline: Option<[u8; 3]>,
+    /// The boxes round each `BOXED` stretches between points: only those in view are drawn, so a
+    /// long line costs the minimap little more than what of it is there.
+    boxes: Vec<(Vec2, Vec2)>,
+    /// It begins on the stretch after this point, which is moved there (kept: where it was).
+    begun: (usize, Vec2),
+}
+
+/// Stretches of a `MapLine` to a box.
+const BOXED: usize = 16;
+/// How much wider an outline is than its line (screen points, both sides together).
+const OUTLINE: f32 = 3.0;
+
+impl MapLine {
+    /// `color`ed and `width` screen points wide, through `points`.
+    pub fn new(points: Vec<Vec2>, color: [u8; 3], width: f32) -> Self {
+        let boxes = (0..points.len().saturating_sub(1))
+            .step_by(BOXED)
+            .map(|i| {
+                let points = &points[i..=(i + BOXED).min(points.len() - 1)];
+                (points.iter()).fold((points[0], points[0]), |(lo, hi), &p| {
+                    (lo.min(p), hi.max(p))
+                })
+            })
+            .collect();
+        Self {
+            begun: (0, points.first().copied().unwrap_or_default()),
+            points,
+            color,
+            width,
+            outline: None,
+            boxes,
+        }
+    }
+
+    pub fn outlined(mut self, color: [u8; 3]) -> Self {
+        self.outline = Some(color);
+        self
+    }
+
+    pub fn points(&self) -> &[Vec2] {
+        &self.points
+    }
+
+    /// Has it begin at `at`, on the stretch from its point `i` to the next, nothing of it drawn
+    /// before (until the next call).
+    fn begin(&mut self, i: usize, at: Vec2) {
+        let (was, point) = self.begun;
+        self.points[was] = point;
+        self.begun = (i, self.points[i]);
+        self.points[i] = at;
+    }
+
+    /// Its points from where it begins, those near the box `lo`..`hi` (map points): run by run.
+    fn runs(&self, (lo, hi): (Vec2, Vec2)) -> impl Iterator<Item = &[Vec2]> {
+        let near = move |b: usize| {
+            (self.boxes.get(b)).is_some_and(|&(a, z)| a.cmple(hi).all() && lo.cmple(z).all())
+        };
+        let begin = self.begun.0;
+        let mut b = begin / BOXED;
+        std::iter::from_fn(move || {
+            while b < self.boxes.len() && !near(b) {
+                b += 1;
+            }
+            let first = b;
+            while near(b) {
+                b += 1;
+            }
+            (first < b).then(|| {
+                let last = (b * BOXED).min(self.points.len() - 1);
+                &self.points[(first * BOXED).max(begin)..=last]
+            })
+        })
+    }
+
+    /// Puts what of it is near the box `around` (map points) into `drawn`; `cut`: see `cut_line`,
+    /// for a stroke.
+    fn draw<C: Fn(Pos2, Pos2) -> Option<(Pos2, Pos2)>>(
+        &self,
+        drawn: &mut Vec<Shape>,
+        around: (Vec2, Vec2),
+        to_screen: impl Fn(Vec2) -> Pos2,
+        cut: impl Fn(Stroke) -> C,
+    ) {
+        let strokes = [
+            self.outline.map(|color| (self.width + OUTLINE, color)),
+            Some((self.width, self.color)),
+        ];
+        for (width, [r, g, b]) in strokes.into_iter().flatten() {
+            let stroke = Stroke::new(width, Color32::from_rgb(r, g, b));
+            let cut = cut(stroke);
+            for run in self.runs(around) {
+                cut_line(drawn, run, &to_screen, &cut, stroke);
+            }
+        }
+    }
 }
 
 /// Where the app points the driver now (a race's next gate, whom an event's bar points at), each
@@ -660,14 +759,52 @@ pub(crate) fn toggle(
     }
 }
 
+/// A cross at `at`, the map's middle.
+fn cross(painter: &egui::Painter, at: Pos2) {
+    const ARM: (f32, f32) = (5.0, 15.0);
+    for (width, color) in [(4.5, Color32::BLACK), (2.0, Color32::WHITE)] {
+        for way in [
+            vec2(1.0, 0.0),
+            vec2(0.0, 1.0),
+            vec2(-1.0, 0.0),
+            vec2(0.0, -1.0),
+        ] {
+            let stroke = Stroke::new(width, color);
+            painter.line_segment([at + way * ARM.0, at + way * ARM.1], stroke);
+        }
+    }
+}
+
+/// The destination on a panel at the top: its `name`, how `far` it is, a button to clear it. The
+/// panel's place, and the button's.
+fn destination(painter: &egui::Painter, screen: Rect, name: &str, far: &str) -> (Rect, Rect) {
+    const HEIGHT: f32 = 30.0;
+    let font = FontId::proportional(15.0);
+    let galley = painter.layout_no_wrap(format!("{name}    {far}"), font, TEXT);
+    let size = vec2(galley.size().x + 12.0 + HEIGHT, HEIGHT);
+    let panel = Align2::CENTER_TOP.anchor_size(screen.center_top() + vec2(0.0, 12.0), size);
+    painter.rect_filled(panel, 6.0, PANEL);
+    let text = pos2(
+        panel.left() + 12.0,
+        panel.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(text, galley, TEXT);
+    let clear = Rect::from_min_max(pos2(panel.right() - HEIGHT, panel.top()), panel.max);
+    let (at, arm) = (clear.center(), 5.0);
+    for way in [vec2(arm, arm), vec2(arm, -arm)] {
+        painter.line_segment([at - way, at + way], Stroke::new(2.0, TEXT));
+    }
+    (panel, clear)
+}
+
 /// The map's help line: what moves, zooms and closes it on this `device`, by the `profile` in use
-/// (without one, in the editor, by its `key`); `click` and `pointer`: what a click does and where
-/// the pointer is, for the mouse.
+/// (without one, in the editor, by its `key`); `click`: what a click does, or "Set destination" at
+/// the cross; `pointer`: where the pointer is, for the mouse.
 fn help(
     device: Device,
     profile: Option<&Profile>,
     key: KeyCode,
-    click: &str,
+    click: Option<&str>,
     pointer: &str,
 ) -> String {
     let bound = |action| profile.map_or_else(Vec::new, |profile| profile.labels(action));
@@ -676,6 +813,7 @@ fn help(
         names.join(" ")
     };
     let zoom = [Action::MapZoomIn, Action::MapZoomOut];
+    let set = click.map_or_else(String::new, |_| named(&[Action::MapDestination]));
     if !matches!(device, Device::Pad | Device::Wheel) {
         // (The default keys are a German keyboard's + and -.)
         let keys = [KeyCode::BracketRight, KeyCode::Slash].map(|key| input_label(Input::Key(key)));
@@ -692,6 +830,11 @@ fn help(
         let close = match close.is_empty() {
             true => "Esc".to_string(),
             false => format!("{close} / Esc"),
+        };
+        let click = match click {
+            None => String::new(),
+            Some(does) if set.is_empty() => format!("Click: {does}    "),
+            Some(does) => format!("Click or {set}: {does}    "),
         };
         return format!(
             "Drag or arrows: move    Scroll{zoom}: zoom    {click}{close}: close{pointer}"
@@ -713,6 +856,7 @@ fn help(
     [
         (moves, "move"),
         (named(&zoom), "zoom"),
+        (set, click.unwrap_or_default()),
         (named(&[Action::MapClose]), "close"),
     ]
     .into_iter()
@@ -776,12 +920,14 @@ fn prepare(mut contexts: EguiContexts, terrain: Res<Terrain>, mut view: ResMut<M
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw(
     mut contexts: EguiContexts,
     terrain: Res<Terrain>,
     cars: Query<&Car>,
     (marks, lines, legend, others): (Res<MapMarks>, Res<MapLines>, Res<MapLegend>, Res<MapCars>),
     (mut view, mut clicks): (ResMut<MapView>, MessageWriter<MapClicked>),
+    mut directions: Option<ResMut<Directions>>,
     (time, nav): (Res<Time<Real>>, Option<Res<MenuInput>>),
     (wheel, config): (Option<Res<WheelInput>>, Option<Res<WheelConfig>>),
 ) -> Result {
@@ -852,10 +998,7 @@ fn draw(
             let (center, scale) = (view.center, view.scale);
             let clicked = (response.clicked() && view.click.is_some())
                 .then(|| response.interact_pointer_pos())
-                .flatten()
-                .map(|p| {
-                    center + Vec2::new(p.x - screen.center().x, p.y - screen.center().y) * scale
-                });
+                .flatten();
             let to_screen =
                 |p: Vec2| screen.center() + vec2(p.x - center.x, p.y - center.y) / scale;
             let painter = ui.painter_at(screen);
@@ -863,11 +1006,12 @@ fn draw(
             view.paint_land(&painter, &terrain, screen, center, scale);
 
             let mut drawn = Vec::new();
+            let reach = Vec2::new(screen.width(), screen.height()) / 2.0 * scale;
+            let around = (center - reach, center + reach);
             for line in lines.0.values().flatten() {
-                let [r, g, b] = line.color;
-                let stroke = Stroke::new(line.width, Color32::from_rgb(r, g, b));
-                let cut = on_screen(screen, stroke);
-                cut_line(&mut drawn, &line.points, to_screen, cut, stroke);
+                line.draw(&mut drawn, around, to_screen, |stroke| {
+                    on_screen(screen, stroke)
+                });
             }
             painter.extend(drawn);
 
@@ -934,22 +1078,36 @@ fn draw(
             }
 
             scale_bar(&painter, screen, scale);
-            let click = view
-                .click
-                .map_or(String::new(), |c| format!("Click: {c}    "));
+            let device = crate::menu::nav::device(ui.ctx());
+            let profile = config.as_deref().map(WheelConfig::profile);
+            // What "Set destination" sets it to: the middle, for who has no pointer.
+            let aimed = device != Device::Mouse
+                && view.click.is_some()
+                && profile.is_some_and(|p| p.bindings_of(Action::MapDestination).next().is_some());
+            if aimed {
+                cross(&painter, screen.center());
+            }
+            // The destination, top middle, and its clear button.
+            let shown = directions.as_deref().and_then(Directions::shown);
+            let button = shown.map(|(name, far)| destination(&painter, screen, name, far));
+            let clicked = match (clicked, button) {
+                (Some(p), Some((panel, clear))) if panel.contains(p) => {
+                    if let Some(directions) = directions.as_mut().filter(|_| clear.contains(p)) {
+                        directions.clear();
+                    }
+                    None
+                }
+                (clicked, _) => clicked.map(|p| {
+                    center + Vec2::new(p.x - screen.center().x, p.y - screen.center().y) * scale
+                }),
+            };
             // Where the pointer is, in map metres (as the server's lists have places).
             let pointer = response.hover_pos().map_or(String::new(), |p| {
                 let at =
                     center + Vec2::new(p.x - screen.center().x, p.y - screen.center().y) * scale;
                 format!("    x {:.0}  z {:.0}", at.x, at.y)
             });
-            let help = help(
-                crate::menu::nav::device(ui.ctx()),
-                config.as_deref().map(WheelConfig::profile),
-                view.key,
-                &click,
-                &pointer,
-            );
+            let help = help(device, profile, view.key, view.click, &pointer);
             label(
                 &painter,
                 screen.left_bottom() + vec2(12.0, -12.0),
@@ -1161,6 +1319,7 @@ mod tests {
         }
         measure("nothing", 0.0, &mut |_| ());
         let mut follow = minimap::Follow::default();
+        let none = MapLines::default();
         // (The busiest place there is, a kilometre apart, at the farthest zoom.)
         let mut busiest = (0, Vec2::ZERO);
         for y in (0..)
@@ -1173,7 +1332,7 @@ mod tests {
             {
                 let at = Vec2::new(x, y);
                 let (_, _, points, _) = frame(&mut |painter| {
-                    minimap::paint_round(painter, &view, &terrain, (at, 5.0), &mut follow);
+                    minimap::paint_round(painter, &view, &terrain, (at, 5.0), &none, &mut follow);
                 });
                 if points > busiest.0 {
                     busiest = (points, at);
@@ -1186,22 +1345,75 @@ mod tests {
             ("minimap, the busiest place", busiest.1),
         ] {
             for scale in [1.0, 4.0, 5.0] {
+                let at = (center, scale);
                 measure(what, scale, &mut |painter| {
-                    minimap::paint_round(painter, &view, &terrain, (center, scale), &mut follow);
+                    minimap::paint_round(painter, &view, &terrain, at, &none, &mut follow);
+                });
+                // With a way across the map through there.
+                let mut way = directions::tests::way_through(center);
+                measure("  and directions", scale, &mut |painter| {
+                    way.next();
+                    minimap::paint_round(painter, &view, &terrain, at, &way.lines, &mut follow);
                 });
             }
         }
     }
 
+    /// A long line's points come run by run, only those near what's shown, and what lies before
+    /// where it begins not at all; put back it has it all again.
+    #[test]
+    fn a_line_shows_what_is_near_from_where_it_begins() {
+        let points: Vec<Vec2> = (0..100).map(|i| Vec2::new(i as f32 * 10.0, 0.0)).collect();
+        let mut line = MapLine::new(points.clone(), [0; 3], 1.0);
+        let runs = |line: &MapLine, from: f32, to: f32| -> Vec<Vec<Vec2>> {
+            let around = (Vec2::new(from, -5.0), Vec2::new(to, 5.0));
+            line.runs(around).map(<[Vec2]>::to_vec).collect()
+        };
+        assert_eq!(runs(&line, -10.0, 2000.0), std::slice::from_ref(&points));
+        let some = runs(&line, 400.0, 420.0);
+        assert_eq!(some.len(), 1);
+        assert!(some[0].contains(&points[40]) && some[0].len() <= 2 * BOXED + 1);
+        assert!(runs(&line, 1000.0, 2000.0).is_empty());
+
+        let at = Vec2::new(455.0, 0.0);
+        line.begin(45, at);
+        let rest = runs(&line, -10.0, 2000.0);
+        assert_eq!(rest.len(), 1);
+        assert_eq!((rest[0][0], rest[0][1]), (at, points[46]));
+        assert_eq!(rest[0].last(), points.last());
+        assert!(runs(&line, 0.0, 200.0).is_empty(), "driven");
+        line.begin(0, points[0]);
+        assert_eq!(runs(&line, -10.0, 2000.0), [points]);
+        assert!(runs(&MapLine::new(Vec::new(), [0; 3], 1.0), -1.0, 1.0).is_empty());
+    }
+
     /// The help line names what the profile in use has bound: the Xbox controller's A closes the
-    /// map and its shoulder buttons zoom.
+    /// map and its shoulder buttons zoom; where a destination can be set, what sets it.
     #[test]
     fn the_help_line_goes_by_the_bindings() {
-        let said = |device, profile: Option<&Profile>| help(device, profile, KeyCode::KeyM, "", "");
+        let said =
+            |device, profile: Option<&Profile>| help(device, profile, KeyCode::KeyM, None, "");
         assert_eq!(
             said(Device::Pad, Some(&Profile::xbox())),
             "D-pad: move    RightTrigger LeftTrigger: zoom    South: close"
         );
+        let set = |device, profile: &Profile| {
+            help(
+                device,
+                Some(profile),
+                KeyCode::KeyM,
+                Some("set destination"),
+                "",
+            )
+        };
+        let (xbox, keys) = (Profile::xbox(), Profile::keyboard());
+        assert_eq!(
+            set(Device::Pad, &xbox),
+            "D-pad: move    RightTrigger LeftTrigger: zoom    Select: set destination    \
+             South: close"
+        );
+        assert!(set(Device::Mouse, &keys).contains("Click or G: set destination"));
+        assert!(!set(Device::Pad, &Profile::default()).contains("destination"));
         let usual = "Drag or arrows: move    Scroll or + -: zoom    M / Esc: close";
         assert_eq!(said(Device::Mouse, Some(&Profile::keyboard())), usual);
         assert_eq!(said(Device::Mouse, None), usual);

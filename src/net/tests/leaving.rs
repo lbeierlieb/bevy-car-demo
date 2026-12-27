@@ -102,3 +102,77 @@ fn leaving_before_joined_leaves_nothing_behind() {
     run(&mut [&mut anna], 30);
     assert_eq!(nothing_left(&mut anna), fresh);
 }
+
+/// The directions' destination: put on the maps with its line, hidden while an event has marks of
+/// its own there and back after it, gone with the server.
+#[test]
+fn directions_go_with_the_server_and_hide_in_events() {
+    use crate::map::{Directions, DirectionsPlugin, MapClicked, MapLine, MapLines, MapMarks};
+    use crate::map::{MapTargets, MapView};
+    let road = |terrain: Terrain| {
+        let points = (0..41).map(|i| Vec2::new(-200.0 + i as f32 * 10.0, 0.0));
+        let class = crate::terrain::RoadClass::Tertiary;
+        terrain.with_road(points.collect(), 6.0, class, (2, 0))
+    };
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    server.insert_resource(road(Terrain::flat()));
+    let at = Vec2::new(-100.0, 0.0);
+    let mut anna = player_on(&listener, "Anna", at, road(Terrain::flat()));
+    anna.add_plugins(DirectionsPlugin)
+        .add_message::<MapClicked>()
+        .init_resource::<MapView>()
+        .init_resource::<MapMarks>()
+        .init_resource::<MapLines>()
+        .init_resource::<MapTargets>();
+    let click = |app: &mut App, at: Vec2| {
+        app.world_mut().write_message(MapClicked(at));
+    };
+    let lines = |app: &App| {
+        let lines = &app.world().resource::<MapLines>().0;
+        lines.get("directions").map_or(0, Vec::len)
+    };
+    let shown = |app: &App| app.world().resource::<Directions>().shown().is_some();
+    // Not before there's a server.
+    click(&mut anna, Vec2::new(150.0, 0.0));
+    run(&mut [&mut anna], 3);
+    assert!(!shown(&anna));
+    run(&mut [&mut server, &mut anna], 120);
+    assert!(joined(&anna).is_some());
+    click(&mut anna, Vec2::new(150.0, 0.0));
+    let waited = std::time::Instant::now();
+    while lines(&anna) == 0 {
+        run(&mut [&mut server, &mut anna], 1);
+        assert!(waited.elapsed().as_secs() < 60, "no way drawn");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let (_, far) = anna.world().resource::<Directions>().shown().unwrap();
+    assert_eq!(far, "250 m");
+    let marks = |app: &App| {
+        let world = app.world();
+        let mark = world.resource::<MapMarks>().0.contains_key("directions");
+        let target = world.resource::<MapTargets>().0.contains_key("directions");
+        assert_eq!(mark, target);
+        mark
+    };
+    assert!(marks(&anna));
+    // A race's route.
+    let route = MapLine::new(vec![Vec2::ZERO, Vec2::X], [0; 3], 1.0);
+    let put = |app: &mut App, list| {
+        let mut lines = app.world_mut().resource_mut::<MapLines>();
+        lines.0.insert(crate::events::objects::MAP_KEY, list);
+    };
+    put(&mut anna, vec![route]);
+    run(&mut [&mut server, &mut anna], 2);
+    assert!(!shown(&anna) && !marks(&anna) && lines(&anna) == 0);
+    click(&mut anna, Vec2::new(-150.0, 0.0));
+    run(&mut [&mut server, &mut anna], 2);
+    put(&mut anna, Vec::new());
+    run(&mut [&mut server, &mut anna], 2);
+    assert!(shown(&anna) && marks(&anna) && lines(&anna) > 0);
+    let (_, far) = anna.world().resource::<Directions>().shown().unwrap();
+    assert_eq!(far, "250 m", "no other set meanwhile");
+    leave(&mut anna);
+    run(&mut [&mut server, &mut anna], 2);
+    assert!(!shown(&anna) && !marks(&anna) && lines(&anna) == 0);
+}

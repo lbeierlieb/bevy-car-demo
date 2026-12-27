@@ -89,7 +89,7 @@ mod native {
     }
 
     impl<T: Send + 'static> Task<T> {
-        pub(in crate::net) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
+        pub(crate) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
             let thread = std::thread::Builder::new()
                 .name("map".into())
                 .spawn(work)
@@ -103,7 +103,7 @@ mod native {
         }
 
         /// What it came to, once done (an error if it failed).
-        pub(in crate::net) fn poll(&mut self) -> Option<Result<T, String>> {
+        pub(crate) fn poll(&mut self) -> Option<Result<T, String>> {
             match &mut self.0 {
                 TaskInner::Done(value) => value.take().map(|value| Ok(*value)),
                 TaskInner::Thread(thread) => {
@@ -135,7 +135,7 @@ mod web {
     impl<T: Send + 'static> Task<T> {
         /// Done the next time it's looked at (the frame after, so the screen can say what's
         /// going on while it holds the page up).
-        pub(in crate::net) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
+        pub(crate) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
             Self(std::sync::Arc::new(std::sync::Mutex::new(WebTask::Later(
                 Box::new(work),
             ))))
@@ -160,7 +160,7 @@ mod web {
             Self(task)
         }
 
-        pub(in crate::net) fn poll(&mut self) -> Option<Result<T, String>> {
+        pub(crate) fn poll(&mut self) -> Option<Result<T, String>> {
             let mut task = self.0.lock().unwrap();
             match std::mem::replace(&mut *task, WebTask::Taken) {
                 WebTask::Later(work) => Some(Ok(work())),

@@ -22,7 +22,7 @@ const KEY: KeyCode = KeyCode::KeyH;
 
 /// The essentials to start driving with the keyboard: (keys, what they do). The rest is
 /// in the menu (Esc), with the profile's bindings under Controls.
-pub const QUICK_START: [(&str, &str); 7] = [
+pub const QUICK_START: [(&str, &str); 8] = [
     (
         "I",
         "Ignition: hold to start a stalled engine (press to switch it off)",
@@ -35,6 +35,7 @@ pub const QUICK_START: [(&str, &str); 7] = [
         "Parking brake: on when standing, off (gas lets it off too)",
     ),
     ("R", "Stuck? A helicopter carries the car back to the road"),
+    ("M", "Map: click a place to be shown the way there"),
     ("Esc", "Menu: everything else is in it"),
 ];
 

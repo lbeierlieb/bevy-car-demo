@@ -249,11 +249,8 @@ fn work_out(
     }
     let narrow = chunks.narrow();
     let islands = chunks.islands();
-    let line = |points: &Vec<Vec2>, color: [u8; 3], width: f32| MapLine {
-        points: points.clone(),
-        color,
-        width,
-    };
+    let line =
+        |points: &Vec<Vec2>, color: [u8; 3], width: f32| MapLine::new(points.clone(), color, width);
     let map_lines = (edge.barricades.iter().map(|l| line(l, BARRICADE_LINE, 2.0)))
         .chain(edge.rescue.iter().map(|l| line(l, RESCUE_LINE, 1.5)))
         .collect();

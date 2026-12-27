@@ -80,7 +80,9 @@ bindings, curves and stick settings; the name stays).
 - **Modes** (user's decision): a profile's actions are in three modes (`input::Mode`,
   `Action::mode`): Driving, Menus and Map. "Open menu" (`Nav::Open`) and "Open map"
   (`Action::Map`) are Driving's; "Close menu" (`Nav::Close`) and the rest of `Nav` the
-  menus'; `MapZoomIn`/`MapZoomOut`, the four map moves and `MapClose` the map's.
+  menus'; `MapZoomIn`/`MapZoomOut`, the four map moves, `MapDestination` and `MapClose` the
+  map's. `MapDestination` ("Set destination": the map's middle, where a cross stands unless the mouse is
+  used; G, Select on the Xbox profile) is unbound in a `wheel.cfg` from before it, like `GoIn`.
 - **One input per action per mode** (user's decision): binding replaces what the action
   had. An input belongs to one action per mode, except that an axis's two halves can go
   to two pedals (`Binding::other_half`). Binding an input another action of the mode has
