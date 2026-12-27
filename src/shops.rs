@@ -1256,7 +1256,8 @@ mod tests {
     /// Every part, assembly and trim of the catalogue is sold new somewhere in Gerach, at
     /// a shop of each kind whose category it is in. The categories, from the catalogue: a
     /// showroom's and a used car dealer's every trim; a tire shop's rims and tires; a car
-    /// workshop's every part a workshop fits that a stock car has and the factory engines;
+    /// workshop's every part a workshop fits that a stock car has, every instrument cluster
+    /// (those no trim has any more too) and the factory engines;
     /// a tuning shop's every other part a workshop fits (sensors, gauges, gadgets), and the
     /// stock ones its work takes (engines and mounts for swaps, exhaust manifolds, the
     /// engine's and exhaust's bolt-ons, anti-roll bars, the limited slips, the K's
@@ -1288,7 +1289,9 @@ mod tests {
             })
         };
         let workshop = |def: &PartDef| fits(def, "car") && def.kind != Kind::LongBlock;
-        let stock = |def: &PartDef| workshop(def) && stock_ids.contains(&def.id);
+        let stock = |def: &PartDef| {
+            workshop(def) && (stock_ids.contains(&def.id) || def.kind == Kind::Cluster)
+        };
         let tuning_stock = |def: &PartDef| {
             matches!(
                 def.kind,
