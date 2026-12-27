@@ -324,7 +324,6 @@ pub enum LaneChoice {
 /// each point is, and where its lanes are.
 struct Line {
     road: usize,
-    unpaved: bool,
     /// A single-lane road (`single_lane`).
     single: bool,
     lanes: Option<RoadLanes>,
@@ -628,7 +627,6 @@ impl Network {
                 }
                 let line = |(points, along)| Line {
                     road: r,
-                    unpaved: !road.kind.paved(),
                     single: single[r],
                     lanes: (!single[r])
                         .then(|| RoadLanes::of(road, layouts.get(r)))
@@ -762,13 +760,7 @@ impl Network {
                     }
                 }
                 shapes.push(shape);
-                let limits = if road.shoulder {
-                    vec![MOTORWAY; (length / LIMIT_STEP).round() as usize + 1]
-                } else if road.class == RoadClass::Motorway && road.oneway != 0 {
-                    vec![RAMP; (length / LIMIT_STEP).round() as usize + 1]
-                } else {
-                    limits(stretch, length, width, line.unpaved, &houses)
-                };
+                let limits = limits(road, stretch, length, &houses);
                 network.edges.push(Edge {
                     ends,
                     width,
@@ -1737,16 +1729,28 @@ fn clip_inside(
     parts
 }
 
-/// The speed limits every `LIMIT_STEP` along a stretch of road.
-fn limits(points: &[Vec2], length: f32, width: f32, unpaved: bool, houses: &Houses) -> Vec<f32> {
+/// The speed limits every `LIMIT_STEP` along a stretch of `road`.
+fn limits(road: &Road, points: &[Vec2], length: f32, houses: &Houses) -> Vec<f32> {
     let count = (length / LIMIT_STEP).round() as usize + 1;
     let lane = Lane::new(points.to_vec());
     (0..count)
         .map(|i| {
-            let at = lane.point(i as f32 * LIMIT_STEP);
-            limit(width, unpaved, houses.built_up(at))
+            let at = || lane.point(i as f32 * LIMIT_STEP);
+            speed(road, || houses.built_up(at()))
         })
         .collect()
+}
+
+/// What drivers aim at on `road` (m/s): the motorway's advised speed, its slip roads' pace, else
+/// the limit (`limit`), lower where it's `built_up`.
+pub(crate) fn speed(road: &Road, built_up: impl FnOnce() -> bool) -> f32 {
+    if road.shoulder {
+        MOTORWAY
+    } else if road.class == RoadClass::Motorway && road.oneway != 0 {
+        RAMP
+    } else {
+        limit(road.width, !road.kind.paved(), built_up())
+    }
 }
 
 /// The speed limit (m/s) on a two-way road `width` wide (also the road markings' sight
@@ -1785,7 +1789,11 @@ impl Houses {
     const CELL: f32 = 50.0;
 
     pub(crate) fn new(terrain: &Terrain) -> Self {
-        let (origin, hi) = terrain.bounds();
+        Self::of(terrain.bounds(), Self::middles_of(terrain))
+    }
+
+    /// Of the houses with these `middles` on a map with these bounds.
+    pub(crate) fn of((origin, hi): (Vec2, Vec2), middles: Vec<Vec2>) -> Self {
         let columns = ((hi.x - origin.x) / Self::CELL).ceil() as usize + 1;
         let rows = ((hi.y - origin.y) / Self::CELL).ceil() as usize + 1;
         let mut houses = Self {
@@ -1794,17 +1802,20 @@ impl Houses {
             rows,
             cells: vec![Vec::new(); columns * rows],
         };
-        // (A streamed map's are its layer's, the whole map's.)
-        let middles = match terrain.overview() {
-            Some(overview) => overview.middles.clone(),
-            None => Self::middles(terrain),
-        };
         for middle in middles {
             if let Some(cell) = houses.cell(middle) {
                 houses.cells[cell].push(middle);
             }
         }
         houses
+    }
+
+    /// The middles of all of the map's houses (a streamed map's are its layer's).
+    pub(crate) fn middles_of(terrain: &Terrain) -> Vec<Vec2> {
+        match terrain.overview() {
+            Some(overview) => overview.middles.clone(),
+            None => Self::middles(terrain),
+        }
     }
 
     /// The middles of a whole map's houses (each its outline's mean).
