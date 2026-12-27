@@ -20,8 +20,8 @@ use super::{Draft, Plan};
 use crate::editor::camera::{FlyCamera, look_at};
 use crate::editor::overlay::ground_hit;
 use crate::events::race::{Barrier, GridSpot, MAX_RACERS, Route};
-use crate::events::routes::{nearest_on_segment, segment_distance};
 use crate::map::MapView;
+use crate::road_graph::{nearest_on_segment, segment_distance};
 use crate::terrain::Terrain;
 
 /// A disc is under the pointer within this many pixels of its middle.

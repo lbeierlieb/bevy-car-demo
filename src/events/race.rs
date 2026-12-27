@@ -356,7 +356,7 @@ impl Course {
             .filter(|(_, at)| at[1] >= from && at[0] <= to)
             .map(|(pair, at)| {
                 let (a, b) = (pair[0], pair[1]);
-                let t = super::routes::along_segment(p, a, b);
+                let t = crate::road_graph::along_segment(p, a, b);
                 let distance = a.lerp(b, t).distance(p);
                 (
                     at[0] + t * (at[1] - at[0]),
@@ -1810,7 +1810,7 @@ pub mod shown {
         };
         let mut marks = Vec::new();
         if route.line.len() >= 2 {
-            let kept = crate::events::routes::simplify(&route.line, MAP_TOLERANCE, &[]);
+            let kept = crate::road_graph::simplify(&route.line, MAP_TOLERANCE, &[]);
             marks.push(MapMark::Line {
                 points: kept.into_iter().map(|i| route.line[i]).collect(),
                 color: ROUTE_COLOR,
@@ -2385,7 +2385,7 @@ mod shown_tests {
                 assert_eq!(view.marks.len(), route.barriers.len() + 2);
                 for &p in &route.line {
                     let off = (points.windows(2))
-                        .map(|pair| crate::events::routes::segment_distance(p, pair[0], pair[1]))
+                        .map(|pair| crate::road_graph::segment_distance(p, pair[0], pair[1]))
                         .fold(f32::INFINITY, f32::min);
                     assert!(off <= MAP_TOLERANCE + 0.01, "{p} {off} m off");
                 }

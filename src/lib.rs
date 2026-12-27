@@ -120,6 +120,7 @@ pub mod race_editor;
 pub mod rail;
 pub mod relief;
 mod rims;
+pub mod road_graph;
 pub mod rumble;
 pub mod saved;
 #[allow(clippy::disallowed_methods)]

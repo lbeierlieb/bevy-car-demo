@@ -2,17 +2,14 @@
 //! along the roads between them, the shortest way (tracks and narrow lanes counted
 //! longer, so a route keeps to proper roads unless its points say otherwise).
 //!
-//! The roads are a graph like the traffic's network, but of every road (narrow ones and
-//! tracks too, not streams): stretches between the points where roads meet. A route's
-//! points are put on the nearest road; between two of them, Dijkstra from the first one's
-//! stretch to the second one's.
-
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+//! The graph of the roads and the search are `road_graph`'s (the directions' too). A route's
+//! points are put on the nearest road; the way between two of them is the search's.
 
 use bevy::prelude::*;
 
 use super::race::Barrier;
+use crate::road_graph::{Graph, Leg, OnRoad, Stretch, Way, Weigh};
+use crate::road_graph::{segment_distance, simplify};
 use crate::terrain::Terrain;
 
 /// A route's point must be this near a road (m).
@@ -44,292 +41,56 @@ pub struct RouteLine {
     pub barriers: Vec<Barrier>,
 }
 
-/// A stretch of road between two junctions.
-struct Stretch {
-    ends: [u32; 2],
-    points: Vec<Vec2>,
-    /// Distance along it to each point (m).
-    along: Vec<f32>,
-    width: f32,
-    /// A metre of it counts this much.
-    cost: f32,
-}
-
-impl Stretch {
-    fn length(&self) -> f32 {
-        *self.along.last().unwrap()
-    }
-
-    /// The point `s` metres along it.
-    fn point(&self, s: f32) -> Vec2 {
-        let i = (self.along.partition_point(|&a| a <= s)).clamp(1, self.points.len() - 1) - 1;
-        let span = (self.along[i + 1] - self.along[i]).max(1e-6);
-        let t = ((s - self.along[i]) / span).clamp(0.0, 1.0);
-        self.points[i].lerp(self.points[i + 1], t)
-    }
-
-    /// Its points from `from` to `to` metres along it (either way round), both ends
-    /// included.
-    fn piece(&self, from: f32, to: f32) -> Vec<Vec2> {
-        let point = |s: f32| self.point(s);
-        let (lo, hi) = (from.min(to), from.max(to));
-        let mut points = vec![point(lo)];
-        for (&p, &a) in self.points.iter().zip(&self.along) {
-            if a > lo && a < hi {
-                points.push(p);
-            }
-        }
-        points.push(point(hi));
-        if from > to {
-            points.reverse();
-        }
-        points
-    }
-}
-
-/// Every road (but streams) as a graph.
+/// Every road (but streams) as a graph, and what a metre of each stretch counts.
 pub struct Roads {
-    stretches: Vec<Stretch>,
-    /// The stretches at each node.
-    nodes: Vec<Vec<u32>>,
+    graph: Graph,
+    costs: Costs,
 }
 
-/// A point on a stretch: which, and how far along it (m).
-#[derive(Clone, Copy, Debug)]
-struct OnRoad {
-    stretch: u32,
-    s: f32,
-}
+struct Costs(Vec<f32>);
 
-#[derive(PartialEq)]
-struct Queued(f32, u32);
+/// Either way alike (a race's roads are closed), and turning costs nothing.
+impl Weigh for Costs {
+    const TURNS: bool = false;
 
-impl Eq for Queued {}
-
-impl Ord for Queued {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.0.total_cmp(&self.0)
+    fn metre(&self, leg: Leg) -> f32 {
+        self.0[leg.stretch as usize]
     }
-}
 
-impl PartialOrd for Queued {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
+    fn turn(&self, _: Leg, _: Leg) -> f32 {
+        0.0
     }
 }
 
 impl Roads {
     pub fn new(terrain: &Terrain) -> Self {
-        let roads: Vec<(&crate::terrain::Road, Vec<Vec2>)> = (terrain.roads.iter())
-            .filter(|road| road.for_cars())
-            .map(|road| {
-                let mut points = road.points.clone();
-                points.dedup();
-                (road, points)
+        let graph = Graph::new(&terrain.roads);
+        let costs = (graph.stretches.iter())
+            .map(|stretch| {
+                let mut cost = 1.0;
+                if !terrain.roads[stretch.road as usize].kind.paved() {
+                    cost *= UNPAVED_COST;
+                }
+                if stretch.width < NARROW {
+                    cost *= NARROW_COST;
+                }
+                cost
             })
-            .filter(|(_, points)| points.len() >= 2)
             .collect();
-        // Points on more than one road, or used twice, and every road's ends are nodes.
-        let key = |p: Vec2| ((p.x * 100.0).round() as i32, (p.y * 100.0).round() as i32);
-        let mut uses: HashMap<(i32, i32), u32> = HashMap::new();
-        for (_, points) in &roads {
-            for (i, &p) in points.iter().enumerate() {
-                let end = i == 0 || i == points.len() - 1;
-                *uses.entry(key(p)).or_default() += if end { 2 } else { 1 };
-            }
+        Self {
+            graph,
+            costs: Costs(costs),
         }
-        let mut graph = Roads {
-            stretches: Vec::new(),
-            nodes: Vec::new(),
-        };
-        let mut node_of: HashMap<(i32, i32), u32> = HashMap::new();
-        let mut node = |graph: &mut Roads, p: Vec2| {
-            *node_of.entry(key(p)).or_insert_with(|| {
-                graph.nodes.push(Vec::new());
-                graph.nodes.len() as u32 - 1
-            })
-        };
-        for (road, points) in &roads {
-            let mut cost = 1.0;
-            if !road.kind.paved() {
-                cost *= UNPAVED_COST;
-            }
-            if road.width < NARROW {
-                cost *= NARROW_COST;
-            }
-            let mut start = 0;
-            for i in 1..points.len() {
-                if uses[&key(points[i])] < 2 {
-                    continue;
-                }
-                let stretch = points[start..=i].to_vec();
-                start = i;
-                let mut along = vec![0.0];
-                for pair in stretch.windows(2) {
-                    along.push(along.last().unwrap() + pair[0].distance(pair[1]));
-                }
-                if *along.last().unwrap() < 0.1 {
-                    continue;
-                }
-                let ends = [
-                    node(&mut graph, stretch[0]),
-                    node(&mut graph, stretch[stretch.len() - 1]),
-                ];
-                let index = graph.stretches.len() as u32;
-                graph.nodes[ends[0] as usize].push(index);
-                if ends[1] != ends[0] {
-                    graph.nodes[ends[1] as usize].push(index);
-                }
-                graph.stretches.push(Stretch {
-                    ends,
-                    points: stretch,
-                    along,
-                    width: road.width,
-                    cost,
-                });
-            }
-        }
-        graph
     }
 
     /// The point on a road nearest to `p`, and how far that is.
     fn snap(&self, p: Vec2) -> Option<(OnRoad, f32)> {
-        let mut best: Option<(OnRoad, f32)> = None;
-        for (index, stretch) in self.stretches.iter().enumerate() {
-            for (i, pair) in stretch.points.windows(2).enumerate() {
-                let (a, b) = (pair[0], pair[1]);
-                let t = along_segment(p, a, b);
-                let distance = a.lerp(b, t).distance(p);
-                if best.is_none_or(|(_, d)| distance < d) {
-                    let s = stretch.along[i] + t * (stretch.along[i + 1] - stretch.along[i]);
-                    best = Some((
-                        OnRoad {
-                            stretch: index as u32,
-                            s,
-                        },
-                        distance,
-                    ));
-                }
-            }
-        }
-        best
+        self.graph.nearest(p, |_, _, distance| distance)
     }
 
     /// The cheapest way along the roads from `a` to `b`.
     fn way(&self, a: OnRoad, b: OnRoad) -> Option<Way> {
-        let sa = &self.stretches[a.stretch as usize];
-        let sb = &self.stretches[b.stretch as usize];
-        // Straight along the one stretch both are on.
-        let direct = (a.stretch == b.stretch).then(|| (a.s - b.s).abs() * sa.cost);
-        // Through the nodes: from either end of a's stretch to either end of b's.
-        let mut cost = vec![f32::INFINITY; self.nodes.len()];
-        let mut came: Vec<Option<(u32, u32)>> = vec![None; self.nodes.len()];
-        let mut queue = BinaryHeap::new();
-        for (end, to_end) in [(0, a.s), (1, sa.length() - a.s)] {
-            let node = sa.ends[end];
-            let c = to_end * sa.cost;
-            if c < cost[node as usize] {
-                cost[node as usize] = c;
-                queue.push(Queued(c, node));
-            }
-        }
-        let goal = |node: u32| {
-            (0..2)
-                .filter(|&end| sb.ends[end] == node)
-                .map(|end| {
-                    let s = if end == 0 { b.s } else { sb.length() - b.s };
-                    s * sb.cost
-                })
-                .fold(f32::INFINITY, f32::min)
-        };
-        let mut best: Option<(f32, u32)> = None;
-        while let Some(Queued(c, node)) = queue.pop() {
-            if c > cost[node as usize] || best.is_some_and(|(b, _)| c >= b) {
-                continue;
-            }
-            let total = c + goal(node);
-            if best.is_none_or(|(b, _)| total < b) {
-                best = Some((total, node));
-            }
-            for &index in &self.nodes[node as usize] {
-                let stretch = &self.stretches[index as usize];
-                let other = if stretch.ends[0] == node {
-                    stretch.ends[1]
-                } else {
-                    stretch.ends[0]
-                };
-                let next = c + stretch.length() * stretch.cost;
-                if next < cost[other as usize] {
-                    cost[other as usize] = next;
-                    came[other as usize] = Some((node, index));
-                    queue.push(Queued(next, other));
-                }
-            }
-        }
-        let width_of = |stretch: &Stretch, n: usize| vec![stretch.width; n];
-        if let Some(direct) = direct
-            && best.is_none_or(|(b, _)| direct <= b)
-        {
-            let points = sa.piece(a.s, b.s);
-            let widths = width_of(sa, points.len());
-            return Some(Way {
-                points,
-                widths,
-                stretches: vec![a.stretch],
-                nodes: Vec::new(),
-            });
-        }
-        let (_, last) = best?;
-        // Back from the last node to the first, then forwards.
-        let mut chain = Vec::new();
-        let mut node = last;
-        while let Some((before, index)) = came[node as usize] {
-            chain.push((before, index, node));
-            node = before;
-        }
-        chain.reverse();
-        let first = node;
-        let mut stretches = vec![a.stretch, b.stretch];
-        let mut nodes = vec![first];
-        for &(_, index, to) in &chain {
-            stretches.push(index);
-            nodes.push(to);
-        }
-        let mut points = Vec::new();
-        let mut widths = Vec::new();
-        let mut add = |piece: Vec<Vec2>, width: f32| {
-            for p in piece {
-                if points.last() != Some(&p) {
-                    points.push(p);
-                    widths.push(width);
-                }
-            }
-        };
-        // a to the first node.
-        let to = if sa.ends[0] == first {
-            0.0
-        } else {
-            sa.length()
-        };
-        add(sa.piece(a.s, to), sa.width);
-        for (from, index, _) in chain {
-            let stretch = &self.stretches[index as usize];
-            let (s0, s1) = if stretch.ends[0] == from {
-                (0.0, stretch.length())
-            } else {
-                (stretch.length(), 0.0)
-            };
-            add(stretch.piece(s0, s1), stretch.width);
-        }
-        // The last node to b.
-        let from = if sb.ends[0] == last { 0.0 } else { sb.length() };
-        add(sb.piece(from, b.s), sb.width);
-        Some(Way {
-            points,
-            widths,
-            stretches,
-            nodes,
-        })
+        self.graph.way(&self.costs, a, b)
     }
 
     /// The route through `via` along the roads (back to the first point if `looped`): its
@@ -404,7 +165,7 @@ impl Roads {
                 && reached == left
             {
                 let on = snapped[k];
-                let stretch = &self.stretches[on.stretch as usize];
+                let stretch = &self.graph.stretches[on.stretch as usize];
                 let out = if stretch.ends[0] == left {
                     on.s
                 } else {
@@ -486,11 +247,11 @@ impl Roads {
                 .filter(|&&(a, b, _)| segment_distance(at, a, b) < NEAR)
                 .copied()
                 .collect();
-            for &index in &self.nodes[node as usize] {
+            for &index in &self.graph.nodes[node as usize] {
                 if used.stretches.contains(&index) {
                     continue;
                 }
-                let stretch = &self.stretches[index as usize];
+                let stretch = &self.graph.stretches[index as usize];
                 // From the end at this node (either, if both are).
                 let outwards = stretch.ends[0] == node;
                 if let Some(barrier) = place(stretch, outwards, &near)
@@ -505,23 +266,14 @@ impl Roads {
 
     /// Where a node is.
     fn node_point(&self, node: u32) -> Option<Vec2> {
-        let index = *self.nodes[node as usize].first()?;
-        let stretch = &self.stretches[index as usize];
+        let index = *self.graph.nodes[node as usize].first()?;
+        let stretch = &self.graph.stretches[index as usize];
         Some(if stretch.ends[0] == node {
             stretch.points[0]
         } else {
             *stretch.points.last().unwrap()
         })
     }
-}
-
-/// The cheapest way between two points on the roads: its points, the road's width at
-/// each, the stretches it uses and the nodes it passes.
-struct Way {
-    points: Vec<Vec2>,
-    widths: Vec<f32>,
-    stretches: Vec<u32>,
-    nodes: Vec<u32>,
 }
 
 /// The stretches a route uses and the nodes it passes.
@@ -587,21 +339,6 @@ fn place(stretch: &Stretch, outwards: bool, near: &[(Vec2, Vec2, f32)]) -> Optio
     None
 }
 
-/// Where on the segment `a`–`b` its point nearest `p` is: 0 at `a` to 1 at `b`.
-pub(crate) fn along_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0)
-}
-
-/// The point of the segment `a`–`b` nearest `p`.
-pub(crate) fn nearest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
-    a.lerp(b, along_segment(p, a, b))
-}
-
-/// How far `p` is from the segment `a`–`b`.
-pub(crate) fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    nearest_on_segment(p, a, b).distance(p)
-}
-
 /// The way the line goes from point `i`, forwards (`step` 1) or where it came from (−1),
 /// over `TURN_LOOK`.
 fn direction(line: &[Vec2], i: usize, step: isize) -> Option<Vec2> {
@@ -614,31 +351,4 @@ fn direction(line: &[Vec2], i: usize, step: isize) -> Option<Vec2> {
             return Some((p - from).normalize());
         }
     }
-}
-
-/// The points of `line` to keep for it to stay within `tolerance` (Douglas–Peucker),
-/// `kept` among them.
-pub(crate) fn simplify(line: &[Vec2], tolerance: f32, kept: &[usize]) -> Vec<usize> {
-    let mut keep = vec![false; line.len()];
-    keep[0] = true;
-    keep[line.len() - 1] = true;
-    for &i in kept {
-        keep[i] = true;
-    }
-    let fixed: Vec<usize> = (0..line.len()).filter(|&i| keep[i]).collect();
-    let mut stack: Vec<(usize, usize)> = fixed.windows(2).map(|w| (w[0], w[1])).collect();
-    while let Some((a, b)) = stack.pop() {
-        let (pa, pb) = (line[a], line[b]);
-        let far = (a + 1..b)
-            .map(|i| (i, segment_distance(line[i], pa, pb)))
-            .max_by(|x, y| x.1.total_cmp(&y.1));
-        if let Some((i, distance)) = far
-            && distance > tolerance
-        {
-            keep[i] = true;
-            stack.push((a, i));
-            stack.push((i, b));
-        }
-    }
-    (0..line.len()).filter(|&i| keep[i]).collect()
 }

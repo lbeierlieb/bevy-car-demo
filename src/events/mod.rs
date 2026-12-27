@@ -418,7 +418,7 @@ pub(crate) mod tests {
         let terrain = Terrain::baked();
         let mut events = parse(&format!("{LIST}\n{RING}")).unwrap();
         resolve(&mut events, &terrain).unwrap();
-        let segment = routes::segment_distance;
+        let segment = crate::road_graph::segment_distance;
         for route in events.iter().flat_map(|e| &e.routes) {
             let barriers = &route.barriers;
             println!("{}: {} barriers", route.name, barriers.len());
