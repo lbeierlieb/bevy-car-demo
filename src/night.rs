@@ -71,6 +71,7 @@ impl Plugin for NightPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "shaders/lamps.wesl");
         app.add_plugins(MaterialPlugin::<LampMaterial>::default())
+            .init_resource::<LampsOn>()
             .add_systems(Startup, setup)
             .add_systems(PostUpdate, (glow, light_lamps, lights));
     }
@@ -212,6 +213,15 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<LampMaterial>>) {
     commands.insert_resource(Glow { lamps });
 }
 
+/// Whether cars' head and tail lamps are on (dipped by day in rain and fog), as `glow` last
+/// lit them: the instruments are lit with them.
+#[derive(Resource, Debug, Default)]
+pub struct LampsOn(pub bool);
+
+/// How bright the lamps are as `LampsOn` comes on, and as it goes off.
+const ON: f32 = 0.2;
+const OFF: f32 = 0.15;
+
 /// The lamps', windows' and reflectors' glow, when the darkness (or the weather's call for
 /// lamps) changes.
 #[allow(clippy::too_many_arguments)]
@@ -223,6 +233,7 @@ fn glow(
     reflectors: Option<Res<ReflectorGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut lamps: ResMut<Assets<LampMaterial>>,
+    mut lamps_on: ResMut<LampsOn>,
     mut last: Local<Option<(f32, f32, f32)>>,
 ) {
     let dark = darkness.0;
@@ -237,6 +248,10 @@ fn glow(
         return;
     }
     *last = Some((dark, lit, fog));
+    let now = lit > if lamps_on.0 { OFF } else { ON };
+    if lamps_on.0 != now {
+        lamps_on.0 = now;
+    }
     let mut set = |handle: &Handle<StandardMaterial>, emissive: LinearRgba| {
         if let Some(mut material) = materials.get_mut(handle) {
             material.emissive = emissive;

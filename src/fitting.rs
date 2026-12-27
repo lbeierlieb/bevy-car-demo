@@ -4258,7 +4258,7 @@ mod tests {
     /// the needle stops at the scale's end.
     #[test]
     fn an_engine_swap_keeps_the_cluster() {
-        use crate::cluster::Cluster;
+        use crate::cluster::{Cluster, Signal};
         let catalogue = with_every_variant();
         let corwin = catalogue.find_chassis("Corwin").unwrap();
         let before = CarSpec::of(&CarSetup::factory_in(&catalogue, corwin, 0));
@@ -4273,7 +4273,10 @@ mod tests {
         let redline = swap.spec.parts.hardware().redline();
         assert!(redline > f32::from(cluster.red) + 1000.0, "{redline}");
         assert!(redline > f32::from(cluster.revs), "{redline}");
-        assert_eq!(cluster.rev_reading(redline), 1.0);
+        assert_eq!(
+            crate::cluster::reading::share(redline, Signal::Revs.range(&cluster)),
+            1.0
+        );
     }
 
     /// Every factory engine of every family `chassis` has engine mounts for, swapped into

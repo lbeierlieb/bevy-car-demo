@@ -4,7 +4,7 @@
 //! - `catalogue.ron`: what's true of the whole catalogue (`Root`).
 //! - `makers/*.ron`: a company each (`super::Maker`).
 //! - `interfaces/*.ron`: the names parts meet at (`Interface`), several to a file.
-//! - `dials/*.ron`: how an instrument cluster looks (`cluster::Dials`), for the clusters of
+//! - `dials/*.ron`: how an instrument cluster looks (`cluster::Look`), for the clusters of
 //!   that design.
 //! - `shops/*.ron`: a kind of shop that works on parts each (`shops::PartsShop`).
 //! - `paints/*.ron`: colours cars and body parts come in (`Paint`), several to a file.
@@ -22,7 +22,7 @@ use serde::Deserialize;
 use super::Maker;
 use crate::catalogue::items::{bellhousing_mount, gearbox_mount};
 use crate::chassis::{BarRun, Case, GearboxKind, Plates, Shifts};
-use crate::cluster::Dials;
+use crate::cluster::Look;
 use crate::items::{self, Size};
 use crate::physics::brakes::{self, Disc as BrakeDisc, Master, Pads as BrakePads};
 use crate::physics::drivetrain::{self, Coupler, MAX_GEARS, Slip};
@@ -138,7 +138,7 @@ macro_rules! kinds {
             pub start: String,
             pub makers: Vec<Maker>,
             /// The clusters' looks, by the files' names.
-            pub dials: BTreeMap<String, Dials>,
+            pub dials: BTreeMap<String, Look>,
             /// The paint shops' first, else in the order they're listed in.
             pub paints: Vec<Paint>,
             pub trims: Vec<Trim>,
@@ -743,6 +743,17 @@ pub struct Cluster {
     pub red: u16,
     pub dials: String,
 }
+
+impl Cluster {
+    pub fn with(&self, look: &Look) -> crate::cluster::Cluster {
+        crate::cluster::Cluster {
+            speedo: self.speedo,
+            revs: self.revs,
+            red: self.red,
+            look: look.clone(),
+        }
+    }
+}
 one_form!(Cluster, |cluster| unless(
     (20..=1000).contains(&cluster.speedo)
         && (1000..=30000).contains(&cluster.revs)
@@ -1309,11 +1320,9 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
                 }
             }
         } else if let Some(name) = file.path.strip_prefix(DIALS) {
-            let dials: Dials = ron_of(file)?;
-            if dials.clone().within_slot() != dials {
-                return Err(at("the dials don't fit into a dashboard's slot".into()));
-            }
-            contents.dials.insert(id_of(name).map_err(at)?, dials);
+            contents
+                .dials
+                .insert(id_of(name).map_err(at)?, ron_of(file)?);
         } else if file.path.starts_with(PAINTS) {
             for paint in ron_of::<Vec<Paint>>(file)? {
                 if !fine_id(&paint.id) {
@@ -1354,10 +1363,13 @@ pub fn parse(files: &[File]) -> Result<Contents, String> {
         }
     }
     for cluster in &contents.clusters {
-        let look = &cluster.data.dials;
-        if !contents.dials.contains_key(look) {
-            return Err(format!("{}: there are no dials {look:?}", cluster.file));
-        }
+        let Cluster { dials, .. } = &cluster.data;
+        let Some(look) = contents.dials.get(dials) else {
+            return Err(format!("{}: there are no dials {dials:?}", cluster.file));
+        };
+        // (Laid out in this one's scales, as the game will.)
+        (cluster.data.with(look).pieces())
+            .map_err(|why| format!("{DIALS}{dials}.ron, in {}: {why}", cluster.file))?;
     }
     Ok(contents)
 }

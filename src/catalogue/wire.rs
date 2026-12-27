@@ -11,7 +11,8 @@ use crate::chassis::{
     BarRun, Case, Chassis, CoolingPlaces, EngineBay, Gearbox, GearboxKind, Orientation, Plates,
     Shifts, Tunnel,
 };
-use crate::cluster::{Cluster, Dials, Look};
+use crate::cluster::Cluster;
+use crate::cluster::look::{Align, Block, Colour, Font, Lamp, Look, Mark, Path, Side, Signal};
 use crate::geometry::engine::Sizes;
 use crate::items::{
     Aero, Assembly, Craft, Does, Gadget, Horn, Hub, Item, Kind, Knob, Panel, PartDef, Seat, Size,
@@ -708,46 +709,57 @@ tagged!(Does {
     49 => Seat(chair),
 });
 
-// An instrument cluster: sane scales; the look's sizes finite (the game keeps them in the
-// slot as it draws them, `Dials::within_slot`).
+// An instrument cluster: sane scales, and a look that can be laid out in them
+// (`cluster::layout`: within the slot, bounded).
 fields!(Cluster { speedo, revs, red, look } check |c| {
-    (20..=1000).contains(&c.speedo) && (1000..=30000).contains(&c.revs) && c.red <= c.revs
+    (20..=1000).contains(&c.speedo)
+        && (1000..=30000).contains(&c.revs)
+        && c.red <= c.revs
+        && c.pieces().is_ok()
 });
-tagged!(Look {
-    0 => Dials(dials),
+fields!(Look { colours, blocks });
+fields!(Colour { name, day, night });
+fields!(Font {
+    height,
+    weight,
+    slant,
+    stretch
 });
-fields!(Dials {
-    rev_dial,
-    speed_dial,
-    bezel_width,
-    sweep,
-    speedo_ticks,
-    speedo_numbers,
-    minor_ticks,
-    needle_width,
-    needle_tail,
-    arrows,
-    arrow_size,
-    panel,
-    bezel,
-    bezel_inner,
-    face,
-    marks,
-    red,
-    needle,
-    cap,
-    arrow
-} check |d| {
-    [d.bezel_width, d.sweep, d.needle_width, d.needle_tail, d.arrow_size]
-        .into_iter()
-        .chain(d.rev_dial)
-        .chain(d.speed_dial)
-        .chain(d.arrows)
-        .all(f32::is_finite)
-        && d.speedo_ticks > 0
-        && d.speedo_numbers > 0
+listed!(Signal, Signal::ALL);
+listed!(crate::cluster::look::Part, crate::cluster::look::Part::ALL);
+listed!(Align, Align::ALL);
+listed!(Side, Side::ALL);
+tagged!(Lamp {
+    0 => Round(radius),
+    1 => Box(size),
 });
-
+tagged!(Block {
+    0 => Lift(lift),
+    1 => Box { at, size, cut, times, step, colour },
+    2 => Shape { points, times, step, colour },
+    3 => Disc { at, radius, sides, colour },
+    4 => Ring { at, radii, sides, colour },
+    5 => Line { from, to, width, colour },
+    6 => Text { text, at, colour, font, align },
+    7 => Scale { reads, along, range, red, marks },
+    8 => Digits { reads, at, places, font, segments, align, colour, dark },
+    9 => Lamps { reads, from, to, shape, on, lamps },
+    10 => Arrow { side, at, size, lit, dark },
+    11 => While { reads, within },
+    12 => Always,
+});
+tagged!(Path {
+    0 => Arc { at, radius, from, to, red_at },
+    1 => Square { at, half, cut, from, to },
+    2 => Line { from, to },
+});
+tagged!(Mark {
+    0 => Ticks { every, inset, width, colour, on },
+    1 => Numbers { every, inset, end, font, colour, now, on },
+    2 => Band { inset, end, colour, on },
+    3 => Fill { inset, end, every, gap, colour, dark, on },
+    4 => Needle { inset, width, colour, weight },
+});
 /// Bushings' factor on the chassis' compliance: none (rigid) to three times as soft.
 fn give(r: &mut Reader) -> Option<f32> {
     let factor = r.get::<f32>()?;

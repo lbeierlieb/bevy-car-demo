@@ -3,8 +3,6 @@
 
 use std::sync::Arc;
 
-use crate::cluster::{Cluster, Look};
-
 use super::chassis::shells;
 use super::engines::each_engine_part;
 use super::files::{self, Contents, EnginePart, Product, Slots, Sort};
@@ -201,15 +199,7 @@ fn simple(catalogue: &Catalogue, contents: &Contents, add: &mut impl FnMut(Def))
         add(made(catalogue, product, kind, Does::Nothing));
     }
     for product in &contents.clusters {
-        let files::Cluster {
-            speedo, revs, red, ..
-        } = product.data;
-        let cluster = Cluster {
-            speedo,
-            revs,
-            red,
-            look: Look::Dials(contents.dials[&product.data.dials].clone()),
-        };
+        let cluster = product.data.with(&contents.dials[&product.data.dials]);
         add(made(
             catalogue,
             product,

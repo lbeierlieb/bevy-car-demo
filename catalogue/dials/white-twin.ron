@@ -1,26 +1,80 @@
-// The Vireo's: an early-nineties hatch's. Two large plain dials close together behind
-// hair-thin dark rims, the rev counter on the left; matt black faces, crisp white
-// numerals at every twenty with fine half-step ticks, slim orange-red needles on dark
-// hub caps, a red band; the two green arrows between the dials' tops.
+// Two large plain dials close together behind hair-thin dark rims, the rev counter on the
+// left; matt black faces, crisp white numerals at every twenty with fine half-step ticks,
+// slim orange-red needles on dark hub caps, a red band; the two green arrows between the
+// dials' tops. (No trim's now: older cars have it.)
 (
-    rev_dial: (-0.058, 0.054),
-    speed_dial: (0.058, 0.054),
-    bezel_width: 0.0015,
-    sweep: 250.0,
-    speedo_ticks: 20,
-    speedo_numbers: 20,
-    minor_ticks: true,
-    needle_width: 0.002,
-    needle_tail: 0.2,
-    arrows: (0.013, 0.049),
-    arrow_size: 0.01,
-    panel: (12, 12, 13),
-    bezel: (40, 40, 42),
-    bezel_inner: (20, 20, 22),
-    face: (3, 3, 4),
-    marks: (248, 248, 244),
-    red: (226, 30, 20),
-    needle: (255, 74, 20),
-    cap: (46, 46, 48),
-    arrow: (50, 230, 80),
+    colours: [
+        (name: "panel", day: (12, 12, 13)),
+        (name: "bezel", day: (40, 40, 42)),
+        (name: "bezel-inner", day: (20, 20, 22)),
+        (name: "face", day: (3, 3, 4)),
+        (name: "marks", day: (248, 248, 244)),
+        (name: "red", day: (226, 30, 20)),
+        (name: "needle", day: (255, 74, 20)),
+        (name: "cap", day: (46, 46, 48)),
+        (name: "arrow", day: (50, 230, 80)),
+        (name: "arrow-dark", day: (21, 66, 29)),
+    ],
+    blocks: [
+        Lift(-8),
+        Box(at: (0, 0), size: (250, 130), colour: "panel"),
+        // The rev counter.
+        Lift(-4),
+        Ring(at: (-58, 0), radii: (54.675, 55.5), sides: 32, colour: "bezel"),
+        Ring(at: (-58, 0), radii: (52, 54.675), sides: 32, colour: "bezel-inner"),
+        Lift(0),
+        Disc(at: (-58, 0), radius: 54, sides: 32, colour: "face"),
+        Lift(4),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (-58, 0), radius: 54, from: -125, to: 125),
+            marks: [
+                Ticks(every: 500, inset: (3.375, 10.125), width: 1.89, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (2.97, 15.39), width: 2.7, colour: "marks", on: Plain),
+                Ticks(every: 500, inset: (3.375, 10.125), width: 1.89, colour: "red", on: Red),
+                Ticks(every: 1000, inset: (2.97, 15.39), width: 2.7, colour: "red", on: Red),
+                Band(inset: (0.54, 3.78), colour: "red", on: Red),
+                Numbers(every: 1000, inset: 18.63, font: (height: 8.1, weight: 0.12), colour: "marks"),
+            ],
+        ),
+        Lift(9.5),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (-58, 0), radius: 54, from: -125, to: 125),
+            marks: [Needle(inset: (5.4, 64.8), width: (2, 2), colour: "needle")],
+        ),
+        Lift(12),
+        Disc(at: (-58, 0), radius: 4, sides: 12, colour: "cap"),
+        // The speedometer.
+        Lift(-4),
+        Ring(at: (58, 0), radii: (54.675, 55.5), sides: 32, colour: "bezel"),
+        Ring(at: (58, 0), radii: (52, 54.675), sides: 32, colour: "bezel-inner"),
+        Lift(0),
+        Disc(at: (58, 0), radius: 54, sides: 32, colour: "face"),
+        Lift(4),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (58, 0), radius: 54, from: -125, to: 125),
+            marks: [
+                Ticks(every: 10, inset: (3.375, 10.125), width: 1.89, colour: "marks"),
+                Ticks(every: 20, inset: (2.97, 15.39), width: 2.7, colour: "marks"),
+                Numbers(every: 20, inset: 18.63, font: (height: 8.1, weight: 0.12), colour: "marks"),
+            ],
+        ),
+        Lift(9.5),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (58, 0), radius: 54, from: -125, to: 125),
+            marks: [Needle(inset: (5.4, 64.8), width: (2, 2), colour: "needle")],
+        ),
+        Lift(12),
+        Disc(at: (58, 0), radius: 4, sides: 12, colour: "cap"),
+        // The arrows: dark ones in the panel, lit ones over them.
+        Lift(-4),
+        Arrow(side: Left, at: (-13, 49), size: 10, dark: "arrow-dark"),
+        Arrow(side: Right, at: (13, 49), size: 10, dark: "arrow-dark"),
+        Lift(0),
+        Arrow(side: Left, at: (-13, 49), size: 10, lit: "arrow"),
+        Arrow(side: Right, at: (13, 49), size: 10, lit: "arrow"),
+    ],
 )
