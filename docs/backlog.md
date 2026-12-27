@@ -20,6 +20,10 @@ settled with the user.
   the car as a clamshell; the engine left running inside, heard faintly; the hold for
   the map at most 60 s, then it lands anyway; the travel notes in a topic note of their
   own (`src/travel/CLAUDE.md`, not the helicopters'); see "Quick travel".
+- Directions on the map (Claude's choices): violet; hidden in events with something of
+  their own on the map; the distance on a small panel over the minimap, no time; "Set
+  destination" on G and the pad's Select; a turn round costs 25 s, tracks and service roads
+  20 km/h; worked out again 30 m off the way for 1 s; see "Directions" in `src/menu/CLAUDE.md`.
 - Automatics' S and M (Claude's choices): S's down point is `S_SPAN` of its up point
   for the pedal (at most `S_DOWN_MOST` of the redline, as floored before), and a
   downshift for more stays `S_ROOM` under the up point; M on a converter locks up from
@@ -905,6 +909,8 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
+- Directions on the web: the graph and the searches in steps a frame (`map::directions`) are only
+  timed natively (`directions_cost`), never run in a browser.
 - The central menu in a round on the user's wheel (Nav buttons) and a real screen size:
   only checked headless with the arrow keys and in `kit`'s tests (see "Navigation" in
   `src/menu/CLAUDE.md`). Shops' windows not audited row by row for rows that come and go
