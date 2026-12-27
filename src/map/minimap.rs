@@ -23,11 +23,14 @@ use crate::menu::nav::MenuFocus;
 use crate::net::client::RemoteCar;
 use crate::terrain::Terrain;
 
-/// Its height for its width, and at most how much of the screen's width and height it takes (on a
-/// small window, or with large menus, the rev counter and the event's bar keep their room).
+/// Its height for its width, and at most how much of the screen's height it takes (on a small
+/// window, or with large menus, the event's bar and the chat keep their room).
 const HEIGHT: f32 = 0.86;
-const MOST_ACROSS: f32 = 0.23;
 const MOST_DOWN: f32 = 0.35;
+/// What a marker offers in the bottom middle (`shops::offer`) reaches about this far each side
+/// and starts this far up (points): the minimap stays beside it or, where that leaves it too
+/// small, under it.
+const OFFER: egui::Vec2 = vec2(270.0, 150.0);
 /// Its gap to the window's edges, its corners' radius, and the frame round it (points).
 const GAP: f32 = 14.0;
 const CORNER: f32 = 14.0;
@@ -147,8 +150,10 @@ pub struct Room(pub f32);
 
 /// Where it is on a `screen`: in the bottom left corner.
 fn place(screen: Rect, size: MinimapSize) -> Rect {
+    let beside = screen.width() / 2.0 - OFFER.x - GAP - FRAME;
+    let under = (OFFER.y - GAP - 2.0 * FRAME) / HEIGHT;
     let width = (size.width())
-        .min(screen.width() * MOST_ACROSS)
+        .min(beside.max(under))
         .min(screen.height() * MOST_DOWN / HEIGHT);
     let corner = screen.left_bottom() + vec2(GAP, -GAP);
     Rect::from_two_pos(corner, corner + vec2(width, -width * HEIGHT))
@@ -864,12 +869,11 @@ mod tests {
             let screen = Rect::from_min_size(Pos2::ZERO, vec2(points.x, points.y));
             for size in MinimapSize::ALL {
                 let rect = place(screen, size).expand(FRAME);
-                assert!(rect.width() > 150.0, "{rect} in {screen}");
+                assert!(rect.width() > 145.0, "{rect} in {screen}");
                 assert!(rect.right() < screen.right() - 500.0, "{rect} in {screen}");
-                assert!(
-                    rect.right() < screen.center().x - 190.0,
-                    "{rect} in {screen}"
-                );
+                let beside = rect.right() <= screen.center().x - OFFER.x;
+                let under = rect.top() > screen.bottom() - OFFER.y;
+                assert!(beside || under, "{rect} in {screen}");
                 assert!(rect.top() > screen.center().y, "{rect} in {screen}");
             }
         }
