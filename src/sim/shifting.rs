@@ -77,10 +77,17 @@ fn out_of_gear(
         shifter: lever(gear),
         ..free
     };
+    // (Up and down it moves as the road has it: along its raised nose it would take off,
+    // and crash as it lands.)
+    let roll = |car: &mut Car| {
+        let vertical = car.body.velocity.y;
+        car.rolling(speed);
+        car.body.velocity.y = vertical;
+    };
     // Into the gear: with the lever through neutral, by presses from the first it's built in.
     step(&mut car, &terrain, pressed);
     for i in 0..90 {
-        car.rolling(speed);
+        roll(&mut car);
         let shift = (how == Out::Press && i == 0) as i8 * (gear - 1);
         step(
             &mut car,
@@ -94,7 +101,7 @@ fn out_of_gear(
     }
     // The clutch comes up, the wheels bring the engine to their speed.
     for _ in 0..120 {
-        car.rolling(speed);
+        roll(&mut car);
         step(&mut car, &terrain, in_gear);
     }
     assert_eq!(car.drivetrain.gear, gear, "{trim} into {gear}");
