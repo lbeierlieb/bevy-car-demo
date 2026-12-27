@@ -88,6 +88,10 @@ const YAW_EASE: (f32, f32) = (0.15, 0.4);
 const IN_GEAR_BEFORE: f32 = 2.0;
 /// A gear press is repeated no sooner than this (s), if the gear didn't go in.
 const SHIFT_AGAIN: f32 = 0.6;
+/// It cranks a stopped engine this long (s) before it counts as one that won't start, and
+/// meanwhile brakes below this speed (m/s; faster it rolls on).
+const START_GIVE_UP: f32 = 8.0;
+const STARTING_ROLLS: f32 = 3.0;
 /// Looking for the car's place along the path: this far back and ahead of where it was
 /// (m) after the first look over the whole path.
 const SEARCH_BACK: f32 = 20.0;
@@ -1865,6 +1869,27 @@ pub struct Brain {
     stood: f32,
     /// Its car's heading along and left of the path's way (a unit vector).
     facing: Vec2,
+    /// How long its engine has been off (s).
+    starting: f32,
+}
+
+/// Whether the car's engine is off but would start: switched off by a crash, stalled.
+pub(super) fn can_start(car: &Car) -> bool {
+    let drivetrain = &car.drivetrain;
+    !drivetrain.running && !drivetrain.dead(&car.setup.engine) && !car.fuel.dry(&car.setup.tank)
+}
+
+/// `input` starting its engine: an automatic's lever where the starter turns, then the
+/// ignition held (let go first, if it was held as the engine went off). `since_shift`: how
+/// long ago (s) the lever was last moved.
+pub(super) fn start(mut input: DriverInput, car: &Car, since_shift: &mut f32) -> DriverInput {
+    let presses = car.drivetrain.presses_to_start(&car.setup.engine);
+    if presses != 0 && *since_shift >= SHIFT_AGAIN {
+        input = input.shifting(presses);
+        *since_shift = 0.0;
+    }
+    input.ignition_held = presses == 0 && !car.switching_off;
+    input
 }
 
 impl Brain {
@@ -1908,6 +1933,7 @@ impl Brain {
             behind: f32::INFINITY,
             stood: 0.0,
             facing: Vec2::X,
+            starting: 0.0,
         }
     }
 
@@ -1941,6 +1967,7 @@ impl Brain {
             (self.slow, self.off, self.wrong) = (0.0, 0.0, 0.0);
             (self.progress_at, self.no_progress) = (None, 0.0);
             self.integral = 0.0;
+            self.starting = 0.0;
             return input;
         }
         let position = car.body.position.xz();
@@ -1986,7 +2013,16 @@ impl Brain {
             *self.since_green.get_or_insert(0.0) += dt;
         }
         let gear = car.drivetrain.selected_gear();
+        // Its engine off (a crash): started again first. (One that doesn't start in a while,
+        // or can't, leaves it stuck, for R.)
+        self.starting = if car.drivetrain.running {
+            0.0
+        } else {
+            self.starting + dt
+        };
+        let starting = can_start(car) && self.starting < START_GIVE_UP;
         if self.recovery.is_none()
+            && !starting
             && gear <= 0
             && car.hold < IN_GEAR_BEFORE
             && self.since_shift >= SHIFT_AGAIN
@@ -1994,8 +2030,8 @@ impl Brain {
             input = input.shifting(car.drivetrain.presses_to_race(&car.setup.engine));
             self.since_shift = 0.0;
         }
-        if !car.drivetrain.running {
-            input.ignition_held = true;
+        if starting {
+            input = start(input, car, &mut self.since_shift);
         }
         let going = self.since_green.is_some_and(|t| t >= self.reaction);
         let finished = !path.looped && s >= path.length;
@@ -2149,6 +2185,16 @@ impl Brain {
             }
         } else {
             input.brake = 1.0;
+        }
+
+        if starting {
+            input.throttle = 0.0;
+            if speed.abs() < STARTING_ROLLS {
+                input.brake = 1.0;
+            }
+            self.integral = 0.0;
+            self.throttle = 0.0;
+            return input;
         }
 
         // Stuck: R if the race allows it, else backing out.
@@ -4114,6 +4160,40 @@ mod tests {
         // back by itself.)
         if matches!(put, Put::AtAWall) {
             assert!(tries >= 1, "{put:?}: got stuck");
+        }
+    }
+
+    /// A crash having switched its engine off, a bot starts it and drives on by itself,
+    /// without getting stuck first: a manual, an automatic (its starter turns in N or P
+    /// only) and a dual-clutch one.
+    #[test]
+    fn a_bot_drives_on_after_a_crash_cut_its_engine() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        for trim in ["vireo.1-6", "harlow.5-0-auto", "shrike.3-6"] {
+            let mut racer = Racer::on_grid(&terrain, &course, CarSetup::named(trim), 0, 0.88);
+            let field = std::slice::from_mut(&mut racer);
+            race_field(&terrain, &course, field, (true, true), 60.0, |_, r| {
+                r[0].passed >= 1
+            });
+            racer.car.struck(Vec3::X * 20.0);
+            racer.car.rolling(0.0);
+            racer.car.drivetrain.rpm = 0.0;
+            assert!(!racer.car.drivetrain.running && racer.car.impact.cut);
+            let (stuck, goal) = (racer.brain.stuck, racer.passed + 2);
+            let mut running = None;
+            let field = std::slice::from_mut(&mut racer);
+            race_field(&terrain, &course, field, (true, true), 60.0, |time, r| {
+                if r[0].car.drivetrain.running && r[0].car.drivetrain.selected_gear() > 0 {
+                    running.get_or_insert(time);
+                }
+                r[0].passed >= goal
+            });
+            let running = running.unwrap();
+            println!("{trim}: running and in gear {running:.2} s after the crash");
+            assert!(running < 5.0, "{trim}: {running} s");
+            assert_eq!((racer.brain.stuck, racer.rescues), (stuck, 0), "{trim}");
+            assert!(!racer.car.impact.cut);
         }
     }
 

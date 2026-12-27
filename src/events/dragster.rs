@@ -97,6 +97,8 @@ const YAW_DAMPING: f32 = 0.15;
 /// Past the finish line by this (m) it shuts off and brakes this hard.
 const PAST_FINISH: f32 = 3.0;
 const BRAKE: f32 = 0.7;
+/// Its engine off on the strip: below this (m/s) it goes from first again.
+const AGAIN_SPEED: f32 = 3.0;
 
 /// What it's doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +111,8 @@ enum Phase {
     /// Changing up: how long into it (s), and whether the lever has moved.
     Shift(f32, bool),
     Stop,
+    /// Its engine went off on the strip (a crash): started again, then away from first.
+    Again,
 }
 
 /// A drag race's AI driver.
@@ -230,8 +234,10 @@ impl Driver {
             ..DriverInput::for_car(car)
         };
         self.since_shift += STEP;
-        if !car.drivetrain.running {
-            input.ignition_held = true;
+        // (Off by a crash, say: started again before anything else.)
+        let starting = super::ai::can_start(car);
+        if starting {
+            input = super::ai::start(input, car, &mut self.since_shift);
         }
         let speed = car.forward_speed();
         let rpm = car.drivetrain.rpm;
@@ -265,10 +271,13 @@ impl Driver {
                 Phase::Launch(0.0, 0.0)
             };
         }
+        if starting && !matches!(self.phase, Phase::Staged | Phase::Stop) {
+            self.phase = Phase::Again;
+        }
         match self.phase {
             Phase::Staged => {
                 // In gear (an automatic in D, a dual-clutch one in S), held; a manual's clutch down and the revs up.
-                if gear <= 0 && car.hold <= 0.0 && self.since_shift >= SHIFT_AGAIN {
+                if gear <= 0 && !starting && car.hold <= 0.0 && self.since_shift >= SHIFT_AGAIN {
                     input = input.shifting(car.drivetrain.presses_to_race(engine));
                     self.since_shift = 0.0;
                 }
@@ -338,6 +347,30 @@ impl Driver {
                 input.clutch = (!automatic).then_some(1.0);
                 input.brake = if speed > 0.5 { BRAKE } else { 1.0 };
             }
+            Phase::Again => {
+                input.clutch = (!automatic).then_some(1.0);
+                input.brake = if speed.abs() > AGAIN_SPEED {
+                    BRAKE
+                } else {
+                    0.0
+                };
+                let ready = if automatic { gear > 0 } else { gear == 1 };
+                if starting || speed.abs() > AGAIN_SPEED {
+                    // (Slow first: a manual goes from first.)
+                } else if !ready {
+                    if self.since_shift >= SHIFT_AGAIN {
+                        input = input.shifting(car.drivetrain.presses_to_race(engine));
+                        self.since_shift = 0.0;
+                    }
+                } else if automatic {
+                    self.phase = Phase::Run;
+                } else {
+                    input.throttle = ((launch - rpm) / 1000.0 + 0.15).clamp(0.0, 1.0);
+                    if rpm > launch - CLUTCH_UNDER / 2.0 {
+                        self.phase = Phase::Launch(0.0, 0.0);
+                    }
+                }
+            }
         }
         input
     }
@@ -373,6 +406,16 @@ pub(crate) mod tests {
     /// slip, the farthest it was from its lane's middle (m), and how far past the finish
     /// it stopped (m).
     pub(crate) fn run(setup: CarSetup, level: u8, seed: u64) -> (Slip, f32, f32, f32) {
+        run_with(setup, level, seed, |_, _| {})
+    }
+
+    /// `run`, `each` step done to the car first (how far its front is down the strip, m).
+    fn run_with(
+        setup: CarSetup,
+        level: u8,
+        seed: u64,
+        mut each: impl FnMut(f32, &mut Car),
+    ) -> (Slip, f32, f32, f32) {
         let terrain = Terrain::baked();
         let strip = Arc::new(strip());
         let (at, yaw) = strip.stage(1, setup.front_z);
@@ -386,6 +429,7 @@ pub(crate) mod tests {
         let (mut time, mut strayed) = (0.0f64, 0.0f32);
         loop {
             time += f64::from(STEP);
+            each(strip.front(&car), &mut car);
             let input = driver.drive(&car, time, Some(&terrain));
             car.drive(&input, STEP);
             crate::sim::step_car(&mut car, &terrain, STEP);
@@ -436,6 +480,24 @@ pub(crate) mod tests {
             times.push(reaction + elapsed);
         }
         assert!(times[0] > times[1] && times[1] > times[2], "{times:?}");
+    }
+
+    /// A crash on the strip stops it with its engine off: started again, it goes on down it.
+    #[test]
+    fn a_crash_on_the_strip_is_driven_on_from() {
+        for trim in ["vireo.1-6", "harlow.5-0-auto", "shrike.3-6"] {
+            let mut crashed = false;
+            let (slip, ..) = run_with(CarSetup::named(trim), 1, 1, |front, car| {
+                if front > 100.0 && !std::mem::replace(&mut crashed, true) {
+                    car.struck(Vec3::Z * 20.0);
+                    car.rolling(2.0);
+                    car.drivetrain.rpm = 0.0;
+                    assert!(!car.drivetrain.running && car.impact.cut, "{trim}");
+                }
+            });
+            println!("{trim}: {:.1} s with a crash", slip.elapsed().unwrap());
+            assert!(crashed);
+        }
     }
 
     /// Hard leaves too soon now and then, and only hard.

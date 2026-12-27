@@ -248,6 +248,10 @@ User's decisions:
   per driver, **no rubber banding**).
 - Players + AI fit the grid's spots; a race starts with one player and one AI driver; a
   player joining a full lobby takes the last AI driver's spot.
+- An engine a crash switched off, a bot starts first (`ai::start`, the dragster's too: an
+  automatic's lever into N, where the starter turns), its stuck timers waiting; one that
+  won't start in a while counts as stuck. The dragster goes from first again
+  (`Phase::Again`).
 - Made-up names (`ai::NAMES`), marked "(AI)"; they obey the race's settings (collisions,
   resets); nothing saved; at most `--ai-cars` racing at once (see "Server authority").
 - **AI drivers or traffic**: in a race they're either-or (`Settings::clamp_ai` turns
