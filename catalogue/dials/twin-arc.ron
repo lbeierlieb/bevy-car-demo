@@ -1,0 +1,45 @@
+// The Harlow's: a full display, two arcs like brackets, the revs filling amber on the left,
+// the speed white on the right; the gear and the speed in figures between them.
+(
+    colours: [
+        (name: "ground", day: (12, 13, 17), night: (6, 6, 8)),
+        (name: "track", day: (44, 47, 55), night: (34, 36, 42)),
+        (name: "amber", day: (255, 150, 36)),
+        (name: "white", day: (244, 246, 248)),
+        (name: "red", day: (236, 40, 30)),
+        (name: "red-track", day: (124, 26, 24), night: (121, 23, 19)),
+        (name: "grey", day: (140, 146, 156)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (24, 68, 34), night: (20, 62, 27)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "ground"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (-50, 0), radius: 61, from: -172, to: -6),
+            marks: [
+                Fill(inset: (0, 12), colour: "amber", dark: "track", on: Plain),
+                Fill(inset: (0, 12), colour: "red", dark: "red-track", on: Red),
+                Ticks(every: 1000, inset: (-0.3, 12.3), width: 1.5, colour: "ground"),
+                Numbers(every: 1000, inset: 17, font: (height: 10, weight: 0.16), colour: "white", now: "amber", on: Plain),
+                Numbers(every: 1000, inset: 17, font: (height: 10, weight: 0.16), colour: "red", on: Red),
+                Needle(inset: (-2.5, 16), width: (3.6, 3.6), colour: "white"),
+            ],
+        ),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (50, 0), radius: 61, from: 172, to: 6),
+            marks: [
+                Fill(inset: (0, 9), colour: "white", dark: "track"),
+                Ticks(every: 40, inset: (-0.3, 9.3), width: 1.5, colour: "ground"),
+                Numbers(every: 80, inset: 14, font: (height: 8, weight: 0.16), colour: "grey"),
+                Needle(inset: (-2.5, 13), width: (3.6, 3.6), colour: "amber"),
+            ],
+        ),
+        Digits(reads: Gear, at: (0, 41), places: 1, font: (height: 25), colour: "amber"),
+        Digits(reads: Speed, at: (0, 2), places: 3, font: (height: 26, weight: 0.135), colour: "white"),
+        Text(text: "km/h", at: (0, -19), font: (height: 6), colour: "grey"),
+        Arrow(side: Left, at: (-27, 52), size: 12, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (27, 52), size: 12, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

@@ -1,0 +1,46 @@
+// The Pipit's: a full display, one turquoise band that swells as the revs climb over an arch,
+// the speed large under it, the gear in a box, the fuel as a bar.
+(
+    colours: [
+        (name: "ground", day: (13, 18, 28), night: (7, 10, 16)),
+        (name: "track", day: (34, 46, 64), night: (24, 34, 48)),
+        (name: "band", day: (38, 214, 204)),
+        (name: "red", day: (255, 98, 78)),
+        (name: "red-track", day: (122, 54, 50), night: (119, 50, 44)),
+        (name: "white", day: (240, 248, 250)),
+        (name: "grey", day: (120, 136, 152)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (25, 72, 42), night: (20, 66, 33)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "ground"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (0, -137), radius: 190, from: -34.5, to: 34.5),
+            marks: [
+                Fill(inset: (0, 4), end: (0, 21), colour: "band", dark: "track", on: Plain),
+                Fill(inset: (0, 4), end: (0, 21), colour: "red", dark: "red-track", on: Red),
+                Ticks(every: 1000, inset: (-0.3, 21.3), width: 1.4, colour: "ground"),
+                Numbers(every: 1000, inset: 8.5, end: 25.5, font: (height: 10, weight: 0.16), colour: "grey", now: "white", on: Plain),
+                Numbers(every: 1000, inset: 8.5, end: 25.5, font: (height: 10, weight: 0.16), colour: "red", on: Red),
+                Needle(inset: (-3, 16), width: (3, 3), colour: "white"),
+            ],
+        ),
+        Digits(reads: Speed, at: (0, -9), places: 3, font: (height: 31, weight: 0.13), colour: "white"),
+        Text(text: "km/h", at: (36, -20), font: (height: 6.5), align: Left, colour: "grey"),
+        Box(at: (-65, -28.5), size: (30, 31), cut: 6, colour: "track"),
+        Digits(reads: Gear, at: (-65, -28.5), places: 1, font: (height: 19, weight: 0.16), colour: "band"),
+        Text(text: "F", at: (50, -40), font: (height: 7, weight: 0.16), colour: "grey"),
+        Scale(
+            reads: Fuel,
+            along: Line(from: (57, -37), to: (99, -37)),
+            marks: [Fill(inset: (0, 6), every: 0.142858, gap: 1, colour: "band", dark: "track")],
+        ),
+        // The tank nearly empty: the first block in coral.
+        While(reads: Fuel, within: (0, 0.13)),
+        Box(at: (60, -40), size: (5, 6), colour: "red"),
+        Always,
+        Arrow(side: Left, at: (-74, 47), size: 13, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (74, 47), size: 13, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

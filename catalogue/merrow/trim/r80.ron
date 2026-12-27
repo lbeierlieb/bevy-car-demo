@@ -75,7 +75,7 @@ Trim(
         Ecu: "ecu.r80",
         // The cabin and the horn.
         SoundDeadening: "merrow.sound-deadening",
-        InstrumentCluster: "cluster.standard.300-7000-6000",
+        InstrumentCluster: "cluster.plate-gauges.300-7000-6000",
         Horn: "horn.dual",
     },
 )

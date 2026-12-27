@@ -74,7 +74,7 @@ Trim(
         Ecu: "ecu.b20",
         // The cabin and the horn.
         SoundDeadening: "vireo.sound-deadening",
-        InstrumentCluster: "cluster.white-twin.200-7000-6000",
+        InstrumentCluster: "cluster.half-moon.200-7000-6000",
         Horn: "horn.single",
     },
 )

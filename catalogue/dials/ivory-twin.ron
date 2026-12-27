@@ -1,0 +1,56 @@
+// The Linnet's: two ivory dials in thin chrome on a wooden panel; the needles hang straight
+// down at rest and rise as mirror images, the revs clockwise, the speed the other way.
+// A warm floodlight by night.
+(
+    colours: [
+        (name: "panel", day: (96, 56, 34), night: (34, 20, 13)),
+        (name: "grain", day: (110, 66, 41), night: (42, 25, 16)),
+        (name: "shade", day: (139, 139, 138), night: (78, 68, 52)),
+        (name: "chrome", day: (214, 214, 212), night: (120, 104, 80)),
+        (name: "face", day: (240, 230, 204), night: (196, 152, 82)),
+        (name: "marks", day: (34, 30, 28), night: (30, 16, 8)),
+        (name: "red", day: (200, 40, 28), night: (170, 22, 10)),
+        (name: "needle", day: (30, 28, 28), night: (24, 12, 8)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (87, 100, 47), night: (40, 73, 31)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "panel"),
+        Shape(points: [(-125, -52), (-30, -47), (-30, -43), (-125, -47)], times: (1, 4), step: (0, 32), colour: "grain"),
+        Shape(points: [(-30, -47), (40, -51), (40, -48), (-30, -43)], times: (1, 4), step: (0, 32), colour: "grain"),
+        Shape(points: [(40, -51), (125, -46), (125, -42), (40, -48)], times: (1, 4), step: (0, 32), colour: "grain"),
+        Disc(at: (-61, -2), radius: 57.5, colour: "shade"),
+        Disc(at: (61, -2), radius: 57.5, colour: "shade"),
+        Disc(at: (-61, -2), radius: 56.6, colour: "chrome"),
+        Disc(at: (61, -2), radius: 56.6, colour: "chrome"),
+        Disc(at: (-61, -2), radius: 54, colour: "face"),
+        Disc(at: (61, -2), radius: 54, colour: "face"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (-61, -2), radius: 52.5, from: -180, to: 120),
+            marks: [
+                Band(inset: (0, 4.5), colour: "red", on: Red),
+                Ticks(every: 500, inset: (0, 4.5), width: 1.2, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 8.5), width: 2, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 8.5), width: 2, colour: "red", on: Red),
+                Numbers(every: 1000, inset: 11.5, font: (height: 11.5, weight: 0.14), colour: "marks", on: Plain),
+                Numbers(every: 1000, inset: 11.5, font: (height: 11.5, weight: 0.14), colour: "red", on: Red),
+                Needle(inset: (7.5, 66.5), width: (3.6, 1.4), weight: (64.5, 4), colour: "needle"),
+            ],
+        ),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (61, -2), radius: 52.5, from: 180, to: -120),
+            marks: [
+                Ticks(every: 10, inset: (0, 4.5), width: 1.2, colour: "marks"),
+                Ticks(every: 20, inset: (0, 8.5), width: 2, colour: "marks"),
+                Numbers(every: 40, inset: 11.5, font: (height: 9.5, weight: 0.14), colour: "marks"),
+                Needle(inset: (7.5, 66.5), width: (3.6, 1.4), weight: (64.5, 4), colour: "needle"),
+            ],
+        ),
+        Disc(at: (-61, -2), radius: 6, sides: 16, colour: "chrome"),
+        Disc(at: (61, -2), radius: 6, sides: 16, colour: "chrome"),
+        Arrow(side: Left, at: (-9.5, 48), size: 12, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (9.5, 48), size: 12, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

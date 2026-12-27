@@ -85,7 +85,7 @@ Trim(
         Ecu: "ecu.s37t",
         // The cabin and the horn.
         SoundDeadening: "shrike.sound-deadening",
-        InstrumentCluster: "cluster.sport-centre.380-8000-7200",
+        InstrumentCluster: "cluster.red-line-up.380-8000-7200",
         Horn: "horn.dual",
     },
     // (The chassis' own camber, and a little more for the sport tires.)

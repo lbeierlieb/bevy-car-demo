@@ -74,7 +74,7 @@ Trim(
         Ecu: "ecu.t15",
         // The cabin and the horn.
         SoundDeadening: "pipit.sound-deadening",
-        InstrumentCluster: "cluster.standard.220-8000-6800",
+        InstrumentCluster: "cluster.arch-display.220-8000-6800",
         Horn: "horn.dual",
     },
 )

@@ -69,6 +69,6 @@ Trim(
         DiverterValve: "diverter-valve.none",
         Ecu: "ecu.k20s",
         // The cabin and the horn.
-        InstrumentCluster: "cluster.standard.280-10000-8600",
+        InstrumentCluster: "cluster.segment-display.280-10000-8600",
     },
 )

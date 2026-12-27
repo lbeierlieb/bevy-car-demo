@@ -1,0 +1,54 @@
+// The Bothy's: two chunky square gauges, their ticks and red band along the edges, huge
+// numerals and thick orange needles, the fuel stacked between them; amber by night.
+(
+    colours: [
+        (name: "panel", day: (92, 94, 82), night: (20, 18, 14)),
+        (name: "frame", day: (52, 53, 47), night: (34, 30, 24)),
+        (name: "face", day: (24, 25, 24), night: (14, 12, 10)),
+        (name: "marks", day: (240, 232, 208), night: (255, 160, 40)),
+        (name: "needle", day: (255, 110, 20)),
+        (name: "red", day: (240, 50, 26)),
+        (name: "in-red", day: (255, 240, 220), night: (14, 12, 10)),
+        (name: "cap", day: (60, 60, 56), night: (48, 42, 34)),
+        (name: "fuel", day: (250, 240, 214), night: (255, 160, 40)),
+        (name: "fuel-dark", day: (122, 122, 107), night: (67, 46, 19)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (84, 128, 83), night: (30, 72, 32)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "panel"),
+        Box(at: (-61, 0), size: (106, 106), cut: 13, times: (2, 1), step: (122, 0), colour: "frame"),
+        Box(at: (-61, 0), size: (98, 98), cut: 11, times: (2, 1), step: (122, 0), colour: "face"),
+        Scale(
+            reads: Revs,
+            along: Square(at: (-61, 0), half: 47, cut: 25, from: -135, to: 135),
+            marks: [
+                Band(inset: (0, 7), colour: "red", on: Red),
+                Ticks(every: 500, inset: (0, 5), width: 2.2, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 9), width: 4, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 7), width: 3, colour: "in-red", on: Red),
+                Numbers(every: 1000, inset: 11, font: (height: 13, weight: 0.19), colour: "marks", on: Plain),
+                Numbers(every: 1000, inset: 11, font: (height: 13, weight: 0.19), colour: "red", on: Red),
+                Needle(inset: (11, 56), width: (6, 3.4), colour: "needle"),
+            ],
+        ),
+        Scale(
+            reads: Speed,
+            along: Square(at: (61, 0), half: 47, cut: 25, from: -135, to: 135),
+            marks: [
+                Ticks(every: 10, inset: (0, 5), width: 2.2, colour: "marks"),
+                Ticks(every: 20, inset: (0, 9), width: 4, colour: "marks"),
+                Numbers(every: 40, inset: 11, font: (height: 10.5, weight: 0.18), colour: "marks"),
+                Needle(inset: (11, 56), width: (6, 3.4), colour: "needle"),
+            ],
+        ),
+        Box(at: (-61, 0), size: (16, 16), cut: 3, times: (2, 1), step: (122, 0), colour: "cap"),
+        Scale(
+            reads: Fuel,
+            along: Line(from: (-5, -16), to: (-5, 14)),
+            marks: [Fill(inset: (0, 10), every: 0.2, gap: 1.5, colour: "fuel", dark: "fuel-dark")],
+        ),
+        Arrow(side: Left, at: (0, 41), size: 13, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (0, 25), size: 13, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

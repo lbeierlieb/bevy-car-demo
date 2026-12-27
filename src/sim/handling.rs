@@ -1276,7 +1276,9 @@ fn factory_clusters_read_their_trims() {
         }
         assert_eq!(cluster.revs, rev_top(redline), "{}", trim.id);
         assert_eq!(cluster.red, red_from(redline), "{}", trim.id);
-        let look = looks.entry(chassis).or_insert(cluster.look.clone());
+        // One design to a car, the Harlow Drift's its own.
+        let car = (chassis, trim.id == "harlow.5-0-drift");
+        let look = looks.entry(car).or_insert(cluster.look.clone());
         assert_eq!(*look, cluster.look, "{}", trim.id);
     }
     assert!(wrong.is_empty(), "{wrong:?}");

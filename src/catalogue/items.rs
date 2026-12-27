@@ -1186,7 +1186,8 @@ mod tests {
     use crate::items::{Item, Kind};
 
     /// The built-in catalogue is the factory's: every part is in a trim or a factory engine,
-    /// but the universal sensors, gauges and laptop, what stands for nothing (put in when a part comes off), and what's made of tube to a shape
+    /// but the universal sensors, gauges and laptop, the instrument clusters of the designs no
+    /// trim has any more (saved cars do, and the shops), what stands for nothing (put in when a part comes off), and what's made of tube to a shape
     /// (`PartDef::made`: nobody sells it).
     #[test]
     fn every_part_is_the_factorys() {
@@ -1211,7 +1212,10 @@ mod tests {
                     def.kind,
                     Kind::Gadget(_) | Kind::EnginePart(LAMBDA_SENSOR | KNOCK_SENSOR | EGT_PROBE)
                 );
-                !**fitted && !universal && !def.absent && !def.made()
+                let kept = ["standard", "sport-centre", "white-twin"]
+                    .iter()
+                    .any(|design| def.id.starts_with(&format!("cluster.{design}.")));
+                !**fitted && !universal && !kept && !def.absent && !def.made()
             })
             .map(|(def, _)| def.id.as_str())
             .collect();

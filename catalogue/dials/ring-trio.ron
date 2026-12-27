@@ -1,0 +1,86 @@
+// The Aldine's: calm and symmetrical, the speedometer in front, a large rev counter behind it
+// on the left, fuel and coolant in one dial on the right; the champagne rings glow teal by
+// night.
+(
+    colours: [
+        (name: "panel", day: (46, 43, 40), night: (14, 13, 13)),
+        (name: "face", day: (24, 25, 28), night: (9, 10, 12)),
+        (name: "ring", day: (190, 174, 142), night: (54, 176, 180)),
+        (name: "marks", day: (238, 230, 212), night: (255, 240, 212)),
+        (name: "unit", day: (142, 138, 129), night: (144, 136, 122)),
+        (name: "red", day: (236, 60, 40)),
+        (name: "needle", day: (240, 104, 52), night: (255, 140, 70)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (50, 90, 51), night: (26, 68, 31)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "panel"),
+        Disc(at: (-67, -4), radius: 56, colour: "ring"),
+        Disc(at: (67, -4), radius: 56, colour: "ring"),
+        Disc(at: (-67, -4), radius: 54, colour: "face"),
+        Disc(at: (67, -4), radius: 54, colour: "face"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (-67, -4), radius: 52.5, from: -172, to: 28),
+            marks: [
+                Ticks(every: 500, inset: (0, 5), width: 1.6, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 9), width: 2.8, colour: "marks", on: Plain),
+                Band(inset: (0, 6.5), colour: "red", on: Red),
+                Numbers(every: 1000, inset: 12, font: (height: 11, weight: 0.16), colour: "marks", on: Plain),
+                Numbers(every: 1000, inset: 12, font: (height: 11, weight: 0.16), colour: "red", on: Red),
+                Needle(inset: (7, 61.5), width: (3.4, 1.7), colour: "needle"),
+            ],
+        ),
+        Disc(at: (-67, -4), radius: 6.5, sides: 16, colour: "ring"),
+        // Fuel above, coolant below, on the right dial's outer half.
+        Scale(
+            reads: Fuel,
+            along: Arc(at: (67, -4), radius: 52.5, from: 20, to: 75),
+            red: (0, 0.1),
+            marks: [
+                Ticks(every: 0.25, inset: (0, 6), width: 2.8, colour: "marks", on: Plain),
+                Ticks(every: 0.5, inset: (0, 9), width: 2.8, colour: "marks", on: Plain),
+                Ticks(every: 0.25, inset: (0, 9), width: 2.8, colour: "red", on: Red),
+                Needle(inset: (9, 58.5), width: (2.8, 1.6), colour: "needle"),
+            ],
+        ),
+        Scale(
+            reads: Coolant,
+            along: Arc(at: (67, -4), radius: 52.5, from: 160, to: 105),
+            red: (125, 130),
+            marks: [
+                Ticks(every: 10, inset: (0, 4), width: 1.6, colour: "marks", on: Plain),
+                Ticks(every: 20, inset: (0, 6), width: 2.8, colour: "marks", on: Plain),
+                Ticks(every: 10, inset: (0, 9), width: 2.8, colour: "red", on: Red),
+                Needle(inset: (9, 58.5), width: (2.8, 1.6), colour: "needle"),
+            ],
+        ),
+        Text(text: "E", at: (79, 28), font: (height: 8.5, weight: 0.16), colour: "marks"),
+        Text(text: "F", at: (101, 7), font: (height: 8.5, weight: 0.16), colour: "marks"),
+        Text(text: "H", at: (101, -15), font: (height: 8.5, weight: 0.16), colour: "marks"),
+        Text(text: "C", at: (79, -36), font: (height: 8.5, weight: 0.16), colour: "marks"),
+        Disc(at: (67, -4), radius: 6.5, sides: 16, colour: "ring"),
+        Disc(at: (0, -4), radius: 50, colour: "panel"),
+        Disc(at: (0, -4), radius: 48, colour: "ring"),
+        Disc(at: (0, -4), radius: 45.5, colour: "face"),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (0, -4), radius: 44, from: -125, to: 125),
+            marks: [
+                Ticks(every: 10, inset: (0, 3.5), width: 1.2, colour: "marks"),
+                Ticks(every: 20, inset: (0, 7), width: 2, colour: "marks"),
+                Numbers(every: 40, inset: 9.5, font: (height: 8, weight: 0.15), colour: "marks"),
+            ],
+        ),
+        Text(text: "km/h", at: (0, -21), font: (height: 5.5), colour: "unit"),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (0, -4), radius: 44, from: -125, to: 125),
+            marks: [Needle(inset: (5.5, 53), width: (3, 1.6), colour: "needle")],
+        ),
+        Disc(at: (0, -4), radius: 7, sides: 16, colour: "ring"),
+        Disc(at: (0, -4), radius: 4.8, sides: 16, colour: "face"),
+        Arrow(side: Left, at: (-24, 53), size: 11, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (24, 53), size: 11, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

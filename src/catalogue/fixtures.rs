@@ -345,7 +345,8 @@ fn saved_cars_load_as_their_fingerprints() {
 }
 
 /// Every stock car is its saved one: a trim saved before loads as the trim is now, part
-/// for part.
+/// for part, but for the instrument cluster: it keeps the design it was saved with (its
+/// scales are the trim's).
 #[test]
 fn saved_trims_load_as_the_trims() {
     let catalogue = builtin();
@@ -353,7 +354,22 @@ fn saved_trims_load_as_the_trims() {
         let (_, saved) = (SAVED.iter())
             .find(|(name, _)| *name == trim.id)
             .unwrap_or_else(|| panic!("no saved {}", trim.id));
-        let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
+        let (mut spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
+        let cluster = |item: &crate::items::Item| match &catalogue.defs[item.def].does {
+            Does::Cluster(cluster) => Some([cluster.speedo, cluster.revs, cluster.red]),
+            _ => None,
+        };
+        let mut clusters = 0;
+        for (saved, now) in spec.car.slots.iter_mut().zip(&trim.car.slots) {
+            if let (Some(saved), Some(now)) = (saved, now)
+                && let Some(scales) = cluster(now)
+            {
+                assert_eq!(cluster(saved), Some(scales), "{}'s cluster", trim.id);
+                saved.def = now.def;
+                clusters += 1;
+            }
+        }
+        assert_eq!(clusters, 1);
         assert_eq!(spec.car, trim.car, "{} isn't its trim", trim.id);
     }
 }

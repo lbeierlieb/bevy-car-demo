@@ -80,7 +80,7 @@ Trim(
         Ecu: "ecu.d23t",
         // The cabin and the horn.
         SoundDeadening: "harlow.sound-deadening",
-        InstrumentCluster: "cluster.standard.280-8000-6500",
+        InstrumentCluster: "cluster.twin-arc.280-8000-6500",
         Horn: "horn.low-dual",
     },
 )

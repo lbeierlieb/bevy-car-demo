@@ -1,0 +1,67 @@
+// The Shrike's: one big rev counter, turned so that its red band starts straight up, in
+// every version; the gear in the quarter its needle never sweeps, the speed in figures on
+// the right, fuel and coolant as bars on the left.
+(
+    colours: [
+        (name: "panel", day: (13, 13, 15)),
+        (name: "rim", day: (78, 78, 84)),
+        (name: "face", day: (22, 22, 25), night: (4, 4, 5)),
+        (name: "marks", day: (246, 246, 242), night: (255, 255, 255)),
+        (name: "in-red", day: (255, 255, 255)),
+        (name: "red", day: (235, 34, 24)),
+        (name: "red-number", day: (255, 96, 80)),
+        (name: "needle", day: (255, 208, 24)),
+        (name: "cap", day: (70, 70, 75)),
+        (name: "cap-inner", day: (38, 38, 41)),
+        (name: "unit", day: (170, 170, 172)),
+        (name: "bar-dark", day: (58, 58, 62)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (25, 68, 32)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "panel"),
+        Disc(at: (0, 0), radius: 64.5, colour: "rim"),
+        Disc(at: (0, 0), radius: 62.5, colour: "face"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (0, 0), radius: 60.5, from: -225, to: 45, red_at: 0),
+            marks: [
+                Band(inset: (0, 12.5), colour: "red", on: Red),
+                Ticks(every: 500, inset: (0, 6.5), width: 1.8, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 13.5), width: 3, colour: "marks", on: Plain),
+                Ticks(every: 500, inset: (0, 7.5), width: 1.8, colour: "in-red", on: Red),
+                Ticks(every: 1000, inset: (0, 7.5), width: 3, colour: "in-red", on: Red),
+                Numbers(every: 1000, inset: 17, font: (height: 10.5, weight: 0.16), colour: "marks", on: Plain),
+                Numbers(every: 1000, inset: 17, font: (height: 10.5, weight: 0.16), colour: "red-number", on: Red),
+            ],
+        ),
+        Digits(reads: Gear, at: (40, 5), places: 1, font: (height: 22), colour: "needle"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (0, 0), radius: 60.5, from: -225, to: 45, red_at: 0),
+            marks: [Needle(inset: (7.5, 71.5), width: (4, 2), colour: "needle")],
+        ),
+        Disc(at: (0, 0), radius: 8, sides: 16, colour: "cap"),
+        Disc(at: (0, 0), radius: 5, sides: 16, colour: "cap-inner"),
+        Digits(reads: Speed, at: (95, 5), places: 3, font: (height: 21), colour: "marks"),
+        Text(text: "km/h", at: (95, -14), font: (height: 6), colour: "unit"),
+        Text(text: "F", at: (-112, 9), font: (height: 8, weight: 0.16), colour: "unit"),
+        Text(text: "C", at: (-112, -9), font: (height: 8, weight: 0.16), colour: "unit"),
+        Scale(
+            reads: Fuel,
+            along: Line(from: (-104, 12), to: (-70, 12)),
+            marks: [Fill(inset: (0, 6), every: 0.16667, gap: 1, colour: "marks", dark: "bar-dark")],
+        ),
+        // The tank nearly empty: the first block in yellow.
+        While(reads: Fuel, within: (0, 0.15)),
+        Box(at: (-101.17, 9), size: (4.67, 6), colour: "needle"),
+        Always,
+        Scale(
+            reads: Coolant,
+            along: Line(from: (-104, -6), to: (-70, -6)),
+            marks: [Fill(inset: (0, 6), every: 13.3333, gap: 1, colour: "marks", dark: "bar-dark")],
+        ),
+        Arrow(side: Left, at: (-82, 43), size: 13, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (82, 43), size: 13, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

@@ -76,7 +76,7 @@ Trim(
         Ecu: "ecu.k20r",
         // The cabin and the horn.
         SoundDeadening: "tessel.sound-deadening",
-        InstrumentCluster: "cluster.standard.260-10000-8600",
+        InstrumentCluster: "cluster.white-face.260-10000-8600",
         Horn: "horn.single",
     },
     // (The chassis' own camber, and a little more for the sport tires.)

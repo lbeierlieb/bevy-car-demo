@@ -78,7 +78,7 @@ Trim(
         Ecu: "ecu.b16t",
         // The cabin and the horn.
         SoundDeadening: "vireo.sound-deadening",
-        InstrumentCluster: "cluster.white-twin.220-7000-6300",
+        InstrumentCluster: "cluster.half-moon.220-7000-6300",
         Horn: "horn.single",
     },
     // (The chassis' own camber, and a little more for the sport tires.)

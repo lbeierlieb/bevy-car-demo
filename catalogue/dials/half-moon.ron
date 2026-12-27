@@ -1,0 +1,66 @@
+// The Vireo's: two half-moon dials in one wide window, their needles lying flat at rest,
+// coolant and fuel as bars under them; everything green by night.
+(
+    colours: [
+        (name: "panel", day: (34, 35, 38), night: (14, 15, 15)),
+        (name: "edge", day: (81, 83, 88), night: (72, 147, 78)),
+        (name: "face", day: (9, 9, 11), night: (4, 6, 5)),
+        (name: "marks", day: (246, 246, 240), night: (120, 255, 130)),
+        (name: "red", day: (228, 36, 26), night: (255, 60, 40)),
+        (name: "needle", day: (255, 90, 30)),
+        (name: "cap", day: (44, 44, 48)),
+        (name: "bar-dark", day: (56, 56, 57), night: (27, 56, 30)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (22, 65, 30), night: (18, 62, 25)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "panel"),
+        Shape(points: [(-122, -46), (122, -46), (122, 12), (97, 50), (-97, 50), (-122, 12)], colour: "edge"),
+        Shape(points: [(-120.4, -44.4), (120.4, -44.4), (120.4, 12), (96.36, 48.4), (-96.36, 48.4), (-120.4, 12)], colour: "face"),
+        Scale(
+            reads: Revs,
+            along: Arc(at: (-60, -15), radius: 57, from: -90, to: 90),
+            marks: [
+                Ticks(every: 500, inset: (0, 6), width: 1.5, colour: "marks", on: Plain),
+                Ticks(every: 1000, inset: (0, 11), width: 2.8, colour: "marks", on: Plain),
+                Band(inset: (0, 9), colour: "red", on: Red),
+                Ticks(every: 500, inset: (0, 9), width: 1.5, colour: "face", on: Red),
+                Numbers(every: 1000, inset: 13.5, font: (height: 11.5, weight: 0.16), colour: "marks", on: Plain),
+                Numbers(every: 1000, inset: 13.5, font: (height: 11.5, weight: 0.16), colour: "red", on: Red),
+                Needle(inset: (6, 57), width: (4, 1.8), colour: "needle"),
+            ],
+        ),
+        Scale(
+            reads: Speed,
+            along: Arc(at: (60, -15), radius: 57, from: -90, to: 90),
+            marks: [
+                Ticks(every: 10, inset: (0, 6), width: 1.5, colour: "marks"),
+                Ticks(every: 20, inset: (0, 11), width: 2.8, colour: "marks"),
+                Numbers(every: 40, inset: 13.5, font: (height: 9, weight: 0.16), colour: "marks"),
+                Needle(inset: (6, 57), width: (4, 1.8), colour: "needle"),
+            ],
+        ),
+        Disc(at: (-60, -15), radius: 8.5, sides: 16, colour: "cap"),
+        Disc(at: (60, -15), radius: 8.5, sides: 16, colour: "cap"),
+        Text(text: "C", at: (-110, -33), font: (height: 7.5, weight: 0.17), colour: "marks"),
+        Text(text: "H", at: (-46, -33), font: (height: 7.5, weight: 0.17), colour: "marks"),
+        Text(text: "E", at: (46, -33), font: (height: 7.5, weight: 0.17), colour: "marks"),
+        Text(text: "F", at: (110, -33), font: (height: 7.5, weight: 0.17), colour: "marks"),
+        Scale(
+            reads: Coolant,
+            along: Line(from: (-104, -30.5), to: (-52, -30.5)),
+            marks: [Fill(inset: (0, 5), every: 10, gap: 1, colour: "marks", dark: "bar-dark")],
+        ),
+        Scale(
+            reads: Fuel,
+            along: Line(from: (52, -30.5), to: (104, -30.5)),
+            marks: [Fill(inset: (0, 5), every: 0.125, gap: 1, colour: "marks", dark: "bar-dark")],
+        ),
+        // The tank nearly empty: the first block in red.
+        While(reads: Fuel, within: (0, 0.12)),
+        Box(at: (55.25, -33), size: (5.5, 5), colour: "red"),
+        Always,
+        Arrow(side: Left, at: (-9, 39), size: 12, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (9, 39), size: 12, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

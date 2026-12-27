@@ -1,0 +1,70 @@
+// The Harlow Drift's: a race car's display. Shift lights along the top, stairs of revs climbing
+// to the red, the speed over them, and the gear so large that it's seen from the corner of
+// an eye.
+(
+    colours: [
+        (name: "ground", day: (10, 10, 12), night: (5, 5, 6)),
+        (name: "stairs", day: (255, 214, 10)),
+        (name: "stairs-dark", day: (54, 47, 12), night: (50, 43, 7)),
+        (name: "red-stairs-dark", day: (106, 20, 18), night: (103, 17, 14)),
+        (name: "white", day: (246, 246, 244)),
+        (name: "track", day: (38, 38, 43)),
+        (name: "grey", day: (150, 150, 155)),
+        (name: "arrow", day: (60, 232, 85)),
+        (name: "arrow-dark", day: (22, 66, 30), night: (19, 62, 26)),
+        (name: "green", day: (40, 230, 80)),
+        (name: "green-dark", day: (16, 54, 26), night: (12, 50, 21)),
+        (name: "yellow", day: (255, 206, 20)),
+        (name: "yellow-dark", day: (59, 49, 14), night: (55, 45, 9)),
+        (name: "red", day: (250, 34, 26)),
+        (name: "red-dark", day: (58, 15, 15), night: (54, 11, 10)),
+    ],
+    blocks: [
+        Box(at: (0, 0), size: (250, 130), colour: "ground"),
+        Lamps(
+            reads: Revs,
+            from: (-83.25, 56),
+            to: (83.25, 56),
+            shape: Box(16, 10),
+            on: (0.7, 0.99),
+            lamps: [
+                ("green", "green-dark"),
+                ("green", "green-dark"),
+                ("green", "green-dark"),
+                ("green", "green-dark"),
+                ("yellow", "yellow-dark"),
+                ("yellow", "yellow-dark"),
+                ("yellow", "yellow-dark"),
+                ("red", "red-dark"),
+                ("red", "red-dark"),
+                ("red", "red-dark"),
+            ],
+        ),
+        Scale(
+            reads: Revs,
+            along: Line(from: (-112, -13), to: (42, -13)),
+            marks: [
+                Fill(inset: (0, -11), end: (0, -55), every: 500, gap: 1.8, colour: "stairs", dark: "stairs-dark", on: Plain),
+                Fill(inset: (0, -11), end: (0, -55), every: 500, gap: 1.8, colour: "red", dark: "red-stairs-dark", on: Red),
+                Numbers(every: 1000, inset: 3.5, font: (height: 9.5, weight: 0.18, slant: 0.15), colour: "grey", now: "white", on: Plain),
+                Numbers(every: 1000, inset: 3.5, font: (height: 9.5, weight: 0.18, slant: 0.15), colour: "red", on: Red),
+            ],
+        ),
+        Digits(reads: Speed, at: (-60, 30), places: 3, font: (height: 21, slant: 0.15), align: Right, colour: "white"),
+        Text(text: "km/h", at: (-54, 25), font: (height: 6, weight: 0.16, slant: 0.15), align: Left, colour: "grey"),
+        Box(at: (84, -1), size: (68, 86), cut: 8, colour: "stairs"),
+        Digits(reads: Gear, at: (84, -1), places: 1, font: (height: 64, weight: 0.17, slant: 0.12, stretch: 1.05), colour: "ground"),
+        Text(text: "F", at: (-106, -38), font: (height: 8, weight: 0.17, slant: 0.15), colour: "grey"),
+        Scale(
+            reads: Fuel,
+            along: Line(from: (-99, -34.5), to: (-45, -34.5)),
+            marks: [Fill(inset: (0, 7), every: 0.125, gap: 1, colour: "white", dark: "track")],
+        ),
+        // The tank nearly empty: the first block in red.
+        While(reads: Fuel, within: (0, 0.12)),
+        Box(at: (-95.6, -38), size: (5.7, 7), colour: "red"),
+        Always,
+        Arrow(side: Left, at: (-108, 47), size: 10, lit: "arrow", dark: "arrow-dark"),
+        Arrow(side: Right, at: (108, 48), size: 10, lit: "arrow", dark: "arrow-dark"),
+    ],
+)

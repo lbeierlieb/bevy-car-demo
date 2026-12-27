@@ -85,7 +85,7 @@ Trim(
         Ecu: "ecu.t16t",
         // The cabin and the horn.
         SoundDeadening: "pipit.sound-deadening",
-        InstrumentCluster: "cluster.standard.280-8000-7000",
+        InstrumentCluster: "cluster.arch-display.280-8000-7000",
         Horn: "horn.dual",
     },
     // (The chassis' own camber, and a little more for the sport tires.)
