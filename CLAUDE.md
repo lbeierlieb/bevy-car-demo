@@ -106,7 +106,7 @@ folder of the same name goes with it (`src/scenery/` with `scenery.rs`).
 
 | Topic | Note | Flat `src/` files it covers |
 |---|---|---|
-| Server catalogue, Owning cars and parts | `src/catalogue/CLAUDE.md` | `items.rs`, `fitting.rs`, `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`, `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`, `cluster.rs`, `swaps.rs` |
+| Server catalogue, Owning cars and parts | `src/catalogue/CLAUDE.md` | `items.rs`, `fitting.rs`, `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`, `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`, `cluster.rs`, `cluster/`, `swaps.rs` |
 | Geometry and fit | `src/geometry/CLAUDE.md` | `geometry.rs`; `catalogue/geometry.rs`, `catalogue/files/geometry.rs`, `tools/models/space.py` |
 | Cars | `src/physics/CLAUDE.md` | `car.rs`, `wheels.rs`, `obstacles.rs`, `rims.rs`, `springs.rs` |
 | Engine model | `src/physics/engine/CLAUDE.md` | `spec.rs`, `tunes.rs`, `ecu_ui.rs`, `workshop.rs` |
@@ -125,7 +125,7 @@ folder of the same name goes with it (`src/scenery/` with `scenery.rs`).
 | Weather, the forecast | `src/weather/CLAUDE.md` | |
 | ECU logs | `src/logs/CLAUDE.md` | |
 | Audio | `src/audio/CLAUDE.md` | |
-| Car models (Blender) | `tools/models/CLAUDE.md`, the `car-modelling` skill | `cockpit.rs` |
+| Car models (Blender) | `tools/models/CLAUDE.md`, the `car-modelling` skill | `cockpit.rs` (its `cluster.rs`: the catalogue's note) |
 | Apps | this file | `lib.rs`, `main.rs`, `bin/` |
 | Beginner help | this file | `help.rs` |
 | Screenshots | the `screenshots` skill | `shot.rs` |

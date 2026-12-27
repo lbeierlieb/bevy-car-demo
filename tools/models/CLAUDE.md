@@ -216,25 +216,20 @@ regular grids). What they don't say, or what is easy to get wrong:
   every car: a block across the cabin, a binnacle and a hood round the standard slot
   (`cockpit::SLOT`, `cluster::SLOT_WIDTH` by `SLOT_HEIGHT`) every instrument cluster
   fits (a part: "Instrument clusters" in `src/catalogue/CLAUDE.md`), so a car's model
-  needs nothing for it. `cockpit.rs` draws the fitted cluster from its look when it's
-  fitted (again when another is: the car isn't respawned for it): built meshes, the
-  numerals a small stroke font of its own (no text rendering in the scene), the needles
-  posed by transform and the lit arrows shown by visibility (`set_if_neq`), no material
-  written while driving. From the seat the steering wheel's hub hides the slot's middle
-  below the dials' centres: a look's arrows go between the dials' tops (or beside
-  them). What that asks of the chassis:
+  needs nothing for it. `src/cockpit/cluster.rs` draws the fitted cluster from
+  its look (how, and what the steering wheel hides of it: the reference's "Instrument clusters").
+  What that asks of the chassis:
   - The `eye` must sit far enough behind the windscreen's base that the dash (from
     `DASH_REACH` ahead of the eye, `DASH_DEPTH` deep, 0.17–0.27 m below it) stays inside the
     body, its front corners too: where the windscreen comes back at the sides they stand out through it as
     dark wedges, and the chassis' `dash_depth` makes it less deep (the Bothy). Nothing of the game's interior may come nearer the eye than `DASH_REACH`
     below its height (the gauges stand just inside it; `mechanicals.rs`' dash block
     stops there).
-  - Layered interior parts (a gauge's rim, face, ticks, needle; the two dash blocks'
-    rear faces) stay `cockpit::LAYER` apart or more. Far out on the map (the motorway
+  - Layered interior parts (the two dash blocks' rear faces; not the cluster's, whose
+    shader orders them) stay `cockpit::LAYER` apart or more. Far out on the map (the motorway
     is some 14 km from the origin) f32 world positions resolve only about a
     millimetre, so parts nearer than that flicker through each other (a depth bias
     can't help: the depth buffer is precise enough, the vertices themselves are off).
-    A rim goes round a face as a ring, not a disc behind it.
   - Moving the eye moves the seats' mass: keep the car's centre with `mass_at`.
   - The roof lining follows `Body::roof`: the cabin outline from its first to its last
     stretch flatter than `ROOF_SLOPE` (one flat bit at the rear glass's foot takes it all the way there:

@@ -351,30 +351,44 @@ and rebound each, at alignment shops; their valving and the clicks' numbers are 
 
 ## Instrument clusters
 
-User's decisions: the cockpit's cluster is a part; one standard size and mounting, so any
-cluster fits any car; it reads the car's standard signals (rpm, road speed, the
-indicators) whatever the engine; it shows only the rev counter, the speedometer and the
-indicator arrows (the HUD has the rest); km/h only; its scales are its own: the factory
-one matches its trim, and an engine swapped in keeps it (a stale red band, the needle
-stopping at the scale's end); a look per car, trims with other scales other parts of it;
-the Corwin a late-sixties design of its own, the Vireo an early-nineties one, the Shrike
-a sports car's with a large rev counter in the middle, the other cars a plain standard
-one; the HUD stays neutral (`hud.rs` reads the engine, never the cluster).
-A programmable digital cluster is for later (the backlog).
-- `cluster.rs`: `Cluster` (`Does::Cluster`, on the wire in `catalogue/wire.rs`): the
-  speedometer's top, the rev counter's top and the red band's start, and its `Look`
-  (an enum: `Look::Dials` now, a digital one would be another variant), drawn by
-  `cockpit.rs` (see "The game draws the interior" in `tools/models/CLAUDE.md`).
-  `Cluster::of` finds the fitted one; its readings stop at the scale's ends.
+The user's decisions are in `src/catalogue/CLAUDE.md`. A programmable cluster is for later (the
+backlog).
+- `Cluster` (`Does::Cluster`): the speedometer's top, the rev counter's top and the red band's
+  start, and its `Look`. `Cluster::of` finds the fitted one. In `src/cluster/`: `look.rs` the blocks
+  (the files' fields and their meaning are its doc comments), `layout.rs` lays them out as flat
+  quads and checks them, `reading.rs` what a piece is told while driving, `glyphs.rs` the characters.
+- **A look** is colours by name, each by day and by night (with the car's lamps, `night::LampsOn`:
+  in rain and fog by day too), and blocks drawn one over the other in the list's order: `Box`,
+  `Shape`, `Disc`, `Ring`, `Line`, `Text`; `Scale` (a signal along an arc, a square's edge or a
+  line) with its marks `Ticks`, `Numbers`, `Band`, `Fill`, `Needle`; `Digits`; `Lamps`; `Arrow`;
+  and `Lift` and `While`, which change what follows (how far it stands out; seen only while a
+  signal is between two values, for warning lamps). Millimetres from the slot's middle, degrees
+  clockwise from straight up.
+- One look serves clusters with other scales: a mark says how often (`every`) and on which part of the
+  scale (`on: Plain`, `on: Red`), the tops and the red band are the cluster's; `red_at` turns a
+  dial so that its red starts at an angle. Numbers shrink where they'd run into each other.
+- **Needs a client change** (and `PROTOCOL`): a new kind of block or signal, a character the font
+  lacks, pictures, anything that moves otherwise than a needle or blinks, and past the bounds.
+- **Bounds**: `Cluster::pieces` refuses a look that reaches out of the slot, or past the counts and
+  sizes at the head of `layout.rs`. The files' loading (naming the file and the block) and the wire's check
+  both go by it, so whatever is read can be drawn; the game never clamps.
+- **Drawing** (`src/cockpit/cluster.rs`, `src/shaders/cluster.wesl`): static things and one signal's
+  live ones share a mesh made once; all meshes share one material. A frame writes only a piece's
+  `MeshTag` (its reading, the digits, the night's bit) and a needle's pose, where they changed. All lies
+  in one plane, and the shader orders the layers by depth along the rays to the eye: nothing flickers
+  far out on the map, and a new block needs no height of its own.
+- Digits change only once the reading is clearly past the half-way to the next number (`CALM`).
+- From the seat the steering wheel's hub hides the slot's middle below about 30 mm under the
+  dials' centres, and its rim the upper corners. Look at a design without the game with the ignored
+  `draw_clusters` test (an SVG each by day and by night into the folder `CLUSTERS` names), then from
+  the seat (the `screenshots` skill's cluster recipe).
 - `Kind::Cluster` in a required slot (every chassis', the Skerry's
   too), no mount. Car workshops fit it (the slot's default trades) and sell every
   cluster (`cluster.*`); tuning shops none. Weighs nothing (in the dashboard's mass, as
   the bushings' in the arms).
-- A design is a file in `catalogue/dials/` (`Dials`: each dial has its own place and
-  size, so twin dials and a large centre rev counter with a smaller speedometer are both
-  just data); a cluster is a product naming its dials with its scales, one per design and
-  scales the trims have (`cluster/<design>/<speedo>-<revs>-<red>.ron`; trims alike share
-  one). A design of a car's own goes there.
+- A cluster is a product naming its dials with its scales, one per design and scales the trims have
+  (`cluster/<design>/<speedo>-<revs>-<red>.ron`; trims alike share one). The designs `standard`,
+  `sport-centre` and `white-twin` are no trim's now, but saved cars and the shops have them: they stay.
 - **The scales** (`factory_clusters_read_their_trims`, which measures every trim's top
   speed): the speedometer goes to the first 20 km/h at or above the trim's top speed (a
   change that moves a top speed across one fails the test: another cluster), the rev

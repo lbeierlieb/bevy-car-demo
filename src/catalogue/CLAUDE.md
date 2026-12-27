@@ -596,12 +596,13 @@ be left empty. Read a part's section in the reference before changing it.
   They add to the chassis' own range ("Alignment" above). Tuning shops sell them too.
 - **Adjustable dampers** (the Harlow Drift's): clicks, bump and rebound each, at alignment shops
   (`springs::Damper::clicks`, `CarBuild::dampers`).
-- **Instrument clusters** (`cluster.rs`; user's decisions): one standard size and mounting, so any fits any car;
-  it shows only the rev counter, the speedometer (km/h only) and the indicator arrows (the HUD has the
-  rest); its scales are its own and match its trim, not the engine: one swapped in keeps it, stale red band
-  and all. The HUD stays neutral (`hud.rs` reads the engine, never the cluster). A look per car, a file in
-  `dials/`; which cluster a trim needs follows from its top speed and redline
-  (`factory_clusters_read_their_trims`).
+- **Instrument clusters** (`cluster.rs`, `src/cluster/`; user's decisions): one standard size and mounting, so
+  any fits any car; km/h only; its scales are its own and match its trim, not the engine: one swapped in keeps
+  it, stale red band and all. It may show more than revs, speed and arrows (gear, fuel, coolant, boost). The
+  HUD stays neutral (`hud.rs` reads the engine, never the cluster). A look per car, wholly the server's: a list
+  of generic blocks in a file of `dials/`, no code of a car's own in the game; how one is written is in the
+  reference's "Instrument clusters". Which cluster a trim needs follows from its top speed and redline
+  (`factory_clusters_read_their_trims`). The Corwin's (`chrome-twin`) stays as it looks.
 - `Chassis::mass` is without the horn and the deadening (the fitted ones carry theirs); bushings and
   clusters weigh nothing (in the arms' and the dashboard's mass).
 - **The rear-engine subframe** (`Does::EngineSubframe`): the physics and drawing stay, but the catalogue makes

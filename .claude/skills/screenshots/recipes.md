@@ -19,7 +19,8 @@ must bake maps for a few seconds later).
   (`TRIM`'s second number is the engine: an automatic trim isn't reachable that way.)
 - The instrument cluster (see "Instrument clusters" in `src/catalogue/CLAUDE.md`): the
   cockpit recipe with `LOOK=0,-12` and keys `cw` (revving in neutral: the rev counter's
-  needle moves); an indicator arrow lit: `STEP=0.05 TAPS="Period@40"` (right; `Comma`
+  needle moves); by night `TIME=night`; any cluster in any car: `FITIDS="cluster.race-display.320-9000-7500"`;
+  an indicator arrow lit: `STEP=0.05 TAPS="Period@40"` (right; `Comma`
   left) with `ALSO="110;112;114;116;118"`, and pick a frame it's lit in (8 of each 14).
   Another engine with the car's old cluster (the red band stale, the needle at the
   stop): `TRIM=0,0 FITIDS="engine.b16r,ecu.b16r"

@@ -60,7 +60,11 @@ settled with the user.
 - Instrument clusters (Claude's choices): one required slot on every shell, the
   Skerry's too; weighing nothing; car workshops sell every cluster, tuning shops none;
   trade value 180 €; the speedometer's top the first 20 km/h at or above the top speed;
-  the Corwin's chrome twin-dial look and the standard one ("Instrument clusters").
+  the Shrike's red band straight up in every trim, the Aldine's rev counter larger than its
+  speedometer; the designs' details and colours as built; night colours come on with the lamps, so
+  in rain and fog by day too ("Instrument clusters").
+- Instrument clusters: shift lights don't blink at the limit, and nothing warns of hot coolant but its gauge
+  ("Instrument clusters").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean
   ones' name tags are green ("Infected").
 - Infected's sting: its sound and level by ear (a falling tritone stab over a thump,
@@ -1078,10 +1082,8 @@ Never measured:
 - EGT probes per cylinder (one in each primary), to spot a dead or lean cylinder: the
   probe now reads the collector's gas, one for the engine ("Engine model").
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for
-  later): another `cluster::Look` variant, its scales or layout set at a shop
+  later): a cluster whose scales or look are set at a shop
   ("Instrument clusters").
-- An instrument cluster design of its own for every car (all but the Corwin have the
-  standard one; "Instrument clusters").
 
 - A WebGPU web build beside the WebGL 2 one (user's idea, for when Firefox and Chrome on
   Linux ship WebGPU by default): bevy's main path (storage buffers, few mesh slabs), the
