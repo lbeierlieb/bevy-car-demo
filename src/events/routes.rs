@@ -352,3 +352,23 @@ fn direction(line: &[Vec2], i: usize, step: isize) -> Option<Vec2> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terrain::RoadClass;
+
+    /// Between two roads that don't meet there's no route, rather than a line across country.
+    #[test]
+    fn points_no_road_joins_are_refused() {
+        let road = |terrain: Terrain, y: f32| {
+            let points = (0..=20).map(|i| Vec2::new(i as f32 * 10.0, y)).collect();
+            terrain.with_road(points, 6.0, RoadClass::Tertiary, (2, 0))
+        };
+        let roads = Roads::new(&road(road(Terrain::flat(), 0.0), 200.0));
+        let route = |a: Vec2, b: Vec2| roads.route(&[a, b], false, &[]);
+        let apart = route(Vec2::new(20.0, 0.0), Vec2::new(150.0, 200.0));
+        assert!(apart.is_err_and(|why| why.contains("no way along the roads")));
+        assert!(route(Vec2::new(20.0, 0.0), Vec2::new(150.0, 0.0)).is_ok());
+    }
+}

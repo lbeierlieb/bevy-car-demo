@@ -460,7 +460,7 @@ impl Search {
         }
         let rest = (self.last(graph, weigh, state)).fold(f32::INFINITY, |m, (_, c)| m.min(c));
         let total = c + rest;
-        if self.best.is_none_or(|(best, _)| total < best) {
+        if total.is_finite() && self.best.is_none_or(|(best, _)| total < best) {
             self.best = Some((total, state));
         }
         let node = Self::node::<W>(graph, state);
@@ -524,13 +524,7 @@ impl Search {
             ways.min_by(|a, b| a.1.total_cmp(&b.1))?
         } else {
             // (Either end of a loop alike: a race's routes are kept as they always were.)
-            ways.next().unwrap_or((
-                Leg {
-                    stretch: to.stretch,
-                    forward: false,
-                },
-                0.0,
-            ))
+            ways.next()?
         };
         let begin = graph.stretches[to.stretch as usize].end(!leg.forward);
         way.add(graph, to.stretch, begin, to.s);
