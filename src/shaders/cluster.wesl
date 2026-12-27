@@ -34,9 +34,13 @@ const COUNT: u32 = 16u;
 const ALWAYS: u32 = 0u;
 const WITHIN: u32 = 1u;
 const SHOWS: u32 = 2u;
+// Or how a needle moves with the reading, always lit: turned about a point by an angle
+// clockwise from the first to the second, or slid from a point to another.
+const TURNS: u32 = 16u;
+const SLIDES: u32 = 17u;
 
 // How much of its way to the eye a layer is nearer than the last, and the first than
-// where the prepass draws them all.
+// where it lies (so clear of the dashboard behind it).
 const LAYER: f32 = 1e-4;
 const FIRST: f32 = 0.01;
 
@@ -57,7 +61,18 @@ fn vertex(vertex: Vertex) -> Corner {
     var out: Corner;
     let world_from_local = get_world_from_local(vertex.instance_index);
     let tag = get_tag(vertex.instance_index);
-    let turned = (world_from_local * vec4(vertex.position, 0.0)).xyz;
+    let mode = u32(vertex.uv_b.x);
+    let share = f32(tag & SHARE) / 65535.0;
+    var at = vertex.position;
+    if mode == TURNS {
+        let angle = mix(vertex.uv.x, vertex.uv.y, share);
+        let s = sin(angle);
+        let c = cos(angle);
+        at = vec3(vertex.color.zw + vec2(c * at.x + s * at.y, c * at.y - s * at.x), at.z);
+    } else if mode == SLIDES {
+        at += vec3(mix(vertex.uv, vertex.color.zw, share), 0.0);
+    }
+    let turned = (world_from_local * vec4(at, 0.0)).xyz;
     let from_eye = turned + (world_from_local[3].xyz - view.world_position);
     let seen = (view.view_from_world * vec4(from_eye, 0.0)).xyz;
     let nearer = 1.0 - FIRST - LAYER * vertex.uv_b.y;
@@ -65,12 +80,11 @@ fn vertex(vertex: Vertex) -> Corner {
 
     let night = (tag & NIGHT) != 0u;
     out.lit = unpacked(select(vertex.color.x, vertex.color.y, night));
-    out.dark = unpacked(select(vertex.color.z, vertex.color.w, night));
-    let mode = u32(vertex.uv_b.x);
-    if mode == ALWAYS {
+    out.dark = unpacked(select(select(vertex.color.z, vertex.color.w, night), -1.0, mode >= TURNS));
+    if mode == ALWAYS || mode >= TURNS {
         out.reading = vec3(1.0, 0.0, 2.0);
     } else if mode == WITHIN {
-        out.reading = vec3(f32(tag & SHARE) / 65535.0, vertex.uv);
+        out.reading = vec3(share, vertex.uv);
     } else {
         let count = mode - SHOWS;
         let shown = (tag >> (4u * u32(vertex.uv.x))) & 15u;

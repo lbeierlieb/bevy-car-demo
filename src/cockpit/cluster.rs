@@ -1,7 +1,9 @@
 //! Draws the instrument cluster fitted to our car in its slot (`cluster::layout`'s pieces),
 //! and tells it what it reads. Each piece is a mesh made once, all in one material
 //! (`shaders/cluster.wesl`): a frame writes a piece's tag (its reading, by day or by night)
-//! and a needle's pose, where they changed.
+//! where it changed. The shader turns the needles too: no piece has a pose of its own, as
+//! each mesh's place in the world is rounded by itself (some millimetre far out on the map),
+//! which would put a needle behind its dial or over its hub.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
@@ -51,6 +53,11 @@ impl Material for ClusterMaterial {
         "embedded://car_sim/shaders/cluster.wesl".into()
     }
 
+    // (It would draw the needles unturned.)
+    fn enable_prepass() -> bool {
+        false
+    }
+
     fn enable_shadows() -> bool {
         false
     }
@@ -72,7 +79,6 @@ struct ClusterShown {
 struct Drawn {
     car: Entity,
     reads: Option<Reads>,
-    moves: Option<Moves>,
     /// The number its digits show.
     shown: Option<i32>,
 }
@@ -140,7 +146,6 @@ fn fit(
                         Drawn {
                             car: entity,
                             reads: piece.reads,
-                            moves: piece.moves,
                             shown: None,
                         },
                         Transform::default(),
@@ -158,8 +163,14 @@ fn fit(
     }
 }
 
+/// How the shader moves a needle (its `TURNS` and `SLIDES`; less than that, how a corner's
+/// lit).
+const TURNS: f32 = 16.0;
+const SLIDES: f32 = 17.0;
+
 /// A piece as the shader reads it: the colours packed in the vertex colour, when it's lit in
-/// the first UV, how that's meant and its layer in the second.
+/// the first UV, how that's meant and its layer in the second. A needle, always lit, has how
+/// it moves in the first UV and the dark colours' place instead.
 fn mesh(piece: &Piece) -> Mesh {
     let packed = |rgb: Option<Rgb>| {
         rgb.map_or(-1.0, |[r, g, b]| {
@@ -167,8 +178,8 @@ fn mesh(piece: &Piece) -> Mesh {
         })
     };
     let corners = &piece.corners;
-    let positions: Vec<[f32; 3]> = corners.iter().map(|corner| corner.at).collect();
-    let colours: Vec<[f32; 4]> = (corners.iter())
+    let mut positions: Vec<[f32; 3]> = corners.iter().map(|corner| corner.at).collect();
+    let mut colours: Vec<[f32; 4]> = (corners.iter())
         .map(|corner| corner.inks.map(packed))
         .collect();
     let when = |when: When| match when {
@@ -180,13 +191,36 @@ fn mesh(piece: &Piece) -> Mesh {
             count,
         } => ([f32::from(place), f32::from(shows)], 2 + count),
     };
-    let (lit, modes): (Vec<[f32; 2]>, Vec<[f32; 2]>) = (corners.iter())
+    let (mut lit, mut modes): (Vec<[f32; 2]>, Vec<[f32; 2]>) = (corners.iter())
         .map(|corner| {
             let (lit, mode) = when(corner.when);
             (lit, [f32::from(mode), corner.layer as f32])
         })
         .unzip();
-    let indices = (0..corners.len() as u32 / 4)
+    if let Some(moves) = piece.moves {
+        let (first, [x, y], mode) = match moves {
+            Moves::Turns { at, from, to } => ([from.to_radians(), to.to_radians()], at, TURNS),
+            Moves::Slides { from, to } => (from, to, SLIDES),
+        };
+        lit.fill(first);
+        for colour in &mut colours {
+            [colour[2], colour[3]] = [x, y];
+        }
+        for corner in &mut modes {
+            corner[0] = mode;
+        }
+        // Wherever it goes is within the mesh's bounds: two quads of no size in the slot's
+        // corners.
+        for side in [-0.5, 0.5] {
+            for _ in 0..4 {
+                positions.push([side * SLOT_WIDTH, side * SLOT_HEIGHT, 0.0]);
+                colours.push([-1.0; 4]);
+                lit.push([0.0; 2]);
+                modes.push([0.0; 2]);
+            }
+        }
+    }
+    let indices = (0..positions.len() as u32 / 4)
         .flat_map(|q| [0, 1, 2, 0, 2, 3].map(|i| 4 * q + i))
         .collect();
     Mesh::new(
@@ -216,22 +250,16 @@ fn readings(car: &Car, motion: &Motion, blink: bool) -> Readings {
     }
 }
 
-/// A piece's pose at `share` of its scale.
-fn posed(moves: &Moves, share: f32) -> Transform {
-    let ([x, y], angle) = moves.at(share);
-    Transform::from_xyz(x, y, 0.0).with_rotation(Quat::from_rotation_z(-angle.to_radians()))
-}
-
 /// Tells every piece what it reads.
 fn tell(
     time: Res<Time>,
     lamps: Res<crate::night::LampsOn>,
     cars: Query<(&Car, &Motion)>,
-    mut pieces: Query<(&mut Drawn, &mut MeshTag, &mut Transform)>,
+    mut pieces: Query<(&mut Drawn, &mut MeshTag)>,
 ) {
     let now = time.elapsed_secs_wrapped();
     let mut last: Option<(Entity, Readings)> = None;
-    for (mut drawn, mut tag, mut transform) in &mut pieces {
+    for (mut drawn, mut tag) in &mut pieces {
         let Ok((car, motion)) = cars.get(drawn.car) else {
             continue;
         };
@@ -244,15 +272,7 @@ fn tell(
         };
         let mut shown = drawn.shown;
         let night = if lamps.0 { NIGHT } else { 0 };
-        let told = match (&drawn.reads, &drawn.moves) {
-            // A needle's reading is its pose.
-            (Some(reads), Some(moves)) => {
-                transform.set_if_neq(posed(moves, reads.share(&readings)));
-                0
-            }
-            (Some(reads), None) => reads.tag(&readings, &mut shown),
-            (None, _) => 0,
-        };
+        let told = (drawn.reads).map_or(0, |reads| reads.tag(&readings, &mut shown));
         tag.set_if_neq(MeshTag::new(night | told));
         drawn.shown = shown;
     }
@@ -268,17 +288,24 @@ mod tests {
         assert_eq!(empty().pieces().unwrap().len(), 1);
     }
 
-    /// A needle's angles are clockwise from straight up.
+    /// Every piece of a cluster lies at one place in the world, and a needle's mesh has the
+    /// whole slot in its bounds.
     #[test]
-    fn needles_turn_clockwise() {
-        let moves = Moves::Turns {
-            at: [0.01, 0.02],
-            from: -90.0,
-            to: 90.0,
-        };
-        let tip = |share: f32| posed(&moves, share).transform_point(Vec3::Y * 0.05);
-        assert!(tip(0.0).distance(Vec3::new(-0.04, 0.02, 0.0)) < 1e-6);
-        assert!(tip(0.5).distance(Vec3::new(0.01, 0.07, 0.0)) < 1e-6);
-        assert!(tip(1.0).distance(Vec3::new(0.06, 0.02, 0.0)) < 1e-6);
+    fn a_needles_bounds_are_the_slots() {
+        let catalogue = crate::catalogue::builtin();
+        let cluster = (catalogue.defs.iter())
+            .find_map(|def| match &def.does {
+                crate::items::Does::Cluster(cluster) => Some(cluster),
+                _ => None,
+            })
+            .unwrap();
+        let pieces = cluster.pieces().unwrap();
+        let needle = pieces.iter().find(|piece| piece.moves.is_some()).unwrap();
+        let mesh = mesh(needle);
+        let at = (mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap())
+            .as_float3()
+            .unwrap();
+        let reach = |k: usize| at.iter().map(|at| at[k]).fold(f32::MIN, f32::max);
+        assert!(reach(0) >= SLOT_WIDTH / 2.0 && reach(1) >= SLOT_HEIGHT / 2.0);
     }
 }

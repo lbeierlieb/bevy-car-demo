@@ -374,9 +374,10 @@ backlog).
   both go by it, so whatever is read can be drawn; the game never clamps.
 - **Drawing** (`src/cockpit/cluster.rs`, `src/shaders/cluster.wesl`): static things and one signal's
   live ones share a mesh made once; all meshes share one material. A frame writes only a piece's
-  `MeshTag` (its reading, the digits, the night's bit) and a needle's pose, where they changed. All lies
+  `MeshTag` (its reading, the digits, the night's bit), where it changed; the shader turns the needles. All lies
   in one plane, and the shader orders the layers by depth along the rays to the eye: nothing flickers
-  far out on the map, and a new block needs no height of its own.
+  far out on the map, and a new block needs no height of its own. So every piece must lie at the
+  slot's own place: a mesh with a pose of its own is rounded otherwise and ends up in another layer.
 - Digits change only once the reading is clearly past the half-way to the next number (`CALM`).
 - From the seat the steering wheel's hub hides the slot's middle below about 30 mm under the
   dials' centres, and its rim the upper corners. Look at a design without the game with the ignored
