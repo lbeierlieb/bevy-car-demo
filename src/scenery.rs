@@ -1057,6 +1057,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     }
     terrain.wet_ground(&mut ground);
     terrain.edge_skirt(index, &mut ground);
+    ground.take_paved(&mut roads);
     drop(ground_span);
     let roads_span = crate::profile_span!("chunk roads");
     parts.roads.mesh_parts(

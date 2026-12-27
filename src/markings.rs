@@ -594,16 +594,16 @@ impl Markings {
         // The points of the painted roads, and every road for cars through each.
         let mut at: std::collections::HashMap<IVec2, Vec<(usize, usize)>> = Default::default();
         for (r, road) in roads.iter().enumerate().filter(|(r, _)| painted[*r]) {
-            for (i, &p) in road.points.iter().enumerate() {
-                at.entry(key(p)).or_default().push((r, i));
+            for i in 0..road.points.len() {
+                at.entry(key(road.node(i))).or_default().push((r, i));
             }
         }
         for (r, road) in roads.iter().enumerate() {
             if painted[r] || !joins(road) {
                 continue;
             }
-            for (i, &p) in road.points.iter().enumerate() {
-                if let Some(there) = at.get_mut(&key(p)) {
+            for i in 0..road.points.len() {
+                if let Some(there) = at.get_mut(&key(road.node(i))) {
                     there.push((r, i));
                 }
             }
@@ -638,7 +638,7 @@ impl Markings {
                     (0, 0.0),
                     (road.points.len() - 1, road.along[road.along.len() - 1]),
                 ] {
-                    for &(b, _) in at.get(&key(road.points[i])).into_iter().flatten() {
+                    for &(b, _) in at.get(&key(road.node(i))).into_iter().flatten() {
                         if b != r && !roads[b].shoulder && roads[b].for_cars() {
                             ramps.push((along, b));
                         }

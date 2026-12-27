@@ -3,11 +3,12 @@
 //! the road heights are known. Each strip runs with its road on its left (the game's
 //! `Road::kerbed` inner edge), so the game knows where the kerb is.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use crate::Point;
 use crate::corners::Corner;
-use crate::geometry::{distance, inside, length, nearest_on};
+use crate::geometry::{add, distance, dot, inside, length, nearest_on, scale, sub, unit};
+use crate::junctions::{Arm, Through};
 use crate::roads::{Road, RoadKind};
 
 /// A kerb's height above the road's edge (m)...
@@ -28,6 +29,8 @@ const RAMP: f64 = 1.0;
 const SHORTEST: f64 = 3.0;
 /// A strip's end this near a corner's arc end goes on round the corner (m).
 const CORNER_REACH: f64 = 3.0;
+/// ...if it runs along the curb there: the most of its direction pointing across it.
+const ALONGSIDE: f64 = 0.5;
 /// Spatial index cell (m).
 const CELL: f64 = 8.0;
 
@@ -188,6 +191,7 @@ pub fn strips(
     sides: &[[Side; 2]],
     corners: &[Corner],
     outlines: &[&[Point]],
+    through: &Through,
 ) -> (Vec<Strip>, Vec<Stopped>) {
     let for_cars = |r: &Road| r.drivable() && !r.path && !r.bridge;
     let road_index = Index::new(
@@ -213,27 +217,21 @@ pub fn strips(
             .enumerate()
             .map(|(k, o)| (k, o.as_slice(), 2.0, true)),
     );
-    // Road ends by node: where exactly two meet end to end, their strips join on the
-    // mitre between them.
-    let mut ends_at: BTreeMap<i64, (Vec<(usize, usize)>, bool)> = BTreeMap::new();
-    for (r, road) in roads.iter().enumerate().filter(|(_, r)| for_cars(r)) {
-        let last = road.points.len() - 1;
-        for (i, node) in road.nodes.iter().enumerate() {
-            let Some(node) = node else { continue };
-            let entry = ends_at.entry(*node).or_default();
-            match i {
-                0 => entry.0.push((r, 0)),
-                i if i == last => entry.0.push((r, 1)),
-                _ => entry.1 = true,
-            }
-        }
-    }
-    // Per road end, the other road it runs on into.
+    // Per road end, the other road it runs on into: their strips join on the mitre between
+    // them, a side road there or not.
     let mut partner: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
-    for (meeting, through) in ends_at.values() {
-        if !*through && meeting.len() == 2 && meeting[0].0 != meeting[1].0 {
-            partner.insert(meeting[0], meeting[1]);
-            partner.insert(meeting[1], meeting[0]);
+    let end = |arm: &Arm| match arm.at {
+        0 => Some((arm.road, 0)),
+        i if i + 1 == roads[arm.road].points.len() => Some((arm.road, 1)),
+        _ => None,
+    };
+    for [a, b] in through.pairs.values() {
+        if a.road == b.road || !for_cars(&roads[a.road]) || !for_cars(&roads[b.road]) {
+            continue;
+        }
+        if let (Some(a), Some(b)) = (end(a), end(b)) {
+            partner.insert(a, b);
+            partner.insert(b, a);
         }
     }
     // The way across to the right (unit, as the game's `perp`) at point `i`.
@@ -377,7 +375,7 @@ pub fn strips(
                         here.push((0.0, centre, 0.0, false, End::Crossed));
                         continue;
                     }
-                    let edge_height = road.heights[i] - road.crown() * road.widths[i] / 2.0;
+                    let edge_height = road.surface_at(i, sign * road.widths[i] / 2.0);
                     let lowered = kerbed && path_at(centre, width / 2.0);
                     here.push((width, centre, edge_height + KERB, lowered, End::Road));
                 }
@@ -432,26 +430,41 @@ pub fn strips(
     }
 
     // Round the corners: an arc of sidewalk inside each corner's curb where strips run
-    // up to both its ends; those strips' ends then stay up.
+    // up to both its ends; those strips run on to it and their ends stay up.
     let mut arcs = Vec::new();
     for corner in corners {
         let arc = &corner.arc;
-        let near_end = |p: Point| -> Option<(usize, usize)> {
-            runs.iter().enumerate().find_map(|(k, run)| {
-                if !run.kerbed || run.kind != RoadKind::Slabs {
-                    return None;
-                }
+        // The strip along the arc's road there: running the way the arc sets out, its end
+        // the nearest to where the arc's sidewalk starts.
+        let near_end = |p: Point, but: Option<(usize, usize)>| -> Option<(usize, usize)> {
+            let inwards = unit(sub(arc.centre, p));
+            let mut best: Option<(f64, (usize, usize))> = None;
+            for (k, run) in runs.iter().enumerate() {
                 let last = run.points.len() - 1;
-                [(0, run.points[0]), (1, run.points[last])]
-                    .into_iter()
-                    .find(|&(e, q)| {
-                        run.ends[e] == End::Crossed
-                            && distance(q, p) < CORNER_REACH + run.width / 2.0
-                    })
-                    .map(|(e, _)| (k, e))
-            })
+                if !run.kerbed || run.kind != RoadKind::Slabs || last == 0 {
+                    continue;
+                }
+                let start = add(p, scale(inwards, run.width / 2.0));
+                for (e, i, back) in [(0, 0, 1), (1, last, last - 1)] {
+                    if run.ends[e] != End::Crossed || but == Some((k, e)) {
+                        continue;
+                    }
+                    let away = distance(run.points[i], start);
+                    let along = unit(sub(run.points[i], run.points[back]));
+                    if away < CORNER_REACH + run.width / 2.0
+                        && dot(along, inwards).abs() < ALONGSIDE
+                        && best.is_none_or(|b| away < b.0)
+                    {
+                        best = Some((away, (k, e)));
+                    }
+                }
+            }
+            best.map(|b| b.1)
         };
-        let (Some(a), Some(b)) = (near_end(arc.from), near_end(arc.to)) else {
+        let Some(a) = near_end(arc.from, None) else {
+            continue;
+        };
+        let Some(b) = near_end(arc.to, Some(a)) else {
             continue;
         };
         let width = runs[a.0].width.min(runs[b.0].width);
@@ -478,17 +491,10 @@ pub fn strips(
                 )
             })
             .collect();
-        // Heights: the corner's point nearest each, plus the kerb.
+        // Heights: the corner's edge nearest each, plus the kerb.
         let mut heights: Vec<f64> = points
             .iter()
-            .map(|&p| {
-                let nearest = corner
-                    .points
-                    .iter()
-                    .min_by(|x, y| distance((x.0, x.1), p).total_cmp(&distance((y.0, y.1), p)))
-                    .unwrap();
-                nearest.2 + KERB
-            })
+            .map(|&p| corner.nearest_edge(p).1 + KERB)
             .collect();
         // The road (outside the arc) on the strip's left: its right points to the centre.
         let (p0, p1) = (points[0], points[1]);
@@ -498,8 +504,32 @@ pub fn strips(
             points.reverse();
             heights.reverse();
         }
-        for (k, e) in [a, b] {
-            runs[k].ends[e] = End::Other;
+        for ((k, e), from) in [(a, arc.from), (b, arc.to)] {
+            let run = &mut runs[k];
+            run.ends[e] = End::Other;
+            // Its middle beside the arc's end.
+            let to_centre = unit(sub(arc.centre, from));
+            let p = add(from, scale(to_centre, run.width / 2.0));
+            // (Not past it: what lies beyond is the arc's.)
+            let end = |n: usize| if e == 0 { (0, 1) } else { (n - 1, n - 2) };
+            let (i, back) = end(run.points.len());
+            let along = unit(sub(run.points[i], run.points[back]));
+            while run.points.len() > 2 {
+                let (i, _) = end(run.points.len());
+                if dot(sub(run.points[i], p), along) < -0.05 {
+                    break;
+                }
+                run.points.remove(i);
+                run.heights.remove(i);
+                run.lowered.remove(i);
+            }
+            let at = if e == 0 { 0 } else { run.points.len() };
+            let last = run.points[at.saturating_sub(1)];
+            if distance(last, p) > 0.1 {
+                run.points.insert(at, p);
+                run.heights.insert(at, corner.nearest_edge(from).1 + KERB);
+                run.lowered.insert(at, false);
+            }
         }
         arcs.push(Strip {
             kind: RoadKind::Slabs,
@@ -626,7 +656,13 @@ mod tests {
         side_road.ends = [(5.0, 0.0); 2];
         side_road.widths = vec![5.0; side_road.points.len()];
         let roads = [main, side_road];
-        let (strips, stopped) = strips(&roads, &[[WALK; 2], [Side::default(); 2]], &[], &[]);
+        let (strips, stopped) = strips(
+            &roads,
+            &[[WALK; 2], [Side::default(); 2]],
+            &[],
+            &[],
+            &Through::default(),
+        );
         assert!(stopped.is_empty());
         let right: Vec<&Strip> = strips.iter().filter(|s| s.points[0].1 > 0.0).collect();
         let left: Vec<&Strip> = strips.iter().filter(|s| s.points[0].1 < 0.0).collect();
@@ -663,7 +699,13 @@ mod tests {
         let near: Vec<Point> = vec![(10.0, 4.2), (20.0, 4.2), (20.0, 12.0), (10.0, 12.0)];
         let on: Vec<Point> = vec![(40.0, 3.1), (50.0, 3.1), (50.0, 12.0), (40.0, 12.0)];
         let outlines: Vec<&[Point]> = vec![&near, &on];
-        let (strips, stopped) = strips(&[road], &[[Side::default(), WALK]], &[], &outlines);
+        let (strips, stopped) = strips(
+            &[road],
+            &[[Side::default(), WALK]],
+            &[],
+            &outlines,
+            &Through::default(),
+        );
         assert_eq!(stopped.len(), 1);
         assert!((stopped[0].at.0 - 40.0).abs() < 1.5);
         assert!(strips.iter().any(|s| s.width == NARROW));

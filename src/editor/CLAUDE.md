@@ -100,11 +100,17 @@ markings, no parked cars, no traffic. The tags are in the mapping guide.
   heights inside it, fading back over a band outside) before the roads are fitted, as a
   terrain area's change (`delta`, but only inside lots: a road passing one keeps its
   profile), so the roads in it follow it. Parking aisles (`Road::aisle`, flag 128) have
-  no crown.
+  no crown, other roads none inside a lot (`lots::lay_flat`).
 - The lot is the terrain's own triangles: the cut (`cut.rs`, `Part::Lot`) cuts the
   ground along its outline and draws the pieces inside in its kind's colour (a road's),
   heights from the grid; the physics drives on the same grid with the lot's surface
-  (`ground_and_roads`). The aisles stay roads, flush on it.
+  (`ground_and_roads`).
+- **A lot is of one look** (user's decision): the aisles, service roads, streets and paths
+  over it stay roads (the graph and the directions go by them), but there they are the lot's
+  surface, drawn and driven (`Road::kind_at`, told by `lots::lay_roads` at load), whatever
+  their own tag. The lot's pieces are drawn in the roads' material (`FlatMesh::take_paved`;
+  the corners at junctions too), not the ground's, so the villages' ground (`ground.wesl`)
+  and the rain show no strips. Test: `a_parking_lot_is_of_one_look`.
 - The file's land use under a lot is the class beneath it (cells the outline cuts show
   that outside it); `Terrain::land_class` says paved anywhere inside a lot (trees,
   crops, the map (M) go by it); `cell_class` is the file's.
@@ -427,6 +433,15 @@ bridge, `land` the bare terrain. Curbed corners (`tools/bake/src/corners.rs`) fi
 inside of turns at junctions; the game cuts the ground out under roads and corners
 (`src/terrain/cut.rs`, with the `spade` crate) and draws only the best of overlapping
 ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
+- **Junctions** (`tools/bake/src/junctions.rs`, its header has the rules): the through road (by
+  class, then straightness, then width) keeps its profile and its crossfall, the side roads come to its
+  surface at its edge and leave the ground inside it to it. The bake tells how each road lies at each
+  point (`Lie`: its bank, how much crown it has, its share in the blend), the game's
+  `Terrain::ground` reads it (`Road::lying`); nothing else fades a road at its ends. A road mapped
+  round a corner that another goes straight on from is two roads there (`junctions::cut`).
+- **A one-way road starting on a two-way road's lane** (a Y's ramps, a slip road) starts beside the
+  node: `Road::joints` has the node, and whatever asks which roads meet compares `Road::node`,
+  never the end point itself.
 - **`Terrain::ground` is the physics' hot path**, most of a car step (`ground_in_a_car_step`, ignored,
   measures its share); a wheel looks only among the roads gathered once a step (`Terrain::ground_near`). Its
   answers are held to the bit by `the_ground_is_what_it_was_to_the_bit` against the lookup as it was
@@ -464,8 +479,7 @@ ribbons (`RoadRibbons::mesh`). How each is built: the reference. Gotchas:
   left holes at junctions. `holes_at_every_junction` (ignored) checks the whole map.
 - Not cut: bridges, waterways. The physics' `land` is still the grid's triangles, so
   right beside a road the drawn ground differs from it by the edge's mismatch.
-- Ties at road tips in the profile are too stiff to fix a Y's edges, and a shoulder in
-  `conform` raises the terrain under bridge ends: neither is used.
+- A shoulder in `conform` would raise the terrain under bridge ends: not used.
 
 ### Road markings
 

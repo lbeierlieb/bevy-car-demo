@@ -260,7 +260,12 @@ settled with the user.
 - Parking lots (`tools/bake/src/lots.rs`): a lot's surface follows its `surface` tag
   (gravel and paved-stone lots stay so; untagged ones, most, asphalt); the levelling's
   width and band are Claude's picks; lots reaching off the map's chunks stay plain paved
-  land use as before; the land use beneath a lot shows in the cells its outline cuts.
+  land use as before; the land use beneath a lot shows in the cells its outline cuts. Every
+  road, street and path over a lot looks and grips as the lot does there, whatever its own
+  surface ("A lot is of one look" in `src/editor/CLAUDE.md`).
+- Junctions (`tools/bake/src/junctions.rs`): which road goes through (class, then straight
+  on, then width; motorway ramps after numbered roads) and keeps its height and crossfall;
+  the corners at junctions drawn as road, with its cracks and wet look.
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
 - The game clock: a day in 120 real minutes from 9:00 by default (`net::daytime`);
@@ -369,8 +374,6 @@ settled with the user.
   towns without a tag are homes.
 - Roofs' tones (`roofs.rs`): one tone a part, so a roof with a red and a grey side is one
   of them; under trees or panels the neighbours decide.
-- Villages: where a side street climbs away from a junction, the sidewalk round the corner
-  stands clear of the ground or sinks into it (Gerach by -2655, -2235; Baunach by 715, 3090).
 - Villages: the narrow strip between a sidewalk and a wall on the property line changes
   between lawn and paving every few metres (Reckendorf's cemetery wall).
 - Villages: where the ground at half a metre ends, a big paved yard's edge runs in steps of
@@ -546,16 +549,24 @@ Map, water, scenery:
   round).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked.
 - Parking lots: Gerach's map file was imported before the import kept `parking` tags;
-  `bake retag` would bring them (underground and multi-storey ones then stop being lots). A lot's
-  aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
+  `bake retag` would bring them (underground and multi-storey ones then stop being lots).
 - Houses: the old core (barns' make, whose barns are whose) is only "near a church";
   villages without a mapped church have none (`houses::cores`; homes go by their age).
 - Houses: which old ones are half-timbered is by chance (`ages::timbered`); the state's
   list of monuments would tell, if its licence allows. No winter gardens (`style.rs`):
   they'd need to be solid.
-- Roads: where OSM splits a two-way road into one-way ones before the island begins (at
-  (2445, 4334) some 25 m early), the two one-way ribbons overlap up to the island; the
-  lanes and traffic are right (`lanes.rs`' header).
+- Traffic: a conflict of two turns has one point (`junctions::Conflict`): two left-turners
+  facing each other where two legs leave a junction at a narrow angle (Gerach's lights at
+  (2985, 4410)) can touch beyond it, by chance (seen in `traffic_lights_hold_drivers_on_red`
+  on a map laid slightly otherwise).
+- Roads: `rays_at_many_junctions` (ignored) still finds a few junctions where a ray at a
+  flat angle passes under the drawn ground's edge (e.g. (984, -4212), (-2987, -8395)).
+- Roads: on a steep road that bends sharply the ground has steps of a centimetre or two at
+  the centreline's points, away from its middle (`Terrain::ground` takes the nearest
+  segment; the ribbon is mitred): most of what still bumps at junctions, e.g. 12 m from
+  (-2909, -2222).
+- Roads: a road that ends on its own middle (a loop with a tail, e.g. at (-2385, 1276)) is no
+  side road to itself there: it still bumps a little (`junctions::through`).
 - Map editing: real tunnels (longer than `UNDERPASS`; none on Gerach, see "Roads",
   Underpasses); piers under road bridges (only foot bridges have them,
   `Terrain::piers`); junction middles as one mesh; the ground isn't cut under bridges

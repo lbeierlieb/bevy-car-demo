@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 12;
+pub(super) const VERSION: u32 = 13;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -519,6 +519,21 @@ impl Terrain {
                     }
                 }
                 last = at;
+            }
+            for lie in &road.lies {
+                out.u16(lie.bank as u16);
+                out.u8(lie.crown);
+                out.u8(lie.share);
+            }
+            for (joint, p) in
+                (road.joints.iter()).zip([road.points[0], road.points[road.points.len() - 1]])
+            {
+                let cm = |p: Vec2| (p * 100.0).round().as_ivec2();
+                let off = joint.map_or(IVec2::ZERO, |at| cm(at) - cm(p));
+                for v in off.to_array() {
+                    let v = i16::try_from(v).map_err(|_| "a road's node too far off")?;
+                    out.u16(v as u16);
+                }
             }
         }
         let features: Vec<(usize, &crate::relief::Feature)> = (self.roads.iter().enumerate())

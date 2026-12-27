@@ -412,14 +412,14 @@ back right. MOBIL and the rest are assumptions.
   `choices` takes it into a slip road and off one; merging needs the leg before the
   route (`Driver::came`). OSM's ramps meet the carriageway's middle:
   `network::join_ramps` bends the ramp's lane over to the exit lane's end or the merge
-  lane's start; at a Y (a two-way road splitting into a ramp coming in and one leaving
-  at one node) it shifts each ramp's lane onto that road's lane its way, so the ramps are
-  lanes side by side, not streams crossing that wait for each other (the map and paint
-  stay as they are; test `the_ramps_at_a_y_dont_meet`). Up a ramp onto a merge lane
+  lane's start. At a Y (a two-way road splitting into a ramp coming in and one leaving
+  at one node) the roads themselves lie on that road's lanes (the bake's `junctions::split`),
+  so the lanes need no shift: they run side by side, not as streams crossing that wait
+  for each other (test `the_ramps_at_a_y_dont_meet`). Up a ramp onto a merge lane
   nobody waits for the through lanes (`a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes`).
 - Where a two-way road splits into one-way ones of several lanes (at (2445, 4334)), the
-  one-way road's through and turn lanes are shifted the same way at the split, onto the
-  two-way road's lane, and its extra lanes open from there (`lanes.rs`' header); test
+  one-way road starts on the two-way road's lane as at any Y, and its extra lanes open
+  from there (`lanes.rs`' header); test
   `a_two_way_road_splitting_into_one_way_ones_keeps_its_lanes`.
 - A driver's lane (`motorway::Lanes`) is an offset on top of its path, worked out from
   the lanes beside it at each point (`Path::beside`, `network::Across`). A change runs

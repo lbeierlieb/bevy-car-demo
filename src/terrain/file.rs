@@ -189,7 +189,7 @@ impl Terrain {
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
         let first = IVec2::new(first[0] as i32, first[1] as i32);
-        let (roads, junction_lines, signals, zebras) = road_section(&mut r, &layout)?;
+        let (mut roads, junction_lines, signals, zebras) = road_section(&mut r, &layout)?;
         let kind = |byte: u8, kind: Option<RoadKind>| {
             kind.ok_or_else(|| format!("no road is of kind {byte}"))
         };
@@ -322,6 +322,7 @@ impl Terrain {
             lakes[c] = Some(std::sync::Arc::new(water::LakeChunk { levels, shore }));
         }
         let lots = lots(&mut r, &layout)?;
+        lots::lay_roads(&mut roads, &mut corners, &lots);
         let lot_grid = lots::LotGrid::new(&lots, &layout);
         let rail_lines = rail_lines(&mut r, &layout)?;
         // A drive or a path to a door: its kind, its house, its mouth and end, its width.
@@ -532,8 +533,9 @@ pub(super) fn road_section(
         |byte: u8, kind: Option<RoadKind>| kind.ok_or_else(|| format!("no road is of kind {byte}"));
     // A road: kind, flags (a bridge, a path), class, lanes, oneway, cycle lanes,
     // width, crown, roughness, its ends, lanes each way, the roads its ends run on into, then its
-    // points (at least two; each step 6 bytes).
-    let count = r.count(6 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6)?;
+    // points (at least two; each step 6 bytes), how it lies at each (4 bytes) and its ends'
+    // nodes (4 bytes each).
+    let count = r.count(6 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6 + 2 * 4 + 2 * 4)?;
     let mut roads: Vec<Road> = Vec::with_capacity(count);
     for _ in 0..count {
         let byte = r.u8()?;
@@ -608,6 +610,27 @@ pub(super) fn road_section(
             )?);
             heights.push(at[2] as f32 / 1000.0);
         }
+        // How it lies at each: cross slope, crown and share (4 bytes); then where the nodes
+        // its ends start beside are from them (cm).
+        if !r.ahead(count.saturating_mul(4))? {
+            return Err(CUT_SHORT.into());
+        }
+        let mut lies = Vec::with_capacity(count);
+        for _ in 0..count {
+            lies.push(Lie {
+                bank: r.u16()? as i16,
+                crown: r.u8()?,
+                share: r.u8()?,
+            });
+        }
+        let mut joints = [None; 2];
+        for (joint, end) in joints.iter_mut().zip([points[0], points[count - 1]]) {
+            let off = [r.u16()? as i16, r.u16()? as i16].map(i32::from);
+            if off != [0, 0] {
+                let at = (end * 100.0).round().as_ivec2() + IVec2::from(off);
+                *joint = Some(on_map(at.as_vec2() / 100.0, layout)?);
+            }
+        }
         let mut along = vec![0.0];
         for pair in points.windows(2) {
             along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
@@ -636,14 +659,17 @@ pub(super) fn road_section(
             backward,
             runs_into,
             joins: [None; 2],
+            joints,
             meets: Vec::new(),
             crown,
             points,
             heights,
+            lies,
             along,
             roughness,
             waves: Waves::new(roughness, seed),
             features: Vec::new(),
+            in_lots: Vec::new(),
         });
     }
     join_ends(&mut roads);
@@ -1357,7 +1383,20 @@ pub(super) mod tests {
                 }
                 // A tapered end runs into the road it widens to (a motorway carriageway
                 // may go on into it at a ramp's node).
-                if road.ends[end].1 > 0.0 {
+                // One starting on a two-way road's lane is as wide as that there.
+                if let Some(node) = road.joints[end].filter(|_| road.ends[end].1 > 0.0) {
+                    let two_way = |other: &&Road| {
+                        let last = other.points.len() - 1;
+                        other.oneway == 0
+                            && other.for_cars()
+                            && [0, last].iter().any(|&i| other.points[i] == node)
+                    };
+                    let other = roads
+                        .iter()
+                        .find(two_way)
+                        .expect("a two-way road ends there");
+                    assert!((other.width / 2.0 - road.ends[end].0).abs() < 0.01);
+                } else if road.ends[end].1 > 0.0 {
                     let (other, _) = (into.or_else(|| crate::lanes::goes_on(roads, r, end)))
                         .expect("a tapered end runs into a road");
                     assert!((roads[other].width - road.ends[end].0).abs() < 0.01);

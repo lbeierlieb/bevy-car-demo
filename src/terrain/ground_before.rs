@@ -92,14 +92,16 @@ impl Terrain {
             let along = (b - a) / length;
             let off = a.lerp(b, t).distance(p);
             let s = road.along[i] + t * length;
-            let to_end = s.min(road.along[road.along.len() - 1] - s);
-            let fade = (to_end / ROAD_FADE).clamp(0.02, 1.0);
+            let lying = road.lying(i, t);
+            let (fade, crown) = (lying.share, road.crown * lying.crown);
             let side = along.perp();
             let right = (p - a).dot(side);
             let rise = (road.heights[i + 1] - road.heights[i]) / length;
             let (bump, tilt) = road.relief_before(s, right, margin.max(0.0));
-            let height = road.heights[i] + rise * t * length - road.crown * off + bump;
-            let slope = along * (rise + tilt.x) + side * (tilt.y - road.crown * right.signum());
+            let height =
+                road.heights[i] + rise * t * length + lying.bank * right - crown * off + bump;
+            let slope =
+                along * (rise + tilt.x) + side * (tilt.y + lying.bank - crown * right.signum());
             *entry = (r, margin, fade, height, slope);
         }
         let near = &near[..count];
@@ -154,7 +156,9 @@ impl Terrain {
             Some(Ground {
                 height: layer().map(|c| c.1 * c.2).sum::<f32>() / total,
                 normal: Vec3::new(-slope.x, 1.0, -slope.y).normalize(),
-                surface: self.roads[main.0].kind.surface(),
+                surface: (reach.iter().find(|c| c.0 == main.0))
+                    .map_or(self.roads[main.0].kind, |c| self.roads[main.0].kind_at(c.2))
+                    .surface(),
             })
         };
         let blended = blend(Some(false)).filter(|_| on(false));

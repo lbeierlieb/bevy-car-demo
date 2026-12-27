@@ -17,8 +17,9 @@
 use crate::Point;
 use crate::RoadKind;
 use crate::geometry::{bounds, inside_rings, to_segment};
+use crate::junctions::Lie;
 use crate::osm::Tags;
-use crate::roads::Grid;
+use crate::roads::{Grid, Road};
 
 /// The levelled surface's Gaussian, its standard deviation (m): kerbed islands, gullies
 /// and lidar noise go, the lot's fall over tens of metres stays.
@@ -28,6 +29,9 @@ const SIGMA: f64 = 5.0;
 const EDGE: f64 = 3.0;
 /// Beyond `EDGE` the surface fades back into the terrain over this far (m).
 const BAND: f64 = 4.0;
+
+/// A road's crown comes back over this far beyond a lot (m).
+const CROWN: f64 = 4.0;
 
 pub struct Lot {
     pub kind: RoadKind,
@@ -74,6 +78,26 @@ impl Lot {
             nearest = nearest.min(to_segment(p, w[0], w[1]));
         }
         if self.contains(p) { -nearest } else { nearest }
+    }
+}
+
+/// The roads over a lot lie flat on it, as its aisles do: their crown gone inside it, coming
+/// back over `CROWN` beyond its outline (the game draws and drives them as the lot's own
+/// surface there, `lots::lay_roads`).
+pub fn lay_flat(roads: &mut [Road], lots: &[Lot]) {
+    for road in roads.iter_mut().filter(|r| r.drivable() && !r.bridge) {
+        let (lo, hi) = bounds(&road.points);
+        for lot in lots {
+            let (a, b) = lot.bounds();
+            if a.0 > hi.0 + CROWN || a.1 > hi.1 + CROWN || b.0 < lo.0 - CROWN || b.1 < lo.1 - CROWN
+            {
+                continue;
+            }
+            road.lies.resize(road.points.len(), Lie::default());
+            for (p, lie) in road.points.iter().zip(&mut road.lies) {
+                lie.crown = lie.crown.min((lot.outside(*p) / CROWN).clamp(0.0, 1.0));
+            }
+        }
     }
 }
 

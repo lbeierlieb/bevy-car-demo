@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::Point;
-use crate::geometry::{bounds, distance, inside, length, nearest_on};
+use crate::geometry::{bounds, distance, dot, inside, length, nearest_on, sub};
 use crate::roads::{Grid, Road, RoadKind};
 
 /// Corner radius by the narrower of the two roads' widths: tracks, streets, main roads (m).
@@ -171,13 +171,16 @@ pub fn corners(roads: &[Road], outlines: &[&[Point]]) -> Vec<Corner> {
 }
 
 /// A point of an arm's centreline, from the node out: where it is, the way across to
-/// the arm's left (unit), half the road's width and the centreline's height there.
+/// the arm's left (unit), half the road's width, the centreline's height there, how much the
+/// surface rises to the left and falls to both sides (per metre).
 #[derive(Clone, Copy)]
 struct Station {
     at: Point,
     left: Point,
     half: f64,
     height: f64,
+    bank: f64,
+    crown: f64,
 }
 
 impl Station {
@@ -193,6 +196,8 @@ impl Station {
             left: (left.0 / length, left.1 / length),
             half: mix(self.half, other.half),
             height: mix(self.height, other.height),
+            bank: mix(self.bank, other.bank),
+            crown: mix(self.crown, other.crown),
         }
     }
 
@@ -217,6 +222,8 @@ impl Arm {
                 left: (-dz * s / length, dx * s / length),
                 half: road.widths[i] / 2.0,
                 height: road.heights[i],
+                bank: road.lie(i).bank * s,
+                crown: road.crown() * road.lie(i).crown,
             }
         };
         let mut out = vec![station(self.at)];
@@ -337,7 +344,7 @@ fn corner(roads: &[Road], a: &Arm, b: &Arm, r: f64, outlines: &[&[Point]]) -> Op
     outline.extend(back);
     // Heights: each road's surface at the point nearest along its arm, weighted by how
     // near the point is to that road (on it, its own).
-    let surface = |stations: &[Station], crown: f64, p: Point| -> (f64, f64) {
+    let surface = |stations: &[Station], p: Point| -> (f64, f64) {
         let mut best = (f64::INFINITY, 0.0);
         for w in stations.windows(2) {
             let (a, b) = (w[0].at, w[1].at);
@@ -346,14 +353,17 @@ fn corner(roads: &[Road], a: &Arm, b: &Arm, r: f64, outlines: &[&[Point]]) -> Op
             let off = distance(on.at, p);
             let beyond = (off - on.half).max(0.0);
             if beyond < best.0 || (beyond == 0.0 && best.0 == 0.0) {
-                best = (beyond, on.height - crown * off.min(on.half));
+                let side = off.min(on.half);
+                let left = dot(sub(p, on.at), on.left) >= 0.0;
+                let bank = if left { on.bank } else { -on.bank };
+                best = (beyond, on.height + (bank - on.crown) * side);
             }
         }
         best
     };
     let height = |p: Point| {
-        let (da, ha) = surface(&sa, ra.crown(), p);
-        let (db, hb) = surface(&sb, rb.crown(), p);
+        let (da, ha) = surface(&sa, p);
+        let (db, hb) = surface(&sb, p);
         let (wa, wb) = (1.0 / (da + 0.05).powi(2), 1.0 / (db + 0.05).powi(2));
         (ha * wa + hb * wb) / (wa + wb)
     };
@@ -398,7 +408,7 @@ impl Corner {
     }
 
     /// The nearest point of the outline to `p`: its distance and the height there.
-    fn nearest_edge(&self, p: Point) -> (f64, f64) {
+    pub fn nearest_edge(&self, p: Point) -> (f64, f64) {
         let n = self.points.len();
         let mut best = (f64::INFINITY, 0.0);
         for i in 0..n {

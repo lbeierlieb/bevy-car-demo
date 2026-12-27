@@ -433,7 +433,13 @@ mod tests {
             let mut roads = split(road, &spans, 7.0, &mut NODES.clone());
             roads.push(Road::new(RoadKind::Asphalt, 4.0, false, &under));
             crate::roads::taper(&mut roads);
-            crate::roads::profiles(&mut roads, &Default::default(), &Default::default(), lidar);
+            crate::roads::profiles(
+                &mut roads,
+                &Default::default(),
+                &Default::default(),
+                &[],
+                lidar,
+            );
             roads
         };
         // The road over it: on its embankment all along, the deck straight across.
@@ -684,7 +690,7 @@ mod tests {
         roads.push(Road::new(RoadKind::Asphalt, 4.0, false, &under));
         let apart: HashSet<(usize, usize)> = apart.into_iter().map(|r| (r, lower)).collect();
         crate::roads::taper(&mut roads);
-        crate::roads::profiles(&mut roads, &Default::default(), &apart, lidar);
+        crate::roads::profiles(&mut roads, &Default::default(), &apart, &[], lidar);
         // Neither road dips down to the one under it (tied, they'd meet it halfway), and
         // that one keeps to its cutting.
         for road in &roads[..2] {

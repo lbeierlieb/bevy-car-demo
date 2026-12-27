@@ -5,7 +5,10 @@
 
 /// The map file's version: the bake writes it, the game reads no other. It goes up with any
 /// change to the format (described in the bake's `main.rs`).
-pub const VERSION: u32 = 55;
+pub const VERSION: u32 = 56;
+
+/// A road's cross slope at a point is stored in these (rise per metre).
+pub const BANK: f64 = 1e-4;
 
 /// Land use classes, a byte per cell of the terrain file (0 is unmapped, drawn as grass).
 pub mod class {

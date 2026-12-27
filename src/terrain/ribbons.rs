@@ -596,7 +596,7 @@ impl RoadRibbons {
             let strip = Strip::new(terrain, r, i);
             let (road, fine, across) = (strip.road, strip.fine, strip.across);
             let rows: Vec<Vec<Vec3>> = (0..=fine).map(|k| strip.row(k, 0..=across)).collect();
-            let color = road.kind.color();
+            let color = road.kind_at(i).color();
             // Where a better road covers it, only what's left (no two ribbons on top of
             // each other, but for a sliver along the better one's edge).
             let covered = strip.covered(r);
@@ -701,6 +701,22 @@ impl<'a> Strip<'a> {
         self.road.width_at(self.road.along[i])
     }
 
+    /// The centreline's point `i`; where the road starts beside its node (`Road::joints`)
+    /// moved exactly onto the line across the node its ribbon and the other road's end on
+    /// (the file's rounding puts it a centimetre or two off).
+    fn centre(&self, i: usize) -> Vec2 {
+        let (road, p) = (self.road, self.road.points[i]);
+        let end = match i {
+            0 => 0,
+            i if i + 1 == road.points.len() => 1,
+            _ => return p,
+        };
+        match (road.joints[end], road.joins[end]) {
+            (Some(node), Some(on)) => p - on * (p - node).dot(on),
+            _ => p,
+        }
+    }
+
     /// Half the road across at point `i`: where it meets another road's end at an angle,
     /// along the mitre between them, stretched to keep the width.
     fn side(&self, i: usize) -> Vec2 {
@@ -727,8 +743,7 @@ impl<'a> Strip<'a> {
         let f = k as f32 / self.fine as f32;
         let mix = |a: f32, b: f32| if k == self.fine { b } else { a + (b - a) * f };
         let mix2 = |a: Vec2, b: Vec2| if k == self.fine { b } else { a.lerp(b, f) };
-        let points = &road.points;
-        let centre = mix2(points[i], points[i + 1]);
+        let centre = mix2(self.centre(i), self.centre(i + 1));
         let here = road.width_at(mix(road.along[i], road.along[i + 1]));
         let (near, far) = (self.side(i), self.side(i + 1));
         let stretch = mix(

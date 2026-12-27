@@ -36,6 +36,8 @@ pub mod patches;
 mod rails;
 mod ribbons;
 mod road;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod smooth_tests;
 mod spots;
 pub mod stream;
 #[cfg(test)]
@@ -56,7 +58,7 @@ pub use rails::{LevelCrossing, RailLine, gather_crossings};
 pub use ribbons::RoadRibbons;
 pub(crate) use ribbons::{Strip, uncovered};
 pub use road::{
-    CycleLane, JunctionLine, Lane, LaneChange, Lanes, MOST_LANES, Road, RoadClass, RoadKind,
+    CycleLane, JunctionLine, Lane, LaneChange, Lanes, Lie, MOST_LANES, Road, RoadClass, RoadKind,
     Signals, Zebra, turn,
 };
 pub use spots::Spawn;
@@ -104,11 +106,9 @@ const ROAD_CELL: f32 = 4.0;
 /// where it meets them (see `Terrain::settle_corners`).
 const CORNER_LATTICE: f32 = 1.5;
 /// Where roads overlap (junctions), the surface blends them, each by how far inside its
-/// edge the point is, fading out over this distance towards the road's ends (m), so the
-/// surface stays continuous where a side road's crown meets a main road's camber.
-const ROAD_FADE: f32 = 3.0;
-/// Roads meeting at a junction also blend into each other out to this far beyond their
-/// edges (m): where two roads leaving a junction at different grades part, their edges
+/// edge the point is and its share there (`Road::lies`: small at a road's ends, and next to
+/// nothing where it comes to a through road). Roads meeting at a junction also blend into
+/// each other out to this far beyond their edges (m): where two roads leaving a junction at different grades part, their edges
 /// meet at one height instead of a step, and the surface warps between them over this.
 const JOIN_REACH: f32 = 2.0;
 /// What `Terrain::ground` passes a road's segment over by, beyond what its reckoning
@@ -1583,7 +1583,7 @@ impl Terrain {
     /// The ground at (x, z) for something at height `y`: the highest surface at most
     /// `LEVEL_REACH` above it (or the lowest, if none is), so a bridge's deck carries what's
     /// on it and lets what's under it pass. The surfaces are the bridges' decks, and the
-    /// roads covering the point (blended where they overlap, see `ROAD_FADE`), else the
+    /// roads covering the point (blended where they overlap, see `JOIN_REACH`), else the
     /// terrain (and its land use, or a waterway on it).
     pub fn ground(&self, x: f32, z: f32, y: f32) -> Ground {
         self.ground_and_roads(x, z, y, true).0
@@ -1779,8 +1779,7 @@ impl Terrain {
         let mut count = 0;
         for c in near {
             let road = &self.roads[c.road];
-            let to_end = c.s.min(road.along[road.along.len() - 1] - c.s);
-            let fade = (to_end / ROAD_FADE).clamp(0.02, 1.0);
+            let lying = road.lying(c.segment, c.t);
             let nearness = |margin: f32| smoothstep((margin + JOIN_REACH) / JOIN_REACH);
             let joined = near
                 .iter()
@@ -1789,7 +1788,7 @@ impl Terrain {
                 .fold(0.0, f32::max);
             let margin = c.margin;
             let own = if margin >= 0.0 { margin.max(1e-3) } else { 0.0 };
-            let weight = own.max(joined * nearness(margin) * (margin + JOIN_REACH)) * fade;
+            let weight = own.max(joined * nearness(margin) * (margin + JOIN_REACH)) * lying.share;
             if weight.is_nan() || weight <= 0.0 {
                 continue;
             }
@@ -1797,10 +1796,11 @@ impl Terrain {
             let side = c.along.perp();
             let right = (p - road.points[i]).dot(side);
             let rise = (road.heights[i + 1] - road.heights[i]) / length;
-            let on_road = road.heights[i] + rise * t * length - road.crown * c.off;
+            let crown = road.crown * lying.crown;
+            let on_road = road.heights[i] + rise * t * length + lying.bank * right - crown * c.off;
             let (height, slope) = if SLOPE {
                 let (bump, tilt) = road.relief(c.s, right, margin.max(0.0));
-                let side_slope = tilt.y - road.crown * right.signum();
+                let side_slope = tilt.y + lying.bank - crown * right.signum();
                 (
                     on_road + bump,
                     c.along * (rise + tilt.x) + side * side_slope,
@@ -1847,7 +1847,13 @@ impl Terrain {
             Some(Ground {
                 height: layer().map(|c| c.1 * c.2).sum::<f32>() / total,
                 normal,
-                surface: self.roads[main.0].kind.surface(),
+                // (In a parking lot the lot's.)
+                surface: match &self.roads[main.0] {
+                    road if road.in_lots.is_empty() => road.kind,
+                    road => (near.iter().find(|c| c.road == main.0))
+                        .map_or(road.kind, |c| road.kind_at(c.segment)),
+                }
+                .surface(),
             })
         };
         let blended = blend(Some(false)).filter(|_| on(false));

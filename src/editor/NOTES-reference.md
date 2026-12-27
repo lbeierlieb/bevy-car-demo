@@ -79,11 +79,10 @@ Roads are their own geometry. Bake: `roads.rs` (spline centrelines 1 m apart, cr
 terrain cut and filled, carved under bridge decks) and `profile.rs` (network least
 squares, block SOR over chains of roads running on into each other).
 
-- Game: `Terrain::ground(x, z, y)` blends overlapping roads (weights fade at road ends;
-  roads sharing a point, `Road::meets`, also out to `JOIN_REACH` (2 m) past their
-  edges, each weighted by its margin + 2 m times how near both edges are: otherwise at a
-  Y the edges part up to 35 cm in height; the bake's profile is too stiff for ties at
-  the tips to fix that, tried). Levels: a deck carries what's within a metre below its
+- Game: `Terrain::ground(x, z, y)` blends overlapping roads (weights by each one's baked
+  share, `Lie`; roads sharing a point, `Road::meets`, also out to `JOIN_REACH` (2 m) past their
+  edges, each weighted by its margin + 2 m times how near both edges are: otherwise where two
+  at different grades part, their edges do too). Levels: a deck carries what's within a metre below its
   surface; `sample` is the level beneath any bridge, `land` the bare terrain. Bridges
   are drawn as slab and parapets; parapets are obstacles.
 - Width changes: where exactly two roads on the ground meet end to end (no road passing
@@ -100,7 +99,19 @@ squares, block SOR over chains of roads running on into each other).
 - Overlapping roads are one surface in the profile solve (`tie_overlaps`): at five
   places across each road point lying ≥ 0.25 m inside another road on the ground,
   connected or not, a tie (`Problem::ties`) pulls the two surfaces (crowns included)
-  together.
+  together. Not where one comes to the other at a junction, or is of a lesser class: then
+  the ties are one-way (`Tie::one_way`) and only the lesser one gives.
+- Where roads meet (`junctions.rs`): a yielding road has a height of its own at the node,
+  held to the through road's surface over its last metres (`HELD`, up to `LANDING` past the
+  through road's edge), and bends freely there (`LANDING_WAVELENGTH`); then `junctions::lie`
+  sets its heights inside the through road to that road's surface and its bank to that
+  road's slope, both easing out. A through road bending at the node lies in the plane its
+  two arms span, so its crown makes no ridge across the bend.
+- Ys (`junctions::split`): each ramp starts on the two-way road's lane, half that road
+  wide, along it at first and easing over to its own line; its outer half's crossfall is a
+  bank there, so the two together have the two-way road's cross-section to the bit. Other
+  one-way roads leaving or joining a two-way one going on (`junctions::beside`) start on
+  its lane too, as side roads.
 - The bake's `conform` (`Near`): under a road up to `SINK` below the lowest road over it,
   within the 1 m shoulder level with the edge, blended between several roads by inverse
   distance⁴ (so an island between roads at different heights slopes), beyond that
@@ -120,7 +131,8 @@ reaches into a house).
   `Terrain::under_road`: corners either side of a road would overlap along its
   centreline, which spade asserts on).
 - The game's `Corner`s are in the road grid (entries past the roads), count as ground
-  where no road covers, and are part of the ground mesh. Surfaces follow the ribbons:
+  where no road covers, and are drawn in the roads' material (cut with the ground,
+  `FlatMesh::take_paved`). Surfaces follow the ribbons:
   `Terrain::settle_corners` divides each spoke ~1.5 m apart at load; heights on a road =
   the roads' blend (`ground_and_roads`), off the roads every near road's drawn surface
   just inside its nearest edge, weighted 1/(distance + 0.05)² (no baked heights: those
@@ -356,7 +368,8 @@ What the modules' headers in `tools/bake/src/` don't say. The rules others rely 
   playgrounds and dykes are white parcels too). Railway land is white as well, but no
   street (`Parcels::streets`).
 - Edgings: a row of setts along the carriageway's edge where it's paved beside it, a narrow kerb on the
-  property line between paving and green, none where paving meets paving.
+  property line between paving and green, none where paving meets paving or along
+  a road in a parking lot.
 - Green in the street space has its edge evened out as the yards' patches have, but a
   narrow strip well away from the carriageway stays (`VERGE_FAR`).
 - Under a house's edge the ground goes on as outside its wall (`UNDER_WALL`), or a strip of

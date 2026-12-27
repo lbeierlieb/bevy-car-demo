@@ -117,6 +117,49 @@ impl LotGrid {
     }
 }
 
+/// Tells the roads which of their segments are in a lot (`Road::in_lots`): an aisle, a
+/// street or a footpath over a lot is the lot's surface there, so the lot is all of one
+/// look. Not bridges, waterways, rails or what a kerb raises. So with the corners filled
+/// between them.
+pub(super) fn lay_roads(roads: &mut [Road], corners: &mut [Corner], lots: &[Lot]) {
+    for corner in corners {
+        // (The middle of its arc: the node it spans from is under the roads.)
+        let middle = corner.points[corner.points.len() / 2].xz();
+        if let Some(lot) = lots.iter().find(|lot| lot.contains(middle)) {
+            corner.kind = lot.kind;
+        }
+    }
+    let mut found: Vec<(usize, usize, RoadKind)> = Vec::new();
+    for (r, road) in roads.iter().enumerate() {
+        if road.bridge || road.raised || road.rail() || road.kind == RoadKind::Water {
+            continue;
+        }
+        let (lo, hi) = (road.points.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
+            (lo.min(*p), hi.max(*p))
+        });
+        for lot in lots {
+            let (a, b) = lot.bounds();
+            if a.cmpgt(hi).any() || b.cmplt(lo).any() {
+                continue;
+            }
+            for (i, w) in road.points.windows(2).enumerate() {
+                if lot.contains((w[0] + w[1]) / 2.0) {
+                    found.push((r, i, lot.kind));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|&(r, i, _)| (r, i));
+    found.dedup_by_key(|&mut (r, i, _)| (r, i));
+    for (r, i, kind) in found {
+        let runs = &mut roads[r].in_lots;
+        match runs.last_mut() {
+            Some((first, count, k)) if *k == kind && *first + *count == i as u32 => *count += 1,
+            _ => runs.push((i as u32, 1, kind)),
+        }
+    }
+}
+
 impl Terrain {
     /// The parking lot `p` is in, if any.
     pub fn lot_at(&self, p: Vec2) -> Option<&Lot> {

@@ -200,6 +200,9 @@ impl Building {
         }
         self.points.clear();
         self.points.extend_from_slice(&road.points);
+        // (An end lying beside its node runs on to it, or its way would be cut off.)
+        let last = road.points.len() - 1;
+        (self.points[0], self.points[last]) = (road.node(0), road.node(last));
         self.points.dedup();
         if self.points.len() < 2 {
             return false;
@@ -609,7 +612,7 @@ mod tests {
         let terrain = Terrain::baked();
         let mut uses: HashMap<Key, u32> = HashMap::default();
         for road in terrain.roads.iter().filter(|road| road.for_cars()) {
-            let mut points = road.points.clone();
+            let mut points: Vec<Vec2> = (0..road.points.len()).map(|i| road.node(i)).collect();
             points.dedup();
             for (i, &p) in points.iter().enumerate() {
                 let end = i == 0 || i == points.len() - 1;

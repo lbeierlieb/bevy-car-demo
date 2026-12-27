@@ -6,6 +6,10 @@ use super::format::class::*;
 use super::*;
 use crate::maths;
 
+/// The alpha of the ground's triangles that are road surface (parking lots, the corners at
+/// junctions): the scenery draws them in the roads' material (`FlatMesh::take_paved`).
+pub(super) const ROADLIKE: f32 = 2.0;
+
 /// Accumulates flat-shaded, vertex-coloured triangles.
 #[derive(Default, Clone)]
 pub struct FlatMesh {
@@ -47,6 +51,31 @@ impl FlatMesh {
         self.positions.extend(other.positions);
         self.normals.extend(other.normals);
         self.colors.extend(other.colors);
+    }
+
+    /// Moves the triangles marked `ROADLIKE` into `roads`.
+    pub fn take_paved(&mut self, roads: &mut FlatMesh) {
+        let mut kept = 0;
+        for k in 0..self.triangles() {
+            let vertices = 3 * k..3 * k + 3;
+            if self.colors[vertices.start][3] == ROADLIKE {
+                roads.positions.extend(&self.positions[vertices.clone()]);
+                roads.normals.extend(&self.normals[vertices.clone()]);
+                (roads.colors).extend(
+                    self.colors[vertices]
+                        .iter()
+                        .map(|&[r, g, b, _]| [r, g, b, 1.0]),
+                );
+            } else {
+                self.positions.copy_within(vertices.clone(), 3 * kept);
+                self.normals.copy_within(vertices.clone(), 3 * kept);
+                self.colors.copy_within(vertices, 3 * kept);
+                kept += 1;
+            }
+        }
+        self.positions.truncate(3 * kept);
+        self.normals.truncate(3 * kept);
+        self.colors.truncate(3 * kept);
     }
 
     /// The mesh, without indices: every triangle has vertices of its own, drawn as listed

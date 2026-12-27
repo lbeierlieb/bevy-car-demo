@@ -150,6 +150,11 @@ impl Terrain {
                 out.extend_from_slice(&(v as u16).to_le_bytes());
             }
         }
+        // Lying plainly: no cross slope, all its crown, its full share; at its ends' nodes.
+        for _ in 0..3 {
+            out.extend_from_slice(&[0, 0, 255, 255]);
+        }
+        out.extend_from_slice(&[0; 8]);
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things in gardens, lanterns, power
         // lines' supports or spans, patches, roofs with solar panels, plants' and fences'
@@ -180,7 +185,7 @@ impl Terrain {
         let points: Vec<Vec2> = (0..=900)
             .map(|i| Vec2::new(0.0, 450.0 - i as f32))
             .collect();
-        let along = (0..=900).map(|i| i as f32).collect();
+        let along: Vec<f32> = (0..=900).map(|i| i as f32).collect();
         terrain.roads.push(Road {
             kind: RoadKind::Asphalt,
             class: RoadClass::Secondary,
@@ -201,14 +206,17 @@ impl Terrain {
             backward: Lanes::default(),
             runs_into: [None; 2],
             joins: [None; 2],
+            joints: [None; 2],
             meets: Vec::new(),
             crown: 0.025,
             heights: vec![0.1; points.len()],
             points,
+            lies: Road::lying_plain(&along),
             along,
             roughness,
             waves: Waves::new(roughness, 1),
             features: Vec::new(),
+            in_lots: Vec::new(),
         });
         terrain.road_grid =
             std::sync::Arc::new(RoadGrid::new(&terrain.roads, &[], &terrain.layout));
@@ -249,14 +257,17 @@ impl Terrain {
             backward: Lanes::default(),
             runs_into: [None; 2],
             joins: [None; 2],
+            joints: [None; 2],
             meets: Vec::new(),
             crown: 0.025,
             heights: vec![0.1; points.len()],
             points,
+            lies: Road::lying_plain(&along),
             along,
             roughness: 0.0,
             waves: Waves::new(0.0, 1),
             features: Vec::new(),
+            in_lots: Vec::new(),
         });
         join_ends(&mut self.roads);
         find_meetings(&mut self.roads);
@@ -367,14 +378,17 @@ impl Terrain {
             backward: Lanes::default(),
             runs_into: [None; 2],
             joins: [None; 2],
+            joints: [None; 2],
             meets: Vec::new(),
             crown: 0.0,
             heights: vec![depth; points.len()],
             points,
+            lies: Road::lying_plain(&(0..=400).map(|i| i as f32).collect::<Vec<_>>()),
             along: (0..=400).map(|i| i as f32).collect(),
             roughness: 0.0,
             waves: Waves::new(0.0, 1),
             features: Vec::new(),
+            in_lots: Vec::new(),
         });
         terrain.road_grid =
             std::sync::Arc::new(RoadGrid::new(&terrain.roads, &[], &terrain.layout));

@@ -865,7 +865,7 @@ pub(crate) fn straight_on(roads: &[Road], r: usize) -> [Option<(usize, usize)>; 
         let n = road.points.len();
         let (p, q) = if e == 0 { (0, 1) } else { (n - 1, n - 2) };
         (
-            road.points[p],
+            road.node(p),
             (road.points[p] - road.points[q]).normalize_or_zero(),
         )
     };
@@ -896,7 +896,7 @@ pub fn goes_on(roads: &[Road], r: usize, e: usize) -> Option<(usize, usize)> {
     if !road.shoulder || road.runs_into[e].is_some() {
         return None;
     }
-    let end = |road: &Road, e: usize| road.points[if e == 0 { 0 } else { road.points.len() - 1 }];
+    let end = |road: &Road, e: usize| road.node(if e == 0 { 0 } else { road.points.len() - 1 });
     // Traffic leaves at the last point along the points, the first against them.
     let leaves = |road: &Road, e: usize| (e == 1) == (road.oneway > 0);
     let at = end(road, e);

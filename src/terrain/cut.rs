@@ -15,7 +15,8 @@
 //! Parking lots (`Terrain::lots`) and drives (`Terrain::drives`) are cut along their
 //! outlines too, but they lie on the terrain's own triangles: the pieces inside one only
 //! take its colour, and points on its outline the terrain's height (or a road's or
-//! corner's where they cross).
+//! corner's where they cross). A lot's and a corner's pieces are drawn in the roads' material,
+//! like the ribbons over and beside them (`FlatMesh::take_paved`).
 
 use std::collections::HashSet;
 
@@ -43,6 +44,13 @@ impl HasPosition for Vertex {
     fn position(&self) -> Point2<f64> {
         self.at
     }
+}
+
+/// The colour of a lot's or a corner's pieces: marked to be drawn as the roads are
+/// (`FlatMesh::take_paved`).
+fn paved(kind: RoadKind) -> [f32; 4] {
+    let [r, g, b, _] = kind.color();
+    [r, g, b, super::mesh::ROADLIKE]
 }
 
 /// What a piece of the cover, or an outline, belongs to.
@@ -334,8 +342,8 @@ impl RoadRibbons {
             for tri in cell_triangles([a, b, cc, d], terrain.splits_bc(ix, iz)) {
                 let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                 let color = match part {
-                    Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
-                    Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
+                    Some(Part::Corner(k)) => paved(terrain.corners[k].kind),
+                    Some(Part::Lot(k)) => paved(terrain.lots[k].kind),
                     Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                     Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
                     Some(Part::Patch(k)) => terrain.patches[k].color(k as u32),
@@ -432,8 +440,8 @@ impl RoadRibbons {
             });
             let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
             let color = match part {
-                Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
-                Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
+                Some(Part::Corner(k)) => paved(terrain.corners[k].kind),
+                Some(Part::Lot(k)) => paved(terrain.lots[k].kind),
                 Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                 Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
                 Some(Part::Patch(k)) => terrain.patches[k].color(k as u32),

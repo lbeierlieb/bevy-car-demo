@@ -35,6 +35,7 @@ mod gardens;
 mod geometry;
 mod ground;
 mod houses;
+mod junctions;
 mod lanterns;
 mod lod2;
 mod lots;
@@ -2251,6 +2252,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             ),
         });
     }
+    // Roads mapped round a corner another goes straight on from: two roads there.
+    let before = junctions::cut(&mut roads);
+    eprintln!(
+        "cut {} roads at corners another goes straight on from",
+        before.windows(2).filter(|w| w[0] == w[1]).count()
+    );
+    let mut road_ways: Vec<i64> = before.iter().map(|&r| road_ways[r]).collect();
+    let road_sides: Vec<_> = before.iter().map(|&r| road_sides[r]).collect();
+    let mut off_ground: Vec<bool> = before.iter().map(|&r| off_ground[r]).collect();
     // Narrow roads widen where they run on into wider ones.
     roads::taper(&mut roads);
     let tapered = roads
@@ -2263,6 +2273,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // line (the line between their left two lanes) to the right.
     let carriageways = motorway::widen(&mut roads);
     eprintln!("moved {carriageways} roads with the motorway's carriageways");
+    // Where a two-way road splits into one-way ones, those start on its lanes.
+    let splits = junctions::split(&mut roads);
+    eprintln!(
+        "{} two-way roads split into one-way ones, laid onto their lanes (x, z): {}",
+        splits.len(),
+        (splits.iter())
+            .filter_map(|s| roads[s.ways[0].0].joints[s.ways[0].1])
+            .map(|(x, z)| format!("{x:.0} {z:.0}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
 
     // Near roads for cars the lidar is filtered more softly (`smooth.rs`), before terrain
     // areas and before anything is fitted to it.
@@ -2368,7 +2389,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             })
             .collect()
     };
-    roads::profiles(&mut roads, &pins, &apart, |(x, z)| {
+    lots::lay_flat(&mut roads, &lot_list);
+    let through = roads::profiles(&mut roads, &pins, &apart, &splits, |(x, z)| {
         dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
     });
     drop(delta);
@@ -2376,7 +2398,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     eprintln!("{} curbed corners at junctions", corners.len());
     // Sidewalks and cycle tracks beside the roads tagged so, on the roads' edges as they
     // now lie (a road of their own each, with no node and no profile).
-    let (mut strips, stopped) = sidewalks::strips(&roads, &road_sides, &corners, &outlines);
+    let (mut strips, stopped) =
+        sidewalks::strips(&roads, &road_sides, &corners, &outlines, &through);
     let is_driveway = |way: &i64| {
         (osm.ways.get(way)).is_some_and(|way| {
             (way.meta.tags.get("service")).is_some_and(|service| service == "driveway")
@@ -2711,7 +2734,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let (mut plots, mut gardens, mut generated) = plots_and_borders(&map, &fence_list);
         if let Some(yards) = &yards {
             yards::over_paving(&plots.plots, &mut plots.drives, yards);
-            if let Some((ground, lines)) = yards::outlined(&map, yards, &plots.drives) {
+            let in_lot = |p: Point| lot_list.iter().any(|lot| lot.contains(p));
+            if let Some((ground, lines)) = yards::outlined(&map, yards, &plots.drives, &in_lot) {
                 (traced, edgings) = (Some(ground), lines);
             }
         }
@@ -3657,6 +3681,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // u32::MAX: none) and which of that road's ends u8 (0 its first point, 1 its last),
     // point count u32, points (x, z in cm, height above the lowest point in mm; a
     // waterway's its water's surface): the first as i32, the others as i16 steps from the one before,
+    // then per point how it lies (`junctions::Lie`): cross slope i16 (rising to the right as
+    // seen along the points, in `format::BANK` per metre), crown u8 (its share, 255: all of
+    // it), share in the blend where roads overlap u8; then per end (first point, last point)
+    // the node it starts beside (`Road::joints`) x, z i16 in cm from that point (0, 0: at it),
     // feature count u32, then per feature: road u32, kind u8 (0 bump, 1 hump, 2 table,
     // 3 pothole), along the road, right of its centreline, length (potholes: diameter) and
     // height (potholes: negative) f32 in metres,
@@ -3900,6 +3928,22 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 }
             }
             last = at;
+        }
+        for i in 0..road.points.len() {
+            let lie = road.lie(i);
+            put(&((lie.bank / format::BANK).round() as i16).to_le_bytes());
+            put(&[lie.crown, lie.share].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+        }
+        // The nodes its ends lie beside, from the first and the last point (cm).
+        let cm = |v: f64| (v * 100.0).round() as i32;
+        for (joint, end) in road.joints.iter().zip([0, road.points.len() - 1]) {
+            let p = road.points[end];
+            let (x, z) = joint.unwrap_or(p);
+            for off in [cm(x) - cm(p.0), cm(z) - cm(p.1)] {
+                put(&i16::try_from(off)
+                    .map_err(|_| "a node too far off")?
+                    .to_le_bytes());
+            }
         }
     }
     put(&(features.len() as u32).to_le_bytes());

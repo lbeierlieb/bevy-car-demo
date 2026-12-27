@@ -101,7 +101,7 @@ impl Terrain {
         for total in &mut totals {
             *total = r.u32()?;
         }
-        let (roads, junction_lines, signals, zebras) = road_section(&mut r, &layout)?;
+        let (mut roads, junction_lines, signals, zebras) = road_section(&mut r, &layout)?;
         let mut corners = Vec::with_capacity(r.count(1 + 4 + 2 * 12 + 4 + 1)?);
         for _ in 0..corners.capacity() {
             let byte = r.u8()?;
@@ -137,6 +137,7 @@ impl Terrain {
         let patches = patches(&mut r, &layout)?;
         let overview = Overview::read(&mut r, &layout, totals[List::Things as usize], roads.len())?;
         r.finish()?;
+        lots::lay_roads(&mut roads, &mut corners, &lots);
         let lot_grid = lots::LotGrid::new(&lots, &layout);
         let patch_grid = lots::LotGrid::of_bounds(patches.iter().map(|p| p.area.bounds()), &layout);
         let size = |chunks: usize| chunks.div_ceil(GROUP);

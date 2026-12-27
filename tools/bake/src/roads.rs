@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::Point;
 use crate::corners::Corner;
-use crate::geometry::{distance, length};
-use crate::profile::{self, Problem};
+use crate::geometry::{add, distance, length, perp, scale, sub, unit};
+use crate::junctions::{self, Follow, Lie, Order, Split, Through};
+use crate::profile::{self, Problem, Tie};
 use crate::sparse::Sparse;
 
 /// Spacing of the smoothed centreline (m).
@@ -25,6 +26,15 @@ const SINK: f64 = 0.08;
 const UNDER_DECK: f64 = 1.05;
 /// ...out to this far beyond the deck's edges (the parapets and a margin; m).
 const UNDER_DECK_REACH: f64 = 0.8;
+/// A road that comes to a through road is held to its height at their node with this
+/// weight, and per metre to its surface this far (m) inside its edge...
+const HELD: f64 = 1e5;
+const LANDING: f64 = 1.8;
+/// ...and further in bends freely (what's left of the stiffness): what it does there is the
+/// through road's surface anyway.
+const FREE: f64 = 1e-3;
+/// The shortest rise and fall it follows from there to where its cross slope is its own.
+const LANDING_WAVELENGTH: f64 = 25.0;
 /// Weight of the lidar on a bridge, where it shows the ground under the deck.
 const BRIDGE_TRUST: f64 = 1e-4;
 /// A road's point this far inside another road on the ground (m) is tied to its surface
@@ -33,6 +43,8 @@ const TIE_INSIDE: f64 = 0.25;
 /// ...with this weight per metre (shared by the five places across), against the
 /// lidar's 1 (heavy: they're one surface).
 const TIE: f64 = 30.0;
+/// Points nearer each other than this are taken as this far apart for slopes (m).
+const MIN_LENGTH: f64 = 0.2;
 /// Where a road runs on into a wider one, it widens to it over this many metres per metre
 /// of difference (each edge moving out 1 in 16)...
 const TAPER_PER_METRE: f64 = 8.0;
@@ -92,6 +104,13 @@ pub struct Road {
     pub nodes: Vec<Option<i64>>,
     /// Height of the centreline at each point (waterways: none).
     pub heights: Vec<f64>,
+    /// How its surface lies at each point (empty: as `Lie::default`), told by `profiles`.
+    pub lies: Vec<Lie>,
+    /// How far its middle lies below what its profile is fitted as at each point (empty:
+    /// none): a one-way road on a two-way one's lane (`junctions::split`).
+    pub down: Vec<f64>,
+    /// Per end: the node's place where the road starts beside it (`junctions::split`).
+    pub joints: [Option<Point>; 2],
     /// How bumpy the surface is: the displacement spectrum at 0.1 cycles per metre, in
     /// 10⁻⁶ m³, as in ISO 8608 (class A is 16, each class four times the one before).
     pub roughness: f64,
@@ -562,6 +581,9 @@ impl Road {
             points,
             nodes,
             heights: Vec::new(),
+            lies: Vec::new(),
+            down: Vec::new(),
+            joints: [None; 2],
             roughness: 0.0,
             aisle: false,
             facts: Facts::default(),
@@ -591,6 +613,42 @@ impl Road {
             RoadKind::Ballast => 120.0,
             _ => 25.0,
         }
+    }
+
+    /// How its surface lies at point `i`.
+    pub fn lie(&self, i: usize) -> Lie {
+        self.lies.get(i).copied().unwrap_or_default()
+    }
+
+    /// Its surface's height `t` (0 to 1) along segment `i`, `side` metres right of its middle
+    /// as seen along its points (negative: left), as the game has it.
+    pub fn surface(&self, i: usize, t: f64, side: f64) -> f64 {
+        let (a, b) = (self.lie(i), self.lie(i + 1));
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        mix(self.heights[i], self.heights[i + 1]) + mix(a.bank, b.bank) * side
+            - self.crown() * mix(a.crown, b.crown) * side.abs()
+    }
+
+    /// Its surface's height at point `i`, `side` metres right of its middle.
+    pub fn surface_at(&self, i: usize, side: f64) -> f64 {
+        let lie = self.lie(i);
+        self.heights[i] + lie.bank * side - self.crown() * lie.crown * side.abs()
+    }
+
+    /// The slope of its surface (its rise per metre east and south) and its height there
+    /// (as `surface`).
+    pub fn slope_at(&self, i: usize, t: f64, side: f64) -> (Point, f64) {
+        let (a, b) = (self.lie(i), self.lie(i + 1));
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        let ahead = sub(self.points[i + 1], self.points[i]);
+        let long = distance(self.points[i], self.points[i + 1]).max(1e-9);
+        let rise = (self.heights[i + 1] - self.heights[i]) / long;
+        let across = mix(a.bank, b.bank) - self.crown() * mix(a.crown, b.crown) * side.signum();
+        let ahead = unit(ahead);
+        (
+            add(scale(ahead, rise), scale(perp(ahead), across)),
+            self.surface(i, t, side),
+        )
     }
 
     pub fn drivable(&self) -> bool {
@@ -734,25 +792,35 @@ fn tangent(points: &[Point], i: usize) -> Point {
 /// finds the road. Nodes in `pins` (their `ele`) hold the roads through them at that
 /// height. The pairs of roads in `apart` (by index, either way round) aren't tied where
 /// they overlap (`tie_overlaps`): one passes under the other with no deck between
-/// (`underpass.rs`).
+/// (`underpass.rs`). Which road goes through at a junction and how the others come to it is
+/// in `junctions.rs` (returned); `splits` are its one-way roads on two-way ones' lanes.
 pub fn profiles(
     roads: &mut [Road],
     pins: &HashMap<i64, f64>,
     apart: &HashSet<(usize, usize)>,
+    splits: &[Split],
     lidar: impl Fn(Point) -> f64,
-) {
+) -> Through {
+    let through = junctions::through(roads, splits);
     let mut problem = Problem::default();
-    // Points that are the same mapped node share a height.
+    // Points that are the same mapped node share a height, but a road that comes to a
+    // through road there has its own, held to the through road's.
     let mut of_node: HashMap<i64, usize> = HashMap::new();
     let mut vars: Vec<Vec<usize>> = Vec::new();
-    for road in roads.iter() {
+    let mut held: Vec<(usize, usize, usize, i64)> = Vec::new();
+    for (r, road) in roads.iter().enumerate() {
         let mut ids = Vec::new();
-        for &node in &road.nodes {
+        for (i, &node) in road.nodes.iter().enumerate() {
             let fresh = |problem: &mut Problem| {
                 problem.count += 1;
                 problem.count - 1
             };
             ids.push(match node {
+                Some(node) if through.yields.contains(&(r, i)) => {
+                    let id = fresh(&mut problem);
+                    held.push((r, i, id, node));
+                    id
+                }
                 Some(node) => *of_node.entry(node).or_insert_with(|| {
                     let id = fresh(&mut problem);
                     if let Some(&ele) = pins.get(&node) {
@@ -764,33 +832,6 @@ pub fn profiles(
             });
         }
         vars.push(ids);
-    }
-    for (road, ids) in roads.iter().zip(&vars).filter(|(r, _)| r.drivable()) {
-        let p = &road.points;
-        let gaps: Vec<f64> = p.windows(2).map(|w| distance(w[0], w[1])).collect();
-        let stiffness = profile::stiffness(road.wavelength());
-        for i in 0..p.len() {
-            let length =
-                (gaps.get(i.wrapping_sub(1)).unwrap_or(&0.0) + gaps.get(i).unwrap_or(&0.0)) / 2.0;
-            let (tx, tz) = tangent(p, i);
-            let mut across: Vec<f64> = [-0.4, -0.2, 0.0, 0.2, 0.4]
-                .iter()
-                .map(|f| {
-                    let c = f * road.width;
-                    lidar((p[i].0 - tz * c, p[i].1 + tx * c))
-                })
-                .collect();
-            across.sort_by(f64::total_cmp);
-            let trust = if road.bridge { BRIDGE_TRUST } else { 1.0 };
-            problem.data.push((ids[i], trust * length, across[2]));
-            if i > 0 && i + 1 < p.len() {
-                problem.bends.push((
-                    [ids[i - 1], ids[i], ids[i + 1]],
-                    [gaps[i - 1], gaps[i]],
-                    stiffness,
-                ));
-            }
-        }
     }
     // Where a road ends, it runs on into another: the only other one there, or else
     // whichever leaves the shared point most nearly straight ahead (if any does). It
@@ -828,6 +869,8 @@ pub fn profiles(
             }
         }
     }
+    // The two arms going through at a node, and arms where no more than two meet, may run on
+    // into each other; a road that comes to a through road doesn't run on.
     let is_end = |arm: &Arm| arm.at == 0 || arm.at == roads[arm.road].points.len() - 1;
     // Each road end (road, at) to the arm it runs on into: (road, at) of that arm.
     let mut runs_on: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
@@ -861,11 +904,13 @@ pub fn profiles(
     }
     // Chains of roads running on into each other (both ways), each road in one.
     let mut used = vec![false; roads.len()];
+    let mut piece_of: Vec<usize> = (0..roads.len()).collect();
     for start in 0..roads.len() {
         if used[start] || !roads[start].drivable() {
             continue;
         }
         used[start] = true;
+        let mut pieces = vec![start];
         let mut chain: Vec<usize> = vars[start].clone();
         for forward in [true, false] {
             let (mut road, mut end) = (
@@ -881,6 +926,7 @@ pub fn profiles(
                     break;
                 }
                 used[next] = true;
+                pieces.push(next);
                 let mut ids = vars[next].clone();
                 if at != 0 {
                     ids.reverse();
@@ -902,16 +948,123 @@ pub fn profiles(
                 };
             }
         }
+        for &r in &pieces {
+            piece_of[r] = start;
+        }
         problem.chains.push(chain);
     }
-    tie_overlaps(roads, &vars, apart, &mut problem);
+    let order = Order::new(&through, piece_of);
+    let follows = junctions::follows(roads, &through, &order);
+    fit_to_lidar(roads, &vars, &follows, &mut problem, lidar);
+    // (Where it follows the through road there it's held to its surface.)
+    for (r, i, id, node) in held {
+        if follows.get(&r).is_none_or(|f| f[i].is_none()) {
+            let to = of_node[&node];
+            problem
+                .ties
+                .push(Tie::one_way([id, to, to], [1.0, -1.0, 0.0], HELD, 0.0));
+        }
+    }
+    hold_to_through_roads(roads, &vars, &follows, &mut problem);
+    let mut apart = apart.clone();
+    for split in splits {
+        let [a, b] = split.ways.map(|w| w.0);
+        apart.extend([(a, b), (a, split.two_way.0), (b, split.two_way.0)]);
+    }
+    tie_overlaps(roads, &vars, &apart, &order, &follows, &mut problem);
     let heights = problem.solve();
     for (road, ids) in roads.iter_mut().zip(&vars) {
         road.heights = if road.drivable() {
-            ids.iter().map(|&i| heights[i]).collect()
+            (ids.iter().enumerate())
+                .map(|(k, &i)| heights[i] - road.down.get(k).copied().unwrap_or(0.0))
+                .collect()
         } else {
             Vec::new()
         };
+    }
+    junctions::lie(roads, &through, &follows);
+    through
+}
+
+/// Pulls every road towards the lidar (the median across it at each point) and keeps it
+/// from bending: not where it lies inside a through road it comes to (it's held to that one
+/// there), and more readily just outside, where it leaves that one's crossfall for its own
+/// slope.
+fn fit_to_lidar(
+    roads: &[Road],
+    vars: &[Vec<usize>],
+    follows: &HashMap<usize, Vec<Option<Follow>>>,
+    problem: &mut Problem,
+    lidar: impl Fn(Point) -> f64,
+) {
+    for (r, (road, ids)) in roads.iter().zip(vars).enumerate() {
+        if !road.drivable() {
+            continue;
+        }
+        let follow = |i: usize| follows.get(&r).and_then(|f| f[i]);
+        let p = &road.points;
+        let gaps: Vec<f64> = p.windows(2).map(|w| distance(w[0], w[1])).collect();
+        let stiffness = profile::stiffness(road.wavelength());
+        for i in 0..p.len() {
+            let length =
+                (gaps.get(i.wrapping_sub(1)).unwrap_or(&0.0) + gaps.get(i).unwrap_or(&0.0)) / 2.0;
+            let (tx, tz) = tangent(p, i);
+            let mut across: Vec<f64> = [-0.4, -0.2, 0.0, 0.2, 0.4]
+                .iter()
+                .map(|f| {
+                    let c = f * road.width;
+                    lidar((p[i].0 - tz * c, p[i].1 + tx * c))
+                })
+                .collect();
+            across.sort_by(f64::total_cmp);
+            let within = follow(i).map(|f| f.beyond);
+            let trust = match within {
+                _ if road.bridge => BRIDGE_TRUST,
+                Some(beyond) if beyond <= 0.0 => BRIDGE_TRUST,
+                _ => 1.0,
+            };
+            let down = road.down.get(i).copied().unwrap_or(0.0);
+            problem
+                .data
+                .push((ids[i], trust * length, across[2] + down));
+            let stiffness = match within {
+                Some(beyond) if beyond < -LANDING => FREE,
+                Some(_) => stiffness.min(profile::stiffness(LANDING_WAVELENGTH)),
+                None => stiffness,
+            };
+            if i > 0 && i + 1 < p.len() {
+                problem.bends.push((
+                    [ids[i - 1], ids[i], ids[i + 1]],
+                    [gaps[i - 1], gaps[i]],
+                    stiffness,
+                ));
+            }
+        }
+    }
+}
+
+/// Holds the roads that come to a through road to its surface just inside its edge.
+fn hold_to_through_roads(
+    roads: &[Road],
+    vars: &[Vec<usize>],
+    follows: &HashMap<usize, Vec<Option<Follow>>>,
+    problem: &mut Problem,
+) {
+    let mut order: Vec<usize> = follows.keys().copied().collect();
+    order.sort_unstable();
+    for a in order {
+        for (i, follow) in follows[&a].iter().enumerate() {
+            let Some(f) = follow.filter(|f| (-LANDING..=0.0).contains(&f.beyond)) else {
+                continue;
+            };
+            let b = &vars[f.road];
+            problem.ties.push(Tie::one_way(
+                [vars[a][i], b[f.segment], b[f.segment + 1]],
+                [1.0, -(1.0 - f.t), -f.t],
+                HELD,
+                -roads[f.road].crown() * f.side.abs(),
+            ));
+        }
     }
 }
 
@@ -919,12 +1072,16 @@ pub fn profiles(
 /// cross or run alongside, mapped as touching or not), it's tied to that road's surface
 /// there: the game draws overlapping roads as one, blended, and two at different heights
 /// folded steeply. Looked at five places across each point (the edges overlap a road
-/// alongside first), one tie per place and other road, from its nearest segment. Not
-/// the pairs in `apart` (see `profiles`).
+/// alongside first), one tie per place and other road, from its nearest segment. A road
+/// that yields to the other (`Order`) is tied to it and not the other way; where it comes
+/// to a through road (`follows`), with the slope it has there. Not the pairs in `apart` (see
+/// `profiles`).
 fn tie_overlaps(
     roads: &[Road],
     vars: &[Vec<usize>],
     apart: &HashSet<(usize, usize)>,
+    order: &Order,
+    follows: &HashMap<usize, Vec<Option<Follow>>>,
     problem: &mut Problem,
 ) {
     const CELL: f64 = 8.0;
@@ -944,6 +1101,10 @@ fn tie_overlaps(
             }
         }
     }
+    // Whether road `a` comes to road `b` at its point `i`.
+    let comes = |a: usize, i: usize, b: usize| {
+        (follows.get(&a).and_then(|f| f[i])).is_some_and(|f| order.same(f.road, b))
+    };
     let before = problem.ties.len();
     for (a, road) in roads.iter().enumerate().filter(|(_, r)| on_ground(r)) {
         let gaps: Vec<f64> = road
@@ -951,6 +1112,7 @@ fn tie_overlaps(
             .windows(2)
             .map(|w| distance(w[0], w[1]))
             .collect();
+        let follow = |i: usize| follows.get(&a).and_then(|f| f[i]);
         for (i, &centre) in road.points.iter().enumerate() {
             let length =
                 (gaps.get(i.wrapping_sub(1)).unwrap_or(&0.0) + gaps.get(i).unwrap_or(&0.0)) / 2.0;
@@ -964,7 +1126,11 @@ fn tie_overlaps(
                 // centre).
                 let mut best: Vec<(usize, f64, usize, f64, f64)> = Vec::new();
                 for &(b, j) in cells.get(&cell(p)).into_iter().flatten() {
-                    if b == a || apart.contains(&(a, b)) || apart.contains(&(b, a)) {
+                    let untied = apart.contains(&(a, b)) || apart.contains(&(b, a));
+                    if b == a || untied || order.yields(roads, b, a) {
+                        continue;
+                    }
+                    if comes(b, j, a) || comes(b, j + 1, a) {
                         continue;
                     }
                     let other = &roads[b];
@@ -994,13 +1160,40 @@ fn tie_overlaps(
                 }
                 for (b, _, j, t, off) in best {
                     let other = &roads[b];
+                    let heights = [vars[a][i], vars[b][j], vars[b][j + 1]];
+                    let weight = TIE * length.max(0.5) / 5.0;
                     // Our surface there (our centre less our crown's fall) = the other's
                     // (its centre between the two points, less its crown's fall).
-                    problem.ties.push((
-                        [vars[a][i], vars[b][j], vars[b][j + 1]],
-                        [1.0, -(1.0 - t), -t],
-                        TIE * length.max(0.5) / 5.0,
-                        road.crown() * side.abs() - other.crown() * off,
+                    if !order.yields(roads, a, b) && !comes(a, i, b) {
+                        problem.ties.push(Tie::new(
+                            heights,
+                            [1.0, -(1.0 - t), -t],
+                            weight,
+                            road.crown() * side.abs() - other.crown() * off,
+                        ));
+                        continue;
+                    }
+                    // Where it comes to it from its edge, our surface there is our centre
+                    // and that much of its slope our way, less what's left of our crown.
+                    let ease = follow(i).map_or(0.0, |f| f.ease());
+                    if follow(i).is_some_and(|f| f.beyond <= 0.0) {
+                        continue;
+                    }
+                    let ahead = sub(other.points[j + 1], other.points[j]);
+                    let long = ahead.0.hypot(ahead.1).max(MIN_LENGTH);
+                    let ahead = unit(ahead);
+                    let right = (-tz, tx);
+                    let along = ease * side * (ahead.0 * right.0 + ahead.1 * right.1) / long;
+                    let out = perp(ahead);
+                    let from = sub(p, other.points[j]);
+                    let across = (out.0 * right.0 + out.1 * right.1)
+                        * (from.0 * out.0 + from.1 * out.1).signum();
+                    problem.ties.push(Tie::one_way(
+                        heights,
+                        [1.0, -(1.0 - t) - along, -t + along],
+                        weight,
+                        road.crown() * (1.0 - ease) * side.abs() - other.crown() * off
+                            + ease * side * other.crown() * across,
                     ));
                 }
             }
@@ -1079,8 +1272,9 @@ pub fn conform(roads: &[Road], corners: &[Corner], heights: &mut [f64], grid: &G
                     let off = (px - x0 - dx * t).hypot(pz - z0 - dz * t);
                     let half = (w0 + (w1 - w0) * t) / 2.0;
                     let edge = off - half;
-                    let centre = road.heights[i] * (1.0 - t) + road.heights[i + 1] * t;
-                    let surface = centre - road.crown() * off.min(half);
+                    let right = (px - x0 - dx * t) * -dz + (pz - z0 - dz * t) * dx >= 0.0;
+                    let side = off.min(half) * if right { 1.0 } else { -1.0 };
+                    let surface = road.surface(i, t, side);
                     near.slot(ix, iz).add(edge, surface);
                 }
             }
@@ -1159,7 +1353,10 @@ pub fn carve_under_bridges(roads: &[Road], heights: &mut [f64], grid: &Grid) {
     let n = grid.cells_x + 1;
     for road in roads.iter().filter(|r| r.drivable() && r.bridge) {
         let reach = road.width / 2.0 + UNDER_DECK_REACH;
-        let edge = |i: usize| road.heights[i] - road.crown() * road.width / 2.0;
+        let edge = |i: usize| {
+            let half = road.width / 2.0;
+            road.surface_at(i, half).min(road.surface_at(i, -half))
+        };
         for (i, pair) in road.points.windows(2).enumerate() {
             let ((x0, z0), (x1, z1)) = (pair[0], pair[1]);
             let (dx, dz) = (x1 - x0, z1 - z0);
@@ -1386,9 +1583,15 @@ mod tests {
             Road::new(RoadKind::Asphalt, 4.0, false, &line(0.0, 1)),
             Road::new(RoadKind::Asphalt, 4.0, false, &line(3.0, 100)),
         ];
-        profiles(&mut roads, &HashMap::new(), &HashSet::new(), |(_, z)| {
-            if z > 1.5 { 11.0 } else { 10.0 }
-        });
+        profiles(
+            &mut roads,
+            &HashMap::new(),
+            &HashSet::new(),
+            &[],
+            |(_, z)| {
+                if z > 1.5 { 11.0 } else { 10.0 }
+            },
+        );
         // In the middle of the overlap, 1.5 m off each centreline, the two surfaces.
         let surface = |road: &Road| {
             let i = road.points.len() / 2;

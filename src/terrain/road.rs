@@ -256,6 +256,27 @@ pub struct Zebra {
     pub along: f32,
 }
 
+/// How a road's surface lies at one of its points, as the bake worked it out
+/// (`tools/bake/src/junctions.rs`): a road coming to another takes the other's slope there and
+/// leaves the surface to it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Lie {
+    /// Rising to the right as seen along the points, on top of the crown (in
+    /// `format::BANK`s a metre).
+    pub(super) bank: i16,
+    /// How much of its crown it has, and how much it counts in the blend where roads overlap
+    /// (of 255).
+    pub(super) crown: u8,
+    pub(super) share: u8,
+}
+
+/// A road's cross slope, how much crown it has and its share in the blend, between points.
+pub(super) struct Lying {
+    pub bank: f32,
+    pub crown: f32,
+    pub share: f32,
+}
+
 #[derive(Clone)]
 pub struct Road {
     pub kind: RoadKind,
@@ -304,6 +325,9 @@ pub struct Road {
     /// meets another road's end at an angle (halfway between the two), so no wedge opens
     /// between them on the outside of the bend.
     pub(super) joins: [Option<Vec2>; 2],
+    /// Per end: where the node it starts from is, if beside it (a one-way road starting on a
+    /// two-way road's lane, `node`).
+    pub(crate) joints: [Option<Vec2>; 2],
     /// The other roads on the ground it shares a point with (sorted): they blend into each
     /// other near where they meet (`JOIN_REACH`).
     pub(crate) meets: Vec<u32>,
@@ -313,6 +337,8 @@ pub struct Road {
     pub points: Vec<Vec2>,
     /// The centreline's height at each point (waterways: their water's surface).
     pub heights: Vec<f32>,
+    /// How its surface lies at each point.
+    pub(super) lies: Vec<Lie>,
     /// Distance along the road to each point.
     pub(crate) along: Vec<f32>,
     /// How uneven its surface is (ISO 8608's displacement spectrum at 0.1 cycles per
@@ -321,9 +347,58 @@ pub struct Road {
     pub(super) waves: Waves,
     /// Speed bumps and potholes, by how far along the road they are.
     pub features: Vec<Feature>,
+    /// Its runs of segments in parking lots (first, how many, the lot's kind): there it's the
+    /// lot's surface, drawn and driven (`lots::lay_roads`).
+    pub(super) in_lots: Vec<(u32, u32, RoadKind)>,
 }
 
 impl Road {
+    /// Where point `i` is on the network: the point, but where the road starts beside its
+    /// node (`joints`) the node. Whatever asks which roads meet compares these.
+    pub fn node(&self, i: usize) -> Vec2 {
+        let joint = match i {
+            0 => self.joints[0],
+            i if i + 1 == self.points.len() => self.joints[1],
+            _ => None,
+        };
+        joint.unwrap_or(self.points[i])
+    }
+
+    /// What segment `i` is of: the road's kind, in a parking lot the lot's.
+    #[inline]
+    pub fn kind_at(&self, i: usize) -> RoadKind {
+        let i = i as u32;
+        (self.in_lots.iter())
+            .find(|&&(first, count, _)| first <= i && i < first + count)
+            .map_or(self.kind, |&(.., kind)| kind)
+    }
+
+    /// How it lies `t` (0 to 1) along segment `i`.
+    #[inline]
+    pub(super) fn lying(&self, i: usize, t: f32) -> Lying {
+        let (a, b) = (self.lies[i], self.lies[i + 1]);
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Lying {
+            bank: mix(f32::from(a.bank), f32::from(b.bank)) * super::format::BANK as f32,
+            crown: mix(f32::from(a.crown), f32::from(b.crown)) * (1.0 / 255.0),
+            share: mix(f32::from(a.share), f32::from(b.share)) * (1.0 / 255.0),
+        }
+    }
+
+    /// How a road that comes to no other lies (`along`: its points' distances along it): its
+    /// share small at its ends, as the bake's.
+    #[cfg(test)]
+    pub(super) fn lying_plain(along: &[f32]) -> Vec<Lie> {
+        let total = along[along.len() - 1];
+        (along.iter())
+            .map(|&s| Lie {
+                bank: 0,
+                crown: 255,
+                share: ((s.min(total - s) / 3.0).clamp(0.02, 1.0) * 255.0).round() as u8,
+            })
+            .collect()
+    }
+
     /// The width `along` metres from the first point: `width`, widened towards each
     /// tapered end's width with a smoothstep (as the bake's `Road::width_at`).
     pub fn width_at(&self, along: f32) -> f32 {
@@ -447,8 +522,8 @@ pub(super) fn find_meetings(roads: &mut [Road]) {
     let on_ground = |road: &Road| !road.bridge && !road.raised && road.kind != RoadKind::Water;
     let mut at: std::collections::HashMap<IVec2, Vec<u32>> = Default::default();
     for (r, road) in roads.iter().enumerate().filter(|(_, road)| on_ground(road)) {
-        for &p in &road.points {
-            at.entry((p * 100.0).round().as_ivec2())
+        for i in 0..road.points.len() {
+            at.entry((road.node(i) * 100.0).round().as_ivec2())
                 .or_default()
                 .push(r as u32);
         }
@@ -470,7 +545,8 @@ pub(super) fn find_meetings(roads: &mut [Road]) {
 /// of the two running on into each other most straight (bending less than a right angle;
 /// where more end there, as wide as each other there) to the direction halfway between
 /// theirs. (Any others ending there end square, under the better roads:
-/// `Strip::covered`.)
+/// `Strip::covered`.) A road starting beside the node, on another's lane (`Road::joints`),
+/// ends on that one's line across.
 pub(super) fn join_ends(roads: &mut [Road]) {
     // A road's end: (road, 0 for its first point or 1 for its last).
     type End = (usize, usize);
@@ -481,7 +557,7 @@ pub(super) fn join_ends(roads: &mut [Road]) {
         }
         let n = road.points.len();
         for (end, i) in [(0, 0), (1, n - 1)] {
-            let key = (road.points[i] * 100.0).round().as_ivec2();
+            let key = (road.node(i) * 100.0).round().as_ivec2();
             at.entry(key).or_default().push((r, end));
         }
     }
@@ -502,6 +578,9 @@ pub(super) fn join_ends(roads: &mut [Road]) {
         let mut best: Option<(End, End, Vec2, Vec2)> = None;
         for (k, &(a, ea)) in meeting.iter().enumerate() {
             for &(b, eb) in &meeting[k + 1..] {
+                if roads[a].joints[ea].or(roads[b].joints[eb]).is_some() {
+                    continue;
+                }
                 let (wa, wb) = (roads[a].ends[ea].0, roads[b].ends[eb].0);
                 let alike = meeting.len() == 2 || (wa - wb).abs() < 0.01;
                 let unlike = roads[a].bridge != roads[b].bridge || roads[a].path != roads[b].path;
@@ -518,15 +597,33 @@ pub(super) fn join_ends(roads: &mut [Road]) {
                 }
             }
         }
-        let Some(((a, ea), (b, eb), da, db)) = best else {
-            continue;
-        };
-        let mean = (da + db).normalize_or_zero();
-        // Only bends gentler than a right angle.
-        if mean == Vec2::ZERO || da.dot(db) < 0.0 {
-            continue;
+        if let Some(((a, ea), (b, eb), da, db)) = best {
+            let mean = (da + db).normalize_or_zero();
+            // Only bends gentler than a right angle.
+            if mean != Vec2::ZERO && da.dot(db) >= 0.0 {
+                roads[a].joins[ea] = Some(if ea == 1 { mean } else { -mean });
+                roads[b].joins[eb] = Some(if eb == 0 { mean } else { -mean });
+            }
         }
-        roads[a].joins[ea] = Some(if ea == 1 { mean } else { -mean });
-        roads[b].joins[eb] = Some(if eb == 0 { mean } else { -mean });
+        for &(r, e) in &meeting {
+            if roads[r].joints[e].is_none() {
+                continue;
+            }
+            let own = direction(&roads[r], e);
+            let out = if e == 0 { own } else { -own };
+            // The one it goes on from: most straight behind it.
+            let behind = (meeting.iter())
+                .filter(|&&(b, eb)| b != r && roads[b].joints[eb].is_none())
+                .map(|&(b, eb)| {
+                    let along = roads[b].joins[eb].unwrap_or_else(|| direction(&roads[b], eb));
+                    ((b, eb), if eb == 1 { along } else { -along })
+                })
+                .max_by(|a, b| a.1.dot(out).total_cmp(&b.1.dot(out)));
+            let Some(((b, eb), on)) = behind.filter(|(_, on)| on.dot(out) > 0.7) else {
+                continue;
+            };
+            roads[r].joins[e] = Some(if e == 0 { on } else { -on });
+            roads[b].joins[eb] = Some(if eb == 1 { on } else { -on });
+        }
     }
 }

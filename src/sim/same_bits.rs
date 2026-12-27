@@ -17,10 +17,10 @@ use crate::terrain::{Spawn, Terrain};
 /// The hash of every step's state in `drive`, the same on every platform. Any change to
 /// what a car does moves it: take the new one from the native run (it prints it), and the
 /// web's run must then agree.
-const HASH: u64 = 0x0ca1_18a3_0f46_1555;
+const HASH: u64 = 0x9af0_6134_a6a4_7b64;
 /// The same in the rain on a cold morning (`sim::weather::held`): the climate's clock,
 /// the wetness and the temperatures in the step.
-const RAIN_HASH: u64 = 0xe674_801b_9120_9d6a;
+const RAIN_HASH: u64 = 0x72a8_55b7_4a4f_103d;
 
 /// Steps driven: 30 s.
 const STEPS: usize = 3600;
@@ -119,7 +119,7 @@ fn a_drive_in_the_rain_has_the_same_bits_everywhere() {
 
 /// The hash of the ground's surfaces over Baunach (`surfaces`), the same on every
 /// platform: take the new one from the native run when the map changes.
-const SURFACES: u64 = 0xb5bd_174b_1c0d_bc92;
+const SURFACES: u64 = 0x45e6_8ae6_c4c0_16cb;
 
 /// The surface at points all over Baunach's old town (the villages' ground at half a
 /// metre, `format::village`, among the rest), off any grid: FNV-1a over them.

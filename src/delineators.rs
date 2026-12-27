@@ -164,8 +164,8 @@ pub fn junctions(terrain: &Terrain) -> Junctions {
         if road.kind == RoadKind::Water {
             continue;
         }
-        for (i, &p) in road.points.iter().enumerate() {
-            at.push((key(p).to_array(), r as u32, i as u32));
+        for i in 0..road.points.len() {
+            at.push((key(road.node(i)).to_array(), r as u32, i as u32));
         }
     }
     at.sort_by_key(|&(k, _, _)| k);
@@ -188,7 +188,7 @@ pub fn junctions(terrain: &Terrain) -> Junctions {
             (0..n)
                 .filter(|&i| {
                     let others: Vec<(usize, usize)> =
-                        sharing(road.points[i]).filter(|&(o, _)| o != r).collect();
+                        sharing(road.node(i)).filter(|&(o, _)| o != r).collect();
                     let end = |o: usize, j: usize| j == 0 || j + 1 == terrain.roads[o].points.len();
                     // Running on into the next piece of the same road isn't a junction.
                     let runs_on = (i == 0 || i + 1 == n)

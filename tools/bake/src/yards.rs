@@ -1211,18 +1211,19 @@ fn ground(map: &Map, yards: &Yards, tiles: &BTreeSet<(i64, i64)>, lo: Point) -> 
 }
 
 /// The laid ground with its borders as lines (`outlines.rs`), run up to the houses' walls and
-/// the drives' slabs; and the edgings.
+/// the drives' slabs; and the edgings (none along the roads in parking lots, `in_lot`).
 pub fn outlined(
     map: &Map,
     yards: &Yards,
     drives: &[plots::Drive],
+    in_lot: &dyn Fn(Point) -> bool,
 ) -> Option<(Ground, Vec<Edging>)> {
     let mut along = Vec::new();
     let places = (yards.ground.as_ref()?.places.iter())
         .map(|place| outlined_place(map, yards, drives, place, &mut along))
         .collect();
     let ground = Ground { places };
-    let edgings = edgings(map, yards, &ground, &along);
+    let edgings = edgings(map, yards, &ground, &along, in_lot);
     Some((ground, edgings))
 }
 
@@ -1333,12 +1334,14 @@ pub struct Edging {
 
 /// The edgings of the street space: setts along the carriageways' edges where the ground
 /// beside them is paved, kerbstones along the property lines (`along`, the ground's outlines
-/// there) between paving and green.
+/// there) between paving and green. None along a road in a parking lot: it's the lot's own
+/// surface there.
 fn edgings(
     map: &Map,
     yards: &Yards,
     ground: &Ground,
     along_lines: &[([u8; 2], Vec<Point>)],
+    in_lot: &dyn Fn(Point) -> bool,
 ) -> Vec<Edging> {
     use crate::format::edging::{KERBSTONE, SETTS, WIDTH};
     let mut out = Vec::new();
@@ -1399,9 +1402,12 @@ fn edgings(
                 })
                 .collect();
             let points = along(&points, STEP);
-            let free: Vec<bool> = (points.iter())
-                .map(|&p| {
+            let free: Vec<bool> = (0..points.len())
+                .map(|i| {
+                    let p = points[i];
+                    let on_road = add(p, scale(across(&points, i), -sign));
                     village(p)
+                        && !in_lot(on_road)
                         && map.road_at(p, half, r).is_none()
                         && !map.on_corner(p, 0.0)
                         && map.house_at(p, 0.1, |_| false).is_none()
@@ -1644,7 +1650,7 @@ mod tests {
             assert_eq!(ground.at((112.25, 111.25)), Some((village::LAWN, false)));
             assert_eq!(ground.at((134.25, 112.25)), Some((village::PAVERS, false)));
             assert_eq!(ground.at((50.0, 50.0)), None);
-            let (_, edgings) = outlined(map, yards, &[]).unwrap();
+            let (_, edgings) = outlined(map, yards, &[], &|_| false).unwrap();
             let long = |kind: u8| -> f64 {
                 (edgings.iter().filter(|e| e.kind == kind))
                     .map(|e| length(&e.points))
@@ -1654,6 +1660,9 @@ mod tests {
             let kerb = long(edging::KERBSTONE);
             assert!((kerb - 52.0).abs() < 4.0, "{kerb}");
             assert!((long(edging::SETTS) - 120.0).abs() < 5.0);
+            // (None along what's a parking lot's own surface.)
+            let (_, in_lot) = outlined(map, yards, &[], &|_| true).unwrap();
+            assert!(in_lot.iter().all(|e| e.kind == edging::KERBSTONE));
             let cut = by_chunk(&edgings, (0.0, 0.0), 96.0, |p| Some((p.0 / 96.0) as u32));
             let all: f64 = cut.iter().map(|(_, e)| length(&e.points)).sum();
             assert!((all - long(edging::KERBSTONE) - long(edging::SETTS)).abs() < 1e-6);
