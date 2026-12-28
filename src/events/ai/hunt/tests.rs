@@ -1,5 +1,6 @@
 //! Hunts on the whole map by the hunt's own rules, driven as the server does.
 
+use super::super::STEP;
 use super::super::chase::tests::{Driven, Field, One, summary};
 use super::super::roam::tests::{Dice, gerach, in_parallel, place};
 use super::super::roam::{Desk, Driver, Want};
@@ -47,9 +48,9 @@ impl Hunt {
             seed,
             Box::new(spot),
         );
-        for i in 1..trims.len() {
-            field.all[i].chases = Some(0.0);
-            field.all[i].car.hold = head_start;
+        for one in &mut field.all[1..] {
+            one.chases = Some(0.0);
+            one.car.hold = head_start;
         }
         Self {
             field,

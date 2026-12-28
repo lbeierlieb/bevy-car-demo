@@ -18,11 +18,11 @@
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::Other;
 use super::chase::*;
 use super::manoeuvre::{Pose, Shape, entries};
 use super::net::{Pace, Reach, back};
 use super::verge::laid;
-use super::{Other, STEP};
 use crate::car::{Car, DriverInput};
 use crate::maths;
 use crate::net::protocol::PlayerId;
@@ -262,7 +262,7 @@ impl Foreseen {
                 }
                 let ends = if way.leg.forward { j == count } else { j == 0 };
                 let key = if ends {
-                    (u32::MAX, u32::MAX, graph.end(way.leg) as u32)
+                    (u32::MAX, u32::MAX, graph.end(way.leg))
                 } else {
                     (way.leg.stretch, j, 0)
                 };
