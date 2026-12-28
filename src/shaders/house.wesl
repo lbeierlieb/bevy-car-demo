@@ -3,6 +3,9 @@
 //! of plaster, darker at the foot and under the eaves; roofs in rows of tiles, boards,
 //! bricks. The vertex colour's alpha says what it is (`surface::Skin`), the two UVs where
 //! on the wall or roof the point is (`surface::place_wall`, `place_roof`; m over `REACH`).
+//! In rain and while the roads are still wet (`weather::wet`, as `wet_road.wesl`) roofs and all
+//! else that lies open to the sky are darker and glossier with the sky's haze in their sheen,
+//! walls only a little darker, less so under the eaves.
 //!
 //! No flicker: every line is its share of the pixel, worked out from the pixel's size on
 //! the surface (`lines`), so far off it's the pattern's mean, the same colour the simple
@@ -13,7 +16,18 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+    mesh_view_bindings::{view, globals},
 };
+
+// As `weather::wet::Surface`.
+struct Surface {
+    // The wetness (0..1): from, to, between the times start and end (s).
+    wet: vec4<f32>,
+    // The sky's haze as the dome draws it (rgb, linear).
+    sky: vec4<f32>,
+}
+
+@group(3) @binding(100) var<uniform> surface: Surface;
 
 // As `surface::Skin`.
 const PAINTED: u32 = 1u;
@@ -32,14 +46,22 @@ const SMOOTH: u32 = 12u;
 // As `surface::REACH` (m).
 const REACH: f32 = 128.0;
 
-// How high the base strip is over the ground at most (m), where the floor is high over it.
-const STRIP: f32 = 1.0;
-// And a new house's.
+// How high a new house's base strip is over the ground at most (m). The others' goes up to the
+// floor, level all round: on a slope it's the cellar's wall (`Facades::place_cellar_windows`).
 const LOW_STRIP: f32 = 0.3;
 
 // How dark the wall is at its foot and under the eaves, and how far that reaches (m).
 const FOOT: vec2<f32> = vec2(0.32, 0.7);
 const EAVES: vec2<f32> = vec2(0.30, 0.6);
+
+// How much darker a wet roof and a wet wall are, how rough a wet roof is, and how much of the
+// sky's haze its film of water mirrors.
+const WET_ROOF: f32 = 0.38;
+const WET_WALL: f32 = 0.16;
+const WET_ROUGH: f32 = 0.5;
+const WET_SHEEN: f32 = 0.25;
+// How far under the eaves a wall stays dry (m).
+const DRY: f32 = 1.2;
 
 // A hash of a lattice point to [0, 1).
 fn hash(q: vec2<i32>) -> f32 {
@@ -127,6 +149,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wall_foot = vec2(fwidth(along), wa.x);
     var color = in.color.rgb;
     let skin = u32(round(in.color.a * 255.0));
+    let wk = clamp((globals.time - surface.wet.z) / max(surface.wet.w - surface.wet.z, 1e-3), 0.0, 1.0);
+    let wet = mix(surface.wet.x, surface.wet.y, wk);
+    // How far it lies open to the rain: roofs, and what lies flat of the details.
+    let open = smoothstep(0.15, 0.4, normalize(n).y);
+    var soaked = WET_ROOF * open;
     if (skin >= PAINTED && skin <= BRICK) || skin == ASHLAR || skin == SIDING
         || skin == SMOOTH {
         let p = vec2(along, a.x);
@@ -176,6 +203,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let low = 1.0 - smoothstep(0.0, FOOT.y, a.y);
         let high = 1.0 - smoothstep(0.0, EAVES.y, max(min(b.x, b.y), 0.0));
         color *= (1.0 - FOOT.x * low * low) * (1.0 - EAVES.x * high);
+        soaked = WET_WALL * smoothstep(0.0, DRY, min(b.x, b.y));
     } else if skin == PANTILES || skin == PLAIN_TILES {
         color *= tiles(a, wa, b.x, skin);
     } else if skin == SHEET {
@@ -185,9 +213,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else if skin == FLAT {
         color *= 1.0 + (0.08 * noise(a * 0.6) + 0.03) * shown(0.6 * max(wa.x, wa.y));
     }
+    var sheen = 0.0;
+    if wet > 0.0 {
+        color *= 1.0 - soaked * wet;
+        let film = open * wet;
+        pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, WET_ROUGH, film);
+        let to_eye = normalize(view.world_position - in.world_position.xyz);
+        let facing = max(dot(normalize(n), to_eye), 0.0);
+        sheen = (0.02 + 0.98 * pow(1.0 - facing, 5.0)) * WET_SHEEN * film;
+    }
     pbr_input.material.base_color = vec4(color, 1.0);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
+    out.color = vec4(mix(out.color.rgb, surface.sky.rgb, sheen), out.color.a);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }

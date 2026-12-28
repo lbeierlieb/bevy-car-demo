@@ -19,9 +19,14 @@ use crate::terrain::FlatMesh;
 /// The houses' material: the standard one with their surfaces drawn on it.
 pub type HouseMaterial = ExtendedMaterial<StandardMaterial, HouseLook>;
 
-/// The houses' extension: it needs nothing told, all of it is in the vertices.
+/// The houses' extension: what their surfaces are is in the vertices; told is only how wet the
+/// weather has them (`weather::wet`: written when that's told anew, as the roads').
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
-pub struct HouseLook {}
+pub struct HouseLook {
+    #[uniform(100)]
+    #[reflect(ignore)]
+    pub surface: crate::weather::wet::Surface,
+}
 
 impl MaterialExtension for HouseLook {
     fn fragment_shader() -> ShaderRef {

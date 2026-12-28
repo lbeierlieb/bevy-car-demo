@@ -189,7 +189,7 @@ impl MaterialExtension for WetRoad {
     }
 }
 
-/// Tells the roads', the markings' and the ground's materials the wet look when it's
+/// Tells the roads', the markings', the ground's and the houses' materials the wet look when it's
 /// told anew (`weather::wet::Told`): only then are they written.
 fn wet(
     told: Option<Res<crate::weather::wet::Told>>,
@@ -197,6 +197,7 @@ fn wet(
     layers: Option<Res<ground::Layers>>,
     mut roads: ResMut<Assets<RoadMaterial>>,
     mut grounds: ResMut<Assets<ground::GroundMaterial>>,
+    mut houses: ResMut<Assets<HouseMaterial>>,
 ) {
     let (Some(told), Some(scenery)) = (told, scenery) else {
         return;
@@ -210,6 +211,9 @@ fn wet(
         if let Some(mut material) = roads.get_mut(handle) {
             material.extension.surface = surface;
         }
+    }
+    if let Some(mut material) = houses.get_mut(&scenery.house_material) {
+        material.extension.surface = surface;
     }
     if let Some(layers) = layers {
         ground::wet(&layers, &mut grounds, surface);
@@ -1896,6 +1900,36 @@ mod tests {
         let camera = app.world_mut().spawn((Camera3d::default(), far_off)).id();
         app.update();
         (app, camera)
+    }
+
+    /// The houses are told how wet it is with the roads, and only when that's told anew: a
+    /// material written makes bevy prepare every house again.
+    #[test]
+    fn the_houses_are_told_the_wet_when_the_roads_are() {
+        use crate::weather::wet::Told;
+        let (mut app, _) = streaming_on(Terrain::flat());
+        app.insert_resource(Told::default())
+            .add_systems(PreUpdate, wet);
+        let written = |app: &mut App| {
+            app.update();
+            let mut events = app
+                .world_mut()
+                .resource_mut::<Messages<AssetEvent<HouseMaterial>>>();
+            let modified = |e: &AssetEvent<_>| matches!(e, AssetEvent::Modified { .. });
+            events.drain().filter(modified).count()
+        };
+        for _ in 0..3 {
+            written(&mut app);
+        }
+        assert_eq!(written(&mut app), 0);
+        let soaked = Vec4::new(0.0, 1.0, 5.0, 8.0);
+        app.world_mut().resource_mut::<Told>().surface.wet = soaked;
+        assert_eq!(written(&mut app), 1);
+        let house = app.world().resource::<Scenery>().house_material.clone();
+        let materials = app.world().resource::<Assets<HouseMaterial>>();
+        let look = &materials.get(&house).unwrap().extension;
+        assert_eq!(look.surface.wet, soaked);
+        assert_eq!((0..10).map(|_| written(&mut app)).sum::<usize>(), 0);
     }
 
     /// Driving on (the camera along the motorway, 70 m/s at 60 frames a second), the chunks

@@ -446,9 +446,13 @@ before a server has told its weather, there's none of it.
   puddles where a slow noise of the place is high (only on a soaked road; a noise, not
   the ground's low spots) and the dome's haze by Fresnel in their sheen. The ground
   (`ground.wesl`, `GroundGrid::wet`) darkens a little everywhere, paved 2 m cells more,
-  with the sheen. `scenery`'s `wet` writes the three materials when `Told` changes: the
+  with the sheen. `scenery`'s `wet` writes the materials (the houses' too) when `Told` changes: the
   wetness a step, or while wet the haze now and then (`HAZE_EVERY`); every chunk's
   ground and roads are prepared again then (as the trees for the wind, rarely).
+- **Wet houses** (`surface::HouseLook`, `shaders/house.wesl`): told as the roads are; roofs, and
+  whatever of the details lies open to the sky, darker and glossier with the haze in their sheen,
+  walls only a little darker and dry just under the eaves; meant to be subtle. What isn't a house's
+  mesh (panes, fences, the things in the gardens) has no wet look.
 - **Spray**: on a wet road the treads throw off water's puffs and drops (`spray`'s
   `wet_spray`, by speed and wetness), every car the spray takes, traffic too.
 - **Wet cars**: in rain every car, lorry and tractor is wet all over
