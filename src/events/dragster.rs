@@ -126,6 +126,8 @@ pub struct Driver {
     level: u8,
     phase: Phase,
     since_shift: f32,
+    /// How long its engine has been off (s), if it can be started.
+    off: f32,
     /// How long the car takes from letting go to leaving the start beam (s), once the
     /// practice launch found out; and that launch while it's under way.
     rollout: Option<f32>,
@@ -164,6 +166,7 @@ impl Driver {
             level,
             phase: Phase::Staged,
             since_shift: SHIFT_AGAIN,
+            off: 0.0,
             rollout: None,
             practice: None,
         }
@@ -236,8 +239,9 @@ impl Driver {
         self.since_shift += STEP;
         // (Off by a crash, say: started again before anything else.)
         let starting = super::ai::can_start(car);
+        self.off = if starting { self.off + STEP } else { 0.0 };
         if starting {
-            input = super::ai::start(input, car, &mut self.since_shift);
+            input = super::ai::start(input, car, self.off, &mut self.since_shift);
         }
         let speed = car.forward_speed();
         let rpm = car.drivetrain.rpm;

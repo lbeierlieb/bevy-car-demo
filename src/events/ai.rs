@@ -88,6 +88,9 @@ const YAW_EASE: (f32, f32) = (0.15, 0.4);
 const IN_GEAR_BEFORE: f32 = 2.0;
 /// A gear press is repeated no sooner than this (s), if the gear didn't go in.
 const SHIFT_AGAIN: f32 = 0.6;
+/// A driver takes this long (s) from a crash until it turns the ignition (pressed at once,
+/// the engine still spinning would catch as if it had never been off).
+const NOTICES: f32 = 0.8;
 /// It cranks a stopped engine this long (s) before it counts as one that won't start, and
 /// meanwhile brakes below this speed (m/s; faster it rolls on).
 const START_GIVE_UP: f32 = 8.0;
@@ -1879,10 +1882,18 @@ pub(super) fn can_start(car: &Car) -> bool {
     !drivetrain.running && !drivetrain.dead(&car.setup.engine) && !car.fuel.dry(&car.setup.tank)
 }
 
-/// `input` starting its engine: an automatic's lever where the starter turns, then the
-/// ignition held (let go first, if it was held as the engine went off). `since_shift`: how
-/// long ago (s) the lever was last moved.
-pub(super) fn start(mut input: DriverInput, car: &Car, since_shift: &mut f32) -> DriverInput {
+/// `input` starting its engine, `off` for so long (s), once it's noticed (`NOTICES`): an
+/// automatic's lever where the starter turns, then the ignition held (let go first, if it was
+/// held as the engine went off). `since_shift`: how long ago (s) the lever was last moved.
+pub(super) fn start(
+    mut input: DriverInput,
+    car: &Car,
+    off: f32,
+    since_shift: &mut f32,
+) -> DriverInput {
+    if off < NOTICES {
+        return input;
+    }
     let presses = car.drivetrain.presses_to_start(&car.setup.engine);
     if presses != 0 && *since_shift >= SHIFT_AGAIN {
         input = input.shifting(presses);
@@ -2031,7 +2042,7 @@ impl Brain {
             self.since_shift = 0.0;
         }
         if starting {
-            input = start(input, car, &mut self.since_shift);
+            input = start(input, car, self.starting, &mut self.since_shift);
         }
         let going = self.since_green.is_some_and(|t| t >= self.reaction);
         let finished = !path.looped && s >= path.length;
