@@ -5,6 +5,8 @@ use super::*;
 
 /// Over how far ahead the path's direction is smoothed for what's beside it (m).
 const ACROSS: f32 = 8.0;
+/// Beyond its ends the road goes on as steep as over this much of it before (m).
+const SLOPE: f32 = 10.0;
 
 /// The way ahead of a driver, along the lanes of its route with the corners at the
 /// junctions rounded: points, their distance from the start, and the limit at each.
@@ -13,6 +15,8 @@ pub(super) struct Path {
     pub(super) points: Vec<Vec2>,
     pub(super) at: Vec<f32>,
     pub(super) limits: Vec<f32>,
+    /// How high the road is at each point (m), for who's on another level (`Vehicle::on`).
+    heights: Vec<f32>,
     /// The speed the bend at each point allows (m/s).
     pub(super) bends: Vec<f32>,
     /// On a carriageway, the speed the bend allows at each point for one out of the merge
@@ -40,6 +44,7 @@ impl Path {
         self.points.clear();
         self.at.clear();
         self.limits.clear();
+        self.heights.clear();
         self.bends.clear();
         self.kept.clear();
         self.legs.clear();
@@ -49,7 +54,7 @@ impl Path {
         self.seam = None;
     }
 
-    fn push(&mut self, p: Vec2, limit: f32, (beside, own): (Across, f32)) {
+    fn push(&mut self, p: Vec2, (limit, height): (f32, f32), (beside, own): (Across, f32)) {
         if let Some(&last) = self.points.last() {
             let step = last.distance(p);
             if step < 1e-3 {
@@ -61,6 +66,7 @@ impl Path {
         }
         self.points.push(p);
         self.limits.push(limit);
+        self.heights.push(height);
         self.beside.push(beside);
         self.own.push(own);
     }
@@ -110,6 +116,32 @@ impl Path {
             (d - self.length()).max(0.0)
         };
         (a.lerp(b, t) + direction * beyond, direction)
+    }
+
+    /// How high the road is `t` (0 to 1) of the way from the path's point `k` to the next
+    /// (m).
+    pub(super) fn height_at(&self, k: usize, t: f32) -> f32 {
+        self.heights[k] + (self.heights[k + 1] - self.heights[k]) * t
+    }
+
+    /// How high the road is `d` along the path (m; beyond its ends as steep as there).
+    pub(super) fn height(&self, d: f32) -> f32 {
+        let n = self.points.len();
+        if n < 2 {
+            return self.heights.first().copied().unwrap_or(0.0);
+        }
+        let i = self.at.partition_point(|&a| a <= d).clamp(1, n - 1) - 1;
+        let inside = d.clamp(0.0, self.length());
+        let t = (inside - self.at[i]) / (self.at[i + 1] - self.at[i]).max(1e-6);
+        let mut height = self.height_at(i, t);
+        if d != inside {
+            // (Over its last metres: points can lie millimetres apart.)
+            let from = (inside + (inside - d).signum() * SLOPE).clamp(0.0, self.length());
+            if from != inside {
+                height += (height - self.height(from)) / (inside - from) * (d - inside);
+            }
+        }
+        height
     }
 
     /// The path's direction `d` along it, smoothed: towards where it is `ACROSS` on, so
@@ -162,14 +194,15 @@ impl Path {
             // The lane's points, and more on long straights so that no change of the
             // limit goes unseen.
             let mut s = from;
-            self.push(lane.point(s), network.limit(leg, s), beside(i, s));
+            let road = |s: f32| (network.limit(leg, s), network.height(leg, s));
+            self.push(lane.point(s), road(s), beside(i, s));
             for &a in lane.at.iter().filter(|&&a| a > from && a < to).chain([&to]) {
                 while a - s > SAMPLE {
                     s += SAMPLE;
-                    self.push(lane.point(s), network.limit(leg, s), beside(i, s));
+                    self.push(lane.point(s), road(s), beside(i, s));
                 }
                 s = a;
-                self.push(lane.point(s), network.limit(leg, s), beside(i, s));
+                self.push(lane.point(s), road(s), beside(i, s));
             }
             chords.resize(self.points.len(), chord_on(leg));
             if i == 1 {
@@ -190,14 +223,15 @@ impl Path {
                 (p0 + p2) / 2.0
             };
             let limit = network.limit(leg, to).min(network.limit(next, into));
+            let (h0, h2) = (network.height(leg, to), network.height(next, into));
             let (b0, b2) = (beside(i, to), beside(i + 1, into));
             for k in 1..6 {
                 let t = k as f32 / 6.0;
                 let p = p0 * (1.0 - t) * (1.0 - t) + p1 * 2.0 * t * (1.0 - t) + p2 * t * t;
                 let b = (b0.0.lerp(&b2.0, t), b0.1 + (b2.1 - b0.1) * t);
-                self.push(p, limit, b);
+                self.push(p, (limit, h0 + (h2 - h0) * t), b);
             }
-            self.push(p2, network.limit(next, into), b2);
+            self.push(p2, (network.limit(next, into), h2), b2);
             chords.resize(self.points.len(), chord_on(leg).min(chord_on(next)));
             if i == 0 {
                 self.seam = Some(self.length());

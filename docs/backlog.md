@@ -376,9 +376,6 @@ settled with the user.
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
   no sidewalk on its deck (bridges get none).
-- Traffic: drivers keep their distance by where others are on the map only, not how
-  high (`Vehicle` has no height; `driver::ahead`, the motorway's `Around`), so one may
-  brake for a car crossing on a road under or over its bridge.
 - Traffic on the motorway: up the ramp ending at (11596, -10587) a driver merging with
   the right lane busy is run into by the stream's last car
   (`a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes` lists it).

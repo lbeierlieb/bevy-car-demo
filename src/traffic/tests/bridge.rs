@@ -227,12 +227,9 @@ fn cross(arrivals: &[(f32, usize)], player: f32, until: f32) -> Vec<Crossing> {
             .map(|car| car.vehicle(None))
             .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
             .collect();
-        let at: Vec<(Vec2, Realm)> = (visitors.iter())
-            .map(|v| (v.body.position.xz(), Realm::NORMAL))
-            .collect();
         let mut refs: Vec<(&mut TrafficCar, Realm)> =
             cars.iter_mut().map(|car| (car, Realm::NORMAL)).collect();
-        admit(&network, &mut refs, &at, dt);
+        admit(&network, &mut refs, &vehicles, dt);
         for (i, car) in cars.iter_mut().enumerate() {
             drive(car, i, &vehicles, &network, &terrain, dt);
         }

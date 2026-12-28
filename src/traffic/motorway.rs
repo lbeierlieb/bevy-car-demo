@@ -286,7 +286,7 @@ impl Around {
         // out of a merge lane): each with how far along it the driver's middle is.
         let mut leg = driver.route[0];
         let mut here = driver.start + centre;
-        let mut back = vec![(network.lane(leg), here)];
+        let mut back = vec![(leg, here)];
         while here < SEE_BEHIND && back.len() < 8 {
             let node = network.start(leg);
             let Some(before) = (network.nodes[node as usize].edges.iter())
@@ -301,7 +301,7 @@ impl Around {
             };
             let lane = network.lane(before);
             here += lane.length();
-            back.push((lane, here));
+            back.push((before, here));
             leg = before;
         }
         let across = (path.beside(centre).0, 0.0);
@@ -329,6 +329,9 @@ impl Around {
                         continue;
                     }
                     let q = path.points[k] + d * t;
+                    if !other.on(path.height_at(k, t.clamp(0.0, 1.0))) {
+                        continue;
+                    }
                     let x = start + t * (path.at[k + 1] - path.at[k]);
                     let side = left(d.normalize_or_zero()).dot(other.at - q);
                     let lanes = (path.beside.get(k).copied(), path.own.get(k).copied());
@@ -343,7 +346,7 @@ impl Around {
                 None => {
                     // Where it is beside the through lanes behind.
                     let Some((x, side, d)) = (back.iter())
-                        .filter_map(|&(lane, at)| beside_lane(lane, other.at).map(|b| (b, at)))
+                        .filter_map(|&(leg, at)| beside_leg(network, leg, other).map(|b| (b, at)))
                         .min_by(|a, b| a.0.0.total_cmp(&b.0.0))
                         .map(|((_, s, side, d), at)| (s - at, side, d))
                     else {
@@ -434,6 +437,12 @@ fn beside_lane(lane: &super::network::Lane, p: Vec2) -> Option<(f32, f32, f32, V
     best
 }
 
+/// Where `other` is beside `leg`'s through lane (`beside_lane`), if it's on that road (not
+/// on another level, `Vehicle::on`).
+fn beside_leg(network: &Network, leg: Leg, other: &Vehicle) -> Option<(f32, f32, f32, Vec2)> {
+    beside_lane(network.lane(leg), other.at).filter(|b| other.on(network.height(leg, b.1)))
+}
+
 /// How a car we don't know the mind of drives, for MOBIL: a middling driver (liking at
 /// least what it goes and the limit).
 fn someone() -> Temperament {
@@ -514,14 +523,14 @@ pub(super) fn join(
     // The carriageway's through lane, on along the route and back as far as it looks:
     // each lane with where it starts from the join (m).
     let into = driver.route[1];
-    let mut lanes = vec![(network.lane(into), 0.0)];
+    let mut lanes = vec![(into, 0.0)];
     let mut far = 0.0;
     for &leg in driver.route.iter().skip(2) {
-        far += lanes.last().unwrap().0.length();
+        far += network.lane(lanes.last().unwrap().0).length();
         if !network.edges[leg.edge as usize].carriageway || far > SEE_AHEAD {
             break;
         }
-        lanes.push((network.lane(leg), far));
+        lanes.push((leg, far));
     }
     let (mut leg, mut back) = (into, 0.0);
     while back < JOIN_BEHIND && lanes.len() < 16 {
@@ -537,7 +546,7 @@ pub(super) fn join(
             break;
         };
         back -= network.lane(before).length();
-        lanes.push((network.lane(before), back));
+        lanes.push((before, back));
         leg = before;
     }
     // Where along the through lane from the join that is.
@@ -553,7 +562,7 @@ pub(super) fn join(
         }
         // Where it is along the through lane from the join, and how far left of it.
         let Some((x, side, u)) = (lanes.iter())
-            .filter_map(|&(lane, at)| beside_lane(lane, other.at).map(|b| (b, at)))
+            .filter_map(|&(leg, at)| beside_leg(network, leg, other).map(|b| (b, at)))
             .min_by(|a, b| a.0.0.total_cmp(&b.0.0))
             .map(|((_, s, side, u), at)| (s + at - entering, side, u))
         else {
@@ -736,10 +745,11 @@ pub(super) fn lanes(
             && x < COURTESY_AHEAD
             && side < 0.0
             && side > -COURTESY_SIDE
+            && other.on(path.height(along + x))
     });
     // A car broken down on the shoulder ahead: over to the left for it, and not back
     // right before it's past.
-    let broken = super::breakdown::ahead(vehicles, me, point, direction).is_some();
+    let broken = super::breakdown::ahead(vehicles, me, (path, along), (point, direction)).is_some();
     // The room a merge has before a short taper closes its lane (see below).
     let room = (end.filter(|_| state.merging && state.waited == 0.0))
         .filter(|&end| short_taper(path, along, end))

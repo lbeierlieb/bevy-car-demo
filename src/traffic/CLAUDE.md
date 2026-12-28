@@ -36,7 +36,7 @@ file needs of them is `pub(super)`.
   hazard lights).
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
   narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
-  `carriageways.rs` the motorway, `breakdowns.rs`, `lorries.rs`, `tractors.rs`,
+  `carriageways.rs` the motorway, `levels.rs` bridges over roads, `breakdowns.rs`, `lorries.rs`, `tractors.rs`,
   `density.rs` how busy the roads are, `rig_sound.rs` the rigs' diesel sound); helpers more than one of them uses
   are in `tests/mod.rs`. The files aren't named after the modules they test: a
   `tests::junctions` would hide `traffic::junctions` from the tests' `use super::*`.
@@ -58,6 +58,13 @@ file needs of them is `pub(super)`.
   on).
 - Traffic gives way to players' cars whatever the rules and never counts on a player
   giving way or braking.
+- **Who's on another level (on a bridge over the road, or under one) doesn't count**:
+  every look at others along a road asks `Vehicle::on` with the height *that road* has
+  where the other one is (`Path::height`, `Network::height`: the centreline's, kept by the
+  network, no terrain lookup), never the looker's own height: on a hill the car ahead is
+  metres higher. Where no road leads to the other one (a player's car heading for a
+  junction, a field tractor's way), `Vehicle::may_reach`: not from another level near
+  there. A new neighbour lookup does the same. Tests: `tests/levels.rs`.
 - Following needs no lane ids: only what reaches into the driver's own path counts.
 - No lane changes but into a turn lane, passing and on the motorway.
 - German rules throughout are an assumption, not the user's; so are the numbers.

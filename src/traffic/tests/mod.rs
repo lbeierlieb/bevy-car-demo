@@ -11,6 +11,7 @@ mod density;
 mod drivers;
 mod giving_way;
 mod lanes;
+mod levels;
 mod lorries;
 mod passing;
 mod rig_sound;
@@ -152,12 +153,9 @@ fn step_all(
         })
         .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
         .collect();
-    let at: Vec<(Vec2, Realm)> = (visitors.iter())
-        .map(|v| (v.body.position.xz(), Realm::NORMAL))
-        .collect();
     let mut refs: Vec<(&mut TrafficCar, Realm)> =
         cars.iter_mut().map(|car| (car, Realm::NORMAL)).collect();
-    admit(network, &mut refs, &at, dt);
+    admit(network, &mut refs, &vehicles, dt);
     let clock = CLOCK.get();
     CLOCK.set(clock + f64::from(dt));
     if give {

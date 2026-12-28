@@ -107,6 +107,8 @@ pub const MOTORWAY: f32 = kmh(130.0);
 const RAMP: f32 = kmh(100.0);
 /// Spacing of the speed limits along a stretch (m).
 pub const LIMIT_STEP: f32 = 20.0;
+/// The road's height is kept at least this often along it (m).
+const HEIGHT_STEP: f32 = 10.0;
 /// Within this of a point on a road, this many houses make it a built-up area (m).
 const BUILT_RADIUS: f32 = 90.0;
 const BUILT_HOUSES: usize = 8;
@@ -207,6 +209,9 @@ pub struct Edge {
     pub limits: Vec<f32>,
     /// Whether it's on a bridge.
     pub bridge: bool,
+    /// How high the road's middle is, evenly spaced from its start to its end, at most
+    /// `HEIGHT_STEP` apart (m).
+    pub heights: Vec<f32>,
     /// A single-lane road: both ways' lane is the centreline (two-way ones make narrow
     /// parts, one-way ones are slip roads).
     pub single: bool,
@@ -587,6 +592,20 @@ fn rails(network: &mut Network, terrain: &Terrain) {
     }
 }
 
+/// How high `road`'s middle is from `from` to `to` along it (`Edge::heights`).
+fn heights(road: &Road, [from, to]: [f32; 2]) -> Vec<f32> {
+    let n = ((to - from).abs() / HEIGHT_STEP).ceil().max(1.0) as usize;
+    (0..=n)
+        .map(|k| {
+            let along = from + (to - from) * k as f32 / n as f32;
+            let i = (road.along.partition_point(|&a| a <= along)).clamp(1, road.along.len() - 1);
+            let span = (road.along[i] - road.along[i - 1]).max(1e-6);
+            let t = ((along - road.along[i - 1]) / span).clamp(0.0, 1.0);
+            road.heights[i - 1] + (road.heights[i] - road.heights[i - 1]) * t
+        })
+        .collect()
+}
+
 /// A junction or a dead end, and the stretches that meet there.
 pub struct Node {
     pub edges: Vec<u32>,
@@ -792,6 +811,7 @@ impl Network {
                     turns: Default::default(),
                     limits,
                     bridge: road.bridge,
+                    heights: heights(road, [along[0], along[along.len() - 1]]),
                     single: line.single,
                     oneway: road.oneway,
                     carriageway: road.shoulder && road.oneway != 0,
@@ -918,6 +938,17 @@ impl Network {
         } else {
             edge.length - along
         })
+    }
+
+    /// How high the road is `s` along a leg's lane (m).
+    pub fn height(&self, leg: Leg, s: f32) -> f32 {
+        let heights = &self.edges[leg.edge as usize].heights;
+        let share = (s / self.lane(leg).length().max(1e-3)).clamp(0.0, 1.0);
+        let share = if leg.forward { share } else { 1.0 - share };
+        let last = heights.len() - 1;
+        let x = share * last as f32;
+        let i = (x as usize).min(last - 1);
+        heights[i] + (heights[i + 1] - heights[i]) * (x - i as f32)
     }
 
     /// The node a leg ends at.
@@ -1440,13 +1471,30 @@ impl Narrow {
 
     /// Whether a point is inside it: within its half width (and `margin`) of its middle.
     pub fn inside(&self, network: &Network, p: Vec2, margin: f32) -> bool {
+        self.inside_where(network, p, margin, |_| true)
+    }
+
+    /// Whether `vehicle` is inside it, on its road (not on another level, `Vehicle::on`).
+    pub(super) fn holds(&self, network: &Network, vehicle: &super::Vehicle) -> bool {
+        self.inside_where(network, vehicle.at, 0.0, |height| vehicle.on(height))
+    }
+
+    /// Whether a point is inside it (`inside`) where the road's height is one `level` takes.
+    fn inside_where(
+        &self,
+        network: &Network,
+        p: Vec2,
+        margin: f32,
+        level: impl Fn(f32) -> bool,
+    ) -> bool {
         let reach = self.half_width + margin;
         self.legs.iter().any(|&leg| {
-            let points = &network.lane(leg).points;
-            points.windows(2).any(|w| {
+            let lane = network.lane(leg);
+            lane.points.windows(2).zip(&lane.at).any(|(w, at)| {
                 let d = w[1] - w[0];
                 let t = ((p - w[0]).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
                 p.distance_squared(w[0] + d * t) <= reach * reach
+                    && level(network.height(leg, at + d.length() * t))
             })
         })
     }

@@ -147,7 +147,8 @@ pub(super) fn ahead(
             };
             let within = |p: Vec2| {
                 let t = ((p - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
-                (p.distance_squared(a + d * t) <= width * width).then_some(t)
+                (p.distance_squared(a + d * t) <= width * width && other.on(path.height_at(k, t)))
+                    .then_some(t)
             };
             // One moving over into the way counts by where it moves to too.
             let to = other.at + overtaking::left(other.forward) * other.changing;
@@ -319,10 +320,13 @@ pub(super) fn drive(
     let allowed = match driver.lanes {
         Some(l) if l.lane <= 0 => {
             let (point, direction) = path.point(along);
-            breakdown::ahead(vehicles, me, point, direction).map_or(allowed, |x| {
-                let slow = breakdown::PASS * breakdown::PASS;
-                allowed.min((slow + 2.0 * temper.braking * x.max(0.0)).sqrt())
-            })
+            breakdown::ahead(vehicles, me, (&path, along), (point, direction)).map_or(
+                allowed,
+                |x| {
+                    let slow = breakdown::PASS * breakdown::PASS;
+                    allowed.min((slow + 2.0 * temper.braking * x.max(0.0)).sqrt())
+                },
+            )
         }
         _ => allowed,
     };

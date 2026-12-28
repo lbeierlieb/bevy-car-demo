@@ -51,8 +51,9 @@ pub(super) fn approaching(
 
 /// Who goes into the narrow parts drivers are coming up to (`network::Narrows`; user's
 /// decisions): a driver goes in unless someone inside comes the other way (traffic drivers
-/// by their route, players' cars and wrecks, `visitors` and crashed `cars`, by being inside
-/// its lane box, whichever way they point), or someone has been held at the other end since
+/// by their route, players' cars and wrecks, by being inside
+/// its lane box, whichever way they point; `vehicles`: the cars' (as `cars`) then
+/// players'), or someone has been held at the other end since
 /// before it came; else it's held at its waiting line. Drivers going the same way follow
 /// each other in. Who came first: who's been held longer, then the lower id. Past its line
 /// a driver goes on whatever happens; before it, one let in is held again only for a
@@ -60,7 +61,7 @@ pub(super) fn approaching(
 pub(super) fn admit(
     network: &Network,
     cars: &mut [(&mut TrafficCar, Realm)],
-    visitors: &[(Vec2, Realm)],
+    vehicles: &[Vehicle],
     dt: f32,
 ) {
     let narrows = &network.narrows;
@@ -77,13 +78,9 @@ pub(super) fn admit(
         let narrow = &narrows.parts[part as usize];
         let ours = |r: &Realm| *r == realm;
         // A player's car or a wreck inside.
-        let blocked = (visitors.iter().filter(|v| ours(&v.1)).map(|v| v.0))
-            .chain(
-                (cars.iter())
-                    .filter(|(car, r)| ours(r) && car.driver.is_none())
-                    .map(|(car, _)| car.body.position.xz()),
-            )
-            .any(|p| narrow.inside(network, p, 0.0));
+        let blocked = (vehicles.iter().enumerate())
+            .filter(|(k, v)| ours(&v.realm) && cars.get(*k).is_none_or(|c| c.0.driver.is_none()))
+            .any(|(_, v)| narrow.holds(network, v));
         // Which ways drivers are going through: those inside, those let in.
         let mut going = [false; 2];
         for (car, _) in cars.iter().filter(|(_, r)| ours(r)) {

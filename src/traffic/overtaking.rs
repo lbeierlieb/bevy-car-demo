@@ -299,8 +299,11 @@ pub(super) fn overtaking(
         }
         let to = other.at - point;
         let (x, side) = (to.dot(direction), left(direction).dot(to));
-        // In its lane, not coming the other way.
-        if side.abs() > 1.5 || other.velocity.dot(direction) < -1.0 {
+        // In its lane, not coming the other way (nor on another level).
+        if side.abs() > 1.5
+            || other.velocity.dot(direction) < -1.0
+            || !other.on(path.height(along + x))
+        {
             continue;
         }
         let half = other.half_length;
@@ -488,6 +491,7 @@ fn time_to_gain(still: f32, faster: f32, pull: f32, most: f32) -> f32 {
 /// comes from beyond).
 struct RoadAhead {
     points: Vec<Vec2>,
+    heights: Vec<f32>,
     at: Vec<f32>,
     junction: f32,
     rails: f32,
@@ -500,6 +504,7 @@ impl RoadAhead {
     fn new(network: &Network, leg: Leg, s: f32, length: f32) -> Self {
         let mut ahead = Self {
             points: Vec::new(),
+            heights: Vec::new(),
             at: Vec::new(),
             junction: f32::INFINITY,
             rails: f32::INFINITY,
@@ -519,6 +524,7 @@ impl RoadAhead {
             let mut x = from;
             loop {
                 ahead.points.push(lane.point(x));
+                ahead.heights.push(network.height(leg, x));
                 ahead.at.push(done + x - from);
                 ahead.fastest = ahead.fastest.max(network.limit(leg, x));
                 if x >= end || done + x - from >= length {
@@ -549,6 +555,7 @@ impl RoadAhead {
             };
             // (Its first point is the last one's.)
             ahead.points.pop();
+            ahead.heights.pop();
             ahead.at.pop();
             (leg, s) = (next, 0.0);
         }
@@ -611,9 +618,10 @@ impl RoadAhead {
         }
     }
 
-    /// Where `p` is beside it: how far along (m, from its start; none if behind it or
-    /// farther than `reach` off it), and how far left of it (m).
-    fn beside(&self, p: Vec2, reach: f32) -> Option<(f32, f32)> {
+    /// Where `other` is beside it: how far along (m, from its start; none if behind it,
+    /// farther than `reach` off it or on another level), and how far left of it (m).
+    fn beside(&self, other: &Vehicle, reach: f32) -> Option<(f32, f32)> {
+        let p = other.at;
         let mut best: Option<(f32, f32, f32)> = None;
         for k in 0..self.points.len().saturating_sub(1) {
             let (a, b) = (self.points[k], self.points[k + 1]);
@@ -625,7 +633,8 @@ impl RoadAhead {
             }
             let t = raw.clamp(0.0, 1.0);
             let off = (a + d * t).distance(p);
-            if off <= reach && best.is_none_or(|(o, _, _)| off < o) {
+            let height = self.heights[k] + t * (self.heights[k + 1] - self.heights[k]);
+            if off <= reach && best.is_none_or(|(o, _, _)| off < o) && other.on(height) {
                 let side = left(d.normalize_or_zero()).dot(p - a);
                 best = Some((off, self.at[k] + t * (self.at[k + 1] - self.at[k]), side));
             }
@@ -734,7 +743,7 @@ fn coming(
         if j == me || other.realm != mine.realm || other.at.distance(front) > SEE_FAR {
             continue;
         }
-        let Some((x, side)) = ahead.beside(other.at, SEE_WIDE + target) else {
+        let Some((x, side)) = ahead.beside(other, SEE_WIDE + target) else {
             continue;
         };
         let k = (ahead.at.partition_point(|&a| a <= x)).clamp(1, ahead.points.len() - 1);

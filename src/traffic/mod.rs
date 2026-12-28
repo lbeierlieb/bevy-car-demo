@@ -172,6 +172,12 @@ const SIGNAL_CHORD: f32 = 10.0;
 /// lane, even on a narrow road).
 const IN_LANE: f32 = 0.2;
 const ONCOMING: f32 = 1.0;
+/// Something this much higher or lower than the road (m) is on another level
+/// (`Vehicle::on`): well under what roads crossing over each other are apart, well over
+/// how high a car flies over a crest.
+const LEVEL: f32 = 2.5;
+/// No road climbs more than this (m per m, `Vehicle::may_reach`).
+const STEEPEST: f32 = 0.2;
 /// A driver more than this past a narrow part's waiting line goes on in whatever happens
 /// (m): one held there stops with its front bumper at the line.
 const COMMITTED: f32 = 0.5;
@@ -912,6 +918,8 @@ impl TrafficCar {
 /// how long and wide (half, m).
 struct Vehicle {
     at: Vec2,
+    /// How high it stands (its box's underside, m).
+    height: f32,
     velocity: Vec2,
     /// Which way it points (unit).
     forward: Vec2,
@@ -941,11 +949,27 @@ impl Vehicle {
             broken: false,
             realm: Realm::of(realm),
             at: body.position.xz(),
+            height: body.position.y + (body.rotation * hull.center).y - hull.half.y,
             velocity: body.velocity.xz(),
             forward: (body.rotation * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y),
             half_length: hull.half.z,
             half_width: hull.half.x,
         }
+    }
+
+    /// Whether it's on the road that's `height` high where it is (m), not on another level:
+    /// on a bridge over it or under one. Every look at others on the road goes by this,
+    /// with the height the road looked along has where the other one is (`Path::height`,
+    /// `Network::height`), never the looker's own height: up or down a hill the car ahead
+    /// is on its road however far off.
+    fn on(&self, height: f32) -> bool {
+        (self.height - height).abs() < LEVEL
+    }
+
+    /// Whether it may come to a place `height` high at `point` by a road unknown (a
+    /// player's car heading for a junction): not from another level near there.
+    fn may_reach(&self, point: Vec2, height: f32) -> bool {
+        (self.height - height).abs() < LEVEL + STEEPEST * self.at.distance(point)
     }
 }
 
@@ -1039,14 +1063,11 @@ fn step(
         .collect();
     // Who goes into the narrow parts ahead.
     {
-        let at: Vec<(Vec2, Realm)> = (visitors.iter())
-            .map(|(_, v, realm)| (v.body.position.xz(), Realm::of(realm)))
-            .collect();
         let mut cars: Vec<_> = traffic.iter_mut().collect();
         let mut cars: Vec<(&mut TrafficCar, Realm)> = (cars.iter_mut())
             .map(|(_, car, realm)| (&mut **car, Realm::of(*realm)))
             .collect();
-        admit(&network, &mut cars, &at, dt);
+        admit(&network, &mut cars, &vehicles, dt);
         // The traffic lights go by the clock the cars' states are stamped on.
         give_way(&network, &mut cars, &vehicles, now, dt);
     }

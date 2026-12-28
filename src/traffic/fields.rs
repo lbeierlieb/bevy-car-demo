@@ -465,7 +465,10 @@ fn blocked(work: &Work, vehicles: &[Vehicle], me: usize, reach: f32) -> bool {
         let room =
             |other: &Vehicle| mine.half_width + other.half_width.max(other.half_length) + 0.5;
         if (vehicles.iter().enumerate()).any(|(j, other)| {
-            j != me && other.realm == mine.realm && other.at.distance(p) < room(other)
+            j != me
+                && other.realm == mine.realm
+                && other.at.distance(p) < room(other)
+                && other.may_reach(mine.at, mine.height)
         }) {
             return true;
         }
@@ -479,10 +482,12 @@ fn blocked(work: &Work, vehicles: &[Vehicle], me: usize, reach: f32) -> bool {
 fn clear(network: &Network, plot: &Plot, vehicles: &[Vehicle], me: usize) -> bool {
     let lane = network.lane(plot.leg);
     let p = lane.point(plot.join());
+    let height = network.height(plot.leg, plot.join());
     vehicles.iter().enumerate().all(|(j, other)| {
         let d = other.at.distance(p);
         j == me
             || other.realm != vehicles[me].realm
+            || !other.may_reach(p, height)
             || (d > CLEAR_NEAR && (d > CLEAR_FAR || other.velocity.dot(p - other.at) <= 0.0))
     })
 }

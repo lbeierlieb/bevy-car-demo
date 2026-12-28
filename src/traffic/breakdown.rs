@@ -111,17 +111,26 @@ impl TrafficCar {
     }
 }
 
-/// How far ahead along `direction` from `point` (a driver's through lane, `me` among
-/// `vehicles`) the nearest car broken down on the shoulder to its right is, from its
+/// How far ahead along `direction` from `point` (a driver's through lane `along` its
+/// `path`, `me` among `vehicles`) the nearest car broken down on the shoulder to its right is, from its
 /// length behind to `SEE` ahead (m).
-pub(super) fn ahead(vehicles: &[Vehicle], me: usize, point: Vec2, direction: Vec2) -> Option<f32> {
+pub(super) fn ahead(
+    vehicles: &[Vehicle],
+    me: usize,
+    (path, along): (&Path, f32),
+    (point, direction): (Vec2, Vec2),
+) -> Option<f32> {
     let behind = -2.0 * vehicles[me].half_length;
     (vehicles.iter())
         .filter(|other| other.broken && other.realm == vehicles[me].realm)
         .filter_map(|other| {
             let to = other.at - point;
             let (x, right) = (to.dot(direction), -overtaking::left(direction).dot(to));
-            (x > behind && x < SEE && (1.5..7.0).contains(&right)).then_some(x)
+            (x > behind
+                && x < SEE
+                && (1.5..7.0).contains(&right)
+                && other.on(path.height(along + x)))
+            .then_some(x)
         })
         .min_by(f32::total_cmp)
 }

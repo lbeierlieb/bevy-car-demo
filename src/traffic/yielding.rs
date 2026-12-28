@@ -307,13 +307,15 @@ fn may_go(
                 }
             }
         }
-        // Players' cars heading for the point (not one behind it in its own lane).
+        // Players' cars heading for the point (not one behind it in its own lane, nor one
+        // on a bridge over it or under).
+        let height = path.height(mine.entry + c.at[s]);
         for other in visitors.iter().filter(|o| o.realm == realm) {
             let to = c.point - other.at;
             let d = to.length();
             let behind =
                 (other.at - position).dot(forward) < 0.0 && other.forward.dot(forward) > 0.7;
-            if d > SEE || behind {
+            if d > SEE || behind || !other.may_reach(c.point, height) {
                 continue;
             }
             let speed = other.velocity.length();
