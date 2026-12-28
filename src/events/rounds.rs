@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::ai::{self, Bot, Path};
+use super::ai::{self, Bot, Path, Turns};
 use super::drag::{self, LANES, Strip, Timed, Timeslip};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending};
 use super::infected;
@@ -102,8 +102,9 @@ pub struct Rounds {
     views_sent: HashMap<PlayerId, usize>,
 }
 
-/// A trim's stock car: what it's built of, its engine's hardware and its fingerprint.
-type Trim = (CarSpec, EngineHardware, u64);
+/// A trim's stock car: what it's built of, its engine's hardware and its fingerprint, and
+/// what it needs of a racing line.
+type Trim = (CarSpec, EngineHardware, u64, Turns);
 
 /// The car of the catalogue's trim `trim`, worked out once.
 fn trim_car<'a>(
@@ -116,10 +117,12 @@ fn trim_car<'a>(
         Entry::Occupied(known) => Some(known.into_mut()),
         Entry::Vacant(new) => {
             let made = catalogue.trims.get(usize::from(trim))?;
-            let spec = CarSpec::of(&CarSetup::of_trim(catalogue, &made.id)?);
+            let setup = CarSetup::of_trim(catalogue, &made.id)?;
+            let turns = Turns::of(&setup);
+            let spec = CarSpec::of(&setup);
             let hardware = spec.parts.hardware();
             let print = crate::physics::engine::maps::fingerprint(&hardware);
-            Some(new.insert((spec, hardware, print)))
+            Some(new.insert((spec, hardware, print, turns)))
         }
     }
 }
@@ -716,13 +719,21 @@ pub fn run_rounds(
                                 let half_width = ai::widest(&catalogue.0);
                                 Arc::new(Path::new(&course, &terrain, half_width))
                             });
+                            let barriers = lines.barriers(live.round.event, settings.route);
+                            let mut eased: HashMap<u16, Arc<Path>> = HashMap::default();
                             let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
                             for (slot, driver) in settings.ai.iter().enumerate() {
-                                let Some((spec, ..)) =
+                                let Some((spec, .., turns)) =
                                     trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
                                 else {
                                     continue;
                                 };
+                                // (The line eased for a car whose lock doesn't turn it.)
+                                let path = (eased.entry(driver.trim)).or_insert_with(|| {
+                                    let none = Arc::new(Obstacles::default());
+                                    let barriers = barriers.unwrap_or(&none);
+                                    path.for_car(*turns, &terrain, barriers)
+                                });
                                 let (skill, reaction) = ai::skill(settings.ai_skill, round, slot);
                                 let bot = Bot::new(path.clone(), skill, reaction);
                                 let name = ai::name(slot);
@@ -1079,7 +1090,8 @@ pub fn run_rounds(
         };
         let mut preparing = false;
         for trim in drivers.into_iter().chain(lent) {
-            let Some((_, hardware, print)) = trim_car(&mut rounds.trims, &catalogue.0, trim) else {
+            let Some((_, hardware, print, _)) = trim_car(&mut rounds.trims, &catalogue.0, trim)
+            else {
                 continue;
             };
             if !rounds.ready.contains(print) {

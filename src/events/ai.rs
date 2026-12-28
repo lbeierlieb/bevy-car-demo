@@ -33,6 +33,8 @@ use crate::physics::surface::Surface;
 use crate::sim::STEP;
 use crate::terrain::Terrain;
 
+mod lock;
+pub use lock::Turns;
 mod verge;
 
 /// The path's points are this far apart (m).
@@ -123,6 +125,11 @@ pub struct Path {
     pub ground: Vec<(f32, f32)>,
     /// What the ground is like under the line at each point (`Going`).
     pub going: Going,
+    /// What the line for a car that needs more room is made from (`for_car`): the road's
+    /// own line at each point, and how far past its edges right and left the ground is
+    /// drivable (m, where it's slow).
+    centre: Vec<Vec2>,
+    verges: Vec<(f32, f32)>,
     /// The line's length (a loop's lap; a sprint's from the start to the finish).
     pub length: f32,
     /// Where along it the first point is (m: a sprint's run-in, negative).
@@ -166,6 +173,8 @@ impl Path {
                 edges: vec![(-3.0, 3.0); 2],
                 ground: vec![(-3.0, 3.0); 2],
                 going: Going::even(2, SPACING),
+                centre: vec![p, p + Vec2::NEG_Y * SPACING],
+                verges: vec![(0.0, 0.0); 2],
                 length: SPACING,
                 first: 0.0,
                 step: SPACING,
@@ -184,6 +193,7 @@ impl Path {
             walls: clear,
             edges,
             ground,
+            verges,
         } = racing_line(&centre, &road, half_width, looped, terrain, &barriers, cuts);
         let curvature = curvatures(&points, looped);
         let going = Going::of(&points, looped, terrain);
@@ -196,6 +206,8 @@ impl Path {
             edges,
             ground,
             going,
+            centre,
+            verges,
             length,
             first,
             step,
@@ -731,6 +743,9 @@ fn racing_line(
             walls: relative(walls),
             edges: relative(&edges),
             ground: relative(&ground),
+            verges: (verges.right.iter().copied())
+                .zip(verges.left.iter().copied())
+                .collect(),
         }
     };
     let Some(mut timed) = timed.take() else {
@@ -850,6 +865,8 @@ struct Line {
     walls: Vec<(f32, f32)>,
     edges: Vec<(f32, f32)>,
     ground: Vec<(f32, f32)>,
+    /// How far past the road's edge right and left the line may use the ground (m).
+    verges: Vec<(f32, f32)>,
 }
 
 /// Sweeps of each solve of a line over the verges (from the line before it).
@@ -2011,7 +2028,7 @@ impl Brain {
             was_taken: false,
             throttle: 0.0,
             seen: Vec::new(),
-            radius: (setup.rear_z - setup.front_z) / maths::tan(setup.max_steer),
+            radius: 1.0 / Turns::of(setup).tightest,
             short: 0.0,
             verge: 0.0,
             behind: f32::INFINITY,
@@ -2171,7 +2188,7 @@ impl Brain {
         let rear = position - forward * car.setup.rear_z;
         // A point the car can reach: farther ahead while the arc to it is tighter than the
         // car turns (else it would circle round it, as from a grid spot facing elsewhere).
-        let tightest = maths::tan(car.setup.max_steer) / wheelbase;
+        let tightest = 1.0 / self.radius;
         // Off the road and stuck again and again (below an embankment, say), it makes for
         // a point farther along each time, to find another way up.
         let half = path.width(s) / 2.0;
@@ -3000,7 +3017,7 @@ mod tests {
     use crate::events::race::{COUNTDOWN, Course};
 
     /// The RING test route, resolved along the roads.
-    fn ring(terrain: &Terrain) -> Course {
+    pub(super) fn ring(terrain: &Terrain) -> Course {
         let mut events = crate::events::parse(crate::events::tests::RING).unwrap();
         crate::events::resolve(&mut events, terrain).unwrap();
         Course::new(&events[0].routes[0], 2)
@@ -3055,6 +3072,21 @@ mod tests {
         (crate::catalogue::builtin().chassis.iter())
             .position(|chassis| chassis.name == name)
             .unwrap()
+    }
+
+    /// The car with the least lock laps the ring, whose hairpins are tighter than it turns on
+    /// the route's own line.
+    #[test]
+    fn a_car_with_little_lock_laps_the_ring() {
+        let catalogue = crate::catalogue::builtin();
+        let (name, setup) = (catalogue.trims.iter())
+            .map(|trim| {
+                let setup = CarSetup::of_trim(&catalogue, &trim.id).expect("a trim makes a car");
+                (trim.name.clone(), setup)
+            })
+            .min_by(|(_, a), (_, b)| Turns::of(a).tightest.total_cmp(&Turns::of(b).tightest))
+            .unwrap();
+        laps(&name, setup, 0.96);
     }
 
     /// The path of each of the user's sprints passes every spot of its grid, round corners
@@ -3796,7 +3828,7 @@ mod tests {
             }
             // Near a bend tighter than its lock turns, kept apart.
             let setup = &car.setup;
-            let tightest = maths::tan(setup.max_steer) / (setup.rear_z - setup.front_z);
+            let tightest = Turns::of(setup).tightest;
             let path = &brain.path;
             let s = brain.along().unwrap_or(0.0);
             let hairpin = (-HAIRPIN_NEAR..=HAIRPIN_NEAR).any(|j| {
@@ -3887,6 +3919,8 @@ mod tests {
                 Path::new(course, terrain, half_width)
             });
             let wet = climate.map_or(0.0, |climate| climate.now().1);
+            let barriers = crate::events::race::barrier_obstacles(&course.barriers, terrain);
+            let path = path.for_car(Turns::of(&car.setup), terrain, &barriers);
             let brain = Brain::new(path, &car.setup, skill, 0.3, wet);
             Self {
                 car,
@@ -4152,7 +4186,7 @@ mod tests {
 
     /// The map with its houses, trees and fences to hit, as the server has it.
     /// (Built once for all the tests, each getting a copy.)
-    fn with_obstacles() -> Terrain {
+    pub(super) fn with_obstacles() -> Terrain {
         Terrain::baked()
     }
 
@@ -4387,6 +4421,31 @@ mod tests {
         assert!(tightest < 0.2, "a bend of {:.1} m", 1.0 / tightest);
     }
 
+    /// Where the gates of `course` are that `path` doesn't go through with room for a car
+    /// `half_width` wide (m, half).
+    pub(super) fn gates_missed(path: &Path, course: &Course, half_width: f32) -> Vec<Vec2> {
+        let closed: Vec<Vec2> = if path.looped {
+            (path.points.iter().copied())
+                .chain([path.points[0]])
+                .collect()
+        } else {
+            path.points.clone()
+        };
+        // (A sprint's first gate is its start: the cars come to it from the grid, and
+        // the path begins there unless the grid is on another road.)
+        let start = usize::from(!path.looped);
+        (course.gates[start..].iter())
+            .filter(|gate| {
+                let narrow = crate::events::race::Gate {
+                    half: gate.half - half_width,
+                    ..**gate
+                };
+                !(closed.windows(2)).any(|pair| narrow.crossed(pair[0], pair[1]))
+            })
+            .map(|gate| gate.point)
+            .collect()
+    }
+
     /// The reference car's time over `path` (s), as `quicker` reckons it.
     fn reckoned(path: &Path) -> f32 {
         let v = speeds(
@@ -4468,30 +4527,11 @@ mod tests {
                 );
             }
             // Through every gate, with room for the car.
-            let closed: Vec<Vec2> = if path.looped {
-                (path.points.iter().copied())
-                    .chain([path.points[0]])
-                    .collect()
-            } else {
-                path.points.clone()
-            };
-            // (A sprint's first gate is its start: the cars come to it from the grid, and
-            // the path begins there unless the grid is on another road.)
-            let start = usize::from(!path.looped);
-            for gate in &course.gates[start..] {
-                let through = (closed.windows(2)).any(|pair| {
-                    let narrow = crate::events::race::Gate {
-                        half: gate.half - half_width,
-                        ..*gate
-                    };
-                    narrow.crossed(pair[0], pair[1])
-                });
-                assert!(
-                    through,
-                    "{name}: the line misses the gate at {}",
-                    gate.point
-                );
-            }
+            let missed = gates_missed(&path, course, half_width);
+            assert!(
+                missed.is_empty(),
+                "{name}: the line misses gates at {missed:?}"
+            );
         }
         // (The tight ones: narrow roads, sharp corners.)
         for name in ["Grubenholz-Schleife", "Geracher Dorfrunde"] {
