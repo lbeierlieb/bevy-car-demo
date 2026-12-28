@@ -577,6 +577,8 @@ impl Pace {
         };
         // Carried on from stretch to stretch: how fast one comes to each at best.
         let mut speeds = Vec::new();
+        // (What each was come to at the last time: at the same again nothing changes.)
+        let mut came = vec![[f32::NAN; 2]; n];
         for round in 0..ROUNDS {
             let mut most = 0.0f32;
             // (There and back, so a road's stretches in a row take one round either way.)
@@ -593,6 +595,11 @@ impl Pace {
                             end.min(pace.turning(net, from, leg))
                         })
                         .fold(0.0, f32::max);
+                    let last = &mut came[i][usize::from(forward)];
+                    if *last == coming {
+                        continue;
+                    }
+                    *last = coming;
                     let (time, ends) = pace.along(net, leg, coming, &pull, &mut speeds);
                     let was = &mut pace.ends[i][usize::from(forward)];
                     most = most.max((was.1 - ends.1).abs()).max((was.0 - ends.0).abs());
