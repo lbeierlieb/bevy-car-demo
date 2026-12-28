@@ -213,6 +213,16 @@ impl Roads {
                 driven.extend(segments(&way.points, &way.widths));
             }
         }
+        // (The road on from a sprint's finish is driven too: they cross it at speed.)
+        if !looped
+            && let (Some(&on), Some(way)) = (snapped.last(), direction(&line, line.len() - 1, -1))
+        {
+            for (stretch, points) in self.run_out(on, -way) {
+                used.stretches.insert(stretch);
+                let width = self.graph.stretches[stretch as usize].width;
+                driven.extend(points.windows(2).map(|pair| (pair[0], pair[1], width)));
+            }
+        }
         let barriers = self.barriers(&used, &driven);
         let keep = simplify(&line, SIMPLIFY, &at_point);
         if keep.len() > usize::from(u16::MAX) {
@@ -229,6 +239,54 @@ impl Roads {
             marks,
             barriers,
         })
+    }
+
+    /// The road on from a sprint's finish at `on`, crossed going `way`, for `RUN_OUT` m or as
+    /// far as it goes on without a sharp turn: its stretches with their points as driven.
+    fn run_out(&self, on: OnRoad, way: Vec2) -> Vec<(u32, Vec<Vec2>)> {
+        let mut out: Vec<(u32, Vec<Vec2>)> = Vec::new();
+        let (mut index, mut from, mut way, mut left) = (on.stretch, on.s, way, RUN_OUT);
+        loop {
+            let stretch = &self.graph.stretches[index as usize];
+            let length = stretch.length();
+            let near = |s: f32| stretch.point(s.clamp(0.0, length));
+            let forward = (near(from + STEP) - near(from - STEP)).dot(way) >= 0.0;
+            let end = if forward { length } else { 0.0 };
+            let steps = ((end - from).abs().min(left) / STEP).ceil() as usize;
+            let points: Vec<Vec2> = (0..=steps)
+                .map(|i| near(from + if forward { STEP } else { -STEP } * i as f32))
+                .collect();
+            if let [.., a, b] = points[..] {
+                way = (b - a).normalize_or(way);
+            }
+            left -= (end - from).abs();
+            out.push((index, points));
+            if left <= 0.0 {
+                return out;
+            }
+            // On along the stretch there that goes on straightest.
+            let node = stretch.ends[usize::from(forward)];
+            let next = (self.graph.nodes[node as usize].iter())
+                .filter(|&&next| !out.iter().any(|&(used, _)| used == next))
+                .map(|&next| {
+                    let stretch = &self.graph.stretches[next as usize];
+                    let length = stretch.length();
+                    let (from, ahead) = if stretch.ends[0] == node {
+                        (0.0, RUN_OUT_LOOK.min(length))
+                    } else {
+                        (length, (length - RUN_OUT_LOOK).max(0.0))
+                    };
+                    let on = (stretch.point(ahead) - stretch.point(from)).normalize_or_zero();
+                    (next, from, on.dot(way))
+                })
+                .max_by(|a, b| a.2.total_cmp(&b.2));
+            match next {
+                Some((next, start, straight)) if straight > RUN_OUT_TURN => {
+                    (index, from) = (next, start);
+                }
+                _ => return out,
+            }
+        }
     }
 
     /// A barrier across each stretch the route doesn't use at each junction it passes
@@ -289,6 +347,13 @@ impl Used {
         self.nodes.extend(&way.nodes);
     }
 }
+
+/// Past a sprint's finish the road stays open this far (m), on along the stretch at each
+/// junction that goes on straightest (over its first `RUN_OUT_LOOK` m), if it turns by no
+/// more than this (the cosine).
+const RUN_OUT: f32 = 200.0;
+const RUN_OUT_LOOK: f32 = 5.0;
+const RUN_OUT_TURN: f32 = 0.7;
 
 /// Driven roads this near a junction are what its barriers keep clear of (m).
 const NEAR: f32 = 100.0;

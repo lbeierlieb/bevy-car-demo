@@ -453,6 +453,24 @@ pub(crate) mod tests {
                         );
                     }
                 }
+                // Nor across the road on from a sprint's finish, which they cross at speed.
+                let [.., before, finish] = route.line[..] else {
+                    panic!("no line");
+                };
+                if route.looped {
+                    continue;
+                }
+                let on = terrain.road_from(finish, finish - before, 150.0);
+                for p in [b.at, b.at + side, b.at - side] {
+                    for pair in on.windows(2) {
+                        let ((a, width), (c, _)) = (pair[0], pair[1]);
+                        assert!(
+                            segment(p, a, c) > width / 2.0 + 1.0,
+                            "{}: {b:?} across the road past the finish at {a}",
+                            route.name
+                        );
+                    }
+                }
             }
         }
     }
