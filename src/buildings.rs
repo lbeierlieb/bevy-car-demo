@@ -1860,7 +1860,7 @@ mod tests {
     use super::surface::Skin;
     use super::*;
 
-    fn building(kind: BuildingKind, outline: &[Vec2], id: u64) -> Building {
+    pub(super) fn building(kind: BuildingKind, outline: &[Vec2], id: u64) -> Building {
         Building {
             levels: 0.0,
             outline: outline.to_vec(),

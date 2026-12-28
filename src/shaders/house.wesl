@@ -154,7 +154,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color *= k;
         // The base strip: darker than its wall and greyer, plain render or sandstone.
         let e = max(wall_foot.y, 0.004);
-        let over = max(a.x, a.y - select(STRIP, LOW_STRIP, skin == SMOOTH));
+        let over = select(a.x, max(a.x, a.y - LOW_STRIP), skin == SMOOTH);
         let base = 1.0 - smoothstep(-0.5 * e, 0.5 * e, over);
         if base > 0.0 && skin != BRICK && skin != ASHLAR {
             let grey = dot(in.color.rgb, vec3(0.3, 0.55, 0.15));

@@ -362,10 +362,7 @@ settled with the user.
   are drawn in the order of their quads' middles (visuals skill, "Blended things").
 - Water: where a waterway falls into a lake its mouth is a shapeless flat pool; foam
   patches show the fine cells' straight edges (visuals skill, "Water").
-- Houses: ground-floor windows follow the highest corner, so on a slope they float on
-  the low side (`buildings.rs`).
-- Houses: roofs and walls don't look wet in rain; dormers'
-  and porches' small roofs don't hang over (`surface::SMALL`).
+- Houses: dormers' and porches' small roofs don't hang over (`surface::SMALL`).
 - Houses: an outline split into boxes the survey tells no roof of has flat roofs in its
   roof's colour, and a church so split a tower on every piece (`House::tower`; Baunach's).
 - Buildings' purposes (`purpose.rs`): a barn made into a home the survey still has as a

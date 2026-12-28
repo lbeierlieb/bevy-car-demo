@@ -4,6 +4,9 @@
 //! facing the road; gates; a home's balconies on a wall towards the sun and the garden,
 //! never over a road; and by its `Style` frames, stone surrounds, shutters, rolling
 //! shutters' boxes, corner stones, a strip of glass blocks up the stairs, timber framing.
+//! The ground floor is level all round; where a slope leaves the foot of the wall well under
+//! it, that is the cellar's wall: the base strip up to the floor (`shaders/house.wesl`), with
+//! the cellar's windows in it.
 //! Where nothing may be: near a wall polygon's edges (`MARGIN`: corners, roof lines, the
 //! ground), against another building.
 //!
@@ -183,7 +186,20 @@ struct Window {
     storey: u32,
     /// A balcony's or terrace's door: no sill, shutters or flowers.
     door: bool,
+    /// In the cellar's wall: a sill, nothing else round it, never lit.
+    cellar: bool,
 }
+
+/// A cellar's windows: how wide, how tall (the taller where the slope leaves it `LOW_CELLAR`
+/// of wall), how far their heads are under the floor over them and their sills over the ground
+/// at least (m).
+const CELLAR: Vec2 = Vec2::new(0.9, 0.45);
+const TALL_CELLAR: f32 = 1.05;
+const LOW_CELLAR: f32 = 1.75;
+const UNDER_FLOOR: f32 = 0.4;
+const OVER_GROUND: f32 = 0.3;
+/// A terrace's door stands no higher over the ground than this (m).
+const STEP: f32 = 0.35;
 
 /// What's under the walls of one part of a building.
 pub(super) struct Part {
@@ -488,6 +504,7 @@ impl<'a> Facades<'a> {
                         seed: seed(id, k, 20 + storey, i as u32),
                         storey,
                         door: true,
+                        cellar: false,
                     };
                     if s == 0 {
                         // The terrace's door, or the ground floor's window under it.
@@ -496,7 +513,7 @@ impl<'a> Facades<'a> {
                         let u = Vec2::new(along, sill);
                         let half = Vec2::new(wide.x / 2.0, 0.0);
                         let c = wall.start + wall.along * along;
-                        let level = site.terrain.sample(c.x, c.y).0 > sill - 0.9;
+                        let level = site.terrain.sample(c.x, c.y).0 > sill - STEP;
                         if level && fits(&wall.poly, u - half, u + half + Vec2::Y * wide.y) {
                             doors.push(door(sill, wide, 0));
                         }
@@ -610,11 +627,75 @@ impl<'a> Facades<'a> {
                         seed: seed(id, k, s as u32, i),
                         storey: s as u32,
                         door: false,
+                        cellar: false,
+                    });
+                }
+            }
+            if matches!(kind, BuildingKind::House | BuildingKind::Plain) {
+                self.place_cellar_windows(site, k, &mut found);
+            }
+        }
+        self.windows.extend(found);
+    }
+
+    /// The windows of the cellar's wall `k` where the slope leaves room for them under the
+    /// ground floor, in the columns of the ground floor's.
+    fn place_cellar_windows(&self, site: &Site, k: usize, found: &mut Vec<Window>) {
+        let wall = &self.walls[k];
+        let part = self.part(wall);
+        let id = self.building.id as u32;
+        for down in 0..3 {
+            let head = part.floor - UNDER_FLOOR - down as f32 * STOREY;
+            for (u0, u1) in spans(&wall.poly, head, false) {
+                let room = u1 - u0 - 2.0 * MARGIN;
+                if room < CELLAR.x + 0.2 {
+                    continue;
+                }
+                let count = ((room + 0.2) / part.look.style.spacing).floor().max(1.0) as u32;
+                for i in 0..count {
+                    let along = u0 + MARGIN + room * (i as f32 + 0.5) / count as f32;
+                    let half = CELLAR.x / 2.0;
+                    let ground = [-half, 0.0, half]
+                        .map(|t| wall.start + wall.along * (along + t))
+                        .map(|p| site.terrain.sample(p.x, p.y).0)
+                        .into_iter()
+                        .fold(f32::MIN, f32::max);
+                    let tall = match head - ground {
+                        h if h < CELLAR.y + OVER_GROUND => continue,
+                        h if h < LOW_CELLAR => CELLAR.y,
+                        _ => TALL_CELLAR,
+                    };
+                    let size = Vec2::new(CELLAR.x, tall);
+                    let sill = head - tall;
+                    let taken = |o: &Opening| o.near(k, along, sill, size, 0.2);
+                    let c = wall.start + wall.along * along;
+                    let grown = Vec2::new(half, 0.1);
+                    if (self.door.iter().chain(&self.gates)).any(taken)
+                        || (self.windows.iter().chain(&*found)).any(|w| taken(&w.place))
+                        || !fits(
+                            &wall.poly,
+                            Vec2::new(along, sill) - grown,
+                            Vec2::new(along, head) + grown,
+                        )
+                        || (site.built)(c + wall.out * 0.4)
+                    {
+                        continue;
+                    }
+                    found.push(Window {
+                        place: Opening {
+                            wall: k,
+                            along,
+                            sill,
+                            size,
+                        },
+                        seed: seed(id, k, 40 + down, i),
+                        storey: 0,
+                        door: false,
+                        cellar: true,
                     });
                 }
             }
         }
-        self.windows.extend(found);
     }
 
     /// Where the walls' ends are corners of the house standing free, for the stones there.
@@ -647,7 +728,7 @@ impl<'a> Facades<'a> {
         for w in &self.windows {
             let wall = &self.walls[w.place.wall];
             let barn = self.part(wall).kind == BuildingKind::Barn;
-            let target = if (w.seed >> 7) % 100 < LIT && !barn {
+            let target = if (w.seed >> 7) % 100 < LIT && !barn && !w.cellar {
                 &mut *lit
             } else {
                 &mut *glass
@@ -790,14 +871,14 @@ impl<'a> Facades<'a> {
         let [fu, fy] = grown(u, y, 0.07);
         wall.rect(mesh, fu, fy, lift::FRAME, style.frame);
         let framed = part.framed().is_some_and(|(from, _)| w.place.sill > from);
-        if let Some((stone, wide)) = style.surround.filter(|_| !w.door) {
+        if let Some((stone, wide)) = style.surround.filter(|_| !w.door && !w.cellar) {
             let [u, y] = grown(u, y, wide + 0.07);
             wall.rect(mesh, u, y, lift::SURROUND, stone);
         }
         // Its sashes: a bar down the middle (none in a narrow one, two in a wide one), one across near the top.
         let bar = 0.035;
         let sashes = if w.place.size.x > 2.0 { 3 } else { 2 };
-        let cross = style.cross && !w.door;
+        let cross = style.cross && !w.door && !w.cellar;
         if cross || w.place.size.x > 0.96 {
             for k in 1..sashes {
                 let m = u[0] + w.place.size.x * k as f32 / sashes as f32;
@@ -818,6 +899,9 @@ impl<'a> Facades<'a> {
         wall.rect(mesh, [s0, s1], [y0, y1], deep, style.sill_stone);
         let top = [(s0, 0.0), (s1, 0.0), (s1, deep), (s0, deep)].map(|(u, l)| wall.at(u, y1, l));
         quad(mesh, top, style.sill_stone, Vec3::Y);
+        if w.cellar {
+            return;
+        }
         if let Some(colour) = style.boxes {
             let y = [fy[1], fy[1] + 0.2];
             wall.rect(mesh, fu, y, lift::SHUTTER, colour);
@@ -1292,5 +1376,43 @@ mod tests {
         }
         println!("{windows} windows, {balconies} balconies");
         assert!(windows > 3000 && balconies > 40, "{windows} {balconies}");
+    }
+
+    /// On a slope a house's ground floor is level, and the wall under it isn't blank: the wall
+    /// down the slope has the cellar's windows, over the ground and under the floor, the one up
+    /// the slope none; on the flat no wall has.
+    #[test]
+    fn a_house_on_a_slope_has_a_cellar() {
+        let outline = [[-6.0, -4.0], [6.0, -4.0], [6.0, 4.0], [-6.0, 4.0]].map(Vec2::from);
+        for (slope, count) in [(0.0, 0), (0.15, 1), (0.3, 1), (0.5, 1)] {
+            let mut terrain = Terrain::flat();
+            terrain.set_heights(|_, z| -slope * z);
+            for id in 0..40 {
+                let b = crate::buildings::tests::building(BuildingKind::House, &outline, id);
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
+                let f = &house.facades;
+                let floor = f.parts[0].floor;
+                let mut cellars = 0;
+                for w in &f.windows {
+                    let wall = &f.walls[w.place.wall];
+                    let at = wall.start + wall.along * w.place.along;
+                    let over = w.place.sill - terrain.sample(at.x, at.y).0;
+                    assert!(over > 0.0, "{id}: in the ground");
+                    if w.cellar {
+                        assert!(over >= OVER_GROUND - 1e-3 && w.place.sill < floor);
+                        assert!(wall.out.y > -0.5, "{id}: up the slope");
+                        cellars += usize::from(wall.out.y > 0.5);
+                    } else {
+                        assert!(w.place.sill > floor);
+                        // (The ground floor's own: at one height all round.)
+                        assert!(!w.door || w.storey > 0 || over < STEP + 0.1, "{id}: a step");
+                    }
+                }
+                assert!(
+                    cellars >= count && (count > 0 || cellars == 0),
+                    "{id}: {cellars}"
+                );
+            }
+        }
     }
 }

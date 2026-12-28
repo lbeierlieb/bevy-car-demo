@@ -123,6 +123,12 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   in `Facades::shell`, so in the simple level too; far framed walls are as dark as the
   timbers they don't draw (`Facades::infill`). Flat things are single quads one over the
   other (`lift`), no boxes: keep it so, a window is drawn thousands of times.
+- **On a slope** the ground floor is level all round (a shape's at about the mean ground, a box
+  house's by the highest corner), and what stands out of the ground under it is the cellar's wall: the
+  base strip up to the floor (`house.wesl`; a new house's stays a low strip along the ground), with the
+  cellar's windows in it wherever there's room (`Facades::place_cellar_windows`: homes and
+  plain buildings, never lit). Doors and gates stand on the ground where they are; a terrace's door is only where the ground
+  is about level with the floor.
 - Only homes get doors, flower boxes, shutters and chimneys. Barns: a gate where the bake
   found a wall for it (`ShapePart::way`), small windows or none; halls: roller doors;
   garages: doors; carports: posts and a roof, open, solid as those too
