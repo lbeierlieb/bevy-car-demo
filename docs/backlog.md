@@ -12,9 +12,8 @@ settled with the user.
 
 - AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash
   cut its engine; those who finished a sprint pull up abreast at its run-out's end.
-- Two of the user's sprints end where a full grid hardly fits: Autobahn Lang's finish is
-  some 16 m before the map's edge barricade (all eight get in, side by side), the
-  Gerach-Rattelsdorf-Sprint's in a dead-end lane (five or six of eight): move them back?
+- Autobahn Lang's finish is some 16 m before the map's edge barricade, where a full grid
+  hardly fits (all eight get in, side by side): move it back?
 - Quick travel by rocket (Claude's choices): the trip's phases (15 s: the arc 5.4 s, the
   landing 5.2 s from the chute opening); the apex 1.5 km over the higher end's ground
   (at least 300 m over the land between, 400 m over the clouds); the cloud sea's base
@@ -348,9 +347,6 @@ settled with the user.
   fences, with hardly room beside it).
 - AI drivers: in a full field on Autobahn Lang now and then one grazes a fence passing at
   speed, and one stands against another pulling up just past the finish and is rescued once.
-- AI drivers: with eight on the Gerach-Rattelsdorf-Sprint the last few can't finish: its
-  finish is a dead-end lane, narrowed by house corners and full after five or six cars
-  (`measure_routes`, `AI_TOGETHER=1`); the rest bump and are rescued until the race closes.
 - Races: a rescue sets a car down at the last gate even if another stands there
   (`Course::reset_spot`, `ResetRule::Spot`), players' too.
 - Water: where another land use area overlaps a lake, its bed still follows the cells'
@@ -376,10 +372,6 @@ settled with the user.
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
   no sidewalk on its deck (bridges get none).
-- Traffic's tests: `a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes` still lets one
-  ramp crash, the one ending at (11596, -10587). It joins with no merge lane, and the test
-  starts the driver nearer its line than it can stop from, which traffic never does: it
-  belongs out of that test (giving way there has tests of its own).
 - Traffic lights: two of Gerach's signals are no junction's and stand as always-green
   poles ("Traffic lights" in `src/traffic/CLAUDE.md`).
 - Traffic: on very narrow streets a car leaving a junction can touch one standing at
