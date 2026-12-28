@@ -1680,6 +1680,8 @@ const CLEARANCE: f32 = 0.6;
 const CLEARANCE_SLOW: f32 = 0.25;
 const CLEARANCE_SPEED: f32 = 10.0;
 const STANDING: f32 = 0.5;
+/// A car coming back towards it no faster than this (m/s) is gone round as one standing.
+const ROLLS_BACK: f32 = 2.0;
 const SIDE_MARGIN: f32 = 0.3;
 /// Beside a car it would like this much more room than `CLEARANCE` (m).
 const ROOM_BESIDE: f32 = 0.8;
@@ -1820,6 +1822,13 @@ struct Seen {
     speed: f32,
     along: f32,
     across: f32,
+}
+
+impl Seen {
+    /// Whether it stands, or only rolls back slowly (out of gear on a slope).
+    fn stands(&self) -> bool {
+        (-ROLLS_BACK..STANDING).contains(&self.speed)
+    }
 }
 
 /// One AI driver at the wheel of one car: the path (shared by the round's drivers), its
@@ -2247,9 +2256,13 @@ impl Brain {
             let by = (self.wanted - off_left).abs() > BLOCKED_ASIDE;
             self.blocked = count(self.blocked, speed.abs() < STUCK_SPEED && follow < 1.0);
             // Too near a car standing in its way to swing out round it: straight back as far
-            // as it takes.
+            // as it takes. (Not for ever: against something behind it, say.)
             let short = (self.short + SHORT_MORE).min(self.behind - BEHIND_GAP);
-            if self.short > SHORT_LEAST && short > SHORT_LEAST && speed.abs() < STUCK_SPEED {
+            if self.short > SHORT_LEAST
+                && short > SHORT_LEAST
+                && speed.abs() < STUCK_SPEED
+                && self.no_progress < NO_PROGRESS
+            {
                 self.blocked = 0.0;
                 self.recovery = Some(Recovery::Reverse {
                     t: 0.0,
@@ -2573,7 +2586,7 @@ impl Brain {
         // Slowly past a car standing still it squeezes by nearer.
         let slowly = (speed.abs() / CLEARANCE_SPEED).min(1.0);
         let clearance = |seen: &Seen| {
-            if seen.speed.abs() < STANDING {
+            if seen.stands() {
                 CLEARANCE_SLOW + (CLEARANCE - CLEARANCE_SLOW) * slowly
             } else {
                 CLEARANCE
@@ -2651,15 +2664,12 @@ impl Brain {
             if gap <= 0.0 || (seen.left.clamp(a, b) - seen.left).abs() >= clear {
                 continue;
             }
-            stands |= seen.speed.abs() < STANDING && gap < FOLLOW_RANGE;
+            stands |= seen.stands() && gap < FOLLOW_RANGE;
             // A car that's stood in its way a while (not one pulling away) and that it means
             // to go round: on slowly while there's room to swing out (two arcs, `SWING`
             // times as wide as the lock turns, from where it is across to clear of it).
             let going_to = room.wide(self.verge).clamp_now(self.wanted);
-            if seen.speed.abs() < STANDING
-                && self.stood >= STOOD
-                && (going_to - seen.left).abs() >= clear
-            {
+            if seen.stands() && self.stood >= STOOD && (going_to - seen.left).abs() >= clear {
                 // (Turning towards it by `φ` already, the first arc turns on to `θ`, the
                 // second back to the path's way: across r(1 + cos φ - 2 cos θ), along
                 // r(2 sin θ - sin φ).)
