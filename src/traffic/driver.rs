@@ -132,14 +132,23 @@ pub(super) fn ahead(
         {
             continue;
         }
+        // At most this far from the way (and where it moves to, from it), it's on it.
+        let widest = ONCOMING.max(mine.half_width + other.half_length + other.half_width + IN_LANE)
+            + other.changing.abs();
         for k in first.saturating_sub(1)..path.points.len().saturating_sub(1) {
             let start = path.at[k] - along;
             if start > range {
                 break;
             }
+            // (Most pieces of the path are far from it: no more work for those.)
+            let offset = offset(k);
+            let near = widest + offset.abs() + path.at[k + 1] - path.at[k] + 0.1;
+            if path.points[k].distance_squared(other.at) > near * near {
+                continue;
+            }
             let d = path.points[k + 1] - path.points[k];
             let direction = d.normalize_or_zero();
-            let a = path.points[k] + overtaking::left(direction) * offset(k);
+            let a = path.points[k] + overtaking::left(direction) * offset;
             // How far it reaches across the way; a car coming the other way only counts
             // once it's on it.
             let across = other.half_length * other.forward.perp_dot(direction).abs()
