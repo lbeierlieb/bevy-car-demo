@@ -2975,7 +2975,7 @@ mod tests {
     }
 
     /// The user's route called `name`, driven so many laps (a sprint once).
-    fn user_course(terrain: &Terrain, name: &str, laps: u8) -> Course {
+    pub(super) fn user_course(terrain: &Terrain, name: &str, laps: u8) -> Course {
         let routes = user_routes(terrain);
         let route = (routes.iter().find(|route| route.name == name))
             .unwrap_or_else(|| panic!("no route {name}"));
@@ -3017,9 +3017,16 @@ mod tests {
         // (The racing lines as the server builds them, without the barriers; the cars meet
         // them.)
         let among = with_barriers(terrain, course);
-        let raced = race_field(&among, course, &mut field, (true, true), most, |_, r| {
-            r.iter().all(|r| r.passed >= total)
-        });
+        // (Out of time, it's over too: the laps say who didn't finish.)
+        let resets = std::env::var("AI_RESETS").as_deref() != Ok("0");
+        let raced = race_field(
+            &among,
+            course,
+            &mut field,
+            (resets, true),
+            most,
+            |time, r| r.iter().all(|r| r.passed >= total) || time > most - 1.0,
+        );
         for ((name, ..), racer) in cars.iter().zip(&field) {
             let log = &racer.log;
             let laps: Vec<String> = log.laps.iter().map(|t| format!("{t:.1}")).collect();
@@ -3052,6 +3059,19 @@ mod tests {
                 log.stuck,
                 racer.rescues,
             );
+            if !log.cuts.is_empty() || log.stood > 3.0 {
+                println!(
+                    "{route}: {name}: stood {:.1} s at most (at {}), crashes that cut its engine: {}",
+                    log.stood,
+                    log.stood_at,
+                    if log.cuts.is_empty() {
+                        "none".to_string()
+                    } else {
+                        let cuts: Vec<String> = log.cuts.iter().map(Cut::to_string).collect();
+                        cuts.join("; ")
+                    },
+                );
+            }
         }
         if cars.len() > 1 {
             println!("{route}: {} overtakes", raced.overtakes);
@@ -3118,8 +3138,9 @@ mod tests {
     /// summary line each; nothing is asserted. `AI_CUT=0` drives the line kept on the
     /// road (the before of a change to the cuts); `AI_DRIVE=0` only builds the lines;
     /// `AI_LINE=1` prints where each cut begins, `AI_AT=x,z` the line's points near a
-    /// place, `AI_TRACE=from,to` (s) the first car four times a second; `AI_TOGETHER=1`
-    /// races the cars against each other instead (the slower drivers in front).
+    /// place, `AI_TRACE=from,to` (s) the first car (or those of `AI_WHO=slot,slot`) four
+    /// times a second; `AI_TOGETHER=1` races the cars against each other instead (the slower
+    /// drivers in front; no more than the grid has spots), `AI_RESETS=0` without rescues.
     #[test]
     #[ignore]
     fn measure_routes() {
@@ -3207,6 +3228,12 @@ mod tests {
                             (local.abs() - o.half).max(Vec2::ZERO).length()
                         })
                         .fold(f32::INFINITY, f32::min);
+                    for b in course.barriers.iter().filter(|b| b.at.distance(p) < 12.0) {
+                        println!(
+                            "  a barrier at {} across {}, {:.1} m wide",
+                            b.at, b.out, b.width
+                        );
+                    }
                     println!(
                         "  {i} ({:.1}, {:.1}) road {:.1} (line on the road ({:.1}, {:.1})) k {:.3} edges ({:.1}, {:.1}) ground ({:.1}, {:.1}) walls ({:.1}, {:.1}) hold {:.2} most {:.0} v {:.1} nearest {near:.1}",
                         p.x,
@@ -3233,21 +3260,30 @@ mod tests {
             if std::env::var("AI_TOGETHER").is_ok() {
                 // One race of them all, the slowest drivers in front (each 0.02 of skill
                 // less than the one behind, the last at `AI_SKILL`).
-                let count = cars.split(',').count();
-                let entries: Vec<(String, CarSetup, f32)> = (cars.split(',').enumerate())
-                    .map(|(i, car)| {
-                        let skill = skill - 0.02 * (count - 1 - i) as f32;
-                        (format!("{car} at {skill:.2}"), factory(car), skill)
-                    })
-                    .collect();
+                // (No more than the grid has spots, as in the game.)
+                let count = cars.split(',').count().min(course.spots());
+                let entries: Vec<(String, CarSetup, f32)> =
+                    (cars.split(',').take(count).enumerate())
+                        .map(|(i, car)| {
+                            let skill = skill - 0.02 * (count - 1 - i) as f32;
+                            (format!("{car} at {skill:.2}"), factory(car), skill)
+                        })
+                        .collect();
                 let drive = || drive(&terrain, course, name, &entries);
                 let line = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(drive)) {
                     Ok(field) => format!(
-                        "| {name} | {count} together | touched {} | stuck {} | rescues {} | past the ground {} |",
+                        "| {name} | {count} together | finished {} (times {}) | touched {} | stuck {} | rescues {} | past the ground {} | engines cut {} | stood {:.0} s at most |",
+                        field.iter().filter(|r| r.passed >= course.total()).count(),
+                        (field.iter())
+                            .map(|r| format!("{:.1}", r.log.laps.iter().sum::<f32>()))
+                            .collect::<Vec<_>>()
+                            .join(" "),
                         field.iter().map(|r| r.log.touched).sum::<u32>(),
                         field.iter().map(|r| r.brain.stuck).sum::<u32>(),
                         field.iter().map(|r| r.rescues).sum::<u32>(),
                         field.iter().map(|r| r.log.off_road).sum::<u32>(),
+                        field.iter().map(|r| r.log.cuts.len()).sum::<usize>(),
+                        field.iter().map(|r| r.log.stood).fold(0.0, f32::max),
                     ),
                     Err(_) => format!("| {name} | {count} together | DID NOT FINISH |"),
                 };
@@ -3263,14 +3299,16 @@ mod tests {
                         let laps: Vec<String> =
                             log.laps.iter().map(|t| format!("{t:.1}")).collect();
                         format!(
-                            "| {name} | {car} | {} | unpaved {} | off {} (+{} hairpin) | touched {} | stuck {} | rescues {} |",
+                            "| {name} | {car} | {} | unpaved {} | off {} (+{} hairpin) | touched {} | stuck {} | rescues {} | strays {:.2} m, {:.2} at most |",
                             laps.join(" / "),
                             log.unpaved,
                             log.off_road,
                             log.off_at_hairpins,
                             log.touched,
                             r.brain.stuck,
-                            r.rescues
+                            r.rescues,
+                            (log.strays.0 / f64::from(log.strays.1.max(1))).sqrt(),
+                            log.strays.2
                         )
                     }
                     Err(_) => format!("| {name} | {car} | DID NOT FINISH |"),
@@ -3364,6 +3402,9 @@ mod tests {
     /// did.
     #[derive(Debug)]
     struct Log {
+        /// How far it strays from the offset it means to drive at, over 20 m/s: squares
+        /// summed (m²), over so many steps, at most (m).
+        strays: (f64, u32, f32),
         laps: Vec<f32>,
         green: Option<f32>,
         lap_start: f32,
@@ -3384,11 +3425,49 @@ mod tests {
         stuck: Vec<(Vec2, f32)>,
         touched: u32,
         touched_at: Option<(Vec2, f32)>,
+        /// The longest it stood (s, on the course, after the green), and where; and how long
+        /// it has now.
+        stood: f32,
+        stood_at: Vec2,
+        standing: f32,
+        /// The crashes that switched its engine off.
+        cuts: Vec<Cut>,
+    }
+
+    /// A crash that switched a racer's engine off: where and when (s), how long until the
+    /// engine ran again and until the car was under way (`UNDER_WAY`, m/s, forwards), and
+    /// the times another car hit it meanwhile.
+    #[derive(Clone, Copy, Debug)]
+    struct Cut {
+        at: Vec2,
+        time: f32,
+        ran: Option<f32>,
+        under_way: Option<f32>,
+        hits: u32,
+        hit_at: f32,
+    }
+
+    const UNDER_WAY: f32 = 5.0;
+
+    impl std::fmt::Display for Cut {
+        fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            let after = |t: Option<f32>| t.map_or("never".into(), |t| format!("{t:.1} s"));
+            write!(
+                f,
+                "at {:.1} s at {}, ran after {}, under way after {}, hit {} times meanwhile",
+                self.time,
+                self.at,
+                after(self.ran),
+                after(self.under_way),
+                self.hits
+            )
+        }
     }
 
     impl Default for Log {
         fn default() -> Self {
             Self {
+                strays: (0.0, 0, 0.0),
                 laps: Vec::new(),
                 green: None,
                 lap_start: 0.0,
@@ -3403,6 +3482,10 @@ mod tests {
                 stuck: Vec::new(),
                 touched: 0,
                 touched_at: None,
+                stood: 0.0,
+                stood_at: Vec2::ZERO,
+                standing: 0.0,
+                cuts: Vec::new(),
             }
         }
     }
@@ -3420,14 +3503,53 @@ mod tests {
             if brain.stuck as usize > self.stuck.len() {
                 self.stuck.push((car.body.position.xz(), time));
             }
+            if car.forward_speed() > 20.0
+                && !rescue.has_car()
+                && brain.recovery.is_none()
+                && let Some(s) = brain.along()
+            {
+                let off =
+                    (brain.off_left(&brain.path, s, car.body.position.xz()) - brain.offset).abs();
+                self.strays.0 += f64::from(off * off);
+                self.strays.1 += 1;
+                self.strays.2 = self.strays.2.max(off);
+            }
             if self.green.is_none() && car.hold <= 0.0 {
                 self.green = Some(time);
                 self.lap_start = time;
             }
+            let p = car.body.position;
+            // (Its engine off by a crash: a new one once it ran since the last.)
+            let last = self.cuts.last_mut();
+            if car.impact.cut && last.as_ref().is_none_or(|cut| cut.ran.is_some()) {
+                self.cuts.push(Cut {
+                    at: p.xz(),
+                    time,
+                    ran: None,
+                    under_way: None,
+                    hits: 0,
+                    hit_at: f32::NEG_INFINITY,
+                });
+            } else if let Some(cut) = last
+                && car.drivetrain.running
+            {
+                cut.ran.get_or_insert(time - cut.time);
+                if car.forward_speed() > UNDER_WAY {
+                    cut.under_way.get_or_insert(time - cut.time);
+                }
+            }
             if rescue.has_car() {
+                self.standing = 0.0;
                 return;
             }
-            let p = car.body.position;
+            if self.green.is_some() && car.body.velocity.length() < STANDING {
+                self.standing += STEP;
+                if self.standing > self.stood {
+                    (self.stood, self.stood_at) = (self.standing, p.xz());
+                }
+            } else {
+                self.standing = 0.0;
+            }
             let mut contacts = Vec::new();
             let hull = car.setup.hull.placed(p, car.body.rotation);
             terrain.obstacles.contacts(&hull, &mut contacts);
@@ -3649,6 +3771,15 @@ mod tests {
                         let (a, b) = (&mut a[i].car, &mut b[0].car);
                         if crate::sim::collide_cars(a, b, STEP) {
                             raced.contacts.push((i, j, raced.time));
+                            for racer in [i, j] {
+                                if let Some(cut) = field[racer].log.cuts.last_mut()
+                                    && cut.under_way.is_none()
+                                {
+                                    // (A hit is a run of touches.)
+                                    cut.hits += u32::from(raced.time - cut.hit_at > 0.5);
+                                    cut.hit_at = raced.time;
+                                }
+                            }
                         }
                     }
                 }
@@ -3656,19 +3787,26 @@ mod tests {
             raced.time += STEP;
             step += 1;
             if let Ok(span) = std::env::var("AI_TRACE") {
-                // (`AI_TRACE=from,to`: the first racer, four times a second in that time.)
+                // (`AI_TRACE=from,to`: the first racer, or the slots in `AI_WHO`, four times a
+                // second in that time.)
                 let span: Vec<f32> = span.split(',').map(|v| v.parse().unwrap()).collect();
-                if raced.time >= span[0] && raced.time < span[1] && step.is_multiple_of(30) {
-                    let r = &field[0];
+                let who = std::env::var("AI_WHO").unwrap_or_else(|_| "0".into());
+                let traced = raced.time >= span[0] && raced.time < span[1];
+                for r in (who.split(','))
+                    .map(|slot| &field[slot.parse::<usize>().unwrap()])
+                    .filter(|_| traced && step.is_multiple_of(30))
+                {
                     let p = r.car.body.position;
                     let path = &r.brain.path;
                     let along = r.brain.along().unwrap_or(0.0);
                     let (point, _, side) = path.frame(along);
                     println!(
-                        "TRACE {:.1} s ({:.1}, {:.1}) v {:.1} (aims for {:.1}) along {:.1}, {:.2} m left of \
+                        "TRACE {:.1} s #{} ({:.1}, {:.1}) v {:.1} (aims for {:.1}) along {:.1}, {:.2} m left of \
                          the line, k {:.3}, hold {:.2}, steer {:.2}, yaw rate {:.2}, slides {:.1} m/s, \
-                         stuck {} {:?}",
+                         stuck {} {:?}, offset {:.2} to {:.2}, throttle {:.1} brake {:.1} gear {}, \
+                         sees {}",
                         raced.time,
+                        r.slot,
                         p.x,
                         p.z,
                         r.car.forward_speed(),
@@ -3681,7 +3819,18 @@ mod tests {
                         r.car.body.angular_velocity.y,
                         (r.car.body.rotation.inverse() * r.car.body.velocity).x,
                         r.brain.stuck,
-                        r.brain.recovery
+                        r.brain.recovery,
+                        r.brain.offset,
+                        r.brain.wanted,
+                        r.car.controls.throttle,
+                        r.car.controls.brake,
+                        r.car.drivetrain.selected_gear(),
+                        (r.brain.seen.iter())
+                            .filter(|seen| (-15.0..40.0).contains(&seen.ahead))
+                            .map(|seen| {
+                                format!("[{:.1} {:.1} v{:.1}]", seen.ahead, seen.left, seen.speed)
+                            })
+                            .collect::<String>(),
                     );
                 }
             }
@@ -3745,7 +3894,7 @@ mod tests {
 
     /// `terrain` with `course`'s barriers among its obstacles: what racers' cars meet
     /// (`sim::step_car_in`), and touching them counts as touching a house.
-    fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
+    pub(super) fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
         use crate::physics::collision::Obstacles;
         let mut among = terrain.clone();
         // (The map's boxes, then the barriers': as `sim::step_car_in` meets them.)
@@ -3771,8 +3920,10 @@ mod tests {
     }
 
     /// The built-in catalogue's factory car of chassis `name`.
+    /// (`name/1`: with its second engine, and so on.)
     fn factory(name: &str) -> CarSetup {
-        CarSetup::factory(chassis(name), 0)
+        let (name, option) = name.split_once('/').unwrap_or((name, "0"));
+        CarSetup::factory(chassis(name), option.parse().unwrap())
     }
 
     /// Where to put a car mid-race (past the course's first gate) to try getting back: in

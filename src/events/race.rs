@@ -325,6 +325,12 @@ impl Course {
         (self.line[i].lerp(self.line[i + 1], t), forward, width)
     }
 
+    /// How many grid spots it has.
+    #[cfg(test)]
+    pub fn spots(&self) -> usize {
+        self.grid.len()
+    }
+
     /// Where the racer in `slot` (0: pole) starts, and the yaw they face.
     pub fn grid(&self, slot: usize) -> (Vec2, f32) {
         match self.grid.get(slot).or(self.grid.last()) {
