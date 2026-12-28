@@ -882,6 +882,11 @@ Traffic, events, the rest:
   starts ("Races and time trials").
 - Infected: never played by people (balance of the spread time and duration untried);
   traffic drives through the fence ("Infected").
+- AI drivers at will: on the forest tracks' tight, steep junctions and ditches two-wheel
+  drive cars get stuck now and then, and some brush the railings of the narrow lane bridges
+  right behind a turn (near 2330, 1013 and 1997, 1645); `measure_tours` lists them.
+- AI drivers at will: off gardens, walls and banks they often don't get away by themselves (they
+  say so, `Driver::stranded`): the tires don't hold, or there's no gap (`measure_odd_starts`).
 - AI drivers: the grip shares aren't retuned, and `events::ai::Grip` doesn't count on
   downforce (user's decision: later) (`ai.rs`).
 - AI drivers' line off the road: chosen for one reference car, not per car; least
