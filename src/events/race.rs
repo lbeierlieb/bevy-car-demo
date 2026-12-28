@@ -412,6 +412,25 @@ pub enum Cars {
     Trim(u16),
 }
 
+impl Cars {
+    /// The trim a new AI driver drives: the players' if they're lent one, else `start`
+    /// (the start car's).
+    pub fn new_ai_trim(self, start: u16) -> u16 {
+        match self {
+            Self::Trim(trim) => trim,
+            Self::Own => start,
+        }
+    }
+}
+
+/// At most `most` AI drivers in a lobby's list, and no traffic with any: they're either-or.
+pub fn clamp_ai(ai: &mut Vec<AiDriver>, traffic: &mut bool, most: usize) {
+    ai.truncate(most);
+    if !ai.is_empty() {
+        *traffic = false;
+    }
+}
+
 /// Puts `start` (the start car's trim) for any of the AI `drivers`' trims and the players'
 /// lent one (`cars`) that isn't among the catalogue's `trims`.
 pub fn known_trims<'a>(
@@ -503,20 +522,14 @@ impl Settings {
     /// players' cars one of them too (`start` instead of one that isn't). AI drivers and
     /// traffic are either-or: with AI drivers, no traffic.
     pub fn clamp_ai(&mut self, most: usize, trims: usize, start: u16) {
-        self.ai.truncate(most);
-        if !self.ai.is_empty() {
-            self.traffic = false;
-        }
+        clamp_ai(&mut self.ai, &mut self.traffic, most);
         known_trims(&mut self.ai, &mut self.cars, trims, start);
     }
 
     /// The trim a new AI driver drives: the players' if they're lent one, else `start`
     /// (the start car's).
     pub fn new_ai_trim(&self, start: u16) -> u16 {
-        match self.cars {
-            Cars::Trim(trim) => trim,
-            Cars::Own => start,
-        }
+        self.cars.new_ai_trim(start)
     }
 
     /// The grid's order, P1 first, of the lobby's `players` (in the order they came) and
@@ -724,9 +737,9 @@ pub mod shown {
 
     /// The menus' ids, rows and helpers (a drag race's lobby shares some).
     pub mod menus {
-        use crate::events::race::{Cars, DIFFICULTIES, Settings};
+        use crate::events::race::{AiDriver, Cars, DIFFICULTIES, Settings};
         use crate::events::round::Round;
-        use crate::events::view::Row;
+        use crate::events::view::{Act, Row};
         use crate::net::protocol::PlayerId;
         use crate::weather::{Kind, Source};
 
@@ -885,18 +898,69 @@ pub mod shown {
             }
         }
 
-        /// Why "Add AI driver" is greyed out, if it is: the grid's `spots` taken, the
-        /// server taking no more, or traffic on (AI drivers and traffic are either-or).
+        /// Why "Add AI driver" is greyed out in a race's lobby, if it is: the grid's `spots`
+        /// taken, or as `why_no_more` says.
         pub fn why_no_ai(settings: &Settings, round: &Round, spots: usize) -> Option<String> {
             let racers = round.players.len() + settings.ai.len();
-            if racers >= spots {
-                Some(format!("The grid is full ({spots} spots)."))
-            } else if settings.ai.len() >= usize::from(round.ai_room) {
+            (racers >= spots)
+                .then(|| format!("The grid is full ({spots} spots)."))
+                .or_else(|| why_no_more(&settings.ai, settings.traffic, round))
+        }
+
+        /// Why there's no adding to a lobby's `ai` drivers, if so: the server taking no more,
+        /// or traffic on (AI drivers and traffic are either-or).
+        pub fn why_no_more(ai: &[AiDriver], traffic: bool, round: &Round) -> Option<String> {
+            if ai.len() >= usize::from(round.ai_room) {
                 Some("The server takes no more AI drivers now.".to_string())
-            } else if settings.traffic {
+            } else if traffic {
                 Some("Not with traffic.".to_string())
             } else {
                 None
+            }
+        }
+
+        /// The AI driver in `slot` of a lobby's list, called `label` there: its car, to choose,
+        /// and its removal.
+        pub fn ai_rows(
+            slot: usize,
+            driver: AiDriver,
+            label: String,
+            catalogue: &crate::catalogue::Catalogue,
+        ) -> [Row; 2] {
+            let id = rows::AI_ROWS + 2 * slot as u16;
+            let name = crate::events::ai::name(slot);
+            [
+                Row::choice(id, label, trims(catalogue), usize::from(driver.trim)),
+                Row::button_with(id + 1, "    Remove", name),
+            ]
+        }
+
+        /// The row that adds an AI driver, greyed out with the reason `why_not` under it.
+        pub fn add_ai_rows((add, note): (u16, u16), why_not: Option<String>) -> Vec<Row> {
+            let row = Row::button(add, "Add AI driver").enabled(why_not.is_none());
+            let why = why_not.map(|why| Row::note(note, why));
+            std::iter::once(row).chain(why).collect()
+        }
+
+        /// What an act on one of `ai_rows` asks of the lobby's AI drivers.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub enum AiAct {
+            /// The driver in this slot drives this trim.
+            Drives(usize, u16),
+            Remove(usize),
+        }
+
+        /// The act on one of `ai_rows`, if it's one, with `count` drivers in the lobby.
+        pub fn ai_act(row: u16, act: Act, count: usize) -> Option<AiAct> {
+            if !(rows::AI_ROWS..rows::RESULT_ROWS).contains(&row) {
+                return None;
+            }
+            let slot = usize::from((row - rows::AI_ROWS) / 2);
+            match (row % 2, act) {
+                _ if slot >= count => None,
+                (0, Act::Choose(trim)) => Some(AiAct::Drives(slot, trim)),
+                (1, Act::Press) => Some(AiAct::Remove(slot)),
+                _ => None,
             }
         }
 
@@ -1326,11 +1390,8 @@ pub mod shown {
                             continue;
                         };
                         let name = crate::events::ai::name(slot);
-                        let id = rows::AI_ROWS + 2 * slot as u16;
                         let label = format!("{}. {}", place + 1, menus::marked(&name, true));
-                        let trim = usize::from(driver.trim);
-                        let car = Row::choice(id, label, menus::trims(catalogue), trim);
-                        let remove = Row::button_with(id + 1, "    Remove", name);
+                        let [car, remove] = menus::ai_rows(slot, *driver, label, catalogue);
                         list.push(moves(car.enabled(host)));
                         list.push(remove.enabled(host));
                     }
@@ -1342,11 +1403,7 @@ pub mod shown {
             menus::players_cars(settings.cars, catalogue, ids, false, &mut more);
             more.push(Row::section(rows::AI, "AI drivers"));
             let why_not = menus::why_no_ai(settings, round, spots);
-            let add = Row::button(rows::ADD_AI, "Add AI driver");
-            more.push(add.enabled(why_not.is_none()));
-            if let Some(why) = why_not {
-                more.push(Row::note(rows::NO_AI, why));
-            }
+            more.extend(menus::add_ai_rows((rows::ADD_AI, rows::NO_AI), why_not));
             if !settings.ai.is_empty() {
                 let level = usize::from(settings.ai_skill);
                 let names = menus::difficulties();
@@ -1534,11 +1591,9 @@ pub mod shown {
             (rows::COLLIDE, Act::Toggle(on)) => settings.collisions = on,
             (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
             (row, act) if (rows::AI_ROWS..rows::RESULT_ROWS).contains(&row) => {
-                let slot = usize::from((row - rows::AI_ROWS) / 2);
-                match (row % 2, act) {
-                    (0, Act::Choose(trim)) => settings.ai.get_mut(slot)?.trim = trim,
-                    (1, Act::Press) if slot < settings.ai.len() => settings.remove_ai(slot),
-                    _ => return None,
+                match menus::ai_act(row, act, settings.ai.len())? {
+                    menus::AiAct::Drives(slot, trim) => settings.ai[slot].trim = trim,
+                    menus::AiAct::Remove(slot) => settings.remove_ai(slot),
                 }
             }
             (row, Act::Press) => {
