@@ -75,7 +75,86 @@ fn sharpest(points: &[Vec2]) -> f32 {
     (curvatures(points, false).iter()).fold(0.0, |most, k| most.max(k.abs()))
 }
 
+/// Followed by a car's lock (`Path::lock_leaves`): in steps so long (m), steering for the line
+/// so far ahead (m), with this share of its lock, turned by no more than such a share of
+/// it a step. This far nearer to what stands there than the line keeps, or this far off the ground it may use (m), it would hit something.
+const FOLLOWED: f32 = 0.5;
+const AIMS: f32 = 3.0;
+const LOCK_LEFT: f32 = 0.95;
+const TURNS_WHEEL: f32 = 0.2;
+const TOO_NEAR: f32 = 0.6;
+const OFF_GROUND: f32 = 1.2;
+/// With less room than this beside the line (m) what stands there is looked at itself, in bends
+/// from this share of the lock on.
+const BY_WALLS: f32 = 1.0;
+const BENDS_BY_WALLS: f32 = 0.3;
+
 impl Path {
+    /// Where (m along) a car that `turns` so, its middle this far ahead of its rear axle (m),
+    /// leaves the room there is following the line from `from` on, at a crawl: its lock doesn't
+    /// turn a bend between walls, or its box (`touches`: the rear axle's middle, the way it faces
+    /// and the path's point there) hits something. None: it gets round everywhere.
+    pub(super) fn lock_leaves(
+        &self,
+        turns: Turns,
+        middle: f32,
+        from: f32,
+        touches: impl Fn(Vec2, Vec2, usize) -> bool,
+    ) -> Option<f32> {
+        let index = |s: f32| self.index(((s - self.first) / self.step).round() as isize);
+        // (Between walls close by a gentler bend counts too: the car's ends stick out.)
+        let by_walls = |s: f32| {
+            let clear = self.clear[index(s)];
+            clear.0 > -BY_WALLS || clear.1 < BY_WALLS
+        };
+        let bend_at = |s: f32| self.value(&self.curvature, s).abs() / turns.tightest;
+        // (Right behind a bend it may not be straight yet.)
+        let sharp = |s: &f32| {
+            bend_at(*s) > LOCK_LEFT
+                || by_walls(*s) && (0..=2).any(|k| bend_at(s - k as f32 * AIMS) > BENDS_BY_WALLS)
+        };
+        let count = (self.left(from) / FOLLOWED).max(0.0) as usize;
+        let first = (0..count).map(|i| from + i as f32 * FOLLOWED).find(sharp)?;
+        let mut s = (first - 2.0 * AIMS).max(from);
+        while s > from && bend_at(s) > BENDS_BY_WALLS {
+            s = (s - AIMS).max(from);
+        }
+        let way_at = |s: f32| (self.point(s + 1.0) - self.point(s - 1.0)).normalize_or(Vec2::NEG_Y);
+        let mut forward = way_at(s);
+        let mut rear = self.point(s) - forward * middle;
+        let mut bend = 0.0;
+        while self.left(s) > AIMS {
+            let to = self.point(s + AIMS) - rear;
+            let left = Vec2::new(forward.y, -forward.x);
+            let most = turns.tightest * LOCK_LEFT;
+            // (The wheel isn't turned at once.)
+            let wanted = (2.0 * to.dot(left) / to.length_squared().max(0.25)).clamp(-most, most);
+            bend += (wanted - bend).clamp(-TURNS_WHEEL * most, TURNS_WHEEL * most);
+            let (sin, cos) = maths::sin_cos(-bend * FOLLOWED);
+            forward = Vec2::new(
+                forward.x * cos - forward.y * sin,
+                forward.x * sin + forward.y * cos,
+            );
+            rear += forward * FOLLOWED;
+            let at = rear + forward * middle;
+            let (now, _) = self.nearest(at, s - 2.0, s + 4.0);
+            s = now.max(s + FOLLOWED / 10.0);
+            let way = way_at(s);
+            let off = (at - self.point(s)).dot(Vec2::new(way.y, -way.x));
+            if by_walls(s) && touches(rear, forward, index(s)) {
+                return Some(s);
+            }
+            let i = index(s);
+            let (clear, ground) = (self.clear[i], self.ground[i]);
+            let least = (clear.0.min(0.0) - TOO_NEAR).max(ground.0.min(0.0) - OFF_GROUND);
+            let most = (clear.1.max(0.0) + TOO_NEAR).min(ground.1.max(0.0) + OFF_GROUND);
+            if off < least || off > most {
+                return Some(s);
+            }
+        }
+        None
+    }
+
     /// The line for a car that `turns` so: this one if its lock turns every bend of it
     /// or nearly (`TIGHT`), else one eased at the bends it doesn't.
     /// (`barriers`: the race's, as the line keeps clear of them.)
@@ -85,16 +164,27 @@ impl Path {
         terrain: &Terrain,
         barriers: &Obstacles,
     ) -> Arc<Self> {
+        self.for_car_from(0, turns, terrain, barriers)
+    }
+
+    /// `for_car`, its first `held` points staying as they are.
+    pub(super) fn for_car_from(
+        self: &Arc<Self>,
+        held: usize,
+        turns: Turns,
+        terrain: &Terrain,
+        barriers: &Obstacles,
+    ) -> Arc<Self> {
         let n = self.points.len();
         let mut near = vec![false; n];
         let mut any = false;
-        for (i, k) in self.curvature.iter().enumerate() {
+        for (i, k) in self.curvature.iter().enumerate().skip(held) {
             if k.abs() <= TIGHT * turns.tightest {
                 continue;
             }
             any = true;
             for j in i as isize - REACH as isize..=(i + REACH) as isize {
-                if self.looped || (0..n as isize).contains(&j) {
+                if self.looped || (held as isize..n as isize).contains(&j) {
                     near[j.rem_euclid(n as isize) as usize] = true;
                 }
             }
@@ -102,7 +192,7 @@ impl Path {
         if !any {
             return self.clone();
         }
-        let heights = levels(&self.points, self.looped, terrain);
+        let heights = levels(&self.points, self.looped, terrain, self.level);
         let mut path = Self::clone(self);
         // Stretch by stretch (round a loop, from a point that's none's).
         let start = near.iter().position(|near| !near).unwrap_or(0);
@@ -315,7 +405,7 @@ mod tests {
                 );
                 assert!(sharp(&path) <= 0.95 * turns.tightest, "{name}");
                 assert_eq!(gates_missed(&path, &course, turns.half_width), []);
-                let heights = levels(&path.points, path.looped, &terrain);
+                let heights = levels(&path.points, path.looped, &terrain, None);
                 for (&p, height) in path.points.iter().zip(heights) {
                     let nearest = (among.obstacles.near(p, 6.0))
                         .filter(|o| o.bottom < height + 1.5 && o.top > height + 0.3)

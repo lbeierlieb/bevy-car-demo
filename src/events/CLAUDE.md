@@ -371,6 +371,42 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
   and a lobby with more can't start. A non-stock engine's maps are baked before the
   start.
 
+### AI drivers on their way at will
+
+`ai::roam::Driver`: drives from anywhere to anywhere on the roads and may be sent elsewhere at
+any step. For the AI cars of the hunt and Infected (the plan: `docs/ai-chases.md`); no game uses
+it yet.
+
+- The interface: `Driver::want` (a place, to stop at or pass through, or a sequence of legs of the
+  net's graph), `arrived`, `time_left`, `on` and `ahead` (where on the roads it is and what
+  it takes next), `stranded`. A `Driver` gives the car's input each step (`Driver::drive`), as a
+  race's `Brain` does, and shares it: the same line, speeds, passing and recovery, on a
+  line made for the next stretch of its way (`racing_line` with a `Bound`).
+- **Nothing heavy in a step**: ways, lines and moves are worked out at a `Desk` (threads for the
+  server, `Desk::here` inline for tests) and taken up a fixed number of steps after they were asked
+  for, so a run repeats at an inline desk. What the net and a car's pace take (`Net::new`,
+  `Pace::new`) is done once, off the step too (`Pace` by the driver itself).
+- `ai::net::Net` is the roads' graph with an event's fence cut out of it (nothing across it or
+  outside is planned) and what each road is like; one for all cars. `Pace` is how fast one car goes
+  on it: `Pace::time_along` for any way, `ToPlace` the quickest way to a place from everywhere (one
+  search backwards: ask it for many starts, make a new one per goal).
+- **A turn too near for its speed isn't taken**: the next best way is, never a stop in the
+  junction. A turn its lock doesn't take is found by following the line with the lock
+  (`Path::lock_leaves`) and from then on done by moves, or avoided.
+- Standing off the road or facing wrongly, and to turn round, it goes by a plan of slow moves
+  (`manoeuvre::plan`, a search over arcs forwards and back). A round starts on a parking lot
+  (user's decision), which it leaves reliably; other odd places are only got out of where the
+  tires hold.
+- **It says when it doesn't get away** (`Driver::stranded`, after a bounded time: `TOO_LONG`,
+  `NO_NEARER`), for the game to send the helicopter; where `Sense::resets` allows it, it
+  presses R itself. The later games rely on this: keep it true whatever is added.
+- Heights matter at bridges: a road counts only at the height the car is at (`Net::is_at`), and a
+  line's walls are looked for from its road's height (`Path::level`).
+- A change to `ai.rs` for its sake must leave the race's bots as they are: what differs hangs on
+  `Path::rolling`, `Bound` or `Brain::roams`. Compare `measure_routes` before and after.
+- Numbers: the ignored `measure_tours`, `measure_odd_starts`, `measure_seven` and
+  `measure_against_racers` (the reference).
+
 ### Drag races
 
 A `drag` event has `strip x z heading` under it: the start line's middle on a road and

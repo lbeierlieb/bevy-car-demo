@@ -28,6 +28,18 @@ workflow"). Everything else runs in the normal test run and is found by name.
   fails if any didn't: some don't (the backlog).
 - `thinking_costs_little_with_a_full_grid_around` (`ai.rs`): what a bot's step costs; a
   wall-clock bound, so run it alone on an idle machine.
+- `measure_tours` (`ai/roam/tests.rs`, ~2 min with six seeds): roaming cars from place to place, near (a
+  village) and far, printing how many places were reached, which trips weren't clean and why, and
+  the time taken against the time reckoned. `ROAM_CARS`, `ROAM_SEEDS`, `ROAM_SEED`; `ROAM_DUMP=1`
+  prints how the car came to each touch and each time it got stuck.
+- `measure_odd_starts` (same file): starts on lots, in gardens, against walls, in dead ends, across
+  lanes.
+- `measure_seven` (same file): seven at once with goals that keep changing, on threads
+  (`ROAM_THREADS`, 0: inline), what their steps cost; `ROAM_VILLAGE=1` inside Infected's fence.
+- `measure_against_racers` (same file): a race's route given as the way, against a race's driver
+  alone on it, and against the time reckoned. `ROAM_ROUTES`, `ROAM_CARS`, `ROAM_RAIN=1`.
+- `look_at_a_drive` (same file): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
+  `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full
   grids racing (`GRID_SECONDS` sets how long).
 - `every_car_runs_the_quarter_mile` (`dragster.rs`, ~35 s): every trim at three
@@ -146,3 +158,27 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
   opposite lock when its nose comes within `TURN_EDGE` plus its braking distance of the
   edge, and goes forwards again when its tail does (at full lock only, the nose ran up
   the bank and the light front wheel spun on the open diff).
+
+## AI drivers on their way at will: how it drives
+
+`ai/roam.rs`, with `ai/net.rs` (roads, times), `ai/manoeuvre.rs` (slow moves), `ai/lock.rs`.
+
+- **The way** (`Ask::way`): from where the kept part of its line ends, leg by leg by
+  `ToPlace::next`, for as long as it takes to stop and some more. Turning round in the road is
+  one of the choices, where it saves enough.
+- **The line** (`Ask::line`): the first points are the old line's (`Begin`), as far as the car
+  will have driven by the time it takes it up, and farther where the way is unchanged; then the
+  racing line of the new stretch. It's made anew every `AGAIN` steps, and `SOON` after a new want.
+  A line that would ask for harder braking than the car has is thrown away with the turn that asks
+  for it, and the next way tried (`TRIES`).
+- **Loose ground**: on gas its driven wheels spin on dirt and grass; the gas comes in from hardly any
+  and lets go when a wheel spins (`Foot`), for moves always, on a line once it has dug in.
+- **Moves** (`plan`): a hybrid search over the ground within `REACH` of the car, its box
+  against what stands there, slopes and twisted ground costed by what the driven wheels can pull.
+  It ends on a road facing a way on, straight and with room ahead. The search is capped
+  (places looked at), so its cost is bounded.
+- Tight turns between narrow tracks count as turning round (`TIGHTEST`, `TURN_ROUND`), so ways
+  over the roads are preferred.
+- Tried and dropped: planning within a step (up to half a second); a fixed gas for moves
+  (spins on grass or doesn't move on a slope); ruling out ways that turn round soon after the start
+  (starts by a motorway's ramp had none left: it costs `LATER` instead).

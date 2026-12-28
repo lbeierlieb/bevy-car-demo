@@ -1,0 +1,1693 @@
+//! An AI driver on its way at will: from anywhere to anywhere along the roads, and it may
+//! change its way at any step (`Driver`). A game's brain says where it wants to go (`Want`) as
+//! often as it likes, the driver drives there as fast as the car can.
+//!
+//! On the road it's the race's driver (`Brain`) on a racing line of its own (`Path`): the next
+//! stretch of its way, long enough to stop in, made anew every `AGAIN` and when it wants
+//! elsewhere. A new line begins with the old one's points as far as it'll have driven by the
+//! time it takes it up, so nothing jumps (`Bound::held`). A turn it can't slow down for any
+//! more isn't taken: the next best way from there is (`line`). Standing off the road or facing
+//! wrongly it goes by a plan of slow moves first (`manoeuvre::plan`).
+//!
+//! Nothing heavy is done in a step: ways, lines and moves are worked out at a `Desk`, on threads
+//! of its own, and taken up a fixed number of steps after they were asked for (`LINE_TAKES`,
+//! `MOVES_TAKE`; later if they aren't there yet: until then it drives on along the line it has,
+//! which it can stop on, or stands). At a desk without threads (`Desk::here`, for tests) they're
+//! worked out as they're asked for and taken up at the same step as ever, so a run repeats.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
+
+use bevy::prelude::*;
+
+use super::manoeuvre::{self, Moves, Pose, Shape};
+use super::net::{Net, Pace, ToPlace, Turn, back};
+use super::{
+    BLEND, Bound, Brain, Line, Other, Path, Profile, SEARCH_BACK, SHIFT_AGAIN, SPACING, STEP,
+    Sense, can_start, curvatures, racing_line, start,
+};
+use crate::car::{Button, Car, DriverInput};
+use crate::maths;
+use crate::road_graph::{Leg, OnRoad};
+
+/// A line and a plan of moves are taken up so many steps after they were asked for.
+const LINE_TAKES: u64 = 18;
+const MOVES_TAKE: u64 = 36;
+/// A line is made anew this often, and after a new want no sooner than this after the last
+/// (steps).
+const AGAIN: u64 = 90;
+const SOON: u64 = 24;
+/// Without a plan of moves it's asked for again after so many steps; after so many times
+/// without one it's stranded.
+const RETRY: u64 = 120;
+const STRANDED: u32 = 3;
+/// So is one stuck so many times with no more than this between (m).
+const MIRED: u32 = 5;
+const MIRED_NEAR: f32 = 15.0;
+/// So is one that hasn't got that far away for so long (s), whatever keeps it.
+const TOO_LONG: f32 = 40.0;
+/// And one that drives about but hasn't come nearer to what it wants (by at least `NEARER`, s of
+/// the time left) for so long (s).
+const NO_NEARER: f32 = 90.0;
+const NEARER: f32 = 1.0;
+/// A line keeps to the one before for this long more than it takes to come (s), and this far
+/// (m).
+const KEPT_TIME: f32 = 0.1;
+const KEPT: f32 = 4.0;
+/// A line goes on for as far as it takes to stop, this much of it again, for this long at its
+/// speed (s) and this far (m).
+const STOPS: f32 = 1.2;
+const ON_TIME: f32 = 3.0;
+const ON: f32 = 70.0;
+/// Its end's part so long (m) is made anew though the way's the same: a line bends otherwise
+/// where it goes on.
+const LOOSE: f32 = 60.0;
+/// Where the line passes something this close to what it keeps from it (m), or nearer, its bends
+/// within so many points are driven no harder than this (m/s²): a car cuts in a little.
+const CLOSE: f32 = 0.15;
+const CARE: usize = 3;
+const CAREFUL: f32 = 2.0;
+/// A turn a line leaves the room at is within this of there (m), at most so far past it.
+const TIGHT_NEAR: f32 = 25.0;
+const TIGHT_PAST: f32 = 6.0;
+/// A new line may ask it to be this much slower than it is as it takes it up (m/s).
+const TOO_FAST: f32 = 0.7;
+/// Moves are planned at most so often until the line from their end has no turn too tight.
+const TURNS: usize = 3;
+/// So many ways are tried until one can be driven from here.
+const TRIES: usize = 5;
+/// A place beside the road is driven to over the open ground as on a lane this wide (m).
+const APRON: f32 = 3.4;
+/// It's there within this of the place (m).
+const THERE: f32 = 2.5;
+/// Turning round is looked into only where it'd save more than this (s).
+const QUICK_TURN: f32 = 6.0;
+/// Turning round in the road it stops this much short of braking all it can (a share), and
+/// this far on (m).
+const EASY: f32 = 1.3;
+const EASY_ON: f32 = 3.0;
+/// A line shorter than this (m) isn't worth setting off for where it can't turn round.
+const SHORT: f32 = 6.0;
+/// After a turning round that couldn't be done it goes on this far before it tries again (m).
+const NOT_HERE: f32 = 40.0;
+
+/// Slow moves: how fast (m/s) forwards and back, and how hard it brakes for their ends (m/s²).
+const FORWARD: f32 = 4.5;
+const BACK: f32 = 2.6;
+const BRAKES: f32 = 2.0;
+/// Round their arcs so fast that they push it outwards no harder than this (m/s²).
+const SIDEWAYS: f32 = 1.4;
+/// It feels for the gas its wheels take (`Foot`): from so much, more by this a second up to the
+/// most, and gently from hardly any on ground with less grip than `FIRM` (of dry asphalt's), where
+/// an engine near idle pulls hard on little gas. Once a wheel spins by more than this (m/s) it lets
+/// go (the automatic clutch opens) until they have caught, and goes on from this share of it.
+const GAS: f32 = 0.3;
+const FIRM: f32 = 0.8;
+const MORE_GAS: f32 = 0.06;
+const MORE_FIRM: f32 = 0.4;
+const MOST_GAS: f32 = 1.0;
+const SPINS: f32 = 6.0;
+const CAUGHT: f32 = 4.0;
+const LESS_GAS: f32 = 0.7;
+const LEAST_GAS: f32 = 0.16;
+/// Along a line it drives so once its wheels have spun for so long (s) with the car at less than
+/// this (m/s), until it's this fast (m/s).
+const DUG_IN: f32 = 0.5;
+const STANDS: f32 = 0.5;
+const ROLLS: f32 = 2.5;
+
+/// It looks this far ahead along them (m), and this long more at its speed (s).
+const LOOK: f32 = 1.3;
+const LOOK_TIME: f32 = 0.35;
+/// A move is done this near its end (m), and the last before a line where the line takes over.
+const DONE: f32 = 0.2;
+/// (within this of its place (m) and the way it's to face (the sine)), else at its end.
+const TAKES_OVER: f32 = 1.6;
+const IN_LINE: f32 = 0.12;
+/// So far off its line (m) at less than this (m/s) it stops, and goes on by moves: its lock doesn't
+/// turn there, or something pushed it.
+const WIDE: f32 = 1.5;
+const CRAWLS: f32 = 4.5;
+/// Farther off its moves than this (m), or held up for this long (s), it plans anew.
+const OFF: f32 = 1.0;
+const HELD_UP: f32 = 3.0;
+/// Another car this near in its way (m) stops it.
+const GAP: f32 = 1.0;
+
+/// Where a driver is to go.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Want {
+    /// To a place, the quickest way: on a road, on a parking lot or beside the road near one.
+    /// To `stop` there, or through it at speed (a car it's after).
+    To { at: Vec2, stop: bool },
+    /// Along these stretches one after the other (of the net's graph), and on from the last.
+    /// It finds its way to the first by itself, and back to them if it can't take one.
+    Along(Vec<Leg>),
+}
+
+/// Where the work is done that would hold up a step.
+#[derive(Clone)]
+pub struct Desk(Option<Arc<Mutex<Sender<Job>>>>);
+
+type Job = Box<dyn FnOnce() + Send>;
+
+impl Desk {
+    /// At once, as it's asked for: for tests.
+    pub fn here() -> Self {
+        Self(None)
+    }
+
+    /// On `count` threads of its own, for as long as anyone has the desk.
+    pub fn threads(count: usize) -> Self {
+        let (send, receive) = channel::<Job>();
+        let receive = Arc::new(Mutex::new(receive));
+        for _ in 0..count.max(1) {
+            let receive = receive.clone();
+            std::thread::Builder::new()
+                .name("ai ways".into())
+                .spawn(move || {
+                    loop {
+                        let job = match receive.lock() {
+                            Ok(receive) => receive.recv(),
+                            Err(_) => return,
+                        };
+                        let Ok(job) = job else {
+                            return;
+                        };
+                        // (One that fails leaves its driver without an answer: it asks again.)
+                        let _ = catch_unwind(AssertUnwindSafe(job));
+                    }
+                })
+                .expect("couldn't start a thread");
+        }
+        Self(Some(Arc::new(Mutex::new(send))))
+    }
+
+    fn give<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Work<T> {
+        let Some(desk) = &self.0 else {
+            return Work::Done(Some(Box::new(work())));
+        };
+        let (send, receive) = channel();
+        let job: Job = Box::new(move || {
+            let _ = send.send(Box::new(work()));
+        });
+        if let Ok(desk) = desk.lock() {
+            let _ = desk.send(job);
+        }
+        Work::Coming(receive)
+    }
+}
+
+/// Work given to a desk.
+enum Work<T> {
+    Done(Option<Box<T>>),
+    Coming(Receiver<Box<T>>),
+}
+
+/// Not there yet, or never.
+enum Not {
+    Yet,
+    Ever,
+}
+
+impl<T> Work<T> {
+    fn take(&mut self) -> Result<Box<T>, Not> {
+        match self {
+            Self::Done(done) => done.take().ok_or(Not::Ever),
+            Self::Coming(receive) => receive.try_recv().map_err(|e| match e {
+                TryRecvError::Empty => Not::Yet,
+                TryRecvError::Disconnected => Not::Ever,
+            }),
+        }
+    }
+}
+
+/// How a line's way ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    /// At the place.
+    Place,
+    /// Where it turns round.
+    Round,
+    /// The road goes on.
+    On,
+    /// The road ends.
+    Closed,
+}
+
+/// A stretch of a line's way: from where to where along the line (m), on which leg, and how
+/// far along its stretch it begins (m).
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    from: f32,
+    until: f32,
+    leg: Leg,
+    s: f32,
+}
+
+/// The way a line goes on the roads.
+#[derive(Clone, Debug)]
+struct Trail {
+    pieces: Vec<Piece>,
+    end: End,
+    /// Where along the line it's at the place it wants to (m), or past the last of its legs.
+    there: Option<f32>,
+    /// How many of the legs it wants it has come to where the line's new part begins
+    /// (`Want::Along`), and how many by each piece.
+    come: Vec<usize>,
+}
+
+impl Trail {
+    /// Which leg it's on `s` metres along the line, how far along its stretch, and the piece.
+    fn on(&self, s: f32) -> Option<(Leg, f32, usize)> {
+        let i = (self.pieces.iter())
+            .position(|piece| s < piece.until)
+            .or(self.pieces.len().checked_sub(1))?;
+        let piece = self.pieces[i];
+        let along = (s.clamp(piece.from, piece.until) - piece.from)
+            * if piece.leg.forward { 1.0 } else { -1.0 };
+        Some((piece.leg, piece.s + along, i))
+    }
+}
+
+/// A line to drive: the points up to `from` metres along are the last line's.
+struct NewLine {
+    path: Arc<Path>,
+    profile: Profile,
+    trail: Arc<Trail>,
+    from: f32,
+}
+
+/// What it knows of where it wants to go: worked out for this want, and for so many of its legs
+/// come to.
+#[derive(Clone)]
+struct Target {
+    version: u32,
+    come: usize,
+    to: Arc<ToPlace>,
+}
+
+struct Answer {
+    target: Target,
+    /// The turns found too tight.
+    tight: Vec<Turn>,
+    what: What,
+}
+
+enum What {
+    Line(NewLine),
+    /// No way it can take up now but the one it's on.
+    Keep,
+    Moves(Moves, Option<NewLine>),
+    /// No way out of here.
+    Nothing,
+}
+
+/// What's worked out at the desk: a line on from the one it's on, or moves from where it stands.
+struct Ask {
+    net: Arc<Net>,
+    pace: Arc<Pace>,
+    want: Want,
+    version: u32,
+    target: Option<Target>,
+    /// No turning round this near (m on along the way).
+    not_round: f32,
+    tight: Vec<Turn>,
+    shape: Shape,
+    from: From,
+}
+
+enum From {
+    Line {
+        path: Arc<Path>,
+        profile: Profile,
+        trail: Arc<Trail>,
+        /// Where along it it is (m), and how fast (m/s).
+        s: f32,
+        speed: f32,
+    },
+    Stand {
+        pose: Pose,
+        others: Vec<Other>,
+        come: usize,
+        held: Option<bool>,
+    },
+}
+
+/// What it does.
+enum Doing {
+    /// Stands, or comes to a stand.
+    Stand,
+    Drive(Box<Brain>, Arc<Trail>),
+    Move(Box<Moving>),
+}
+
+/// Slow moves under way.
+struct Moving {
+    moves: Moves,
+    line: Option<NewLine>,
+    run: usize,
+    /// The point of the run it's at, and how long it's been held up (s).
+    at: usize,
+    held: f32,
+    integral: f32,
+    foot: Foot,
+}
+
+/// Its foot on the gas where its wheels hardly grip: how far it may press it, and whether a wheel
+/// spins (it has let go).
+#[derive(Default)]
+struct Foot {
+    gas: f32,
+    spins: bool,
+}
+
+/// How much faster than the car (m/s) its fastest wheel turns.
+fn spin(car: &Car) -> f32 {
+    let speed = car.forward_speed().abs();
+    (car.corners.iter().zip(&car.setup.corners))
+        .map(|(wheel, axle)| wheel.omega.abs() * axle.tire.radius - speed)
+        .fold(0.0, f32::max)
+}
+
+impl Foot {
+    /// The gas for this step, at most `pedal`. (Besides the car's traction control, whose brake on
+    /// a spinning wheel gives the other the pull: that shuts the throttle at a crawl on soft
+    /// ground.)
+    fn press(&mut self, car: &Car, pedal: f32) -> f32 {
+        let spin = spin(car);
+        let firm = (car.corners.iter())
+            .all(|wheel| wheel.contact.is_none_or(|on| on.surface.grip() > FIRM));
+        self.gas = self.gas.max(if firm { GAS } else { LEAST_GAS });
+        if self.spins {
+            self.spins = spin > CAUGHT;
+        } else if spin > SPINS {
+            self.spins = true;
+            self.gas = (self.gas * LESS_GAS).max(LEAST_GAS);
+        } else if pedal > self.gas {
+            self.gas = (self.gas + if firm { MORE_FIRM } else { MORE_GAS } * STEP).min(MOST_GAS);
+        }
+        pedal.clamp(0.0, if self.spins { 0.0 } else { self.gas })
+    }
+}
+
+/// An AI driver of one car on its way at will.
+pub struct Driver {
+    net: Arc<Net>,
+    desk: Desk,
+    skill: f32,
+    pace: Option<Arc<Pace>>,
+    pacing: Option<Work<Pace>>,
+    want: Option<Want>,
+    /// Counts its wants; the last one it was there for, and the one it was last asked for.
+    version: u32,
+    there: Option<u32>,
+    asked_for: u32,
+    target: Option<Target>,
+    come: usize,
+    doing: Doing,
+    /// What it asked for, and from which step on it's taken up.
+    work: Option<(u64, Work<Answer>)>,
+    /// When it last asked (steps).
+    asked: u64,
+    step: u64,
+    since_shift: f32,
+    /// How long its engine has been off (s).
+    off: f32,
+    /// How often in a row it found no way out.
+    without: u32,
+    /// No turning round until it's this far along its line (m).
+    not_round: f32,
+    /// Turns its lock doesn't take between what stands there, found as it came to them.
+    tight: Vec<Turn>,
+    /// How long its wheels have spun without getting it away (s), and its foot since.
+    dug_in: f32,
+    foot: Option<Foot>,
+    /// Which way (back, or on) it couldn't move.
+    held: Option<bool>,
+    /// How often it was stuck (gave up its line or its moves); how often in a row about here.
+    pub stuck: u32,
+    mired: u32,
+    /// Where it was when it last got on, and for how long it's been about there (s).
+    here: (Vec2, f32),
+    /// The least time it has had left to what it wants, and how long ago (s).
+    nearest: (f32, f32),
+    /// When it last pressed R (steps).
+    pressed: u64,
+}
+
+impl Driver {
+    /// A driver on `net` with `skill` (as a race's), its ways worked out at `desk`.
+    pub fn new(net: Arc<Net>, desk: Desk, skill: f32) -> Self {
+        Self {
+            net,
+            desk,
+            skill,
+            pace: None,
+            pacing: None,
+            want: None,
+            version: 0,
+            there: None,
+            asked_for: 0,
+            target: None,
+            come: 0,
+            doing: Doing::Stand,
+            work: None,
+            asked: 0,
+            step: 0,
+            since_shift: SHIFT_AGAIN,
+            off: 0.0,
+            without: 0,
+            not_round: f32::NEG_INFINITY,
+            tight: Vec::new(),
+            dug_in: 0.0,
+            foot: None,
+            held: None,
+            stuck: 0,
+            mired: 0,
+            here: (Vec2::ZERO, 0.0),
+            nearest: (f32::INFINITY, 0.0),
+            pressed: 0,
+        }
+    }
+
+    /// Where it's to go from now on (none: it stops where its line ends). May be said every
+    /// step; the same as before changes nothing.
+    pub fn want(&mut self, want: Option<Want>) {
+        if self.want == want {
+            return;
+        }
+        self.want = want;
+        self.version += 1;
+        self.come = 0;
+        self.nearest = (f32::INFINITY, 0.0);
+    }
+
+    /// Whether it's where it wanted to go: standing there, or past it if it wasn't to stop.
+    pub fn arrived(&self) -> bool {
+        self.want.is_some() && self.there == Some(self.version)
+    }
+
+    /// How its car goes on the roads (its times too), once that's worked out.
+    pub fn pace(&self) -> Option<&Arc<Pace>> {
+        self.pace.as_ref()
+    }
+
+    /// How long it takes from here to what it wants (s), as far as it knows by now: by the way
+    /// last worked out.
+    pub fn time_left(&self) -> Option<f32> {
+        let (Doing::Drive(brain, trail), Some(target), Some(pace)) =
+            (&self.doing, &self.target, &self.pace)
+        else {
+            return None;
+        };
+        let (leg, s, _) = trail.on(brain.along()?)?;
+        (target.version == self.version).then(|| target.to.from(&self.net, pace, leg, s))
+    }
+
+    /// The leg it's on and how far along its stretch (m), while it drives on a road.
+    pub fn on(&self) -> Option<(Leg, f32)> {
+        let Doing::Drive(brain, trail) = &self.doing else {
+            return None;
+        };
+        trail.on(brain.along()?).map(|(leg, s, _)| (leg, s))
+    }
+
+    /// The legs of the way it's on, from where it is as far as its line goes.
+    pub fn ahead(&self) -> impl Iterator<Item = Leg> + '_ {
+        let (trail, from) = match &self.doing {
+            Doing::Drive(brain, trail) => {
+                let on = trail.on(brain.along().unwrap_or(0.0));
+                (Some(trail), on.map_or(0, |(.., i)| i))
+            }
+            _ => (None, 0),
+        };
+        (trail.into_iter()).flat_map(move |trail| trail.pieces[from..].iter().map(|p| p.leg))
+    }
+
+    /// Whether it doesn't get away from where it is by itself, though it wants to: no way out, or
+    /// it was stuck on each, or it has tried for long enough (`TOO_LONG` about one place, `NO_NEARER` on the
+    /// roads). It goes on trying; where the game lets it reset (`Sense::resets`) it presses R for the helicopter.
+    pub fn stranded(&self) -> bool {
+        self.wanting()
+            && (self.without >= STRANDED
+                || self.mired >= MIRED
+                || self.here.1 > TOO_LONG
+                || self.nearest.1 > NO_NEARER)
+    }
+
+    /// Set down somewhere, or got away: it begins afresh.
+    fn afresh(&mut self, at: Vec2) {
+        self.without = 0;
+        self.mired = 0;
+        self.here = (at, 0.0);
+    }
+
+    fn is_stuck(&mut self) {
+        self.stuck += 1;
+        self.mired += 1;
+    }
+
+    /// The input for `car`'s next step.
+    pub fn drive(&mut self, car: &mut Car, sense: &Sense) -> DriverInput {
+        Brain::prepare(car);
+        self.step += 1;
+        self.since_shift += STEP;
+        self.off = if car.drivetrain.running {
+            0.0
+        } else {
+            self.off + STEP
+        };
+        if sense.taken {
+            self.doing = Doing::Stand;
+            self.work = None;
+            self.afresh(car.body.position.xz());
+            self.nearest = (f32::INFINITY, 0.0);
+            return DriverInput::for_car(car);
+        }
+        let at = car.body.position.xz();
+        if self.here.0.distance(at) > MIRED_NEAR {
+            self.afresh(at);
+        }
+        if self.wanting() && car.hold <= 0.0 {
+            self.here.1 += STEP;
+            self.nearest.1 += STEP;
+        } else {
+            (self.here.1, self.nearest.1) = (0.0, 0.0);
+        }
+        if sense.resets && self.stranded() && self.step >= self.pressed + RETRY {
+            self.pressed = self.step;
+            return self.stand(car).pressing(Button::Reset, 1);
+        }
+        if !self.paced(car) {
+            return self.stand(car);
+        }
+        self.take_up(car);
+        match std::mem::replace(&mut self.doing, Doing::Stand) {
+            Doing::Stand => {
+                let input = self.stand(car);
+                let ready = self.work.is_none() && self.wanting() && car.hold <= 0.0;
+                let waited = self.without == 0 || self.step >= self.asked + RETRY;
+                if ready && waited && car.body.velocity.length() < 0.4 {
+                    self.ask(
+                        car,
+                        From::Stand {
+                            pose: Pose::of(car),
+                            others: sense.others.to_vec(),
+                            come: self.come,
+                            held: self.held,
+                        },
+                    );
+                }
+                input
+            }
+            Doing::Drive(brain, trail) => self.on_line(car, sense, brain, trail),
+            Doing::Move(moving) => self.by_moves(car, sense, moving),
+        }
+    }
+
+    /// Whether it wants to go somewhere it isn't yet.
+    fn wanting(&self) -> bool {
+        self.want.is_some() && self.there != Some(self.version)
+    }
+
+    /// Whether its car's pace is known (else it's being worked out).
+    fn paced(&mut self, car: &Car) -> bool {
+        if self.pace.is_some() {
+            return true;
+        }
+        let pacing = self.pacing.get_or_insert_with(|| {
+            let (net, setup, skill) = (self.net.clone(), car.setup.clone(), self.skill);
+            let wet = wet_of(car);
+            self.desk.give(move || Pace::new(&net, &setup, skill, wet))
+        });
+        match pacing.take() {
+            Ok(pace) => self.pace = Some(Arc::new(*pace)),
+            Err(Not::Yet) => {}
+            Err(Not::Ever) => self.pacing = None,
+        }
+        self.pace.is_some()
+    }
+
+    fn ask(&mut self, car: &Car, from: From) {
+        let (Some(want), Some(pace)) = (&self.want, &self.pace) else {
+            return;
+        };
+        let takes = match from {
+            From::Line { .. } => LINE_TAKES,
+            From::Stand { .. } => MOVES_TAKE,
+        };
+        let ask = Ask {
+            net: self.net.clone(),
+            pace: pace.clone(),
+            want: want.clone(),
+            version: self.version,
+            target: (self.target.clone()).filter(|target| target.version == self.version),
+            not_round: self.not_round,
+            tight: self.tight.clone(),
+            shape: Shape::of(&car.setup, wet_of(car)),
+            from,
+        };
+        self.asked = self.step;
+        self.asked_for = self.version;
+        self.work = Some((self.step + takes, self.desk.give(move || ask.answer())));
+    }
+
+    /// Takes up what it asked for, once it's due and there.
+    fn take_up(&mut self, car: &Car) {
+        let Some((due, work)) = &mut self.work else {
+            return;
+        };
+        if self.step < *due {
+            return;
+        }
+        let answer = match work.take() {
+            Ok(answer) => answer,
+            Err(Not::Yet) => return,
+            Err(Not::Ever) => {
+                self.work = None;
+                return;
+            }
+        };
+        self.work = None;
+        if answer.target.version == self.version {
+            self.target = Some(answer.target);
+        }
+        self.tight.extend(answer.tight);
+        if matches!(self.doing, Doing::Stand) {
+            self.held = None;
+        }
+        match (answer.what, &mut self.doing) {
+            (What::Line(line), Doing::Drive(brain, trail)) => {
+                // (Come too late, it's past where the lines part.)
+                if brain.along().is_some_and(|s| s < line.from) {
+                    brain.path = line.path;
+                    brain.profile = line.profile;
+                    *trail = line.trail;
+                }
+            }
+            (What::Moves(moves, line), Doing::Stand) => {
+                self.without = 0;
+                self.not_round = f32::NEG_INFINITY;
+                if moves.runs.is_empty() {
+                    if let Some(line) = line {
+                        self.set_off(car, line);
+                    }
+                } else {
+                    self.doing = Doing::Move(Box::new(Moving {
+                        moves,
+                        line,
+                        run: 0,
+                        at: 0,
+                        held: 0.0,
+                        integral: 0.0,
+                        foot: Foot::default(),
+                    }));
+                }
+            }
+            (What::Line(line), Doing::Stand) => {
+                // (It couldn't turn round here: on, and round farther along.)
+                self.without = 0;
+                self.not_round = NOT_HERE;
+                self.set_off(car, line);
+            }
+            (What::Nothing, _) => self.without += 1,
+            _ => {}
+        }
+    }
+
+    /// Onto `line`.
+    fn set_off(&mut self, car: &Car, line: NewLine) {
+        let wet = wet_of(car);
+        let mut brain = Brain::new(line.path, &car.setup, self.skill, 0.0, wet);
+        brain.profile = line.profile;
+        brain.roams = true;
+        self.doing = Doing::Drive(Box::new(brain), line.trail);
+        self.foot = None;
+        self.asked = self.step;
+    }
+
+    /// Standing: the brakes on, its engine started if it's off.
+    fn stand(&mut self, car: &Car) -> DriverInput {
+        let input = DriverInput {
+            brake: 1.0,
+            abs: true,
+            traction_control: true,
+            ..DriverInput::for_car(car)
+        };
+        if can_start(car) {
+            return start(input, car, self.off, &mut self.since_shift);
+        }
+        input
+    }
+
+    /// A step along its line.
+    fn on_line(
+        &mut self,
+        car: &Car,
+        sense: &Sense,
+        mut brain: Box<Brain>,
+        trail: Arc<Trail>,
+    ) -> DriverInput {
+        let sense = Sense {
+            resets: false,
+            ..*sense
+        };
+        let mut input = brain.think(car, &sense);
+        self.since_shift = brain.since_shift;
+        let speed = car.body.velocity.length();
+        self.dug_in = if speed < STANDS && spin(car) > CAUGHT {
+            self.dug_in + STEP
+        } else {
+            0.0
+        };
+        if self.dug_in > DUG_IN {
+            self.foot.get_or_insert_default();
+        } else if speed > ROLLS {
+            self.foot = None;
+        }
+        if let Some(foot) = &mut self.foot {
+            input.throttle = foot.press(car, input.throttle);
+        }
+        let s = brain.along().unwrap_or(0.0);
+        if let Some((.., i)) = trail.on(s) {
+            self.come = self.come.max(trail.come[i]);
+        }
+        let stops = !matches!(
+            self.want,
+            Some(Want::To { stop: false, .. }) | Some(Want::Along(_))
+        );
+        if let Some(there) = trail.there
+            && self.asked_for == self.version
+            && if stops {
+                s > there - THERE && speed < 0.4
+            } else {
+                s > there - 1.0
+            }
+        {
+            self.there = Some(self.version);
+        }
+        if brain.gave_up {
+            self.is_stuck();
+            self.held = Some(false);
+            self.work = None;
+            self.doing = Doing::Stand;
+            return self.stand(car);
+        }
+        if speed < CRAWLS
+            && (brain.off_left(&brain.path, s, car.body.position.xz()) - brain.offset).abs() > WIDE
+        {
+            self.work = None;
+            self.doing = Doing::Stand;
+            return self.stand(car);
+        }
+        let left = brain.path.left(s);
+        if left < THERE && speed < 0.4 && self.wanting() {
+            self.work = None;
+            self.doing = Doing::Stand;
+            return self.stand(car);
+        }
+        let changed = self.asked_for != self.version;
+        let since = self.step - self.asked;
+        // (A line that goes all the way to where it stops is good to the end.)
+        let whole = !changed && matches!(trail.end, End::Place);
+        if self.work.is_none()
+            && self.wanting()
+            && (since >= AGAIN && !whole || changed && since >= SOON)
+            && brain.recovery.is_none()
+        {
+            self.ask(
+                car,
+                From::Line {
+                    path: brain.path.clone(),
+                    profile: brain.profile.clone(),
+                    trail: trail.clone(),
+                    s,
+                    speed: speed.max(0.0),
+                },
+            );
+        }
+        self.doing = Doing::Drive(brain, trail);
+        if let Some(left) = self.time_left()
+            && left < self.nearest.0 - NEARER
+        {
+            self.nearest = (left, 0.0);
+        }
+        input
+    }
+
+    /// A step of its slow moves.
+    fn by_moves(&mut self, car: &Car, sense: &Sense, mut moving: Box<Moving>) -> DriverInput {
+        let mut input = self.stand(car);
+        if !car.drivetrain.running {
+            self.doing = Doing::Move(moving);
+            return input;
+        }
+        let pose = Pose::of(car);
+        let shape = Shape::of(&car.setup, wet_of(car));
+        let run = &moving.moves.runs[moving.run];
+        let last = moving.run + 1 == moving.moves.runs.len();
+        let sign = if run.back { -1.0 } else { 1.0 };
+        let speed = car.forward_speed() * sign;
+        // Where along the run it is.
+        while moving.at + 1 < run.points.len()
+            && run.points[moving.at + 1].0.distance(pose.rear)
+                <= run.points[moving.at].0.distance(pose.rear)
+        {
+            moving.at += 1;
+        }
+        let (at, facing) = run.points[moving.at];
+        let beyond = (pose.rear - at).dot(facing) * sign;
+        let mut left = -beyond;
+        for pair in run.points[moving.at..].windows(2) {
+            left += pair[0].0.distance(pair[1].0);
+        }
+        let off = (pose.rear - at).perp_dot(facing).abs();
+        if off > OFF {
+            self.doing = Doing::Stand;
+            return input;
+        }
+        let (_, faces) = run.points[run.points.len() - 1];
+        let straight = off < IN_LINE && pose.forward.perp_dot(faces).abs() < IN_LINE;
+        if last && !run.back && moving.line.is_some() && left < TAKES_OVER && straight {
+            let line = moving.line.take();
+            self.set_off(car, line.unwrap());
+            return DriverInput {
+                brake: 0.0,
+                ..input
+            };
+        }
+        if left < DONE {
+            // Stopped, then the next.
+            if speed.abs() < 0.3 {
+                if last {
+                    if let Some(line) = moving.line.take() {
+                        self.set_off(car, line);
+                        return input;
+                    }
+                    if moving.moves.onto.is_none() {
+                        self.there = Some(self.version);
+                    }
+                    self.doing = Doing::Stand;
+                    return input;
+                }
+                if self.asked_for != self.version && self.wanting() {
+                    // (It wants elsewhere by now: from here anew.)
+                    self.doing = Doing::Stand;
+                    return input;
+                }
+                (moving.run, moving.at) = (moving.run + 1, 0);
+                (moving.held, moving.integral) = (0.0, 0.0);
+            }
+            self.doing = Doing::Move(moving);
+            return input;
+        }
+        // To a point ahead of it on the run (straight on past its end).
+        let mut look = LOOK + LOOK_TIME * speed.max(0.0) + beyond;
+        let mut target = None;
+        for pair in run.points[moving.at..].windows(2) {
+            let far = pair[0].0.distance(pair[1].0);
+            if look <= far {
+                target = Some(pair[0].0.lerp(pair[1].0, look.max(0.0) / far.max(1e-6)));
+                break;
+            }
+            look -= far;
+        }
+        let target = target.unwrap_or_else(|| {
+            let (end, facing) = run.points[run.points.len() - 1];
+            end + facing * sign * look
+        });
+        let to = target - pose.rear;
+        let left_side = Vec2::new(pose.forward.y, -pose.forward.x);
+        let curvature = 2.0 * to.dot(left_side) / to.length_squared().max(0.25);
+        let wheelbase = car.setup.rear_z - car.setup.front_z;
+        input.steer = (maths::atan(wheelbase * curvature) / car.setup.max_steer).clamp(-1.0, 1.0);
+        // In gear first, standing.
+        let gear = car.drivetrain.selected_gear();
+        if (gear < 0) != run.back || gear == 0 {
+            if speed.abs() < super::REVERSE_SPEED_SHIFT && self.since_shift >= SHIFT_AGAIN {
+                let engine = &car.setup.engine;
+                let presses = if run.back {
+                    car.drivetrain.presses_to(engine, -1)
+                } else {
+                    car.drivetrain.presses_to_race(engine)
+                };
+                input = input.shifting(presses);
+                self.since_shift = 0.0;
+            }
+            self.doing = Doing::Move(moving);
+            return input;
+        }
+        // Another car in its way: it waits, and plans round it once it's waited long enough.
+        let middle = pose.rear + pose.forward * shape.ahead;
+        let blocked = sense.others.iter().any(|other| {
+            let between = other.at - middle;
+            let (along, across) = (
+                between.dot(pose.forward) * sign,
+                between.perp_dot(pose.forward).abs(),
+            );
+            let (c, n) = (
+                other.forward.dot(pose.forward).abs(),
+                other.forward.perp_dot(pose.forward).abs(),
+            );
+            let (long, wide) = (
+                other.half_length * c + other.half_width * n,
+                other.half_length * n + other.half_width * c,
+            );
+            let gap = along - shape.half.x - long;
+            along > 0.0
+                && gap < GAP + maths::powi(speed.max(0.0), 2) / (2.0 * BRAKES)
+                && across < shape.half.y + wide + 0.2
+        });
+        let most = if run.back { BACK } else { FORWARD };
+        let most = most.min((SIDEWAYS / curvature.abs().max(0.01)).sqrt());
+        let aimed = if blocked {
+            0.0
+        } else {
+            most.min((2.0 * BRAKES * (left - DONE / 2.0).max(0.0)).sqrt() + 0.3)
+        };
+        let error = aimed - speed;
+        moving.integral = (moving.integral + 0.5 * error * STEP).clamp(-0.3, 0.6);
+        let pedal = 0.5 * error + moving.integral;
+        (input.throttle, input.brake) = if blocked {
+            (0.0, 1.0)
+        } else {
+            (moving.foot.press(car, pedal), (-pedal).clamp(0.0, 1.0))
+        };
+        moving.held = if speed.abs() < 0.3 {
+            moving.held + STEP
+        } else {
+            0.0
+        };
+        if moving.held > HELD_UP {
+            self.held = Some(run.back);
+            self.is_stuck();
+            self.doing = Doing::Stand;
+            return input;
+        }
+        self.doing = Doing::Move(moving);
+        input
+    }
+}
+
+/// Where a line begins: its first points as they are (`held`, the road's middle and its width
+/// there), how far along the first is (m), where on the roads the last of them is, and how
+/// fast it'll be going there (m/s).
+#[derive(Clone)]
+struct Begin {
+    held: Vec<Vec2>,
+    middle: Vec<Vec2>,
+    widths: Vec<f32>,
+    first: f32,
+    leg: Leg,
+    s: f32,
+    speed: f32,
+    come: usize,
+    /// The pieces of the way before that.
+    pieces: Vec<Piece>,
+    pieces_come: Vec<usize>,
+    /// Which of the line's pieces it's on (going on from one).
+    pieces_from: usize,
+}
+
+/// The way on from a line's beginning.
+struct Way {
+    /// On which leg, from where to where along its stretch (m); and how many of the legs wanted
+    /// are come to by each.
+    pieces: Vec<(Leg, f32, f32)>,
+    come: Vec<usize>,
+    /// From which leg into which, and where along the line (m).
+    turns: Vec<(Leg, Leg, f32)>,
+    end: End,
+    /// By which entry it comes to the place, and where along the line that is (m).
+    entry: Option<usize>,
+    there: Option<f32>,
+}
+
+impl Way {
+    fn length(&self) -> f32 {
+        self.pieces.iter().map(|(_, a, b)| (b - a).abs()).sum()
+    }
+}
+
+impl Ask {
+    fn answer(&self) -> Answer {
+        match &self.from {
+            From::Line {
+                path,
+                profile,
+                trail,
+                s,
+                speed,
+            } => self.on(path, profile, trail, *s, *speed),
+            From::Stand {
+                pose,
+                others,
+                come,
+                held,
+            } => self.out(pose, others, *come, *held),
+        }
+    }
+
+    /// Where it wants to go, `come` of its legs come to already.
+    fn target(&self, come: usize) -> Target {
+        if let Some(target) = &self.target
+            && target.come == come
+        {
+            return target.clone();
+        }
+        let (net, pace) = (&*self.net, &*self.pace);
+        let to = match &self.want {
+            Want::To { at, .. } => {
+                let entries = manoeuvre::entries(net, *at, pace.turns.half_width);
+                ToPlace::new(net, pace, *at, entries)
+            }
+            Want::Along(legs) => match legs.get(come.min(legs.len().saturating_sub(1))) {
+                Some(&leg) => ToPlace::onto(net, pace, leg),
+                None => ToPlace::new(net, pace, Vec2::ZERO, Vec::new()),
+            },
+        };
+        Target {
+            version: self.version,
+            come,
+            to: Arc::new(to),
+        }
+    }
+
+    /// A line on from the one it's on.
+    fn on(&self, path: &Arc<Path>, profile: &Profile, trail: &Trail, s: f32, speed: f32) -> Answer {
+        // As far as the old line is kept: until the new one's there and a little; as long as the
+        // way's the same, all but its end.
+        let there = s + speed * LINE_TAKES as f32 * STEP;
+        let kept = there + speed * KEPT_TIME + KEPT;
+        let last = path.first + (path.points.len() - 1) as f32 * path.step;
+        let begin = |kept: f32| -> Option<Begin> {
+            let to = path.index(((kept.min(last) - path.first) / SPACING).ceil() as isize);
+            let from =
+                path.index(((s - SEARCH_BACK - 4.0 - path.first) / SPACING).floor() as isize);
+            let kept = path.first + to as f32 * SPACING;
+            let (leg, on, piece) = trail.on(kept)?;
+            if to < from + 4 || trail.pieces[piece].until < kept - 0.01 {
+                return None;
+            }
+            let first = path.first + from as f32 * SPACING;
+            let kept_pieces = || {
+                (trail.pieces.iter().zip(&trail.come))
+                    .take(piece + 1)
+                    .filter(|(piece, _)| piece.until > first)
+            };
+            Some(Begin {
+                held: path.points[from..=to].to_vec(),
+                middle: path.centre[from..=to].to_vec(),
+                widths: path.widths[from..=to].to_vec(),
+                first,
+                leg,
+                s: on,
+                speed,
+                come: trail.come[piece],
+                pieces: kept_pieces().map(|(piece, _)| *piece).collect(),
+                pieces_come: kept_pieces().map(|(_, come)| *come).collect(),
+                pieces_from: piece,
+            })
+        };
+        let come = trail.on(kept).map_or(0, |(.., i)| trail.come[i]);
+        let target = self.target(self.wanted_come(trail.on(kept).map(|on| on.0), come));
+        let keep = |target: Target| Answer {
+            target,
+            tight: Vec::new(),
+            what: What::Keep,
+        };
+        let Some(near) = begin(kept) else {
+            return keep(target);
+        };
+        // The way from there, and whether it can still be driven at its speed; else without the
+        // turn that's too near.
+        let mut not: Vec<Turn> = Vec::new();
+        let mut round = s >= self.not_round;
+        let mut tight = None;
+        for _ in 0..TRIES {
+            let Some(way) = self.way(&target, &near, (&not, tight), round) else {
+                break;
+            };
+            // (As far as it's the same way as the line's, more of that is kept.)
+            let same = (way.pieces.iter().zip(&trail.pieces[near.pieces_from..]))
+                .take_while(|((leg, ..), old)| *leg == old.leg)
+                .count();
+            let from = near.first + (near.held.len() - 1) as f32 * SPACING;
+            let goes: f32 = way.pieces[..same]
+                .iter()
+                .map(|(_, a, b)| (b - a).abs())
+                .sum();
+            let far = (from + goes).min(last - LOOSE);
+            let (begin, way) = if far > kept + 2.0 * SPACING
+                && matches!(trail.end, End::On)
+                && way.end != End::Round
+                && let Some(begin) = begin(far)
+                && let Some(way) = self.way(&target, &begin, (&not, tight), false)
+            {
+                (begin, way)
+            } else {
+                (near.clone(), way)
+            };
+            let from = begin.first + (begin.held.len() - 1) as f32 * SPACING;
+            let Some((line, too_tight)) = self.line(&target, begin, &way) else {
+                break;
+            };
+            if let Some(turn) = too_tight.filter(|_| tight.is_none()) {
+                // (Once: round it by moves, or another way.)
+                tight = Some(turn);
+                continue;
+            }
+            let asks = line.profile.at(&line.path, there);
+            if speed <= asks + TOO_FAST || asks >= profile.at(path, there) - 0.3 {
+                return Answer {
+                    target,
+                    tight: tight.into_iter().collect(),
+                    what: What::Line(NewLine { from, ..line }),
+                };
+            }
+            // Too fast for it: which turn is it?
+            if way.end == End::Round {
+                round = false;
+                continue;
+            }
+            let braking = 2.0 * self.pace.grip.braking;
+            let too_near = way.turns.iter().find(|(from, to, at)| {
+                let slowed = speed * speed - braking * (at - there - 5.0).max(0.0);
+                slowed > 1.2 * maths::powi(self.pace.turning(&self.net, *from, *to), 2)
+            });
+            let Some(&(from, to, _)) = too_near.or(way.turns.first()) else {
+                break;
+            };
+            not.push((from, to));
+        }
+        keep(target)
+    }
+
+    /// Which of its legs it's to come to next, being on `leg`, having come to `come` of them.
+    fn wanted_come(&self, leg: Option<Leg>, come: usize) -> usize {
+        match (&self.want, leg) {
+            (Want::Along(legs), Some(leg)) => (legs.iter().skip(come))
+                .position(|&l| l == leg)
+                .map_or(come, |k| come + k),
+            _ => 0,
+        }
+    }
+
+    /// Out of where it stands.
+    fn out(&self, pose: &Pose, others: &[Other], come: usize, held: Option<bool>) -> Answer {
+        let target = self.target(come);
+        let shape = &self.shape;
+        let (net, pace) = (&*self.net, &*self.pace);
+        let others: Vec<Other> = (others.iter())
+            .filter(|other| other.velocity.length() < 1.0)
+            .copied()
+            .collect();
+        // (Where the line from the moves' end has a turn it doesn't get round, again without
+        // that turn; the first, if there's no other way.)
+        let mut tight = self.tight.clone();
+        let mut first = None;
+        for _ in 0..TURNS {
+            let Some(moves) = manoeuvre::plan(
+                net,
+                (pace, &target.to),
+                (pose, shape),
+                &others,
+                &tight,
+                held,
+            ) else {
+                break;
+            };
+            let Some((leg, s)) = moves.onto else {
+                first = first.or(Some((moves, None)));
+                break;
+            };
+            let (rear, forward) = (moves.runs.last())
+                .and_then(|run| run.points.last().copied())
+                .unwrap_or((pose.rear, pose.forward));
+            let begin = self.standing(leg, s, rear + forward * shape.middle, forward, come);
+            let line = (self.way(&target, &begin, (&tight, None), false))
+                .and_then(|way| self.line(&target, begin, &way));
+            let Some((line, too_tight)) = line else {
+                break;
+            };
+            match too_tight.filter(|turn| !tight.contains(turn)) {
+                Some(turn) => {
+                    tight.push(turn);
+                    first = first.or(Some((moves, Some(line))));
+                }
+                None => {
+                    first = Some((moves, Some(line)));
+                    break;
+                }
+            }
+        }
+        if let Some((moves, line)) = first {
+            return Answer {
+                target,
+                tight: tight.split_off(self.tight.len()),
+                what: What::Moves(moves, line),
+            };
+        }
+        // No moves: on along the road it's on, if it is, the way it faces.
+        let at = pose.rear + pose.forward * shape.middle;
+        let on = (net.near(at, 12.0).into_iter())
+            .filter(|beside| beside.off < beside.width / 2.0)
+            .filter(|beside| net.is_at(beside.on, pose.height))
+            .map(|beside| {
+                let way = net.graph.stretches[beside.on.stretch as usize].way(beside.on.s);
+                (beside.on, way.dot(pose.forward))
+            })
+            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+            .filter(|(_, along)| along.abs() > 0.8);
+        let line = on.and_then(|(on, along)| {
+            let leg = Leg {
+                stretch: on.stretch,
+                forward: along > 0.0,
+            };
+            let begin = self.standing(leg, on.s, at, pose.forward, come);
+            let way = (self.way(&target, &begin, (&[], None), false))
+                .filter(|way| way.length() > SHORT)?;
+            Some(self.line(&target, begin, &way)?.0)
+        });
+        Answer {
+            target,
+            tight: Vec::new(),
+            what: line.map_or(What::Nothing, What::Line),
+        }
+    }
+
+    /// A line's beginning where a car stands on a road, or comes to by its moves: at `at` facing
+    /// `forward`, on `leg` `s` metres along its stretch.
+    fn standing(&self, leg: Leg, s: f32, at: Vec2, forward: Vec2, come: usize) -> Begin {
+        const BEHIND: usize = 3;
+        let net = &*self.net;
+        let on = OnRoad {
+            stretch: leg.stretch,
+            s,
+        };
+        let (point, way, width) = (net.point(on), net.way(leg, s), net.width(on));
+        let along = |k: usize| (k as f32 - BEHIND as f32) * SPACING;
+        let count = BEHIND + 2;
+        let come = self.wanted_come(Some(leg), come);
+        let length = net.graph.stretches[leg.stretch as usize].length();
+        let ahead = if leg.forward { length - s } else { s };
+        let step = SPACING.min(ahead);
+        Begin {
+            held: (0..count).map(|k| at + forward * along(k)).collect(),
+            middle: (0..count).map(|k| point + way * along(k)).collect(),
+            widths: vec![width; count],
+            first: along(0),
+            leg,
+            s: if leg.forward { s + step } else { s - step },
+            speed: 0.0,
+            come,
+            pieces: vec![Piece {
+                from: along(0),
+                until: SPACING,
+                leg,
+                s: if leg.forward {
+                    s + along(0)
+                } else {
+                    s - along(0)
+                },
+            }],
+            pieces_come: vec![come],
+            pieces_from: 0,
+        }
+    }
+
+    /// The way on from `begin`: to the place, or as far as a line goes; none of the turns in
+    /// `not`, turning `round` in the road if that's quicker. (Its lock doesn't take the turn
+    /// `tight`, nor those in `self.tight`.)
+    fn way(
+        &self,
+        target: &Target,
+        begin: &Begin,
+        (not, tight): (&[Turn], Option<Turn>),
+        round: bool,
+    ) -> Option<Way> {
+        let (net, pace, to) = (&*self.net, &*self.pace, &*target.to);
+        let length = |leg: Leg| net.graph.stretches[leg.stretch as usize].length();
+        let far = |leg: Leg| if leg.forward { length(leg) } else { 0.0 };
+        let braking = pace.grip.braking;
+        let stops = begin.speed * begin.speed / (2.0 * braking);
+        let most = STOPS * stops + ON_TIME * begin.speed + ON;
+        let from = begin.first + (begin.held.len() - 1) as f32 * SPACING;
+        let (mut leg, mut s) = (begin.leg, begin.s);
+        let mut way = Way {
+            pieces: Vec::new(),
+            come: Vec::new(),
+            turns: Vec::new(),
+            end: End::On,
+            entry: None,
+            there: None,
+        };
+        let legs: &[Leg] = match &self.want {
+            Want::Along(legs) => legs,
+            Want::To { .. } => &[],
+        };
+        let stop = matches!(self.want, Want::To { stop: true, .. });
+        let mut come = begin.come;
+        let on_legs = legs.get(come) == Some(&leg);
+        // Turning round here, if that's quicker than going on.
+        if round && !on_legs && !net.wrong_way(back(leg)) {
+            let brakes = EASY * stops + EASY_ON;
+            let turn = if leg.forward { s + brakes } else { s - brakes };
+            let ahead = to.from(net, pace, leg, s);
+            if (0.0..=length(leg)).contains(&turn) {
+                let again = to.from(net, pace, back(leg), turn);
+                let brakes = begin.speed / braking;
+                if brakes + again + QUICK_TURN < ahead
+                    && self
+                        .turned(target, leg, turn, begin.speed > 0.5)
+                        .is_some_and(|time| brakes + time < ahead)
+                {
+                    way.pieces.push((leg, s, turn));
+                    way.come.push(come);
+                    way.end = End::Round;
+                    return Some(way);
+                }
+            }
+        }
+        let mut walked = 0.0;
+        loop {
+            // The place is on this one, straight on?
+            let straight = (way.there.is_none() && legs.is_empty())
+                .then(|| to.straight(net, pace, leg, s))
+                .flatten();
+            if let Some((entry, time)) = straight
+                && time <= to.from(net, pace, leg, s) + 1e-3
+            {
+                let at = to.entries[entry].on.s;
+                let apron = !to.entries[entry].apron.is_empty();
+                let there = from + walked + (at - s).abs();
+                if stop || apron {
+                    way.pieces.push((leg, s, at));
+                    way.come.push(come);
+                    way.end = End::Place;
+                    way.entry = Some(entry);
+                    way.there = Some(there);
+                    return Some(way);
+                }
+                way.there = Some(there);
+            }
+            let end = far(leg);
+            way.pieces.push((leg, s, end));
+            way.come.push(come);
+            walked += (end - s).abs();
+            if walked >= most {
+                // (Not all of the last one.)
+                let more = walked - most;
+                let last = way.pieces.last_mut().unwrap();
+                let back_by = more.min((last.2 - last.1).abs());
+                last.2 += if leg.forward { -back_by } else { back_by };
+                return Some(way);
+            }
+            let next = if way.there.is_some() {
+                net.straight_on(leg)
+            } else if legs.get(come) == Some(&leg) {
+                match legs.get(come + 1) {
+                    Some(&next) if net.onwards(leg).any(|l| l == next) => {
+                        (!not.contains(&(leg, next))).then_some(next)
+                    }
+                    Some(_) => Some(back(leg)),
+                    None => {
+                        way.there = Some(from + walked);
+                        net.straight_on(leg)
+                    }
+                }
+            } else {
+                to.next(net, pace, leg, not)
+            };
+            match next {
+                Some(next)
+                    if next != back(leg)
+                        && pace.turns_into(net, leg, next)
+                        && tight != Some((leg, next))
+                        && !self.tight.contains(&(leg, next)) =>
+                {
+                    way.turns.push((leg, next, from + walked));
+                    if legs.get(come) == Some(&leg) && legs.get(come + 1) == Some(&next) {
+                        come += 1;
+                    } else if let Some(k) = legs.iter().skip(come).position(|&l| l == next) {
+                        come += k;
+                    }
+                    leg = next;
+                    s = length(leg) - far(leg);
+                }
+                Some(_) => {
+                    way.end = End::Round;
+                    return Some(way);
+                }
+                None => {
+                    // (After a turn that's too near there may be none at all: straight on.)
+                    let on = net.straight_on(leg).filter(|_| way.there.is_none());
+                    let Some(on) = on.filter(|&on| !not.contains(&(leg, on))) else {
+                        way.end = End::Closed;
+                        return Some(way);
+                    };
+                    way.turns.push((leg, on, from + walked));
+                    leg = on;
+                    s = length(leg) - far(leg);
+                }
+            }
+        }
+    }
+
+    /// How long it takes to the place turning round where it has stopped on `leg`, at `s` metres
+    /// along its stretch (s): by the moves that takes there, if there are any.
+    fn turned(&self, target: &Target, leg: Leg, s: f32, moving: bool) -> Option<f32> {
+        if !moving {
+            return None;
+        }
+        let (net, shape) = (&*self.net, &self.shape);
+        let on = OnRoad {
+            stretch: leg.stretch,
+            s,
+        };
+        let (at, forward) = (net.point(on), net.way(leg, s));
+        let pose = Pose {
+            rear: at - forward * shape.middle,
+            forward,
+            height: net.terrain.ground(at.x, at.y, f32::INFINITY).height + 0.5,
+        };
+        let to = (&*self.pace, &*target.to);
+        manoeuvre::plan(net, to, (&pose, shape), &[], &self.tight, None)
+            .filter(|moves| !moves.runs.is_empty())
+            .map(|moves| moves.time)
+    }
+
+    /// The racing line along `way` from `begin`.
+    fn line(&self, target: &Target, begin: Begin, way: &Way) -> Option<(NewLine, Option<Turn>)> {
+        let net = &*self.net;
+        let from = begin.first + (begin.held.len() - 1) as f32 * SPACING;
+        // The road's middle and its width from there on.
+        let mut middle: Vec<(Vec2, f32)> = vec![(*begin.middle.last()?, *begin.widths.last()?)];
+        let mut walked = from;
+        let mut pieces = begin.pieces;
+        let mut come = begin.pieces_come;
+        for (&(leg, a, b), &by) in way.pieces.iter().zip(&way.come) {
+            let stretch = &net.graph.stretches[leg.stretch as usize];
+            let length = (b - a).abs();
+            match pieces.last_mut() {
+                Some(last) if last.leg == leg && (last.until - walked).abs() < 0.01 => {
+                    last.until = walked + length;
+                }
+                _ => {
+                    pieces.push(Piece {
+                        from: walked,
+                        until: walked + length,
+                        leg,
+                        s: a,
+                    });
+                    come.push(by);
+                }
+            }
+            walked += length;
+            let mut along = a;
+            for pair in stretch.piece(a, b).windows(2) {
+                along += pair[0].distance(pair[1]) * if b > a { 1.0 } else { -1.0 };
+                let on = OnRoad {
+                    stretch: leg.stretch,
+                    s: along,
+                };
+                middle.push((pair[1], net.width(on)));
+            }
+        }
+        let mut end = None;
+        if way.end == End::Place {
+            let to = &target.to;
+            let entry = &to.entries[way.entry?];
+            if entry.apron.is_empty() {
+                // (Beside the road's middle, as far as there's room.)
+                let (last, width) = *middle.last()?;
+                let most = (width / 2.0 - self.pace.turns.half_width - 0.2).max(0.0);
+                end = Some(last + (to.at - last).clamp_length_max(most));
+            } else {
+                middle.extend(entry.apron[1..].iter().map(|&p| (p, APRON)));
+            }
+        }
+        // Evenly spaced on from the held points.
+        middle.dedup_by(|a, b| a.0.distance(b.0) < 1e-3);
+        let mut centre = begin.middle;
+        let mut widths = begin.widths;
+        let held = centre.len();
+        let mut next = SPACING;
+        let mut gone = 0.0;
+        for pair in middle.windows(2) {
+            let ((a, wa), (b, wb)) = (pair[0], pair[1]);
+            let far = a.distance(b);
+            while next <= gone + far {
+                let t = (next - gone) / far;
+                centre.push(a.lerp(b, t));
+                widths.push(wa + (wb - wa) * t);
+                next += SPACING;
+            }
+            gone += far;
+        }
+        if centre.len() < held + 2 {
+            // (Hardly any road: a couple of points on, for a line at all.)
+            let (last, width) = *middle.last()?;
+            let way = (centre[held - 1] - centre[held - 2]).normalize_or(Vec2::X);
+            while centre.len() < held + 2 {
+                let on = centre[centre.len() - 1] + way * SPACING;
+                centre.push(if centre.len() == held {
+                    last + way * 0.5
+                } else {
+                    on
+                });
+                widths.push(width);
+            }
+        }
+        let n = centre.len();
+        // (On a bridge or under it.)
+        let level = (pieces.iter().rfind(|piece| piece.from <= begin.first))
+            .or(pieces.first())
+            .map(|piece| {
+                let along = begin.first - piece.from;
+                net.height(OnRoad {
+                    stretch: piece.leg.stretch,
+                    s: piece.s + if piece.leg.forward { along } else { -along },
+                })
+            });
+        let bound = Bound {
+            held: &begin.held,
+            end: end.filter(|_| n > held + BLEND),
+            rolling: true,
+            level,
+        };
+        let terrain = &net.terrain;
+        let half_width = self.pace.turns.half_width;
+        let Line {
+            points,
+            walls: clear,
+            edges,
+            ground,
+            verges,
+        } = racing_line(
+            (&centre, &widths),
+            half_width,
+            false,
+            terrain,
+            &net.barriers,
+            true,
+            &bound,
+        );
+        let path = Path {
+            looped: false,
+            curvature: curvatures(&points, false),
+            going: super::Going::of(&points, false, terrain),
+            points,
+            widths,
+            clear,
+            edges,
+            ground,
+            centre,
+            verges,
+            length: begin.first + (n - 1) as f32 * SPACING,
+            first: begin.first,
+            step: SPACING,
+            rolling: true,
+            level,
+        };
+        let path = Arc::new(path).for_car_from(held, self.pace.turns, terrain, &net.barriers);
+        let heights = super::levels(&path.points, false, terrain, level);
+        // (A turn it doesn't get round: the sharpest before where it leaves the room.)
+        let tight = path
+            .lock_leaves(
+                self.pace.turns,
+                self.pace.middle,
+                from,
+                |rear, forward, i| {
+                    manoeuvre::touches(net, &self.shape, (rear, forward), heights[i])
+                },
+            )
+            .and_then(|s| {
+                (way.turns.iter())
+                    .filter(|&&(_, _, at)| (at - s).abs() < TIGHT_NEAR && at < s + TIGHT_PAST)
+                    .map(|&(from, to, _)| {
+                        (
+                            (from, to),
+                            net.turn_radius(from, to, self.pace.turns.half_width),
+                        )
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+            })
+            .map(|(turn, _)| turn);
+        let path = with_care(path, self.pace.turns.tightest);
+        let profile = Profile::new(&path, self.pace.grip);
+        let trail = Arc::new(Trail {
+            pieces,
+            end: way.end,
+            there: match way.end {
+                End::Place => Some(path.length),
+                _ => way.there,
+            },
+            come,
+        });
+        let line = NewLine {
+            path,
+            profile,
+            trail,
+            from,
+        };
+        Some((line, tight))
+    }
+}
+
+/// How wet the ground is under `car` (0 dry, 1 soaked).
+fn wet_of(car: &Car) -> f32 {
+    car.climate.map_or(0.0, |climate| climate.now().1)
+}
+
+/// `path`, with its bends between close walls taken more slowly (a gate, a bridge's railings
+/// right behind a junction), and those as tight as the car turns at all (`tightest`).
+fn with_care(path: Arc<Path>, tightest: f32) -> Arc<Path> {
+    let n = path.points.len();
+    let close = |i: usize| {
+        path.clear[i].0 > -CLOSE || path.clear[i].1 < CLOSE || path.curvature[i].abs() > tightest
+    };
+    let near = |i: usize| i.saturating_sub(CARE)..=(i + CARE).min(n - 1);
+    let most: Vec<f32> = (0..n)
+        .map(|i| {
+            if !near(i).any(close) {
+                return f32::INFINITY;
+            }
+            let bend = near(i).map(|j| path.curvature[j].abs()).fold(0.0, f32::max);
+            (CAREFUL / bend.max(1e-4)).sqrt()
+        })
+        .collect();
+    if most.iter().all(|most| most.is_infinite()) {
+        return path;
+    }
+    let mut path = Arc::unwrap_or_clone(path);
+    for (going, most) in path.going.most.iter_mut().zip(most) {
+        *going = going.min(most);
+    }
+    Arc::new(path)
+}
+
+#[cfg(test)]
+mod tests;

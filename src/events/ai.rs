@@ -35,6 +35,9 @@ use crate::terrain::Terrain;
 
 mod lock;
 pub use lock::Turns;
+mod manoeuvre;
+pub mod net;
+pub mod roam;
 mod verge;
 
 /// The path's points are this far apart (m).
@@ -143,6 +146,12 @@ pub struct Path {
     first: f32,
     /// The distance between points (m).
     step: f32,
+    /// Its first point is reached at speed (a stretch of a way driven on, `roam`), not from
+    /// standing.
+    rolling: bool,
+    /// How high its road is at its first point (m), where that's known: else it begins on the
+    /// lowest surface there.
+    level: Option<f32>,
 }
 
 impl Path {
@@ -185,6 +194,8 @@ impl Path {
                 length: SPACING,
                 first: 0.0,
                 step: SPACING,
+                rolling: false,
+                level: None,
             };
         };
         let Sampled {
@@ -201,7 +212,15 @@ impl Path {
             edges,
             ground,
             verges,
-        } = racing_line(&centre, &road, half_width, looped, terrain, &barriers, cuts);
+        } = racing_line(
+            (&centre, &road),
+            half_width,
+            looped,
+            terrain,
+            &barriers,
+            cuts,
+            &Bound::default(),
+        );
         let curvature = curvatures(&points, looped);
         let going = Going::of(&points, looped, terrain);
         Self {
@@ -218,6 +237,8 @@ impl Path {
             length,
             first,
             step,
+            rolling: false,
+            level: None,
         }
     }
 
@@ -667,23 +688,27 @@ fn resample(
 /// there and of the barriers, with the bending put where the grip is (`settle`). Each
 /// stretch where such a line differs from the one so far is driven on the one a
 /// reference car is quicker on (`quicker`), and the whole is solved once more.
+///
+/// A line may be `bound` at its ends (`Bound`): its first points where they are already.
 fn racing_line(
-    centre: &[Vec2],
-    road: &[f32],
+    (centre, road): (&[Vec2], &[f32]),
     half_width: f32,
     looped: bool,
     terrain: &Terrain,
     barriers: &Obstacles,
     cuts: bool,
+    bound: &Bound,
 ) -> Line {
     let n = centre.len();
     let bounds = bounds(road, half_width);
     // (On the centre line's own normals the room across a sharp corner is too little: they
     // fan out at its point.)
-    let reference = smooth(centre, &bounds, looped);
+    let mut reference = smooth(centre, &bounds, looped);
+    bound.bend(&mut reference);
     let normals = normals(&reference, looped);
     let even: Vec<(f32, f32)> = bounds.iter().map(|&b| (b, b)).collect();
     let mut room = road_room(&reference, &normals, centre, &even, looped);
+    bound.hold(&mut room, &[]);
     let mut offsets = vec![0.0; n];
     let flat = vec![1.0; n];
     let solve = |room: &[(f32, f32)], sweeps: usize, offsets: &mut [f32]| {
@@ -697,13 +722,15 @@ fn racing_line(
         .collect();
     let wide = road_room(&reference, &normals, centre, &wide, looped);
     let mut walls = vec![(f32::NEG_INFINITY, f32::INFINITY); n];
-    let heights = levels(&reference, looped, terrain);
+    let heights = levels(&reference, looped, terrain, bound.level);
     let lines = (&reference[..], &normals[..]);
     let walled = (&reference[..], &normals[..], &heights[..]);
     let on_road = (KEEP_OFF, barriers);
     let narrowed = clear(
         &mut room, &mut walls, &wide, &offsets, walled, terrain, on_road,
     );
+    let gaps = bound.gaps(&walls);
+    bound.hold(&mut room, &gaps);
     if narrowed {
         solve(&room, LINE_SWEEPS, &mut offsets);
     }
@@ -717,7 +744,7 @@ fn racing_line(
     // turns the car round: all of the verge where the reference car on the road's line
     // is slower than the first of `CUT_SPEEDS`, none from the second): inside the bends,
     // then either side of it.
-    let mut timed = cuts.then(|| Timed::of(&place(&offsets), looped, terrain));
+    let mut timed = cuts.then(|| Timed::of(&place(&offsets), looped, bound.rolling, terrain));
     let slow: Vec<f32> = match &timed {
         Some(timed) => (timed.speeds.iter())
             .map(|v| ((CUT_SPEEDS.1 - v) / (CUT_SPEEDS.1 - CUT_SPEEDS.0)).clamp(0.0, 1.0))
@@ -824,6 +851,7 @@ fn racing_line(
                 (offsets[i], offsets[i])
             };
         }
+        bound.hold(&mut cut_room, &gaps);
         let mut cut_offsets = offsets.clone();
         settle(
             lines,
@@ -833,7 +861,7 @@ fn racing_line(
             CUT_SWEEPS,
             &mut cut_offsets,
         );
-        let cut_timed = Timed::of(&place(&cut_offsets), looped, terrain);
+        let cut_timed = Timed::of(&place(&cut_offsets), looped, bound.rolling, terrain);
         let cuts = quicker((&timed, &offsets), (&cut_timed, &cut_offsets), looped);
         if !cuts.contains(&true) {
             continue;
@@ -845,7 +873,7 @@ fn racing_line(
             }
         }
         if !both {
-            timed = Timed::of(&place(&offsets), looped, terrain);
+            timed = Timed::of(&place(&offsets), looped, bound.rolling, terrain);
         }
     }
     if cut_anywhere.contains(&true) {
@@ -858,6 +886,83 @@ fn racing_line(
         settle(lines, &room, looped, terrain, CUT_SWEEPS, &mut offsets);
     }
     finish(&offsets, &walls)
+}
+
+/// What a line is bound to at its ends (a race's to nothing).
+#[derive(Default)]
+struct Bound<'a> {
+    /// Its first points: where they are, whatever the road does there (driven already, or
+    /// about to be).
+    held: &'a [Vec2],
+    /// Where it ends, beside the road's middle.
+    end: Option<Vec2>,
+    /// It's reached at speed (`Path::rolling`).
+    rolling: bool,
+    /// How high its road is at its first point (m), where that's known: else it begins on the
+    /// lowest surface there.
+    level: Option<f32>,
+}
+
+/// A bound line comes from its held points to the road's own over this many points, and
+/// likewise to its end.
+const BLEND: usize = 15;
+
+impl Bound<'_> {
+    /// The `reference` line through the held points and to the end.
+    fn bend(&self, reference: &mut [Vec2]) {
+        let n = reference.len();
+        let share = |k: usize| {
+            let t = (1.0 - k as f32 / BLEND as f32).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        if let Some(end) = self.end {
+            let off = end - reference[n - 1];
+            for k in 0..BLEND.min(n) {
+                reference[n - 1 - k] += off * share(k);
+            }
+        }
+        let held = self.held.len().min(n);
+        if let Some(last) = held.checked_sub(1) {
+            let off = self.held[last] - reference[last];
+            for k in 1..BLEND.min(n - last) {
+                reference[last + k] += off * share(k);
+            }
+            reference[..held].copy_from_slice(&self.held[..held]);
+        }
+    }
+
+    /// Where a line driven on roads of any width passes between `walls` that shut it from both
+    /// sides (a gate, a narrow bridge's railings), and `GAP` points either side of there: the
+    /// middle between them, where it goes through straight.
+    fn gaps(&self, walls: &[(f32, f32)]) -> Vec<Option<f32>> {
+        const GAP: usize = 2;
+        if !self.rolling {
+            return Vec::new();
+        }
+        let gap = |&(right, left): &(f32, f32)| {
+            let shut = right.is_finite() && left.is_finite() && right + 0.3 > left;
+            shut.then_some((right + left) / 2.0)
+        };
+        (0..walls.len())
+            .map(|i| {
+                (0..=GAP).find_map(|k| {
+                    let before = i.checked_sub(k).and_then(|j| gap(&walls[j]));
+                    before.or_else(|| walls.get(i + k).and_then(gap))
+                })
+            })
+            .collect()
+    }
+
+    /// No room for the held points, nor in the `gaps`.
+    fn hold(&self, room: &mut [(f32, f32)], gaps: &[Option<f32>]) {
+        for (room, gap) in room.iter_mut().zip(gaps) {
+            if let Some(middle) = *gap {
+                *room = (middle - 0.1, middle + 0.1);
+            }
+        }
+        let held = self.held.len().min(room.len());
+        room[..held].fill((0.0, 0.0));
+    }
 }
 
 /// Each try of a line over the verges solves only the points within this many of one
@@ -975,11 +1080,12 @@ struct Timed {
 }
 
 impl Timed {
-    fn of(points: &[Vec2], looped: bool, terrain: &Terrain) -> Self {
+    fn of(points: &[Vec2], looped: bool, rolling: bool, terrain: &Terrain) -> Self {
         let n = points.len();
         let going = Going::of(points, looped, terrain);
         let curvature = curvatures(points, looped);
-        let speeds = speeds(&curvature, &going, looped, REFERENCE, REFERENCE_POWER);
+        let ends = (looped, rolling);
+        let speeds = speeds(&curvature, &going, ends, REFERENCE, REFERENCE_POWER);
         let times = (0..n)
             .map(|i| {
                 let next = if looped {
@@ -1053,6 +1159,9 @@ pub struct Going {
     pub hold: Vec<f32>,
     pub drag: Vec<f32>,
     pub most: Vec<f32>,
+    /// Downhill, what the hill takes from the brakes (m/s²): counted on the lines of `roam`, over
+    /// the steepest tracks there are.
+    fall: Vec<f32>,
 }
 
 /// The wheels are looked for this far either side of the line (m).
@@ -1069,6 +1178,7 @@ impl Going {
             hold: vec![1.0; n],
             drag: vec![0.0; n],
             most: vec![f32::INFINITY; n],
+            fall: vec![0.0; n],
         }
     }
 
@@ -1100,6 +1210,12 @@ impl Going {
             going.hold[i] = mean(Surface::grip);
             going.drag[i] = crate::physics::tire::ROLLING * G * (mean(Surface::rolling) - 1.0);
             off[i] = wheels.iter().any(|ground| !paved(ground.surface));
+        }
+        for i in 0..n {
+            const EITHER: isize = 3;
+            let (a, b) = (at(i as isize - EITHER), at(i as isize + EITHER));
+            let far = 2.0 * EITHER as f32 * going.gaps[i];
+            going.fall[i] = (G * (heights[a] - heights[b]) / far).clamp(0.0, 0.3 * G);
         }
         for i in 0..n {
             let (a, b) = (at(i as isize - 1), at(i as isize + 1));
@@ -1353,10 +1469,10 @@ const KEEP_OFF_REACH: f32 = 3.0;
 const VERGE_KEEP_OFF: f32 = 0.7;
 
 /// The road's height at each of `points` along it, followed from the lowest surface at the
-/// first (round a loop once before, so its start is followed too): a bridge over the road
+/// first, or the one at `from` (round a loop once before, so its start is followed too): a bridge over the road
 /// is above it, a bridge the road takes under it.
-fn levels(points: &[Vec2], looped: bool, terrain: &Terrain) -> Vec<f32> {
-    let mut level = f32::NEG_INFINITY;
+fn levels(points: &[Vec2], looped: bool, terrain: &Terrain, from: Option<f32>) -> Vec<f32> {
+    let mut level = from.unwrap_or(f32::NEG_INFINITY);
     let mut at = |p: &Vec2| {
         level = terrain.ground(p.x, p.y, level + 0.5).height;
         level
@@ -1611,7 +1727,7 @@ impl Profile {
         let speeds = speeds(
             &path.curvature,
             &path.going,
-            path.looped,
+            (path.looped, path.rolling),
             grip,
             f32::INFINITY,
         );
@@ -1629,8 +1745,15 @@ impl Profile {
 /// (W/kg; infinite: only the tires limit pulling away): what the bend allows on the
 /// ground's share of the grip (`sqrt(a_lat / k)`) and the ground's humps, then a backward
 /// pass for braking and a forward one for pulling (each with what the bend leaves of the
-/// grip, pulling less what soft ground takes).
-fn speeds(curvature: &[f32], going: &Going, looped: bool, grip: Grip, power: f32) -> Vec<f32> {
+/// grip, pulling less what soft ground takes). A line that isn't `looped` starts from
+/// standing, unless it's reached `rolling`, and stops at its end.
+fn speeds(
+    curvature: &[f32],
+    going: &Going,
+    (looped, rolling): (bool, bool),
+    grip: Grip,
+    power: f32,
+) -> Vec<f32> {
     // Of the tires' grip along the car, the share the bend at point `i` at `v` (m/s)
     // leaves (the friction circle), but never all of it.
     let left_over = |v: f32, i: usize| {
@@ -1662,12 +1785,15 @@ fn speeds(curvature: &[f32], going: &Going, looped: bool, grip: Grip, power: f32
         }) else {
             continue;
         };
-        let braking = grip.braking * going.hold[after] * left_over(speeds[after], after);
+        let mut braking = grip.braking * going.hold[after] * left_over(speeds[after], after);
+        if rolling {
+            braking = (braking - going.fall[after]).max(LEAST_PULL);
+        }
         let most = (maths::powi(speeds[after], 2) + 2.0 * braking * going.gaps[i]).sqrt();
         speeds[i] = speeds[i].min(most);
     }
     // Pulling away no harder than the driven wheels can (a sprint from a standstill).
-    if !looped {
+    if !looped && !rolling {
         speeds[0] = speeds[0].min(3.0);
     }
     for k in 0..n * rounds {
@@ -1974,6 +2100,11 @@ pub struct Brain {
     facing: Vec2,
     /// How long its engine has been off (s).
     starting: f32,
+    /// On its way at will (`roam`): it stops at its path's end behind whoever stands there
+    /// (not abreast, as after a race), and where it's stuck or faces back it gives up
+    /// (`gave_up`), for the driver to find it a way out.
+    roams: bool,
+    gave_up: bool,
 }
 
 /// Whether the car's engine is off but would start: switched off by a crash, stalled.
@@ -2046,6 +2177,8 @@ impl Brain {
             stood: 0.0,
             facing: Vec2::X,
             starting: 0.0,
+            roams: false,
+            gave_up: false,
         }
     }
 
@@ -2162,7 +2295,7 @@ impl Brain {
         let follow = if going && self.recovery.is_none() {
             // (Pulling up at a sprint's run-out's end.)
             let to_go = path.left(s);
-            let end = (to_go < PULLS_UP)
+            let end = (to_go < PULLS_UP && !self.roams)
                 .then(|| (to_go, road_at(path, s + to_go, car.setup.hull.half.x, 0.0)));
             self.plan(room, off_left, speed, (wanted_speed, end), &me)
         } else {
@@ -2398,6 +2531,7 @@ impl Brain {
                     forward.perp_dot(way).signum()
                 };
                 self.wrong = 0.0;
+                self.gave_up = self.roams;
                 self.recovery = Some(Recovery::Reverse {
                     t: 0.0,
                     waited: 0.0,
@@ -2423,6 +2557,7 @@ impl Brain {
                 self.tries += 1;
                 self.stuck += 1;
                 self.since_stuck = 0.0;
+                self.gave_up = self.roams;
                 self.recovery = Some(if sense.resets && self.no_reset <= 0.0 {
                     Recovery::Reset(0.0)
                 } else {
@@ -3285,6 +3420,19 @@ mod tests {
         Course::new(route, laps)
     }
 
+    /// How long a race's driver takes for `course` alone in `setup` (s).
+    pub(super) fn raced_alone(
+        terrain: &Terrain,
+        course: &Course,
+        setup: CarSetup,
+        skill: f32,
+        climate: Option<crate::weather::Climate>,
+    ) -> f32 {
+        let cars = [("the racer".to_string(), setup, skill)];
+        let field = drive_in(terrain, course, "alone", &cars, climate);
+        field[0].log.laps.iter().sum()
+    }
+
     /// `cars` (a name, the car, the skill) from `course`'s grid (in that order from pole)
     /// to the finish, as the server races them (resets and collisions on): prints each
     /// one's laps, its side's closest approach to the road's edge (negative: over it; at
@@ -3515,7 +3663,7 @@ mod tests {
                 let v = speeds(
                     &path.curvature,
                     &path.going,
-                    path.looped,
+                    (path.looped, false),
                     REFERENCE,
                     REFERENCE_POWER,
                 );
@@ -4354,7 +4502,7 @@ mod tests {
             })
             .fold(f32::NEG_INFINITY, f32::max);
         // The nearest the line's points come to what stands by the road at its height.
-        let heights = levels(&centre, true, &terrain);
+        let heights = levels(&centre, true, &terrain, None);
         let nearest = (path.points.iter().zip(&heights))
             .map(|(&p, &height)| {
                 (terrain.obstacles.near(p, 6.0))
@@ -4485,7 +4633,7 @@ mod tests {
         let v = speeds(
             &path.curvature,
             &path.going,
-            path.looped,
+            (path.looped, false),
             REFERENCE,
             REFERENCE_POWER,
         );
