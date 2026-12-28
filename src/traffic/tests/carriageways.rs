@@ -1719,7 +1719,9 @@ fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
              stream (came on: {came_alone}, {came}); the stream's slowest {stream:.1}"
         );
         assert!(came_alone, "up {ramp:?}: never came on alone");
-        // (At one ramp the stream's last car runs into the merging one: the backlog.)
+        // (One ramp joins with no merge lane: 15 m/s so near its line is more than a
+        // driver could stop from, and faster than any is set down there:
+        // `drivers_set_down_before_a_join_without_a_merge_lane_give_way`, the backlog.)
         if !came {
             crashed.push(ramp);
         }
@@ -1735,4 +1737,74 @@ fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
     println!("crashed with the stream: {crashed:?}");
     assert!(crashed.len() <= 1, "crashed with the stream: {crashed:?}");
     assert!(ramps.len() >= 10, "{} ramps", ramps.len());
+}
+
+/// Where a slip road joins with no merge lane, a driver set down as traffic does it (behind
+/// the line, no faster than it can stop from) comes into a dense stream without a crash or
+/// anyone braking hard, at every phase of the stream's gaps and for every temper.
+#[test]
+fn drivers_set_down_before_a_join_without_a_merge_lane_give_way() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let speed = 120.0 / 3.6;
+    let temper = Temperament::keen(speed / network::MOTORWAY);
+    let dt = 1.0 / 60.0;
+    let tempers = [
+        Temperament::keen(KEEN.0),
+        Temperament::keen(KEEN.1),
+        Temperament::aggressive(1.0, -1.0),
+    ];
+    let joins: Vec<(Leg, Leg, f32)> = (ramps(&network).into_iter())
+        .filter_map(|(ramp, on)| Some((ramp, on, motorway::join_line(&network, ramp, on)?)))
+        .collect();
+    assert!(!joins.is_empty());
+    for (ramp, on, line) in joins {
+        for mine in tempers {
+            for phase in 0..8 {
+                let s = (line - JOIN_SPAWN).max(0.0);
+                let mut joiner = TrafficCar::new(world, 0, 0, ramp, s, mine, 7);
+                let driver = joiner.driver.as_mut().unwrap();
+                driver.route = [ramp, on].into_iter().collect();
+                driver.plan(&network);
+                (driver.path).build(&network, &driver.route, driver.start, None);
+                let mut cars = vec![joiner];
+                for k in 0..8 {
+                    let back = 45.0 + 40.0 * k as f32 + 5.0 * phase as f32;
+                    let (legs, s) = upstream(&network, on, back).expect("a carriageway leading in");
+                    let seed = 11 + k as u64;
+                    let mut car = on_carriageway(world, 0, (&legs, s, 0), temper, speed, seed);
+                    car.driver.as_mut().unwrap().lanes.as_mut().unwrap().look = 1e9;
+                    cars.push(car);
+                }
+                let mut speeds: Vec<f32> = (cars.iter())
+                    .map(|c| c.driver.as_ref().unwrap().speed)
+                    .collect();
+                let (mut hardest, mut joined) = (0.0f32, false);
+                for _ in 0..40 * 60 {
+                    let crashed = step_all((&network, &terrain), &mut cars, &[], false, dt);
+                    assert_eq!(crashed, 0, "up {ramp:?}, phase {phase}");
+                    for (k, car) in cars.iter().enumerate() {
+                        let Some(driver) = car.driver.as_ref() else {
+                            continue;
+                        };
+                        if k > 0 {
+                            hardest = hardest.max((speeds[k] - driver.speed) / dt);
+                        }
+                        speeds[k] = driver.speed;
+                    }
+                    joined |= cars[0].driver.as_ref().is_none_or(|d| d.route[0] != ramp);
+                    if joined && speeds[0] > 20.0 {
+                        break;
+                    }
+                }
+                assert!(joined, "up {ramp:?}, phase {phase}: never joined");
+                assert!(
+                    hardest < 3.0,
+                    "up {ramp:?}, phase {phase}: the stream braked {hardest:.1} m/s²"
+                );
+            }
+        }
+    }
 }

@@ -376,9 +376,10 @@ settled with the user.
   left out unless it's a foot bridge over a road for cars (`PATH_BRIDGE`), as the tracks
   under its ends can't be cleared ("Roads", Paths); a road over a path in a tunnel has
   no sidewalk on its deck (bridges get none).
-- Traffic on the motorway: up the ramp ending at (11596, -10587) a driver merging with
-  the right lane busy is run into by the stream's last car
-  (`a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes` lists it).
+- Traffic's tests: `a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes` still lets one
+  ramp crash, the one ending at (11596, -10587). It joins with no merge lane, and the test
+  starts the driver nearer its line than it can stop from, which traffic never does: it
+  belongs out of that test (giving way there has tests of its own).
 - Traffic lights: two of Gerach's signals are no junction's and stand as always-green
   poles ("Traffic lights" in `src/traffic/CLAUDE.md`).
 - Traffic: an oncoming car coming faster than the view allows for when one pulled out (a
