@@ -880,7 +880,10 @@ Traffic, events, the rest:
   difficulty only in its reaction (`dragster.rs`; "Drag races").
 - Events: a car hunt's own chat lines ("Car Hunt"); races: saving best times, rolling
   starts ("Races and time trials").
-- Infected: never played by people (balance of the spread time and duration untried);
+- Infected: never played by people (balance of the spread time and duration, and how hard AI
+  cars are to beat, untried); with 8 cars the default spread time hardly empties the lot, so some
+  are caught within seconds of the pick; low cars can hang on a crest in a junction, till the
+  helicopter comes;
   traffic drives through the fence ("Infected").
 - AI drivers at will: on the forest tracks' tight, steep junctions and ditches two-wheel
   drive cars get stuck now and then, and some brush the railings of the narrow lane bridges

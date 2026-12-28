@@ -130,14 +130,20 @@ builds. Shops aren't done this way yet (user's decision).
 
 An `infected` event has its area under it in the events file: `area x z` lines, the
 outline in order (`infected::Area`; refused if it crosses itself, or once on the map
-without the marker `SPOT_IN` inside or a road inside). The repo's is Gerach's village,
+without the marker `SPOT_IN` inside, on a parking lot with room, or a road inside). The repo's is Gerach's village,
 the marker on the Laimbachtalhalle's parking lot (user's wish).
 
 - User's decisions: everyone starts by the marker, nobody held, and spreads out; after
   the spread time (the host's option) the server infects one at random
   (`infected::pick`); a contact (`net::server::Contacts`) between an infected and a
   clean car infects. The clean win when the time is up; nobody clean, the infected win.
-  Every infected leaving: the clean win; before the pick, fewer than two: over.
+  Every infected leaving: the clean win; before the pick, fewer than two: over. Nobody
+  left but AI cars: over.
+- **AI cars** (`Settings::ai`, at most `MOST_AI` and as many as start on the lot with the
+  players): the host adds, chooses and removes them as in a race's lobby (the rows, acts and
+  limits are the race's: `ai_rows`, `ai_act`, `clamp_ai`), no traffic with them, no difficulty
+  (user's decision: one level, as good as possible). In the round they're players of their own
+  (`Peer::bot`); how they play is "How AI cars play Infected".
 - **The fence**: the race's `Barrier`s along the outline (user's decision: road barriers
   do), at most `PIECE` long, overlapping, split on the map where the ground under the
   straight boards is uneven (`Area::resolve`, `fit`). Sent as objects only while the
@@ -146,12 +152,14 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
   (`Lines::fence`). The outline is a map line, in the lobby too.
 - **The start is on the marker's parking lot** (user's decision; `Area::lot_spots`,
   `Terrain::lot_spots` inside the area, `Terrain::lot_at`): rows along its longest side,
-  facing its end nearer a road, each inside the lot and clear of obstacles (parked cars
-  included), the nearest the marker first. A marker on no lot: the marker's lane spots
-  within the area (the area's own road spots without a road network).
+  facing its end nearer a road, each inside the lot and clear of obstacles (`Area::starts`,
+  those with room about them first: a car gets out from between others). A marker on no lot, or on
+  one without room, is refused as the events come on the map (`Area::resolve`).
 - Inside, the server's word: R goes to the area's
   road spot nearest the car (`Area::nearest_spot`, as `ResetRule::Spot`), and a car out
-  of the area anyway is put there at once (`run_rounds`).
+  of the area anyway is put there at once (`run_rounds`). Spots in a hollow a low car would
+  hang in on its nose and tail are left out (`HANGS`,
+  `a_low_car_gets_away_from_every_road_spot`): R would put it back there for good.
 - Once someone is infected, the infected's name tags are red and the clean ones' green
   (`Round::tag_color`; the client's only part is the tag's colour, `ToClient::Tag`); the
   map's cars likewise.
@@ -374,8 +382,7 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 ### AI drivers on their way at will
 
 `ai::roam::Driver`: drives from anywhere to anywhere on the roads and may be sent elsewhere at
-any step. For the AI cars of the hunt and Infected (the plan: `docs/ai-chases.md`); no game uses
-it yet.
+any step. For the AI cars of Infected and later the hunt (the plan: `docs/ai-chases.md`).
 
 - The interface: `Driver::want` (a place, to stop at or pass through, or a sequence of legs of the
   net's graph), `arrived`, `time_left`, `on` and `ahead` (where on the roads it is and what
@@ -399,13 +406,39 @@ it yet.
   tires hold.
 - **It says when it doesn't get away** (`Driver::stranded`, after a bounded time: `TOO_LONG`,
   `NO_NEARER`), for the game to send the helicopter; where `Sense::resets` allows it, it
-  presses R itself. The later games rely on this: keep it true whatever is added.
+  presses R itself. The later games rely on this: keep it true whatever is added. The turn it got
+  stranded in it doesn't take again while there's another way (`Driver::hung`): the helicopter puts
+  it back just before it.
 - Heights matter at bridges: a road counts only at the height the car is at (`Net::is_at`), and a
   line's walls are looked for from its road's height (`Path::level`).
 - A change to `ai.rs` for its sake must leave the race's bots as they are: what differs hangs on
   `Path::rolling`, `Bound` or `Brain::roams`. Compare `measure_routes` before and after.
 - Numbers: the ignored `measure_tours`, `measure_odd_starts`, `measure_seven` and
   `measure_against_racers` (the reference).
+
+### How AI cars play Infected
+
+`ai::infected` (its header says how clean and infected ones decide; everything goes through
+`Driver::want`, but the last metres).
+
+- The same physics as players, no rubber banding and nothing players don't see on the map (user's
+  decision): who'll be infected isn't in what it's given (`Seen`).
+- One `Mind` a round, stepped by `server::think` with every car there; it thinks for all AI cars in
+  one go at the desk (`Board::think`), taken up a fixed number of steps later. Nothing heavy may
+  go into `Mind::see` or `Player::drive`: they run in the server's step.
+- The roads inside each area (`ai::infected::Ground`) and the desk are made with the racing lines
+  (`build_lines`), only on a server that takes AI cars. In tests the desk is inline.
+- It reckons in time on the roads: `net::Reach` (one car to everywhere, with its own `Pace`), the
+  other way round than `ToPlace`. `Net::leading_on` tells the dead ends.
+- A clean car's flight and what a chaser expects of a clean car are the same function
+  (`Board::flight`): a change to one changes the other.
+- Slow moves a car has begun (out of a place, turning round) are finished before a new plan is
+  taken up (`FINISHES`), or it shunts to and fro as the others drive about.
+- A chaser's `Driver` isn't told of the clean cars (it would drive round them); the last metres are
+  `Player::ram`, over what the `Driver` says: at most `TAG` faster than the other car, so the touch
+  doesn't cut its engine (`sim::impact`), off the road at most `OFF_ROAD`.
+- The ignored `measure_infected` and `measure_chases` play whole rounds (the reference): compare them
+  before and after any change here or to `roam`.
 
 ### Drag races
 

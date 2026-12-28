@@ -574,11 +574,11 @@ opens with the focus on "Leave".
 ## Infected
 
 `PLACE_EXACT=1 PLACE="-2727.8,-2225,150" TAPS="Enter@194"` opens the lobby alone (focus
-on "Leave"), 230 frames. A round needs two players (see "Two players" in the skill); to
-see the fence alone, let one start it for the shot (not committed: `fewest` in
-`rounds.rs` and the lobby's `< 2` in `infected::shown::menu`), `TAPS="Enter@194;
-ArrowUp@200;Enter@204"`, 250 frames, the fence south-east of the hall
-`EYE="-2712,-2280,2.5,-2695,-2314"`; alone it ends once the one player is infected.
+on "Leave"), 230 frames. A round needs two: a player and an AI car the host adds do.
+With two AI cars: `TAPS="Enter@194;ArrowDown@200;Enter@204;Enter@212"`, 240 frames; and
+started, the AI cars driving off the lot: the taps go on with `ArrowUp` every 2 frames 216–226
+and `Enter@230`, `EYE="-2742,-2252,4,-2727,-2222"`, 262 frames.
+The fence south-east of the hall: `EYE="-2712,-2280,2.5,-2695,-2314"`.
 
 ## Drag races
 

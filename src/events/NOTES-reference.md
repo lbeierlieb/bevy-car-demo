@@ -38,7 +38,15 @@ workflow"). Everything else runs in the normal test run and is found by name.
   (`ROAM_THREADS`, 0: inline), what their steps cost; `ROAM_VILLAGE=1` inside Infected's fence.
 - `measure_against_racers` (same file): a race's route given as the way, against a race's driver
   alone on it, and against the time reckoned. `ROAM_ROUTES`, `ROAM_CARS`, `ROAM_RAIN=1`.
-- `look_at_a_drive` (same file): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
+- `measure_infected` (`ai/infected/tests.rs`, ~6 min with the defaults): whole rounds of Infected from the
+  lot with 2, 4 and 8 different AI cars, printing when each was caught, the clean's wins, how often
+  cars were stuck, called the helicopter, had their engine cut, touched something, and for how
+  long chasers drove close behind each other. `TAG_ROUNDS`, `TAG_CARS`, `TAG_SEED` (one round);
+  `TAG_TRACE=60` prints what every car does so often (steps); `TAG_THREADS=1` has the desk on
+  threads, for what a step costs.
+- `measure_chases` (same file): one chaser after one car, equal, quicker and slower, and three after
+  one, from anywhere in the area.
+- `look_at_a_drive` (`ai/roam/tests.rs`): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
   `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full
   grids racing (`GRID_SECONDS` sets how long).
