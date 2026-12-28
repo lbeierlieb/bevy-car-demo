@@ -599,7 +599,7 @@ def body(pieces, sheet, grid):
                 rear.face([P(*points[k]) for k in t], "Dark", None, skin=True)
     # (The arch's lip ahead of the wing's seam is the bumper's.)
     lip = lambda p, q: pieces.mesh("FrontBumper" if max(p[0], q[0]) < AXLES[0] and min(p[2], q[2]) < FRONT_SEAM[-1][1] - 0.01 else "Fender.R")  # noqa: E731
-    surface.underneath(pieces.mesh("Shell"), P, np.array(points), kept, openings, [pieces.mesh("FrontBumper"), rear], PAN, [lip, None], keep=True)
+    surface.underneath(pieces.mesh("Shell"), P, np.array(points), kept, openings, [pieces.mesh("FrontBumper"), rear], PAN, [lip, None])
     walls(pieces, sheet)
     return made
 

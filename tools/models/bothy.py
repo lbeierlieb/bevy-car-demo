@@ -657,7 +657,7 @@ def body(pieces, sheet, grid):
     # (The front arch's lip goes with what it is the edge of: the bumper, the sill, the wing.)
     seam = lambda z: np.interp(z, [q[1] for q in FRONT_SEAM[::-1]], [q[0] for q in FRONT_SEAM[::-1]])  # noqa: E731
     lip = lambda p, q: pieces.mesh("FrontBumper" if max(p[0], q[0]) < AXLES[0] and max(p[2], q[2]) < 0.67 and min(p[0], q[0]) < seam(0.62) else "Shell" if min(p[0], q[0]) > AXLES[0] and max(p[2], q[2]) < 0.49 else "Fender.R")  # noqa: E731
-    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [lip, pieces.mesh("Shell")], keep=True, liner=(WELL, 0.004), lined=False)
+    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [lip, pieces.mesh("Shell")], liner=(WELL, 0.004), lined=False)
     # The bumpers' backs, coarse: nobody sees them but where a piece is missing. (The bumpers are unpainted
     # plastic: what paint they carry is on the edge they hang by, seen with the bonnet or the tailgate off.)
     for piece, by, ways, heights in (("FrontBumper", (0.095,) * 4, (0.0, 0.40, 0.66, at(0.262), at(0.36)), (0.32, 0.64, 0.86, 0.90)), ("RearBumper", (0.035, 0.105, 0.030), (at(3.86), at(4.04), form.END - 0.78, form.END - 0.55, form.END), (0.287, 0.500, 0.555))):

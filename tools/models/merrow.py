@@ -515,7 +515,7 @@ def body(pieces, sheet, grid):
     # (The front arch's lip goes with what it is the edge of: the bumper, the bonnet's lid, the wing.)
     low = lambda p, q, z: max(p[2], q[2]) < z + 0.012  # noqa: E731
     lip = lambda p, q: pieces.mesh("FrontBumper" if max(p[0], q[0]) < AXLES[0] and low(p, q, made.arch_ends[0]) else "Fender.R" if min(p[0], q[0]) > AXLES[0] and low(p, q, made.arch_ends[1]) else "Bonnet")  # noqa: E731
-    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [lip, None], keep=True)
+    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [lip, None])
     walls(pieces, sheet)
     return made
 

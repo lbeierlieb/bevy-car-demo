@@ -2,7 +2,7 @@
 // tools/models/space.py: change that or the model and run it again, not this file. A part whose
 // own file has a geometry says it there instead (another bonnet, with a scoop).
 Space(
-    model: "d4fc023c502dcd83",
+    model: "2629e8d22091f16d",
     parts: {
         "tessel": (
             points: [

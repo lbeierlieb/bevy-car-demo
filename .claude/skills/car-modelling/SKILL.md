@@ -157,8 +157,8 @@ A draft (a branch with a built car nobody has seen in the game) goes in like thi
      thing over the bay for the bonnet, and the airbox "hits the bonnet" (a leg as a thin upright slab is safe);
    - a lamp whose glass is `Glass` wants a dark bowl behind it: the game's glass is half transparent, and one
      sees the wing's inside through it (the sheets draw it opaque);
-   - the engine room's and boot's sides as `carving.inner_skin` and the floor between the wheels by `underneath`'s
-     `keep`: a draft's insides laid as fine as its paint cost thousands of triangles;
+   - the engine room's and boot's sides as `carving.inner_skin` and the floor by
+     `surface.underneath`: a draft's insides laid as fine as its paint cost thousands of triangles;
    - an open car: doors lower than the game's dash (it goes down with them, `Body::low_dash`; before that its ends
      stood out over the sills and only the first shot showed it), and a boot closed off from the cockpit;
    - side pipes: `sides` of the car in `space.py` and in `geometry/exhaust/cars.rs`. A silencer's corner through the

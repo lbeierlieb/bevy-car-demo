@@ -921,6 +921,29 @@ mod tests {
         }
     }
 
+    /// The floor between the wheels is the shell's: it's there with the front bumper off too.
+    #[test]
+    fn the_floor_stays_without_the_front_bumper() {
+        for chassis in &crate::catalogue::builtin().chassis {
+            let (body, wheels) = (&chassis.body, chassis.wheels());
+            let stock = Dress::stock([0.5; 3]);
+            let upside_down = |dress: &Dress| -> Vec<Vec3> {
+                (positions(&mesh(chassis, dress)).iter())
+                    .map(|p| Vec3::new(p.x, -p.y, p.z))
+                    .collect()
+            };
+            let on = upside_down(&stock);
+            let off = upside_down(&stock.clone().without(Panel::FrontBumper));
+            for along in [0.05, 0.3, 0.6, 0.9] {
+                let x = body.front_overhang + along * chassis.wheelbase;
+                let floor = |p: &[Vec3]| -highest(p, 0.02, body.z(x, &wheels));
+                let (on, off) = (floor(&on), floor(&off));
+                assert!(on < 0.4, "{}: a floor at {on} m", chassis.name);
+                assert!((on - off).abs() < 1e-3, "{}: {off} at {x}", chassis.name);
+            }
+        }
+    }
+
     /// The highest point of the triangles of `p` over (`across`, `z`) (f32::MIN: none).
     fn highest(p: &[Vec3], across: f32, z: f32) -> f32 {
         let mut best = f32::MIN;

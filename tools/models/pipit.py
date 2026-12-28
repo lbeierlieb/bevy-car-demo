@@ -632,7 +632,7 @@ def body(pieces, sheet, grid):
     openings = [((AXLES[k], HUB), ARCH_R[k], TRACK[k] / 2 - TIRE_WIDTH[k] / 2 - WELL_CLEARANCE[k]) for k in (0, 1)]
     # (The arch's lip ahead of the wing's seam is the bumper's.)
     lip = lambda p, q: pieces.mesh("FrontBumper" if max(p[0], q[0]) < AXLES[0] and min(p[2], q[2]) < FRONT_SEAM[-1][1] - 0.01 else "Fender.R")  # noqa: E731
-    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [lip, None], keep=True)
+    surface.underneath(pieces.mesh("Shell"), P, where, kept, openings, [pieces.mesh(name) for name in ("FrontBumper", "RearBumper")], PAN, [lip, None])
     walls(pieces, sheet)
     return made
 

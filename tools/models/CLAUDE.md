@@ -165,8 +165,8 @@ regular grids). What they don't say, or what is easy to get wrong:
     (his pillar is the nearest thing in the picture); the folded top is a part laid over the edge behind the seats.
   - `surface.underneath` closes it below: the wells (`Dark` boxes for `space.py`), the flat floor
     the game hangs pipes and engines by (`pan`, the chassis' `floor`), and the front fenders' own
-    lips (`lips`), without which the bare shell reaches as far out as the wing. Always pass `keep`: the
-    floor between the wheels stays the shell's, not the front bumper's.
+    lips (`lips`), without which the bare shell reaches as far out as the wing. The floor between the
+    wheels is the shell's, ahead of them and behind them the bumpers'.
   - `carving.inner_skin` lays a painted panel's inside with a coarse mesh of its own, off the skin, in
     place of the outside's turned copy: a third of the triangles, and nobody sees it but with panels off.
     `carving.lay_skin` lays a whole skin so, by a car's `INNER` (piece and inside tone: how far off the skin).

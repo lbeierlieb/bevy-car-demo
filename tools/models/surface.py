@@ -796,7 +796,7 @@ def arch(sheet, centre, radius, off_by=0.0022):
     return out
 
 
-def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, keep=False, liner=None, lined=True):
+def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, liner=None, lined=True):
     """Closes the skin below: the wheel wells and the floor, from the sheet's edge.
     `openings`: each wheel's (middle (x, z), radius, the well's inner wall across). `ends`:
     the meshes the floor ahead of the first opening and behind the last one goes to. `pan`:
@@ -804,8 +804,7 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, 
     sheet's edge: the chassis' `floor`, what the game hangs its pipes and engines by; a point with
     a third figure is at that height instead, a fold across the floor there. `lips`: per opening the mesh the first 15 mm of
     its well go to (the wing's own lip: with the wing off, the shell stays behind it; or what says it for a piece from a point to the next) or None.
-    `keep`: the floor between the wheels stays the shell's (without it, it goes with the front bumper:
-    see the backlog). `liner`: (radius, how far behind the
+    The floor between the wheels stays the shell's. `liner`: (radius, how far behind the
     lip): the wells narrower than their openings, a ring round behind the lips closing the gap, in `Trim` (`space.py` takes the `Dark` for the well). `lined`: the last wells have an
     inside of their own (else the car lays something simpler before them, and the lips' insides are the cabin's)."""
     follow = {}
@@ -861,7 +860,7 @@ def underneath(shell, P, where, tris, openings, ends=None, pan=None, lips=None, 
     edges, ring = [(j, (j + 1) % count) for j in range(count)], [tuple(p) for p in plan]
     if ends:  # (cut straight across at the openings' outer ends)
         edges.pop()
-        if keep and floor[corners[0]][0] > floor[corners[-1]][0]:  # (the edge runs from the tail)
+        if floor[corners[0]][0] > floor[corners[-1]][0]:  # (the edge runs from the tail)
             corners.reverse()
         front, back = floor[corners[0]], floor[corners[-1]]
         rises = pan and len(pan[1][-1]) > 2  # (behind a pan that rises the floor is as high at the cut)

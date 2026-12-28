@@ -222,8 +222,6 @@ settled with the user.
 - The Pipit's new body, still weak: the A pillar hides more from the driver's seat than its old body's
   did (`SCREEN`, `DAYLIGHT` in `tools/models/pipit.py`; as the Vireo's), and the light over the rear bumper's
   corner is a little blotchy.
-- With the front bumper off, the Aldine, Corwin, Shrike, Tessel and Vireo lack the floor between the wheels: `keep` of
-  `surface.underneath` leaves it to the shell, which changes their models, so it waits for the next change to them.
 - The Vireo's A pillar hides more from the driver's seat than its old body's did; from outside it is
   already as slim as paint and both glasses' black edges allow (`SCREEN`, `DAYLIGHT` in
   `tools/models/vireo.py`), so slimmer means other edges, not only other outlines.
