@@ -72,8 +72,10 @@ const WHEELS: f32 = 0.8;
 const GROUNDED: f32 = 0.35;
 /// So many places are looked at at most.
 const MOST: usize = 80_000;
-/// What's left counts so much more than what's driven: a plan sooner found, a little longer.
-const EAGER: f32 = 1.5;
+/// What's left counts so much more than what's driven: a plan sooner found, a little longer. Where
+/// that finds none in time, again with more, and with what's left to turn: over open ground the
+/// first search looks at every place there before it turns round.
+const EAGER: [(f32, f32); 2] = [(1.5, 0.0), (2.5, 1.0)];
 /// Aligned to a road: within this of its way (the cosine), its middle this far within the
 /// road's edge or this near the road's middle (m).
 const ALIGNED: f32 = 0.97;
@@ -754,6 +756,8 @@ pub fn plan(
     // The roads near: which stretches run over each spot, and how long it takes on from there.
     let mut roads: Vec<Vec<(u32, f32)>> = vec![Vec::new(); ground.spots.len()];
     let mut seeds: Vec<(usize, f32)> = Vec::new();
+    // (Which way it's to face there; none at the place.)
+    let mut faces: HashMap<usize, (f32, Vec2)> = HashMap::default();
     for beside in net.near(middle, REACH as f32 * CELL) {
         let stretch = &net.graph.stretches[beside.on.stretch as usize];
         let count = (stretch.length() / (CELL / 2.0)).ceil() as usize;
@@ -767,17 +771,19 @@ pub fn plan(
                 stretch: beside.on.stretch,
                 s,
             };
-            let time = [false, true]
-                .map(|forward| Leg {
+            let times = [false, true].map(|forward| {
+                let leg = Leg {
                     stretch: on.stretch,
                     forward,
-                })
-                .into_iter()
-                .map(|leg| on_from(net, (pace, to), tight, leg, s))
-                .fold(f32::INFINITY, f32::min);
+                };
+                on_from(net, (pace, to), tight, leg, s)
+            });
+            let time = times[0].min(times[1]);
             if !time.is_finite() {
                 continue;
             }
+            let way = stretch.way(s);
+            let way = if times[1] <= times[0] { way } else { -way };
             let side = (net.width(on) / 2.0 - shape.half.y - INSIDE).max(MIDDLE);
             let normal = stretch.way(s).perp();
             let across = (side / (CELL / 2.0)).ceil() as i32;
@@ -791,6 +797,10 @@ pub fn plan(
                     continue;
                 }
                 seeds.push((k, time));
+                let face = faces.entry(k).or_insert((time, way));
+                if time < face.0 {
+                    *face = (time, way);
+                }
                 match roads[k]
                     .iter_mut()
                     .find(|(stretch, _)| *stretch == on.stretch)
@@ -809,7 +819,24 @@ pub fn plan(
     }
     let place = to.place().and_then(|at| ground.index(at));
     seeds.extend(place.map(|k| (k, 0.0)));
-    let (far, _) = ground.far(&seeds, 1.0 / FORWARD);
+    if let Some(k) = place {
+        faces.insert(k, (0.0, Vec2::ZERO));
+    }
+    let (far, before) = ground.far(&seeds, 1.0 / FORWARD);
+    // Which way it's to face where the way from each spot comes out (nearest first, so the spot
+    // before is known).
+    let mut nearest: Vec<u32> = (0..far.len() as u32)
+        .filter(|&k| far[k as usize].is_finite())
+        .collect();
+    nearest.sort_by(|&a, &b| far[a as usize].total_cmp(&far[b as usize]).then(a.cmp(&b)));
+    let mut face = vec![Vec2::ZERO; far.len()];
+    for k in nearest {
+        let k = k as usize;
+        face[k] = match before[k] {
+            u32::MAX => faces.get(&k).map_or(Vec2::ZERO, |face| face.1),
+            before => face[before as usize],
+        };
+    }
     // (Only the way to the road is what's left of the moves.)
     let least_time = (seeds.iter()).fold(f32::INFINITY, |least, (_, time)| least.min(*time));
     // From where a car stands, how long on: onto a road there, or at the place.
@@ -858,108 +885,117 @@ pub fn plan(
     };
     // (Out of a brook or off a wall's top it goes as it can.)
     let firm = ground.carries(shape, pose.rear, pose.forward);
-    let mut places = vec![Place {
-        rear: pose.rear,
-        forward: pose.forward,
-        back: false,
-        bend: 0.0,
-        cost: 0.0,
-        from: u32::MAX,
-        count: 0,
-    }];
-    let mut best: HashMap<(i32, i32, i32, bool), f32> = HashMap::default();
-    let mut queue = BinaryHeap::from([Queued(0.0, 0)]);
-    // The best end so far: what it comes to in all, the place, and the leg.
-    let mut end: Option<(f32, u32, Option<Onto>)> = None;
-    while let Some(Queued(reckoned, i)) = queue.pop() {
-        if end.is_some_and(|(cost, ..)| reckoned >= cost) || places.len() > MOST {
-            break;
-        }
-        let place = &places[i as usize];
-        let (rear, forward, was_back, bend, cost, count) = (
-            place.rear,
-            place.forward,
-            place.back,
-            place.bend,
-            place.cost,
-            place.count,
-        );
-        if best
-            .get(&key(rear, forward, was_back))
-            .is_some_and(|&least| least < cost)
-        {
-            continue;
-        }
-        if (held.is_none() || count > 0)
-            && let Some((onto, time)) = done(rear, forward, was_back, count)
-            && end.is_none_or(|(cost_so_far, ..)| cost + time < cost_so_far)
-        {
-            end = Some((cost + time, i, onto));
-        }
-        // (Out of what it stands against already, as it stands.)
-        let room = match count {
-            0 => Vec2::splat(0.03),
-            1 => ROOM / 2.0,
-            _ => ROOM,
-        };
-        for going_back in [false, true] {
-            if count == 0 && held == Some(going_back) {
+    let search = |(eager, turns): (f32, f32)| -> Option<(f32, u32, Option<Onto>, Vec<Place>)> {
+        let mut places = vec![Place {
+            rear: pose.rear,
+            forward: pose.forward,
+            back: false,
+            bend: 0.0,
+            cost: 0.0,
+            from: u32::MAX,
+            count: 0,
+        }];
+        let mut best: HashMap<(i32, i32, i32, bool), f32> = HashMap::default();
+        let mut queue = BinaryHeap::from([Queued(0.0, 0)]);
+        // The best end so far: what it comes to in all, the place, and the leg.
+        let mut end: Option<(f32, u32, Option<Onto>)> = None;
+        while let Some(Queued(reckoned, i)) = queue.pop() {
+            if end.is_some_and(|(cost, ..)| reckoned >= cost) || places.len() > MOST {
+                break;
+            }
+            let place = &places[i as usize];
+            let (rear, forward, was_back, bend, cost, count) = (
+                place.rear,
+                place.forward,
+                place.back,
+                place.bend,
+                place.cost,
+                place.count,
+            );
+            if best
+                .get(&key(rear, forward, was_back))
+                .is_some_and(|&least| least < cost)
+            {
                 continue;
             }
-            let sign = if going_back { -1.0 } else { 1.0 };
-            for share in BENDS {
-                let turn = share / radius * MOVE * sign;
-                let mut fits = true;
-                let (mut p, mut f) = (rear, forward);
-                for part in 1..=PLACES {
-                    let part = part as f32 / PLACES as f32;
-                    (p, f) = arc(rear, forward, turn * part, MOVE * part * sign);
-                    if !ground.fits(shape, p, f, room) || firm && !ground.carries(shape, p, f) {
-                        fits = false;
-                        break;
+            if (held.is_none() || count > 0)
+                && let Some((onto, time)) = done(rear, forward, was_back, count)
+                && end.is_none_or(|(cost_so_far, ..)| cost + time < cost_so_far)
+            {
+                end = Some((cost + time, i, onto));
+            }
+            // (Out of what it stands against already, as it stands.)
+            let room = match count {
+                0 => Vec2::splat(0.03),
+                1 => ROOM / 2.0,
+                _ => ROOM,
+            };
+            for going_back in [false, true] {
+                if count == 0 && held == Some(going_back) {
+                    continue;
+                }
+                let sign = if going_back { -1.0 } else { 1.0 };
+                for share in BENDS {
+                    let turn = share / radius * MOVE * sign;
+                    let mut fits = true;
+                    let (mut p, mut f) = (rear, forward);
+                    for part in 1..=PLACES {
+                        let part = part as f32 / PLACES as f32;
+                        (p, f) = arc(rear, forward, turn * part, MOVE * part * sign);
+                        if !ground.fits(shape, p, f, room) || firm && !ground.carries(shape, p, f) {
+                            fits = false;
+                            break;
+                        }
                     }
+                    if !fits {
+                        continue;
+                    }
+                    let sticks = if ground.stands(shape, p, f) {
+                        ground.spins(shape, (rear, forward), (p, f))
+                    } else {
+                        STICKS
+                    };
+                    let Some(k) = ground.index(p + f * shape.middle) else {
+                        continue;
+                    };
+                    let each = 1.0 / if going_back { BACK } else { FORWARD };
+                    let changed = count > 0 && going_back != was_back || count == 0 && going_back;
+                    let next = cost
+                        + MOVE * each * ground.rough(shape, p, f)
+                        + if changed { CHANGE } else { 0.0 }
+                        + 0.05 * (share - bend).abs()
+                        + sticks;
+                    let turn = if face[k] == Vec2::ZERO {
+                        0.0
+                    } else {
+                        crate::maths::acos(face[k].dot(f).clamp(-1.0, 1.0)) * radius / FORWARD
+                    };
+                    let on = next + least_time + (far[k] - least_time) * eager + turns * turn;
+                    if !on.is_finite() || end.is_some_and(|(cost, ..)| on >= cost) {
+                        continue;
+                    }
+                    let least = best.entry(key(p, f, going_back)).or_insert(f32::INFINITY);
+                    if next >= *least {
+                        continue;
+                    }
+                    *least = next;
+                    places.push(Place {
+                        rear: p,
+                        forward: f,
+                        back: going_back,
+                        bend: share,
+                        cost: next,
+                        from: i,
+                        count: count + 1,
+                    });
+                    queue.push(Queued(on, places.len() as u32 - 1));
                 }
-                if !fits {
-                    continue;
-                }
-                let sticks = if ground.stands(shape, p, f) {
-                    ground.spins(shape, (rear, forward), (p, f))
-                } else {
-                    STICKS
-                };
-                let Some(k) = ground.index(p + f * shape.middle) else {
-                    continue;
-                };
-                let each = 1.0 / if going_back { BACK } else { FORWARD };
-                let changed = count > 0 && going_back != was_back || count == 0 && going_back;
-                let next = cost
-                    + MOVE * each * ground.rough(shape, p, f)
-                    + if changed { CHANGE } else { 0.0 }
-                    + 0.05 * (share - bend).abs()
-                    + sticks;
-                let on = next + least_time + (far[k] - least_time) * EAGER;
-                if !on.is_finite() || end.is_some_and(|(cost, ..)| on >= cost) {
-                    continue;
-                }
-                let least = best.entry(key(p, f, going_back)).or_insert(f32::INFINITY);
-                if next >= *least {
-                    continue;
-                }
-                *least = next;
-                places.push(Place {
-                    rear: p,
-                    forward: f,
-                    back: going_back,
-                    bend: share,
-                    cost: next,
-                    from: i,
-                    count: count + 1,
-                });
-                queue.push(Queued(on, places.len() as u32 - 1));
             }
         }
-    }
-    let (time, last, onto) = end?;
+        end.map(|(time, last, onto)| (time, last, onto, places))
+    };
+    let found = EAGER.into_iter().find_map(search);
+    let (time, last, onto, places) = found?;
     let mut chain = vec![last];
     while places[*chain.last().unwrap() as usize].from != u32::MAX {
         chain.push(places[*chain.last().unwrap() as usize].from);

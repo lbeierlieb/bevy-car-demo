@@ -83,7 +83,7 @@ pub struct Leg {
 }
 
 /// A point on a stretch: which, and how far along it (m).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OnRoad {
     pub stretch: u32,
     pub s: f32,

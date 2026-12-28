@@ -37,7 +37,7 @@ fn gerach() -> (Terrain, Arc<Net>) {
 }
 
 /// Infected's area in Gerach: the map with its fence standing on it, and the roads inside.
-fn village() -> (Terrain, Arc<Net>) {
+pub(in super::super) fn village() -> (Terrain, Arc<Net>) {
     static NET: std::sync::OnceLock<(Terrain, Arc<Net>)> = std::sync::OnceLock::new();
     NET.get_or_init(|| {
         let terrain = with_obstacles();

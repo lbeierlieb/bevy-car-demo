@@ -38,12 +38,12 @@ pub struct Verges {
 }
 
 /// Whether a car's wheel may be on `surface` off the road.
-fn drivable(surface: Surface) -> bool {
+pub(super) fn drivable(surface: Surface) -> bool {
     !matches!(surface, Surface::Water | Surface::Forest)
 }
 
 /// Whether `surface` is laid (a sidewalk's slabs, a cycle track's or a road's asphalt).
-fn laid(surface: Surface) -> bool {
+pub(super) fn laid(surface: Surface) -> bool {
     matches!(surface, Surface::Asphalt | Surface::Cobbles)
 }
 

@@ -19,6 +19,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
+use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 
 use super::manoeuvre::{self, Moves, Pose, Shape};
@@ -42,9 +43,13 @@ const SOON: u64 = 24;
 /// without one it's stranded.
 const RETRY: u64 = 120;
 const STRANDED: u32 = 3;
+/// With another car standing this near it (m) it waits for that to go.
+const WAITS_FOR: f32 = 12.0;
 /// So is one stuck so many times with no more than this between (m).
 const MIRED: u32 = 5;
 const MIRED_NEAR: f32 = 15.0;
+/// So near a junction along its line (m) it's taking the turn there.
+const AT_TURN: f32 = 8.0;
 /// So is one that hasn't got that far away for so long (s), whatever keeps it.
 const TOO_LONG: f32 = 40.0;
 /// And one that drives about but hasn't come nearer to what it wants (by at least `NEARER`, s of
@@ -158,7 +163,7 @@ impl Desk {
         Self(None)
     }
 
-    /// On `count` threads of its own, for as long as anyone has the desk.
+    /// On `count` threads of its own at the lowest priority, for as long as anyone has the desk.
     pub fn threads(count: usize) -> Self {
         let (send, receive) = channel::<Job>();
         let receive = Arc::new(Mutex::new(receive));
@@ -167,6 +172,7 @@ impl Desk {
             std::thread::Builder::new()
                 .name("ai ways".into())
                 .spawn(move || {
+                    crate::net::bakes::lowest_priority();
                     loop {
                         let job = match receive.lock() {
                             Ok(receive) => receive.recv(),
@@ -184,7 +190,10 @@ impl Desk {
         Self(Some(Arc::new(Mutex::new(send))))
     }
 
-    fn give<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Work<T> {
+    pub(super) fn give<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Work<T> {
         let Some(desk) = &self.0 else {
             return Work::Done(Some(Box::new(work())));
         };
@@ -195,27 +204,28 @@ impl Desk {
         if let Ok(desk) = desk.lock() {
             let _ = desk.send(job);
         }
-        Work::Coming(receive)
+        Work::Coming(SyncCell::new(receive))
     }
 }
 
 /// Work given to a desk.
-enum Work<T> {
+pub(super) enum Work<T> {
     Done(Option<Box<T>>),
-    Coming(Receiver<Box<T>>),
+    /// (In a cell: a driver is part of a server's entity, which has to be `Sync`.)
+    Coming(SyncCell<Receiver<Box<T>>>),
 }
 
 /// Not there yet, or never.
-enum Not {
+pub(super) enum Not {
     Yet,
     Ever,
 }
 
 impl<T> Work<T> {
-    fn take(&mut self) -> Result<Box<T>, Not> {
+    pub(super) fn take(&mut self) -> Result<Box<T>, Not> {
         match self {
             Self::Done(done) => done.take().ok_or(Not::Ever),
-            Self::Coming(receive) => receive.try_recv().map_err(|e| match e {
+            Self::Coming(receive) => receive.get().try_recv().map_err(|e| match e {
                 TryRecvError::Empty => Not::Yet,
                 TryRecvError::Disconnected => Not::Ever,
             }),
@@ -268,6 +278,13 @@ impl Trail {
         let along = (s.clamp(piece.from, piece.until) - piece.from)
             * if piece.leg.forward { 1.0 } else { -1.0 };
         Some((piece.leg, piece.s + along, i))
+    }
+
+    /// The turn it's taking `s` metres along the line.
+    fn turning(&self, s: f32) -> Option<Turn> {
+        (self.pieces.windows(2))
+            .find(|pair| pair[0].leg != pair[1].leg && (pair[0].until - s).abs() < AT_TURN)
+            .map(|pair| (pair[0].leg, pair[1].leg))
     }
 }
 
@@ -415,12 +432,17 @@ pub struct Driver {
     since_shift: f32,
     /// How long its engine has been off (s).
     off: f32,
-    /// How often in a row it found no way out.
+    /// How often in a row it found no way out, and whether other cars stood about it.
     without: u32,
+    crowded: bool,
     /// No turning round until it's this far along its line (m).
     not_round: f32,
     /// Turns its lock doesn't take between what stands there, found as it came to them.
     tight: Vec<Turn>,
+    /// The last turn it took, and where it was then; those it got stranded in (hanging on a crest,
+    /// say): not again, or the helicopter would put it back before the same one for ever.
+    took: Option<(Turn, Vec2)>,
+    hung: Vec<Turn>,
     /// How long its wheels have spun without getting it away (s), and its foot since.
     dug_in: f32,
     foot: Option<Foot>,
@@ -459,8 +481,11 @@ impl Driver {
             since_shift: SHIFT_AGAIN,
             off: 0.0,
             without: 0,
+            crowded: false,
             not_round: f32::NEG_INFINITY,
             tight: Vec::new(),
+            took: None,
+            hung: Vec::new(),
             dug_in: 0.0,
             foot: None,
             held: None,
@@ -470,6 +495,11 @@ impl Driver {
             nearest: (f32::INFINITY, 0.0),
             pressed: 0,
         }
+    }
+
+    /// The roads it's on.
+    pub fn net(&self) -> &Arc<Net> {
+        &self.net
     }
 
     /// Where it's to go from now on (none: it stops where its line ends). May be said every
@@ -504,6 +534,12 @@ impl Driver {
         };
         let (leg, s, _) = trail.on(brain.along()?)?;
         (target.version == self.version).then(|| target.to.from(&self.net, pace, leg, s))
+    }
+
+    /// Whether it's by slow moves (out of a place, or turning round): a new want is only taken up at
+    /// their end, or between two, where it'd be planned anew.
+    pub fn moves(&self) -> bool {
+        matches!(self.doing, Doing::Move(_))
     }
 
     /// The leg it's on and how far along its stretch (m), while it drives on a road.
@@ -560,6 +596,12 @@ impl Driver {
             self.off + STEP
         };
         if sense.taken {
+            if let Some((turn, at)) = self.took.take()
+                && self.stranded()
+                && at.distance(car.body.position.xz()) < MIRED_NEAR
+            {
+                self.hung.push(turn);
+            }
             self.doing = Doing::Stand;
             self.work = None;
             self.afresh(car.body.position.xz());
@@ -590,6 +632,9 @@ impl Driver {
                 let ready = self.work.is_none() && self.wanting() && car.hold <= 0.0;
                 let waited = self.without == 0 || self.step >= self.asked + RETRY;
                 if ready && waited && car.body.velocity.length() < 0.4 {
+                    self.crowded = (sense.others.iter()).any(|other| {
+                        other.velocity.length() < 1.0 && other.at.distance(at) < WAITS_FOR
+                    });
                     self.ask(
                         car,
                         From::Stand {
@@ -645,7 +690,7 @@ impl Driver {
             version: self.version,
             target: (self.target.clone()).filter(|target| target.version == self.version),
             not_round: self.not_round,
-            tight: self.tight.clone(),
+            tight: self.tight.iter().chain(&self.hung).copied().collect(),
             shape: Shape::of(&car.setup, wet_of(car)),
             from,
         };
@@ -712,6 +757,11 @@ impl Driver {
                 self.not_round = NOT_HERE;
                 self.set_off(car, line);
             }
+            // (No way left without the turns it hung in: they're all it has.)
+            (What::Nothing, _) if !self.hung.is_empty() => self.hung.clear(),
+            (What::Nothing, _) if self.crowded => {
+                self.without = (self.without + 1).min(STRANDED - 1);
+            }
             (What::Nothing, _) => self.without += 1,
             _ => {}
         }
@@ -773,6 +823,9 @@ impl Driver {
         let s = brain.along().unwrap_or(0.0);
         if let Some((.., i)) = trail.on(s) {
             self.come = self.come.max(trail.come[i]);
+        }
+        if let Some(turn) = trail.turning(s) {
+            self.took = Some((turn, car.body.position.xz()));
         }
         let stops = !matches!(
             self.want,
@@ -1658,7 +1711,7 @@ impl Ask {
 }
 
 /// How wet the ground is under `car` (0 dry, 1 soaked).
-fn wet_of(car: &Car) -> f32 {
+pub(super) fn wet_of(car: &Car) -> f32 {
     car.climate.map_or(0.0, |climate| climate.now().1)
 }
 
@@ -1690,4 +1743,4 @@ fn with_care(path: Arc<Path>, tightest: f32) -> Arc<Path> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
