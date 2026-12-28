@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::race::Course;
+use super::race::{Barrier, Course};
 use crate::car::{Button, Car, CarSetup, DriverInput};
 use crate::physics::G;
 use crate::physics::collision::{Obb, Obstacles};
@@ -148,14 +148,14 @@ impl Path {
 
     /// `new`; with `cuts`, the line may leave the road inside the bends.
     fn build(course: &Course, terrain: &Terrain, half_width: f32, cuts: bool) -> Self {
-        let (before, after) = if course.looped {
-            (Vec::new(), Vec::new())
+        let (before, (after, open)) = if course.looped {
+            (Vec::new(), (Vec::new(), 0.0))
         } else {
             (run_in(course, terrain), run_out(course, terrain))
         };
         let looped = course.looped;
         let (line, widths) = unfolded(&course.line, &course.widths, looped);
-        let Some(sampled) = resample(&line, &widths, looped, &before, &after) else {
+        let Some(sampled) = resample(&line, &widths, looped, &before, (&after, open)) else {
             let p = course.line.first().copied().unwrap_or_default();
             return Self {
                 looped: false,
@@ -223,9 +223,14 @@ impl Path {
     }
 
     /// The point `s` metres along (round a loop; on a sprint from the run-in's beginning to
-    /// the run-out's end).
+    /// the run-out's end, straight on from there).
     pub fn point(&self, s: f32) -> Vec2 {
         let f = (s - self.first) / self.step;
+        let last = self.points.len() - 1;
+        if !self.looped && f > last as f32 {
+            let (a, b) = (self.points[last - 1], self.points[last]);
+            return b + (b - a).normalize_or_zero() * (f - last as f32) * self.step;
+        }
         let i = f.floor();
         let t = f - i;
         let (a, b) = (self.index(i as isize), self.index(i as isize + 1));
@@ -288,6 +293,14 @@ impl Path {
         let t = if a == b { 0.0 } else { f - i };
         let (ga, gb) = (self.ground[a], self.ground[b]);
         (ga.0 + (gb.0 - ga.0) * t, ga.1 + (gb.1 - ga.1) * t)
+    }
+
+    /// How far on it goes from `s` metres along (m; a loop: for ever).
+    fn left(&self, s: f32) -> f32 {
+        if self.looped {
+            return f32::INFINITY;
+        }
+        self.first + (self.points.len() - 1) as f32 * self.step - s
     }
 
     /// How far `b` metres along is ahead of `a` (m; round a loop the shorter way).
@@ -421,21 +434,52 @@ fn run_in(course: &Course, terrain: &Terrain) -> Vec<(Vec2, f32)> {
 }
 
 /// A sprint's run-out: the road on from the finish (without it), as far as it goes up to
-/// `RUN_OUT` and a little.
-fn run_out(course: &Course, terrain: &Terrain) -> Vec<(Vec2, f32)> {
+/// `RUN_OUT` and a little; and how far on the path goes: `RUN_OUT`, or to just short of that
+/// road's end or a barricade across it at the map's edge.
+fn run_out(course: &Course, terrain: &Terrain) -> (Vec<(Vec2, f32)>, f32) {
     let n = course.line.len();
     if n < 2 {
-        return Vec::new();
+        return (Vec::new(), RUN_OUT);
     }
     let end = course.line[n - 1];
     let way = course.line[n - 1] - course.line[n - 2];
     let mut road = terrain.road_from(end, way, RUN_OUT + SPACING * 2.0);
     if road.first().is_none_or(|(p, _)| p.distance(end) > ON_ROAD) {
-        return Vec::new();
+        return (Vec::new(), RUN_OUT);
     }
+    let barricades: Vec<Barrier> = (terrain.edge_barricades().into_iter())
+        .filter(|b| b.at.distance(end) < RUN_OUT * 2.0)
+        .collect();
+    let mut open = RUN_OUT;
+    let mut walked = 0.0;
+    for pair in road.windows(2) {
+        let (a, b) = (pair[0].0, pair[1].0);
+        for barricade in &barricades {
+            // (Where the road crosses its line, within its width.)
+            let (from, to) = (
+                (a - barricade.at).dot(barricade.out),
+                (b - barricade.at).dot(barricade.out),
+            );
+            if from * to > 0.0 || from == to {
+                continue;
+            }
+            let t = from / (from - to);
+            if a.lerp(b, t).distance(barricade.at) < barricade.width / 2.0 {
+                open = open.min((walked + t * a.distance(b) - SHORT_OF_IT).max(0.0));
+            }
+        }
+        walked += a.distance(b);
+    }
+    // (To the end of a road that ends sooner: straight on there may be a house.)
+    open = open.min((walked - SHORT_OF_IT).max(SHORT_OF_IT));
     road.remove(0);
-    road
+    (road, open)
 }
+
+/// A path that ends at the map's edge ends this far short of the barricade there, and one
+/// whose road ends that far short of its end (m, a car's middle: its nose and a little),
+/// but at least as far past the finish.
+const SHORT_OF_IT: f32 = 2.6;
 
 /// A sprint's run-in reaches this far behind its grid's last spot (m).
 const RUN_IN_BEHIND: f32 = 15.0;
@@ -528,14 +572,14 @@ struct Sampled {
 /// `line` (with the road `widths`) resampled evenly about every `SPACING`. A loop's points
 /// go round to just short of its start; a sprint's begin on its run-in (`before`, the
 /// points before its start with the road's width) and go on along its run-out (`after`)
-/// for `RUN_OUT`, straight on where that ends sooner (neither counted in the length).
+/// for `open` m, straight on where that ends sooner (neither counted in the length).
 /// None if it's too short.
 fn resample(
     line: &[Vec2],
     widths: &[f32],
     looped: bool,
     before: &[(Vec2, f32)],
-    after: &[(Vec2, f32)],
+    (after, open): (&[(Vec2, f32)], f32),
 ) -> Option<Sampled> {
     let length: f32 = line.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
     if line.len() < 2 || length < SPACING * 4.0 {
@@ -561,7 +605,7 @@ fn resample(
     let (count_in, count_out) = if looped {
         (0, 0)
     } else {
-        ((start / step).floor() as usize, (RUN_OUT / step) as usize)
+        ((start / step).floor() as usize, (open / step) as usize)
     };
     let first = -(count_in as f32) * step;
     let sample = |s: f32| {
@@ -1708,6 +1752,12 @@ const DROP_BACK: f32 = 3.0;
 const CRAWL: f32 = 5.0;
 const VERGE: f32 = 1.5;
 const VERGE_COST: f32 = 3.0;
+/// Nearer than this to a sprint's run-out's end (m), a metre less of free road ahead at an
+/// offset costs so much.
+const PULLS_UP: f32 = RUN_OUT;
+const PULLS_UP_COST: f32 = 2.0;
+/// How far on a path goes (m), and the offsets at its end (m left, the right one first).
+type End = (f32, (f32, f32));
 /// How fast it moves across the road to another offset (m/s, and per m/s of speed), at
 /// most.
 const SIDEWAYS: (f32, f32, f32) = (1.0, 0.08, 2.5);
@@ -2082,7 +2132,11 @@ impl Brain {
         }
         self.behind = self.behind(off_left, &me);
         let follow = if going && self.recovery.is_none() {
-            self.plan(room, off_left, speed, wanted_speed, &me)
+            // (Pulling up at a sprint's run-out's end.)
+            let to_go = path.left(s);
+            let end = (to_go < PULLS_UP)
+                .then(|| (to_go, road_at(path, s + to_go, car.setup.hull.half.x, 0.0)));
+            self.plan(room, off_left, speed, (wanted_speed, end), &me)
         } else {
             // (A car standing in its way still stands while it backs off.)
             self.short = 0.0;
@@ -2567,10 +2621,19 @@ impl Brain {
     /// and where it's going, with room beside the cars alongside and not through them.
     /// Gives the speed the car in its way (at its offset now, or on the way to the
     /// wanted) lets it go.
-    fn plan(&mut self, room: Room, my_left: f32, speed: f32, wanting: f32, me: &Other) -> f32 {
+    /// Near the end of a sprint's run-out (`end`) those who finished stand abreast, so it
+    /// takes the lane, of as many as fit there, that's free farthest.
+    fn plan(
+        &mut self,
+        room: Room,
+        my_left: f32,
+        speed: f32,
+        (wanting, end): (f32, Option<End>),
+        me: &Other,
+    ) -> f32 {
         self.verge = 0.0;
         self.short = 0.0;
-        if self.seen.is_empty() {
+        if self.seen.is_empty() && end.is_none() {
             self.stood = 0.0;
             self.wanted = room.clamp_now(0.0);
             return f32::INFINITY;
@@ -2597,6 +2660,7 @@ impl Brain {
                 + KEEP_COST * (o - self.wanted).abs()
                 + VERGE_COST * (o - room.clamp_now(o)).abs();
             let mut can = wanting;
+            let mut free = end.map_or(f32::INFINITY, |(to_go, _)| to_go);
             for seen in &self.seen {
                 let clear = me.half_width + seen.across + clearance(seen);
                 let reach = me.half_length + seen.along;
@@ -2611,6 +2675,7 @@ impl Brain {
                     cost += BESIDE_COST * (clear + ROOM_BESIDE - (o - seen.left).abs()).max(0.0);
                 } else if seen.ahead > 0.0 && (o - seen.left).abs() < clear {
                     let gap = seen.ahead - reach;
+                    free = free.min(gap);
                     if seen.speed < -ONCOMING {
                         if gap < (speed.max(0.0) - seen.speed) * MEET_TIME {
                             can = 0.0;
@@ -2619,6 +2684,9 @@ impl Brain {
                         can = can.min(seen.speed.max(0.0));
                     }
                 }
+            }
+            if let Some((to_go, _)) = end {
+                cost += PULLS_UP_COST * (to_go - free);
             }
             cost + SLOWER_COST * (wanting - can).max(0.0)
         };
@@ -2635,9 +2703,18 @@ impl Brain {
                 most = most.min((seen.speed - DROP_BACK).max(0.0));
             }
         }
-        let spread = (0..OFFSETS)
-            .map(|i| wide.right + (wide.left - wide.right) * i as f32 / (OFFSETS - 1) as f32);
-        let (best, least) = (spread.chain([wide.clamp_now(self.wanted), room.clamp_now(0.0)]))
+        let (right, left, count) = match end {
+            Some((_, (right, left))) => {
+                let lane = 2.0 * (me.half_width + CLEARANCE_SLOW);
+                (right, left, ((left - right) / lane) as usize + 1)
+            }
+            None => (wide.right, wide.left, OFFSETS),
+        };
+        let spread = (0..count.min(OFFSETS))
+            .map(|i| right + (left - right) * i as f32 / (count.max(2) - 1) as f32);
+        let kept = [wide.clamp_now(self.wanted), room.clamp_now(0.0)];
+        let kept = kept.into_iter().filter(|_| end.is_none());
+        let (best, least) = (spread.chain(kept))
             .map(|o| (o, cost(o)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap_or((0.0, 0.0));
@@ -3002,6 +3079,30 @@ mod tests {
         }
     }
 
+    /// A sprint that finishes just before the map's edge ends short of the barricade there:
+    /// nobody drives into it.
+    #[test]
+    fn a_run_out_ends_short_of_the_maps_edge() {
+        let terrain = with_obstacles();
+        let course = user_course(&terrain, "Autobahn Lang", 1);
+        let path = Path::new(&course, &terrain, widest(&crate::catalogue::builtin()));
+        let end = path.points[path.points.len() - 1];
+        let nearest = (terrain.edge_barricades().iter())
+            .map(|b| b.at.distance(end))
+            .fold(f32::INFINITY, f32::min);
+        let after = path.left(path.length);
+        println!("ends {after:.1} m past the finish, {nearest:.1} m from the barricade");
+        assert!(after > 5.0, "{after} m past the finish");
+        assert!(nearest > 2.5, "{nearest} m from the barricade");
+        let crossed = (path.points.windows(2)).any(|pair| {
+            (terrain.edge_barricades().iter()).any(|b| {
+                let side = |p: Vec2| (p - b.at).dot(b.out);
+                pair[0].distance(b.at) < b.width && side(pair[0]) * side(pair[1]) < 0.0
+            })
+        });
+        assert!(!crossed, "through a barricade");
+    }
+
     /// Eight different cars on the grid of `course`, from the slowest to the quickest, or the
     /// quickest on pole.
     fn grid_of_eight(terrain: &Terrain, course: &Course, quickest_first: bool) -> Vec<Racer> {
@@ -3034,6 +3135,48 @@ mod tests {
             (field.iter()).all(|r| r.progress(&course) > 600.0)
         });
         for racer in &field {
+            let trouble = (racer.log.touched, racer.brain.stuck, racer.rescues);
+            assert_eq!(trouble, (0, 0, 0), "slot {}: {:?}", racer.slot, racer.log);
+        }
+    }
+
+    /// Eight finish a sprint that ends just before the map's edge: those in pull up beside
+    /// each other short of the barricade, and the others still get over the line.
+    #[test]
+    fn eight_finish_just_before_the_maps_edge() {
+        let terrain = with_obstacles();
+        let whole = user_course(&terrain, "Autobahn Lang", 1);
+        // (Its last few hundred metres, from a grid on the way.)
+        let path = Path::new(&whole, &terrain, 1.0);
+        let mut text = "race 0 0 0 The end\nroute sprint The end\n".to_string();
+        for row in 0..4 {
+            let (p, way, side) = path.frame(path.length - 620.0 - 10.0 * row as f32);
+            let heading = maths::atan2(way.x, -way.y).to_degrees().rem_euclid(360.0);
+            for across in [-2.0, 2.0] {
+                let p = p + side * across;
+                text += &format!("  grid {:.1} {:.1} {heading:.0}\n", p.x, p.y);
+            }
+        }
+        for before in [600.0, 300.0, 0.0] {
+            let p = path.point(path.length - before);
+            text += &format!("  {:.1} {:.1}\n", p.x, p.y);
+        }
+        let mut events = crate::events::parse(&text).unwrap();
+        crate::events::resolve(&mut events, &terrain).unwrap();
+        let course = Course::new(&events[0].routes[0], 1);
+        let mut field = grid_of_eight(&terrain, &course, true);
+        let settings = (true, true);
+        let terrain = with_barriers(&terrain, &course);
+        race_field(
+            &terrain,
+            &course,
+            &mut field,
+            settings,
+            120.0,
+            |_, field| (field.iter()).all(|r| r.passed == course.total()),
+        );
+        for racer in &field {
+            println!("slot {}: {:.1} s", racer.slot, racer.passed_at);
             let trouble = (racer.log.touched, racer.brain.stuck, racer.rescues);
             assert_eq!(trouble, (0, 0, 0), "slot {}: {:?}", racer.slot, racer.log);
         }
@@ -4123,7 +4266,7 @@ mod tests {
             points: centre,
             road,
             ..
-        } = resample(&course.line, &course.widths, true, &[], &[]).unwrap();
+        } = resample(&course.line, &course.widths, true, &[], (&[], 0.0)).unwrap();
         let bounds = bounds(&road, half_width);
         let even: Vec<(f32, f32)> = bounds.iter().map(|&b| (b, b)).collect();
         // How far past its bound from the road's centre line (its nearest segment) each
@@ -4301,9 +4444,7 @@ mod tests {
             for i in 0..n {
                 let p = path.points[i];
                 height = terrain.ground(p.x, p.y, height + 0.5).height;
-                // (A sprint's run-out goes straight on where its road ends: not looked at.)
-                let along = path.first + i as f32 * path.step;
-                if out(&path, i) + half_width <= 0.0 || along > path.length {
+                if out(&path, i) + half_width <= 0.0 {
                     continue;
                 }
                 // With a side past the road's edge: on its ground, and clear.
