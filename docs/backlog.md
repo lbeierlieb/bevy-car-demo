@@ -10,6 +10,11 @@ limitation is left in; delete it when it's done.
 Picked by Claude while the user was away; true now and described in the notes, but not
 settled with the user.
 
+- AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash
+  cut its engine; those who finished a sprint pull up abreast at its run-out's end.
+- Two of the user's sprints end where a full grid hardly fits: Autobahn Lang's finish is
+  some 16 m before the map's edge barricade (all eight get in, side by side), the
+  Gerach-Rattelsdorf-Sprint's in a dead-end lane (five or six of eight): move them back?
 - Quick travel by rocket (Claude's choices): the trip's phases (15 s: the arc 5.4 s, the
   landing 5.2 s from the chute opening); the apex 1.5 km over the higher end's ground
   (at least 300 m over the land between, 400 m over the clouds); the cloud sea's base
@@ -341,21 +346,18 @@ settled with the user.
   where one tire is over a kerb its wheel hasn't met yet in the state
   (`how_far_off_a_watched_car_is_drawn`). The plane through the other three tires was
   tried and was worse.
-- AI drivers: the Skerry (2.0 and 2.0S, at every skill) doesn't finish the RING and
-  gets stuck or rescued on the Grubenholz-Schleife (2.0 at every skill, 2.0S from
-  medium's up), so `every_car_laps_the_ring` and `every_car_drives_the_users_routes` fail;
-  every other trim laps both cleanly, and all do the Hillclimb and the Dorfrunde. Not
-  every trim has been tried on the user's other routes.
-- AI drivers: the ignored `passing_and_getting_back_hold_up` fails 7 of its 74 cases: nose
-  to a wall after the start; round a car on pole on the two sprints.
-- AI drivers: eight cars leaving a grid on a narrow on-ramp (the Güßbach loop's,
-  Autobahn Kurz's) bump into each other at the start, now and then one into the fence
-  (two stuck and rescued on Autobahn Kurz; `measure_routes`, `AI_TOGETHER=1`).
-- AI drivers: eight cars racing Autobahn Lang (`measure_routes`, `AI_TOGETHER=1`)
-  don't finish: those behind the first finishers get stuck just short of the finish and
-  are rescued again and again (in their air or not).
-- AI drivers: braking through a quick S-bend a car weaves up to a metre off the line,
-  more than `KEEP_OFF` leaves beside a fence (grazes on Autobahn Lang's last bends).
+- AI drivers: the ignored `passing_and_getting_back_hold_up` fails 8 of its 74 cases: a
+  car set down in a field, boxed in without resets; round a car on pole on the
+  Rattelsdorf-Ebing-Sprint and the Rattelsdorfer Runde (out of gear on a slope, it rolls
+  back into the bot behind it) and on the Gerach-Rattelsdorf-Sprint (a grid lane between
+  fences, with hardly room beside it).
+- AI drivers: in a full field on Autobahn Lang now and then one grazes a fence passing at
+  speed, and one stands against another pulling up just past the finish and is rescued once.
+- AI drivers: with eight on the Gerach-Rattelsdorf-Sprint the last few can't finish: its
+  finish is a dead-end lane, narrowed by house corners and full after five or six cars
+  (`measure_routes`, `AI_TOGETHER=1`); the rest bump and are rescued until the race closes.
+- Races: a rescue sets a car down at the last gate even if another stands there
+  (`Course::reset_spot`, `ResetRule::Spot`), players' too.
 - Water: where another land use area overlaps a lake, its bed still follows the cells'
   staircase; a drained pond in the lidar sits low under its banks
   (`tools/bake/src/water.rs`).

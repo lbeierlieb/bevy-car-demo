@@ -249,8 +249,9 @@ User's decisions:
 - Players + AI fit the grid's spots; a race starts with one player and one AI driver; a
   player joining a full lobby takes the last AI driver's spot.
 - An engine a crash switched off, a bot starts first (`ai::start`, the dragster's too: an
-  automatic's lever into N, where the starter turns), its stuck timers waiting; one that
-  won't start in a while counts as stuck. The dragster goes from first again
+  automatic's lever into N, where the starter turns), once it's noticed (`NOTICES`: at
+  once, the engine still spinning would catch without a pause), its stuck timers waiting;
+  one that won't start in a while counts as stuck. The dragster goes from first again
   (`Phase::Again`).
 - Made-up names (`ai::NAMES`), marked "(AI)"; they obey the race's settings (collisions,
   resets); nothing saved; at most `--ai-cars` racing at once (see "Server authority").
@@ -276,7 +277,8 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
     road less the widest car and `LINE_MARGIN`), offsets solved for least curvature
     (`least_curvature`), then `clear` narrows the room by each house, tree or fence
     nearer than `KEEP_OFF` and it's solved again. Only what stands at the road's own
-    height counts (`levels`: followed along the line, so a bridge's railings over the
+    height counts, the race's barriers too (cars moving over beside the line drove into
+    one), at the line's level (`levels`: followed along it, so a bridge's railings over the
     road don't; on the highest surface they shut the room under every overpass, the
     motorways' too).
   - **Off the road where that's quicker**: `verge::beside` (`src/events/ai/verge.rs`)
@@ -311,10 +313,15 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
     course's start, so metres along the path wouldn't be metres along the course there.
   - Per point the path also keeps the road's `edges`, the obstacle limits and the
     `ground` it may use.
-- A sprint's path begins on the road its grid stands on (`run_in`; metres along are
-  negative before the start, otherwise every car on a side-road grid is "at the start"
-  and they rear-end) and goes on past the finish (`run_out`, otherwise cars run straight
-  into a field after finishing).
+- A sprint's path begins on the road its grid stands on (`run_in`, round corners to its
+  last spot; metres along are negative before the start, otherwise every car on the grid is
+  "at the start", blind to the others) and goes on past the finish (`run_out`) for
+  `RUN_OUT`, or to just short of the road's end or the map's edge barricade: the profile
+  stops there. Towards its end cars take the lane that's free farthest (`PULLS_UP`), so
+  they pull up abreast and the next ones still get over the line. **A sprint's finish needs
+  road behind it for its whole grid** (some 3 m of a two-lane road each).
+- `routes.rs` puts no barrier across the road on from a sprint's finish (its own
+  `run_out`).
 - Tried and dropped for the line (don't retry without a reason):
   - a push-and-smooth `clear` after the line: smoothing undid the gain, pushes kinked it;
   - a line margin of 0.8 m and a `KEEP_OFF` of 2.0 m: not kept (no reason recorded);
@@ -340,9 +347,12 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 - The brain, racecraft and recovery, with their own tried-and-dropped list: the
   reference's "AI drivers: how a bot drives". Where the line is off the road the room
   to pass shuts to the line itself (the room is the road's), so nobody passes in a cut.
-- Hairpins tighter than a car's lock turns: it runs wide there. The route tests allow
-  its middle past the ground the line may use at such bends (`HAIRPIN_SHARE`), and the
-  rest of that run until it's back.
+- **A car's own line** (`Path::for_car`, `ai/lock.rs`): where the route's line bends
+  well tighter than a car's lock turns (`Turns`, `TIGHT`), the stretch round the bend is
+  solved again for it as it starts, with room out to the verges. A car a little short of
+  lock keeps the route's line and runs a little wide: quicker than an eased line. The
+  route tests allow its middle past the ground the line may use at bends near its lock
+  (`HAIRPIN_SHARE`), and the rest of that run until it's back.
 - Measuring: the tests' `race_field` steps the cars as the server does, in each other's
   air (see "Slipstream" in `src/sim/CLAUDE.md`) where they collide. `drive_route`
   (every route test goes through it) prints laps, edge

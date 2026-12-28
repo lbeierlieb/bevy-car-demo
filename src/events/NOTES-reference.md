@@ -19,10 +19,10 @@ workflow"). Everything else runs in the normal test run and is found by name.
   (written in the test, not the difficulties') round the RING, printing laps; the checks of
   every route test (every lap, no touch, never stuck or rescued, the car's middle never
   past the ground the line may use), all runs made before it names those that failed. The
-  only run of the Merrow at skill 1 there. Fails for the Skerry (the backlog).
+  only run of the Merrow at skill 1 there.
 - `every_car_drives_the_users_routes` (`ai.rs`): the same checks on each of the user's
   routes in `assets/events.cfg`, for every chassis with each of its engines, not every
-  trim. Fails for the Skerry (the backlog).
+  trim. Over an hour: `measure_routes` in several processes side by side is quicker.
 - `passing_and_getting_back_hold_up` (`ai.rs`, ~3 min): the pass, the recoveries and the
   standing cars again and again with skills and spots varied; prints how many held, and
   fails if any didn't: some don't (the backlog).
@@ -38,8 +38,8 @@ In the normal run, the per-route tests print what `drive_route` measures:
 `ai_drivers_lap_the_grubenholz_schleife`, `ai_drivers_lap_the_geracher_dorfrunde`; the
 pass is `a_fast_bot_passes_a_slow_one_without_touching_it`;
 `the_racing_line_leaves_the_road_where_that_is_quicker` prints every line's build time
-and how far it leaves the road. How far a car strays from the racing line and its top
-speed aren't measured anywhere (`measure_routes` with `AI_TRACE` prints one car's).
+and how far it leaves the road. How far a car strays from its line over 20 m/s is the last
+column of `measure_routes`; top speed isn't measured (`AI_TRACE` prints chosen cars').
 
 ## Laps and times to compare
 
@@ -47,9 +47,8 @@ No tables are kept: run the printing test before and after a change and compare.
 
 - The AI's laps: `measure_routes` with `AI_CARS` for the cars, `AI_CUT=0` for the line kept
   on the road (slower by a few percent on the loops, little on the sprints and the
-  motorways), `AI_TOGETHER=1` for a full grid. The Skerry's runs aren't clean, nor a full
-  grid's off a narrow on-ramp or to the end of Autobahn Lang: see "AI drivers" in the
-  backlog. The RING's grid isn't made for eight (they tangle right after the start).
+  motorways), `AI_TOGETHER=1` for a full grid (no more cars than the route's grid has
+  spots, as in the game: the RING's three).
 - The drag AI's times: `every_car_runs_the_quarter_mile`. An automatic's only difference
   between the difficulties is the reaction.
 - The lines' build: `the_racing_line_leaves_the_road_where_that_is_quicker`; a bot's step:
@@ -78,7 +77,10 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
   the tall Bothy weave under braking) and Stanley's cross-track term, counted where the
   car will be `DRIFT_LEAD` ahead at the speed it moves across the path less the
   offset's (without it, moving out to pass, the Bothy ran on a metre past its offset
-  into a fence).
+  into a fence). What that term adds up to over `TRIM_TIME` stays in the wheel
+  (`Brain::trim`): in a motorway's long bends the tires' slip kept a car up to a metre and a
+  half outside its offset, into the fence beside it. Only at motorway speeds (`TRIM_FROM`) and not
+  while the offset moves: slower, a car braking into a bend with that wheel held spun.
 - **Pedals and gears**: the throttle is eased by body slip and by yaw rate beyond what
   it steers for (`YAW_EASE`: the Merrow spun on the power); ABS and traction control
   on. `Brain::prepare(&mut car)` every step (the robot clutch; an automatic's lever in
@@ -115,7 +117,9 @@ All of it is `ai.rs`; the constants named here are at its top and before `Recove
     for `SHORT_LEAST`: standing there it waited, then backed out at lock into a house).
     Nearer than that it backs off straight (`Recovery::Reverse::back_to`) as far as it takes and
     `SHORT_MORE` farther, keeping `BEHIND_GAP` from a car behind (any reversing stops
-    short of one, `Brain::behind`). Past a standing car the offset and pursuit point may
+    short of one, `Brain::behind`), until `NO_PROGRESS` counts it stuck. A car rolling back
+    slowly (out of gear on a slope, as on the Rattelsdorf grid) counts as standing
+    (`Seen::stands`). Past a standing car the offset and pursuit point may
     use the verge (`Brain::verge`, `VERGE` past the room, never past houses, trees,
     fences).
   - Tried and dropped (don't retry without a reason):
