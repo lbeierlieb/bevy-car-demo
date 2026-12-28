@@ -48,8 +48,8 @@ workflow"). Everything else runs in the normal test run and is found by name.
   one, from anywhere in the area.
 - `measure_hunts` (`ai/hunt/tests.rs`, the whole matrix over half an hour): hunts from parking lots
   all over the map (the repo's first) by both rules with 1, 3 and 7 hunters after one that flees
-  as an AI car does, one that drives from place to place, and one that stands (on a road, beside
-  it, out of reach), with equal, quicker and slower cars. It prints when each was caught, how far off the
+  as an AI car does, one that drives from place to place, and (by "Tag them", without the ten seconds'
+  rule) one that stands (on a road, beside it, out of reach), with equal, quicker and slower cars. It prints when each was caught, how far off the
   nearest hunter was on average, how often hunters were stuck, called the helicopter, lost their engine
   or touched something, and what a step's thinking costs. `HUNT_CARS`, `HUNT_PREY`, `HUNT_RULE`, `HUNT_PACE`, `HUNT_PLACE` narrow
   it, `HUNT_ROUNDS` sets how many of each, `HUNT_LINES=1` prints a line each; `TAG_TRACE` as in `measure_infected`.

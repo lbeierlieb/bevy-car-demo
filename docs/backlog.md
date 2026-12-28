@@ -888,6 +888,9 @@ Traffic, events, the rest:
 - Car hunt with AI hunters: never played by people (how hard they are to shake off); they
   don't expect a hunted that turns off across fields, nor herd it anywhere; one hunter can't hold a
   car that's stopped for long ("How AI cars hunt").
+- AI chases: a car standing a few metres up a steep bank: the hunter turning off to it from the road
+  spins its wheels, gives up and comes again from the other side, a long way round
+  (`HUNT_PREY=stands HUNT_CARS=1 HUNT_PLACE=6` of `measure_hunts`; `ai/roam.rs`).
 - Infected: its AI cars all leave the lot at once and can jam in its exit; the hunt's leave one after
   the other (`Board::queue`).
 - AI drivers at will: out of the Baunach supermarket lot's exit onto the street they crawl round

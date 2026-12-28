@@ -182,7 +182,7 @@ fn measure_hunts() {
                             || only("HUNT_PREY", prey)
                             || only("HUNT_PACE", pace)
                             || only("HUNT_PLACE", &place.to_string())
-                            || prey == "stands" && pace != "equal"
+                            || prey == "stands" && (pace != "equal" || !tag)
                         {
                             continue;
                         }
@@ -230,10 +230,6 @@ fn measure_hunts() {
             let at = (net.point(on), maths::atan2(-way.x, -way.y));
             hunt.field.puts(0, at);
             hunt.field.all[0].car.hold = 6.0;
-        }
-        // (One that stands is only got by a touch.)
-        if prey == "stands" {
-            hunt.tag = true;
         }
         let over = hunt.play(300.0);
         let cost = hunt.field.thought.clone();
