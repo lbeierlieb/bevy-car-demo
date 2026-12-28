@@ -74,6 +74,13 @@ const CROSS_TRACK_SPEED: f32 = 3.0;
 /// moves across the path (less the offset's own): moving across to another offset (round
 /// a car), it straightens up before it's there instead of running on past it.
 const DRIFT_LEAD: f32 = 0.5;
+/// Staying off its offset (understeering through a long bend), it holds as much more wheel
+/// as the steering back would add up to in this long (s), up to so much (rad), from this
+/// speed on (m/s); not from what it's off while the offset moves faster than this (m/s).
+const TRIM_TIME: f32 = 3.0;
+const TRIM_MOST: f32 = 0.02;
+const TRIM_FROM: f32 = 35.0;
+const TRIM_MOVING: f32 = 0.1;
 /// The speed loop: throttle or brake per m/s off the target, the integral's gain (pedal
 /// per m/s off, per second) and its limit, and how far ahead (s at the car's speed) it
 /// reads the target, for the pedals' lag.
@@ -1914,6 +1921,9 @@ pub struct Brain {
     since_green: Option<f32>,
     /// The speed loop's integral.
     integral: f32,
+    /// The wheel angle it holds to stay on its offset (rad): in a long bend at speed a car
+    /// runs wider than its wheels point.
+    trim: f32,
     /// Time since the last gear press (s).
     since_shift: f32,
     /// How far left of the path it drives now (m), and the offset it's moving to.
@@ -2009,6 +2019,7 @@ impl Brain {
             s: None,
             since_green: None,
             integral: 0.0,
+            trim: 0.0,
             since_shift: SHIFT_AGAIN,
             offset: 0.0,
             wanted: 0.0,
@@ -2240,8 +2251,17 @@ impl Brain {
             maths::atan(CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED))
                 * forward.dot(way).max(0.0)
         };
-        let wheel =
-            maths::atan(wheelbase * curvature) - YAW_DAMPING * (yaw_rate - wanted_yaw) - back;
+        self.trim = if speed < TRIM_FROM || self.recovery.is_some() || detour > 0.0 {
+            0.0
+        } else if self.offset_rate.abs() > TRIM_MOVING {
+            self.trim
+        } else {
+            (self.trim + back * dt / TRIM_TIME).clamp(-TRIM_MOST, TRIM_MOST)
+        };
+        let wheel = maths::atan(wheelbase * curvature)
+            - YAW_DAMPING * (yaw_rate - wanted_yaw)
+            - back
+            - self.trim;
         let steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
         input.steer = steer;
 
@@ -3109,6 +3129,20 @@ mod tests {
                 last = s;
             }
         }
+    }
+
+    /// Through a motorway's long bends at speed a car keeps to its line, though its tires run
+    /// wider than its wheels point.
+    #[test]
+    fn a_bot_keeps_to_its_line_at_speed() {
+        let terrain = with_obstacles();
+        let course = user_course(&terrain, "Autobahn Kurz", 1);
+        let car = [("Harlow".to_string(), factory("Harlow"), 1.0)];
+        let field = drive_route(&terrain, &course, "Autobahn Kurz", &car);
+        let (squares, steps, most) = field[0].log.strays;
+        let mean = (squares / f64::from(steps)).sqrt();
+        println!("strays {mean:.2} m, {most:.2} m at most");
+        assert!(mean < 0.38 && most < 1.2, "{mean} m, {most} m at most");
     }
 
     /// A sprint that finishes just before the map's edge ends short of the barricade there:
