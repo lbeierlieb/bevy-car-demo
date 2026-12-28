@@ -382,16 +382,39 @@ fn run_in(course: &Course, terrain: &Terrain) -> Vec<(Vec2, f32)> {
         return Vec::new();
     };
     way.extend_from_slice(&on[..nearest]);
-    let by = |p: Vec2| {
+    let off = |way: &[(Vec2, f32)], p: Vec2| {
         (way.windows(2))
             .map(|pair| {
                 let ((a, width), (b, _)) = (pair[0], pair[1]);
-                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-                a.lerp(b, t).distance(p) - width / 2.0
+                crate::road_graph::segment_distance(p, a, b) - width / 2.0
             })
             .fold(f32::INFINITY, f32::min)
     };
-    if way.len() < 2 || spots.iter().any(|&p| by(p) > ON_ROAD) {
+    // (The last spots may stand round a corner too sharp to be the same road's: from there
+    // along their own road to where the way so far begins.)
+    for _ in 0..course.grid.len() {
+        let Some(spot) = (course.grid.iter()).find(|spot| off(&way, spot.at) > ON_ROAD) else {
+            break;
+        };
+        let Some(&(begin, _)) = way.first() else {
+            return Vec::new();
+        };
+        let (at, facing) = (spot.at, spot.forward());
+        let on = terrain.road_from(at, facing, at.distance(begin) + RUN_IN_BEHIND);
+        let to = |i: usize| on[i].0.distance(begin);
+        let Some(nearest) = (0..on.len()).min_by(|&a, &b| to(a).total_cmp(&to(b))) else {
+            return Vec::new();
+        };
+        if to(nearest) > ON_ROAD {
+            return Vec::new();
+        }
+        let mut longer = terrain.road_from(at, -facing, behind + RUN_IN_BEHIND);
+        longer.reverse();
+        longer.extend_from_slice(&on[..nearest]);
+        longer.append(&mut way);
+        way = longer;
+    }
+    if way.len() < 2 || spots.iter().any(|&p| off(&way, p) > ON_ROAD) {
         return Vec::new();
     }
     way
@@ -2945,6 +2968,28 @@ mod tests {
         (crate::catalogue::builtin().chassis.iter())
             .position(|chassis| chassis.name == name)
             .unwrap()
+    }
+
+    /// The path of each of the user's sprints passes every spot of its grid, round corners
+    /// too: cars it doesn't would all be at its beginning, blind to each other.
+    #[test]
+    fn a_sprints_path_passes_its_whole_grid() {
+        let terrain = with_obstacles();
+        let half_width = widest(&crate::catalogue::builtin());
+        for route in user_routes(&terrain).iter().filter(|route| !route.looped) {
+            let course = Course::new(route, 1);
+            let path = Path::new(&course, &terrain, half_width);
+            let mut last = f32::INFINITY;
+            for spot in &course.grid {
+                let forward = spot.forward();
+                let (s, off) = path.nearest_facing(spot.at, forward);
+                let name = &route.name;
+                assert!(off < path.width(s) / 2.0 + ON_ROAD, "{name}: {off} m off");
+                assert!(s < last + 1.0, "{name}: {s} m along behind {last}");
+                assert!(s > path.first + 5.0, "{name}: {s} m along is its beginning");
+                last = s;
+            }
+        }
     }
 
     /// Eight different cars on the grid of `course`, from the slowest to the quickest, or the
