@@ -1667,7 +1667,8 @@ fn n_back(k: usize) -> f32 {
 /// Up each ramp onto a merge lane with the carriageway's right lane busy past the ramp's
 /// end just as it comes, a driver slows no more on the ramp than alone, and the stream
 /// doesn't brake for it: the ramp and the through lanes are lanes side by side, each
-/// going on (the merging is the motorway's, in the merge lane).
+/// going on (the merging is the motorway's, in the merge lane). Where a ramp joins with no
+/// merge lane drivers give way (`drivers_set_down_before_a_join_without_a_merge_lane_give_way`).
 /// `a_driver_merges_into_a_stream_with_gaps` has the merging itself.
 #[test]
 fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
@@ -1708,8 +1709,8 @@ fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
         }
         (slowest, stream_slowest, false)
     };
-    let ramps = ramps(&network);
-    let mut crashed = Vec::new();
+    let mut ramps = ramps(&network);
+    ramps.retain(|&(ramp, on)| motorway::join_line(&network, ramp, on).is_none());
     for &(ramp, on) in &ramps {
         let (alone, _, came_alone) = up(ramp, on, &[]);
         // The stream reaches the ramp's end about when the driver does.
@@ -1719,12 +1720,7 @@ fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
              stream (came on: {came_alone}, {came}); the stream's slowest {stream:.1}"
         );
         assert!(came_alone, "up {ramp:?}: never came on alone");
-        // (One ramp joins with no merge lane: 15 m/s so near its line is more than a
-        // driver could stop from, and faster than any is set down there:
-        // `drivers_set_down_before_a_join_without_a_merge_lane_give_way`, the backlog.)
-        if !came {
-            crashed.push(ramp);
-        }
+        assert!(came, "up {ramp:?}: crashed with the stream");
         assert!(
             stream > 25.0,
             "up {ramp:?}: the stream slowed to {stream:.1} m/s"
@@ -1734,8 +1730,6 @@ fn a_driver_up_a_ramp_doesnt_stop_for_the_through_lanes() {
             "up {ramp:?}: slowed to {with:.1} m/s for the through lanes"
         );
     }
-    println!("crashed with the stream: {crashed:?}");
-    assert!(crashed.len() <= 1, "crashed with the stream: {crashed:?}");
     assert!(ramps.len() >= 10, "{} ramps", ramps.len());
 }
 
