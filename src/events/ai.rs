@@ -35,6 +35,7 @@ use crate::terrain::Terrain;
 
 mod lock;
 pub use lock::Turns;
+pub mod infected;
 mod manoeuvre;
 pub mod net;
 pub mod roam;
@@ -3079,6 +3080,8 @@ pub fn name(slot: usize) -> String {
 /// slowest reaction at the green light (s); a driver's are within `SKILL_SPREAD` and
 /// `REACTION_SPREAD` below them, by a hash of the round and their slot.
 const DIFFICULTY: [(f32, f32); 3] = [(0.78, 0.5), (0.88, 0.38), (0.96, 0.27)];
+/// The best of them.
+pub const BEST: u8 = 2;
 const SKILL_SPREAD: f32 = 0.03;
 const REACTION_SPREAD: f32 = 0.12;
 
@@ -3109,6 +3112,8 @@ pub enum Bot {
     },
     /// A drag race's opponent.
     Dragster(Box<super::dragster::Driver>),
+    /// A car of a round of Infected.
+    Infected(Box<infected::Player>),
 }
 
 impl Bot {
@@ -3137,7 +3142,7 @@ impl Bot {
     pub fn along(&self) -> Option<f32> {
         match self {
             Self::Racer { brain, .. } => brain.as_deref().and_then(Brain::along),
-            Self::Dragster(_) => None,
+            Self::Dragster(_) | Self::Infected(_) => None,
         }
     }
 
@@ -3161,6 +3166,7 @@ impl Bot {
             }
             // (It shifts and works the clutch itself.)
             Self::Dragster(driver) => driver.drive(car, sense.now, sense.terrain),
+            Self::Infected(player) => player.drive(car, sense),
         }
     }
 }

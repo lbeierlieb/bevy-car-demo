@@ -414,8 +414,7 @@ pub fn marker_spot(
 
 /// Where `player`'s car goes when `round` starts at an event's `marker` (its middle and
 /// yaw, `Event::marker`): by the
-/// marker in a hunt and in Infected (there on the marker's parking lot, or inside its
-/// `area`), on the grid in a race
+/// marker in a hunt, on the marker's parking lot in Infected (`area`), on the grid in a race
 /// (`course`).
 pub fn start_spot(
     round: &round::Round,
@@ -426,28 +425,13 @@ pub fn start_spot(
     player: crate::net::protocol::PlayerId,
 ) -> Option<(Vec2, f32)> {
     let slot = round.slot(player);
-    let at = marker.0;
     match round.game {
         // (In the round's own world: no markers there.)
         round::Game::Hunt(_) => Some(marker_spot(terrain, network, marker, &[], slot)),
+        // (On the marker's parking lot, found as the area was put on the map.)
         round::Game::Infected(_) => {
-            let area = area?;
-            // On the marker's parking lot; on none, the lanes round it.
-            let mut spots = area.lot_spots(terrain, at);
-            if spots.is_empty() {
-                spots = (network.into_iter())
-                    .flat_map(|network| {
-                        crate::net::spots::lane_spots(network, at, SPOT_RANGE, 2 * SPOTS)
-                    })
-                    .filter(|(p, _)| area.depth(*p) >= infected::SPOT_IN)
-                    .collect();
-            }
-            if spots.is_empty() {
-                // (No road network: the area's own spots, nearest first.)
-                spots.clone_from(&area.spots);
-                spots.sort_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
-            }
-            spots.get(slot % spots.len().max(1)).copied()
+            let starts = &area?.starts;
+            starts.get(slot % starts.len().max(1)).copied()
         }
         round::Game::Race(_) | round::Game::Trial(_) => course.map(|course| course.grid(slot)),
         // (Staged by the server, which knows the car: `rounds`.)

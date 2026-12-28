@@ -40,6 +40,7 @@ use super::{NEAR, RATES, SEND_RATE, now};
 use crate::car::{CarSetup, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
+use crate::events::ai::infected::Seen;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::events::view::Rgba;
@@ -1710,6 +1711,29 @@ fn think(
     }
     let (started, mut bots) = (Instant::now(), 0);
     cars.clear();
+    // (Infected's AI cars think together.)
+    for &realm in &realms {
+        let Some((mind, spread)) = rounds.mind_in(realm) else {
+            continue;
+        };
+        let there = (peers.iter())
+            .filter(|(peer, at)| Realm::of(*at) == realm && !peer.ghost)
+            .filter_map(|(peer, _)| {
+                let car = peer.shadow.latest()?;
+                let seen = Seen {
+                    id: peer.id,
+                    infected: spread.infected(peer.id),
+                    ai: peer.bot.is_some(),
+                    car: Other::of(&car.body, &car.setup.hull),
+                    height: car.body.position.y,
+                };
+                let wet = car.climate.map_or(0.0, |climate| climate.now().1);
+                Some((seen, &car.setup, wet))
+            });
+        if let Ok(mut mind) = mind.lock() {
+            mind.see(there);
+        }
+    }
     for (peer, realm) in &peers {
         let realm = Realm::of(realm);
         if let Some(car) = peer.shadow.latest().filter(|_| realms.contains(&realm))

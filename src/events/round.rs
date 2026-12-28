@@ -45,7 +45,7 @@ impl Game {
             (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(s.clone())),
             (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(s.clone())),
             (Self::Drag(_), Self::Drag(s)) => Some(Self::Drag(*s)),
-            (Self::Infected(_), Self::Infected(s)) => Some(Self::Infected(*s)),
+            (Self::Infected(_), Self::Infected(s)) => Some(Self::Infected(s.clone())),
             _ => None,
         }
     }
@@ -134,7 +134,7 @@ pub struct Round {
     /// and traffic, best first.
     pub best: Vec<race::Best>,
     /// How many AI drivers the server takes for it now (its limit for all rounds less
-    /// those racing in others: with more set it can't start), and whether its AI drivers'
+    /// those driving in others: with more set it can't start), and whether its AI drivers'
     /// cars are still being prepared (their engines' maps baked: it can't start before).
     pub ai_room: u8,
     pub preparing: bool,

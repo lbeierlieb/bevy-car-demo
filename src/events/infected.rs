@@ -8,6 +8,9 @@
 //! The clean ones win when the time is up, the infected once nobody is clean. The round is
 //! fenced in to the event's area (`Area`): road-works barriers along its outline, solid
 //! for the players' cars; R and a car that got out anyway go to a road spot inside.
+//!
+//! The host can add AI cars (`Settings::ai`), players like the others once it runs: how they
+//! play is `ai::infected`'s.
 
 use bevy::math::Vec2;
 
@@ -26,15 +29,22 @@ pub const NEWS: f64 = 5.0;
 /// Which cars are driven: everyone their own, or everyone lent a stock car of one trim
 /// (a race's choice).
 pub use super::race::Cars;
+use super::race::{AiDriver, clamp_ai};
+
+/// The most AI cars in a round.
+pub const MOST_AI: usize = 7;
+/// The first start spots are this far from each other (m), as many as there are so: a car gets out
+/// from between others.
+const APART: f32 = 8.5;
 
 /// What the host sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// How long everyone spreads out before one is infected (s).
     pub spread: u16,
     /// How long the clean ones have to stay clean, from the first infection (s).
     pub duration: u16,
-    /// Whether there's traffic (a round's own: it drives through the fence).
+    /// Whether there's traffic (a round's own: it drives through the fence). Not with AI cars.
     pub traffic: bool,
     /// Whether R calls the rescue helicopter (to a road inside the area; the time it takes
     /// is the penalty).
@@ -42,6 +52,8 @@ pub struct Settings {
     pub cars: Cars,
     /// The round's weather: the world's as it comes, or a state held all through.
     pub weather: crate::weather::Source,
+    /// The AI cars (a race's list: no difficulty here, user's decision).
+    pub ai: Vec<AiDriver>,
 }
 
 impl Default for Settings {
@@ -53,20 +65,20 @@ impl Default for Settings {
             resets: true,
             cars: Cars::Own,
             weather: crate::weather::Source::World,
+            ai: Vec::new(),
         }
     }
 }
 
 impl Settings {
-    /// Within what can be set, the lent car one of the catalogue's `trims` (`start`, the
-    /// start car's, instead of one that isn't).
-    pub fn clamped(self, trims: usize, start: u16) -> Self {
-        let mut cars = self.cars;
-        super::race::known_trims([], &mut cars, trims, start);
+    /// Within what can be set, at most `most` AI cars, theirs and the lent car among the
+    /// catalogue's `trims` (`start`, the start car's, instead of one that isn't).
+    pub fn clamped(mut self, most: usize, trims: usize, start: u16) -> Self {
+        clamp_ai(&mut self.ai, &mut self.traffic, most);
+        super::race::known_trims(&mut self.ai, &mut self.cars, trims, start);
         Self {
             spread: self.spread.clamp(SPREAD.0, SPREAD.1),
             duration: self.duration.clamp(DURATION.0, DURATION.1),
-            cars,
             ..self
         }
     }
@@ -119,7 +131,7 @@ pub enum Ending {
     AllInfected,
     /// Every infected player left: the clean ones won.
     InfectedLeft,
-    /// Fewer than two were left (before anyone was infected).
+    /// Fewer than two were left (before anyone was infected), or only AI cars were.
     TooFew,
 }
 
@@ -220,19 +232,77 @@ const SHORTEST: f32 = 1.5;
 /// found this far apart along the roads (m).
 pub const SPOT_IN: f32 = 15.0;
 const SPOT_EVERY: f32 = 25.0;
+/// Where the ground under a car there is as even as a low one needs (`level`): its wheels so far
+/// before and behind its middle, its ends so far (m), nothing between or beyond the wheels higher
+/// than so much over the line through them (m). In a hollow it'd hang on its nose and tail.
+const WHEELS_AT: f32 = 1.2;
+const ENDS_AT: f32 = 2.4;
+const HANGS: f32 = 0.08;
 /// The most points in an outline.
 pub const MOST_POINTS: usize = 256;
 
 /// The area a round is fenced in to: its outline (map x, z, in order, closing back to the
-/// first), the fence along it, and road spots inside (once found, `find_spots`).
+/// first), the fence along it, and once on the map (`resolve`) road spots inside and where the
+/// cars start.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Area {
     pub outline: Vec<Vec2>,
     pub fence: Vec<Barrier>,
     pub spots: Vec<(Vec2, f32)>,
+    /// On the marker's parking lot (`lot_spots`): those with room about them first (`APART`), the
+    /// nearest it first.
+    pub starts: Vec<(Vec2, f32)>,
+}
+
+/// Whether a low car put at `at` facing `yaw` stands on its wheels (`HANGS`).
+fn level(terrain: &Terrain, at: Vec2, yaw: f32) -> bool {
+    let forward = Vec2::new(-crate::maths::sin(yaw), -crate::maths::cos(yaw));
+    [-0.8, 0.0, 0.8].into_iter().all(|side| {
+        let height = |along: f32| {
+            let p = at + forward * along + forward.perp() * side;
+            terrain.ground(p.x, p.y, f32::INFINITY).height
+        };
+        let (rear, front) = (height(-WHEELS_AT), height(WHEELS_AT));
+        (-8..=8).all(|i| {
+            let along = i as f32 * ENDS_AT / 8.0;
+            let line = rear + (front - rear) * (along + WHEELS_AT) / (2.0 * WHEELS_AT);
+            height(along) - line <= HANGS
+        })
+    })
+}
+
+/// `spots`, those `APART` from all before them first.
+fn apart(spots: Vec<(Vec2, f32)>) -> Vec<(Vec2, f32)> {
+    let mut first: Vec<(Vec2, f32)> = Vec::new();
+    let mut rest = Vec::new();
+    for spot in spots {
+        if first.iter().all(|(p, _)| p.distance(spot.0) >= APART) {
+            first.push(spot);
+        } else {
+            rest.push(spot);
+        }
+    }
+    first.extend(rest);
+    first
 }
 
 impl Area {
+    /// The most players of a round: as many as start on the lot (any number before the area's on a
+    /// map).
+    pub fn places(&self) -> usize {
+        if self.starts.is_empty() {
+            usize::MAX
+        } else {
+            self.starts.len()
+        }
+    }
+
+    /// How many AI cars may be in a round with so many players: all but the players start on the
+    /// lot.
+    pub fn ai_places(&self, players: usize) -> usize {
+        MOST_AI.min(self.starts.len().saturating_sub(players))
+    }
+
     /// The area within `outline`, or what's wrong with it.
     pub fn new(outline: Vec<Vec2>) -> Result<Self, String> {
         let n = outline.len();
@@ -266,6 +336,7 @@ impl Area {
             outline,
             fence,
             spots: Vec::new(),
+            starts: Vec::new(),
         })
     }
 
@@ -303,14 +374,23 @@ impl Area {
 
     /// Puts the area on the map: the fence's barriers split where the ground under them
     /// isn't even enough (`fit`), and the road spots inside found (`SPOT_IN` in at least,
-    /// `SPOT_EVERY` apart along the roads for cars, in their right-hand lane); or says
-    /// what's wrong: the marker at `marker` outside, no road inside.
+    /// `SPOT_EVERY` apart along the roads for cars, in their right-hand lane) and the start
+    /// spots; or says what's wrong: the marker at `marker` outside or not on a parking lot with
+    /// room for cars inside, no road inside.
     pub fn resolve(&mut self, terrain: &Terrain, marker: Vec2) -> Result<(), String> {
         self.fence = fit(&fence(&self.outline), terrain);
         if self.depth(marker) < SPOT_IN {
             return Err(format!(
                 "the marker has to be {SPOT_IN:.0} m inside the area at least"
             ));
+        }
+        if terrain.lot_at(marker).is_none() {
+            return Err("the marker has to be on a parking lot: rounds start on it".into());
+        }
+        // (Parked cars take none: they keep off lots.)
+        self.starts = apart(self.lot_spots(terrain, marker));
+        if self.starts.is_empty() {
+            return Err("no room for a car on the marker's parking lot inside the area".into());
         }
         self.spots.clear();
         for road in terrain.roads.iter().filter(|road| road.for_cars()) {
@@ -327,6 +407,7 @@ impl Area {
                     if self.depth(p) >= SPOT_IN
                         && let Some((at, yaw)) = terrain.drive_spot(p, along)
                         && self.depth(at) >= SPOT_IN
+                        && level(terrain, at, yaw)
                     {
                         self.spots.push((at, yaw));
                     }
@@ -336,7 +417,7 @@ impl Area {
             }
         }
         if self.spots.is_empty() {
-            return Err("no road for cars inside the area".into());
+            return Err("no road for cars inside the area, level enough for a low one".into());
         }
         Ok(())
     }
@@ -443,7 +524,7 @@ pub mod shown {
     use crate::net::protocol::PlayerId;
 
     /// The lobby's menu id, its width, and its rows' ids (each player's is `race`'s
-    /// `player_row`).
+    /// `player_row`, each AI car's its `ai_rows`).
     pub mod menus {
         pub const LOBBY: u16 = 1;
         pub const WIDTH: f32 = 440.0;
@@ -464,6 +545,10 @@ pub mod shown {
             pub const WHO_SETS: u16 = 16;
             pub const LENT: u16 = 17;
             pub const WEATHER: u16 = 18;
+            pub const AI: u16 = 19;
+            pub const ADD_AI: u16 = 20;
+            pub const NO_AI: u16 = 21;
+            pub const NO_TRAFFIC: u16 = 22;
         }
     }
 
@@ -511,9 +596,19 @@ pub mod shown {
                 rows::WAITING,
                 format!("Waiting for {host} to start."),
             ));
-        } else if round.players.len() < 2 {
-            let text = "Waiting for another player: anyone stopping on the marker joins.";
+        } else if round.players.len() + settings.ai.len() < 2 {
+            let text = "Waiting for another player: anyone stopping on the marker joins, or add \
+                        an AI driver.";
             list.push(Row::note(rows::WAITING, text));
+        } else if settings.ai.len() > usize::from(round.ai_room) {
+            list.push(Row::warning(
+                rows::WAITING,
+                format!(
+                    "Other rounds have the server's AI drivers: it takes {} now. Remove some, \
+                     or wait for a round to end.",
+                    round.ai_room
+                ),
+            ));
         } else if round.preparing {
             list.push(Row::note(rows::WAITING, "Preparing the cars…"));
         } else {
@@ -526,10 +621,29 @@ pub mod shown {
             let role = if player == round.host { "host" } else { "" };
             list.push(Row::info(race::player_row(player), called(player), role));
         }
+        for (slot, &driver) in settings.ai.iter().enumerate() {
+            let label = race::marked(&crate::events::ai::name(slot), true);
+            let rows = race::ai_rows(slot, driver, label, viewer.catalogue);
+            list.extend(rows.map(|row| row.enabled(hosting)));
+        }
+        let most = (event.area.as_ref()).map_or(0, |area| area.ai_places(round.players.len()));
+        let why_not = (settings.ai.len() >= most)
+            .then(|| format!("{most} AI drivers at most."))
+            .or_else(|| race::why_no_more(&settings.ai, settings.traffic, round));
+        list.extend(
+            race::add_ai_rows((rows::ADD_AI, rows::NO_AI), why_not)
+                .into_iter()
+                .map(|row| {
+                    let enabled = row.enabled && hosting;
+                    row.enabled(enabled)
+                }),
+        );
         list.push(Row::section(rows::RULES, "Rules"));
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
         let (lo, hi) = range(SPREAD, 1);
         let (lo_minutes, hi_minutes) = range(DURATION, 60);
+        // (AI drivers and traffic are either-or, as in races.)
+        let with_ai = !settings.ai.is_empty();
         let settings_rows = [
             Row::slider(
                 rows::SPREAD,
@@ -545,7 +659,7 @@ pub mod shown {
                 f32::from(settings.duration / 60),
                 "min",
             ),
-            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic),
+            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic).enabled(!with_ai),
             Row::toggle(rows::RESETS, "Reset (R)", settings.resets),
             Row::note(
                 rows::RESETS_NOTE,
@@ -560,7 +674,14 @@ pub mod shown {
             ),
             race::weather_row(rows::WEATHER, settings.weather),
         ];
-        list.extend(settings_rows.map(|row| row.enabled(hosting)));
+        for row in settings_rows {
+            let traffic = row.id == rows::TRAFFIC;
+            let enabled = row.enabled && hosting;
+            list.push(row.enabled(enabled));
+            if traffic && with_ai {
+                list.push(Row::note(rows::NO_TRAFFIC, "Not with AI drivers."));
+            }
+        }
         if settings.cars != Cars::Own {
             list.push(Row::note(
                 rows::LENT,
@@ -591,14 +712,14 @@ pub mod shown {
         round: &Round,
         _player: PlayerId,
         act: &MenuAct,
-        _catalogue: &crate::catalogue::Shared,
+        catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
         use crate::events::round::Game;
         use menus::rows;
         if act.menu != menus::LOBBY {
             return None;
         }
-        let mut settings = *round.infected()?;
+        let mut settings = round.infected()?.clone();
         match (act.row, act.act) {
             (rows::START, Act::Press) => return Some(Action::Start),
             (rows::SPREAD, Act::Slide(value)) => settings.spread = value.round() as u16,
@@ -607,7 +728,15 @@ pub mod shown {
             (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
             (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
             (rows::WEATHER, Act::Choose(i)) => settings.weather = race::weather_chosen(i)?,
-            _ => return None,
+            (rows::ADD_AI, Act::Press) => settings.ai.push(crate::events::race::AiDriver {
+                trim: (settings.cars).new_ai_trim(crate::events::ai::start_trim(catalogue)),
+            }),
+            (row, act) => match race::ai_act(row, act, settings.ai.len())? {
+                race::AiAct::Drives(slot, trim) => settings.ai[slot].trim = trim,
+                race::AiAct::Remove(slot) => {
+                    settings.ai.remove(slot);
+                }
+            },
         }
         Some(Action::Game(Game::Infected(settings)))
     }
@@ -1184,5 +1313,45 @@ mod gerach {
                 );
             }
         }
+    }
+
+    /// Rounds start on a parking lot: a marker on none is refused as the area comes on the map, and
+    /// one on a lot without room for a car; there's room for a full round on Gerach's.
+    #[test]
+    fn a_marker_has_to_be_on_a_parking_lot_with_room() {
+        use crate::physics::collision::{Obstacles, Upright};
+        use bevy::prelude::*;
+        let mut terrain = crate::terrain::Terrain::baked();
+        let mut events = crate::events::parse(crate::events::LIST).unwrap();
+        events.retain(|event| event.kind == EventKind::Infected);
+        let mut area = events[0].area.clone().unwrap();
+        let at = events[0].at;
+        area.resolve(&terrain, at).unwrap();
+        // (Players and as many AI cars as there can be, each as far from the others as a car
+        // needs to get out.)
+        assert_eq!(area.ai_places(8), super::MOST_AI);
+        for (i, (p, _)) in area.starts[..1 + super::MOST_AI].iter().enumerate() {
+            for (q, _) in &area.starts[..i] {
+                assert!(p.distance(*q) >= super::APART, "{p} by {q}");
+            }
+        }
+        let street = (area.spots.iter())
+            .find(|(p, _)| terrain.lot_at(*p).is_none() && area.depth(*p) > 30.0)
+            .unwrap();
+        let refused = area.resolve(&terrain, street.0).unwrap_err();
+        assert!(refused.contains("on a parking lot"), "{refused}");
+        // Something standing all over the lot.
+        terrain.obstacles = Obstacles::new(
+            vec![Upright {
+                center: at,
+                half: Vec2::splat(200.0),
+                bottom: -1000.0,
+                top: 1000.0,
+                angle: 0.0,
+            }],
+            64.0,
+        );
+        let refused = area.resolve(&terrain, at).unwrap_err();
+        assert!(refused.contains("no room"), "{refused}");
     }
 }

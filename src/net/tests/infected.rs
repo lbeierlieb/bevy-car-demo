@@ -93,7 +93,7 @@ fn infected_spreads_by_touch() {
         traffic: false,
         ..Settings::default()
     };
-    act(all[1], Action::Game(Game::Infected(settings)));
+    act(all[1], Action::Game(Game::Infected(settings.clone())));
     run(&mut all, 5);
     assert_eq!(round(all[2]).unwrap().game, Game::Infected(settings));
     press(all[1], "Start");
@@ -200,4 +200,273 @@ fn infected_spreads_by_touch() {
     };
     assert_eq!(outcome.ending, Ending::InfectedLeft);
     assert_eq!(outcome.clean, [names[stays]]);
+}
+
+/// The server with Gerach's Infected on Gerach, and Anna in its lobby.
+fn anna_in_gerachs_lobby(ai_cars: usize) -> (App, App, LoopbackListener) {
+    use crate::events::round::Action;
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    let terrain = Terrain::baked();
+    let mut events = crate::events::parse(crate::events::LIST).unwrap();
+    events.retain(|event| event.area.is_some());
+    crate::events::resolve(&mut events, &terrain).unwrap();
+    let marker = events[0].at;
+    let listener = LoopbackListener::default();
+    let mut server = app_on(Terrain::baked());
+    let mut with = Server::new(listener.clone())
+        .with_spawn(Spawn {
+            at: marker,
+            heading: None,
+        })
+        .with_ai_cars(ai_cars);
+    with.trust_placements = true;
+    with.set_events(events.clone());
+    server.add_plugins(ServerPlugin).insert_resource(with);
+    let mut anna = player_on(&listener, "Anna", marker, terrain);
+    anna.add_plugins(LobbyPlugin)
+        .init_resource::<crate::car::Held>()
+        .insert_resource(choosing())
+        .insert_resource(Events {
+            list: vec![Placed {
+                event: events[0].listed(),
+                marker,
+            }],
+        });
+    run(&mut [&mut server, &mut anna], 20);
+    act(&mut anna, Action::Lobby(0));
+    run(&mut [&mut server, &mut anna], 5);
+    (server, anna, listener)
+}
+
+fn infected_settings(app: &App) -> crate::events::infected::Settings {
+    round(app).unwrap().infected().unwrap().clone()
+}
+
+/// The lobby with AI cars: added, their cars chosen, removed; no more than seven or than the
+/// server takes; no traffic with them; one player and one AI car are enough to start.
+#[test]
+fn infecteds_lobby_takes_ai_cars() {
+    use crate::events::race::AiDriver;
+    use crate::events::view::Act;
+    let (mut server, mut anna, _) = anna_in_gerachs_lobby(24);
+    let mut all = [&mut server, &mut anna];
+    assert!(row(all[1], "Start").is_none(), "nobody to play with");
+    menu_act(all[1], "Traffic", Act::Toggle(true));
+    run(&mut all, 5);
+    assert!(infected_settings(all[1]).traffic);
+    assert!(!row(all[1], "Add AI driver").unwrap().enabled, "either-or");
+    menu_act(all[1], "Traffic", Act::Toggle(false));
+    run(&mut all, 5);
+    press(all[1], "Add AI driver");
+    run(&mut all, 5);
+    assert_eq!(infected_settings(all[1]).ai.len(), 1);
+    assert!(row(all[1], "Start").is_some_and(|row| row.enabled));
+    assert!(!row(all[1], "Traffic").unwrap().enabled, "either-or");
+    // Its car, as in a race's lobby.
+    let first = format!("{} (AI)", crate::events::ai::name(0));
+    let merrow = trim("merrow.r80");
+    menu_act(all[1], &first, Act::Choose(merrow));
+    run(&mut all, 5);
+    assert_eq!(infected_settings(all[1]).ai, [AiDriver { trim: merrow }]);
+    // Seven at most.
+    for _ in 0..8 {
+        if row(all[1], "Add AI driver").unwrap().enabled {
+            press(all[1], "Add AI driver");
+        }
+        run(&mut all, 5);
+    }
+    assert_eq!(infected_settings(all[1]).ai.len(), 7);
+    assert!(!row(all[1], "Add AI driver").unwrap().enabled);
+    // (The first of the list's.)
+    press(all[1], "    Remove");
+    run(&mut all, 5);
+    let left = infected_settings(all[1]).ai;
+    assert_eq!(left.len(), 6);
+    assert!(left.iter().all(|driver| driver.trim != merrow));
+
+    // A server that takes two.
+    let (mut server, mut anna, _) = anna_in_gerachs_lobby(2);
+    let mut all = [&mut server, &mut anna];
+    for _ in 0..3 {
+        if row(all[1], "Add AI driver").unwrap().enabled {
+            press(all[1], "Add AI driver");
+        }
+        run(&mut all, 5);
+    }
+    assert_eq!(infected_settings(all[1]).ai.len(), 2);
+}
+
+/// How the round Anna's in goes: who's infected, by whom.
+fn infections(app: &App) -> Vec<crate::events::infected::Infection> {
+    round(app)
+        .and_then(|round| round.spread().cloned())
+        .map(|spread| spread.infections)
+        .unwrap_or_default()
+}
+
+fn last_infected(app: &App) -> crate::events::infected::Outcome {
+    use crate::events::round::{Outcome, Phase};
+    match round(app).unwrap().phase {
+        Phase::Lobby {
+            last: Some(Outcome::Infected(outcome)),
+        } => outcome,
+        phase => panic!("still {phase:?}"),
+    }
+}
+
+/// Whole rounds with one player and an AI car: from the parking lot; picked, it catches the
+/// player's standing car by itself; clean, it's caught by the player's; and with the player gone
+/// the round's over and its car too. (By lot which it is: rounds until both have been.)
+#[test]
+fn infected_is_played_by_ai_cars() {
+    use crate::events::infected::{Ending, Settings};
+    use crate::events::race::AiDriver;
+    use crate::events::round::{Action, Game};
+    let (mut server, mut anna, _) = anna_in_gerachs_lobby(24);
+    let event = server.world().resource::<Server>().events()[0].clone();
+    let mut all = [&mut server, &mut anna];
+    let Status::Joined { you } = connection(all[1]).status else {
+        panic!("not joined");
+    };
+    let settings = Settings {
+        spread: 20,
+        traffic: false,
+        ai: vec![AiDriver {
+            trim: trim("vireo.2-0"),
+        }],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Infected(settings)));
+    run(&mut all, 5);
+    let named = format!("{} (AI)", crate::events::ai::name(0));
+    let area = event.area.as_ref().unwrap();
+    let (mut caught, mut catches) = (false, false);
+    for _ in 0..12 {
+        press(all[1], "Start");
+        run(&mut all, 10);
+        assert!(
+            round(all[1]).unwrap().running(),
+            "one player and one AI car"
+        );
+        all[1].world_mut().resource_mut::<WantsGhost>().0 = false;
+        let ids = bots(all[0]);
+        assert_eq!(ids.len(), 1);
+        for id in [you, ids[0]] {
+            let at = position(all[0], id);
+            let near = (area.starts.iter()).any(|(spot, _)| spot.distance(at) < 0.5);
+            assert!(near, "{at} is no spot of the parking lot");
+        }
+        // Off it goes while Anna stands.
+        run(&mut all, 60 * 20 - 20);
+        assert!(infections(all[1]).is_empty());
+        let away = position(all[0], ids[0]).distance(position(all[0], you));
+        assert!(away > 40.0, "it spread {away} m");
+        run(&mut all, 30);
+        let first = infections(all[1])[0].clone();
+        let mut frames = 0;
+        if first.whom == you {
+            // Anna into it.
+            let there = position(all[0], ids[0]);
+            teleport(all[1], move |car| {
+                car.body.position.x = there.x + 1.0;
+                car.body.position.z = there.y;
+            });
+            caught = true;
+        } else {
+            assert_eq!(first.name, named);
+            catches = true;
+        }
+        while round(all[1]).unwrap().running() {
+            run(&mut all, 30);
+            frames += 30;
+            assert!(frames < 60 * 90, "still running: {:?}", infections(all[1]));
+            if let Some(&id) = bots(all[0]).first() {
+                assert!(area.contains(position(all[0], id)));
+            }
+        }
+        let outcome = last_infected(all[1]);
+        assert_eq!(outcome.ending, Ending::AllInfected);
+        let last = outcome.last.unwrap();
+        let (whom, by) = if first.whom == you {
+            (&*named, "Anna")
+        } else {
+            ("Anna", &*named)
+        };
+        assert_eq!((&*last.0, &*last.1), (whom, by));
+        println!("{} infected {} after {:.0} s", last.1, last.0, last.2);
+        run(&mut all, 10);
+        assert!(bots(all[0]).is_empty(), "gone with the round");
+        if caught && catches {
+            break;
+        }
+    }
+    assert!(caught && catches, "both infected and clean");
+    // Nobody but AI cars left: over.
+    press(all[1], "Start");
+    run(&mut all, 30);
+    assert_eq!(bots(all[0]).len(), 1);
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    assert!(bots(all[0]).is_empty(), "nobody's round goes on");
+}
+
+/// Where a player's car is on the server.
+fn position(server: &mut App, id: protocol::PlayerId) -> Vec2 {
+    let world = server.world_mut();
+    let mut peers = world.query::<&server::Peer>();
+    let peer = peers.iter(world).find(|peer| peer.id == id).unwrap();
+    peer.shadow.latest().unwrap().body.position.xz()
+}
+
+/// An infected player leaving doesn't end the round while an AI car is infected and a player
+/// clean; it's over once only AI cars are left.
+#[test]
+fn infected_goes_on_while_an_ai_car_is_infected() {
+    use crate::events::infected::Settings;
+    use crate::events::race::AiDriver;
+    use crate::events::round::{Action, Game};
+    let (mut server, mut anna, listener) = anna_in_gerachs_lobby(24);
+    let marker = car(&mut anna).body.position.xz();
+    let mut ben = player_on(&listener, "Ben", marker, Terrain::baked());
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    act(all[2], Action::Lobby(0));
+    run(&mut all, 5);
+    let settings = Settings {
+        spread: 10,
+        traffic: false,
+        ai: vec![AiDriver { trim: 0 }; 2],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Infected(settings)));
+    run(&mut all, 5);
+    press(all[1], "Start");
+    run(&mut all, 60 * 10 + 30);
+    for i in [1, 2] {
+        all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
+    }
+    let first = infections(all[1])[0].whom;
+    let ids = bots(all[0]);
+    // One player and an AI car infected: whichever was first into one of the other kind.
+    let leaves = if joined(all[1]) == Some(first) { 1 } else { 2 };
+    let stays = 3 - leaves;
+    let car = if ids.contains(&first) { first } else { ids[0] };
+    let at = position(all[0], car);
+    teleport(all[leaves], move |car| {
+        car.body.position.x = at.x + 1.0;
+        car.body.position.z = at.y;
+    });
+    run(&mut all, 20);
+    let so_far: Vec<_> = infections(all[1]).iter().map(|i| i.whom).collect();
+    assert!(so_far.contains(&car), "{so_far:?}");
+    assert!(so_far.contains(&joined(all[leaves]).unwrap()), "{so_far:?}");
+    act(all[leaves], Action::Leave);
+    run(&mut all, 10);
+    assert!(
+        round(all[stays]).unwrap().running(),
+        "an AI car is infected"
+    );
+    act(all[stays], Action::Leave);
+    run(&mut all, 10);
+    assert!(bots(all[0]).is_empty(), "nobody's round goes on");
 }
