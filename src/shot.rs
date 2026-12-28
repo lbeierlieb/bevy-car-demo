@@ -114,7 +114,8 @@ impl Plugin for ShotPlugin {
 
 /// TAPS="ArrowDown@100;Enter@110;Escape@120": taps those keys at those frames as window
 /// key events, which egui reads too (`EDITKEYS` and the keys argument only press the
-/// game's `ButtonInput`). `ArrowDown*3@100` taps it three times, a frame apart each.
+/// game's `ButtonInput`). `ArrowDown*3@100` taps it three times, a frame apart each;
+/// `ArrowDown~60@100` holds it down 60 frames.
 fn taps(
     mut frame: Local<u32>,
     windows: Query<Entity, With<bevy::window::PrimaryWindow>>,
@@ -130,6 +131,8 @@ fn taps(
         let (name, times) = name
             .split_once('*')
             .map_or((name, 1), |(n, t)| (n, t.parse().unwrap()));
+        let (name, held) =
+            (name.split_once('~')).map_or((name, 1), |(n, held)| (n, held.parse().unwrap()));
         let at: u32 = at.parse().unwrap();
         let (code, logical) = match name {
             "ArrowUp" => (KeyCode::ArrowUp, Key::ArrowUp),
@@ -157,7 +160,7 @@ fn taps(
             let pressed = at + 2 * t;
             let state = if *frame == pressed {
                 bevy::input::ButtonState::Pressed
-            } else if *frame == pressed + 1 {
+            } else if *frame == pressed + held {
                 bevy::input::ButtonState::Released
             } else {
                 continue;

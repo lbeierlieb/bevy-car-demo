@@ -29,7 +29,7 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
   `src/shot.rs`). The keys argument only presses `ButtonInput` (the chat's T is a
   window key event: `TAPS`).
 - `TAPS="ArrowDown*3@100;Enter@110;Escape@120"` sends window key events, which egui
-  takes (menus, shop windows). Leave it unset rather than empty (`TAPS=""` panics, and
+  takes (menus, shop windows); `ArrowRight~40@160` holds the key 40 frames (the map). Leave it unset rather than empty (`TAPS=""` panics, and
   the shot is never saved).
 - `CLICK="x,y,frame;x,y,frame…"` clicks into the 1280×720 window, e.g. on the map.
   Egui headers can't be clicked open in shots (change `default_open` for a shot).
