@@ -184,14 +184,7 @@ impl Path {
             walls: clear,
             edges,
             ground,
-        } = racing_line(
-            &centre,
-            &road,
-            half_width,
-            looped,
-            terrain,
-            cuts.then_some(&barriers),
-        );
+        } = racing_line(&centre, &road, half_width, looped, terrain, &barriers, cuts);
         let curvature = curvatures(&points, looped);
         let going = Going::of(&points, looped, terrain);
         Self {
@@ -581,9 +574,9 @@ fn resample(
 /// reference line, solved by `least_curvature` within a room.
 ///
 /// First the line on the road: the room is the road less the car and `LINE_MARGIN`
-/// across it there (`road_room`), narrowed by the houses, trees and fences (`clear`) and
-/// solved again. Then, with the race's `barriers` (without them the line stays on the
-/// road), lines that also use the ground beside the road (`verge::beside`): one on the
+/// across it there (`road_room`), narrowed by the houses, trees and fences and the race's
+/// `barriers` (`clear`) and solved again. Then, if it `cuts` (else it stays on the road),
+/// lines that also use the ground beside the road (`verge::beside`): one on the
 /// inside of bends only (`insides`), then one either side, each clear of what stands
 /// there and of the barriers, with the bending put where the grip is (`settle`). Each
 /// stretch where such a line differs from the one so far is driven on the one a
@@ -594,7 +587,8 @@ fn racing_line(
     half_width: f32,
     looped: bool,
     terrain: &Terrain,
-    barriers: Option<&Obstacles>,
+    barriers: &Obstacles,
+    cuts: bool,
 ) -> Line {
     let n = centre.len();
     let bounds = bounds(road, half_width);
@@ -620,7 +614,7 @@ fn racing_line(
     let heights = levels(&reference, looped, terrain);
     let lines = (&reference[..], &normals[..]);
     let walled = (&reference[..], &normals[..], &heights[..]);
-    let on_road = (KEEP_OFF, None);
+    let on_road = (KEEP_OFF, barriers);
     let narrowed = clear(
         &mut room, &mut walls, &wide, &offsets, walled, terrain, on_road,
     );
@@ -637,7 +631,7 @@ fn racing_line(
     // turns the car round: all of the verge where the reference car on the road's line
     // is slower than the first of `CUT_SPEEDS`, none from the second): inside the bends,
     // then either side of it.
-    let mut timed = barriers.map(|_| Timed::of(&place(&offsets), looped, terrain));
+    let mut timed = cuts.then(|| Timed::of(&place(&offsets), looped, terrain));
     let slow: Vec<f32> = match &timed {
         Some(timed) => (timed.speeds.iter())
             .map(|v| ((CUT_SPEEDS.1 - v) / (CUT_SPEEDS.1 - CUT_SPEEDS.0)).clamp(0.0, 1.0))
@@ -672,7 +666,7 @@ fn racing_line(
             ground: relative(&ground),
         }
     };
-    let (Some(barriers), Some(mut timed)) = (barriers, timed.take()) else {
+    let Some(mut timed) = timed.take() else {
         return finish(&offsets, &walls);
     };
     // The points within `NEAR_A_CUT` of one of `those`: only they are solved again.
@@ -729,7 +723,7 @@ fn racing_line(
             &offsets,
             walled,
             terrain,
-            (KEEP_OFF + VERGE_KEEP_OFF, Some(barriers)),
+            (KEEP_OFF + VERGE_KEEP_OFF, barriers),
         );
         // (Never less room than it has already; and far from any wider room, the line
         // stays as it is.)
@@ -1291,7 +1285,7 @@ fn levels(points: &[Vec2], looped: bool, terrain: &Terrain) -> Vec<f32> {
 /// Where one leaves no room either side (a house's corner in the road), the line may use
 /// the `wide` room (the road less the car's half width alone). `walls` (from no limits)
 /// get the limits the houses, trees and fences alone set, those beyond the room too.
-/// A race's `barriers` count like them, if given. Whether any room was narrowed.
+/// A race's `barriers` count like them. Whether any room was narrowed.
 /// (`walls` are right only for the `keep_off` the brain counts on, `KEEP_OFF`.)
 fn clear(
     room: &mut [(f32, f32)],
@@ -1300,17 +1294,14 @@ fn clear(
     offsets: &[f32],
     (centre, normals, heights): (&[Vec2], &[Vec2], &[f32]),
     terrain: &Terrain,
-    (keep_off, barriers): (f32, Option<&Obstacles>),
+    (keep_off, barriers): (f32, &Obstacles),
 ) -> bool {
     let mut narrowed = false;
     for (i, (&c, &normal)) in centre.iter().zip(normals).enumerate() {
         let (mut least, mut most) = room[i];
         let height = heights[i];
         let reach = least.abs().max(most.abs()) + keep_off + KEEP_OFF_REACH;
-        let barriers = barriers
-            .into_iter()
-            .flat_map(|barriers| barriers.near(c, reach));
-        for o in terrain.obstacles.near(c, reach).chain(barriers) {
+        for o in (terrain.obstacles.near(c, reach)).chain(barriers.near(c, reach)) {
             if !(o.bottom < height + 1.5 && o.top > height + 0.3) {
                 continue;
             }
@@ -2954,6 +2945,43 @@ mod tests {
         (crate::catalogue::builtin().chassis.iter())
             .position(|chassis| chassis.name == name)
             .unwrap()
+    }
+
+    /// Eight different cars on the grid of `course`, from the slowest to the quickest, or the
+    /// quickest on pole.
+    fn grid_of_eight(terrain: &Terrain, course: &Course, quickest_first: bool) -> Vec<Racer> {
+        let cars = [
+            "Vireo", "Bothy", "Tessel", "Aldine", "Linnet", "Corwin", "Harlow", "Merrow",
+        ];
+        (0..cars.len())
+            .map(|slot| {
+                let car = if quickest_first {
+                    cars.len() - 1 - slot
+                } else {
+                    slot
+                };
+                let skill = 0.82 + 0.02 * car as f32;
+                Racer::on_grid(terrain, course, factory(cars[car]), slot, skill)
+            })
+            .collect()
+    }
+
+    /// Eight leave a grid on a narrow on-ramp, with a barrier across the road beside it:
+    /// they squeeze by each other without driving into it or getting stuck.
+    #[test]
+    fn eight_leave_a_grid_on_a_ramp() {
+        let terrain = with_obstacles();
+        let course = user_course(&terrain, "Autobahn Kurz", 1);
+        let mut field = grid_of_eight(&terrain, &course, false);
+        let settings = (true, true);
+        let terrain = with_barriers(&terrain, &course);
+        race_field(&terrain, &course, &mut field, settings, 60.0, |_, field| {
+            (field.iter()).all(|r| r.progress(&course) > 600.0)
+        });
+        for racer in &field {
+            let trouble = (racer.log.touched, racer.brain.stuck, racer.rescues);
+            assert_eq!(trouble, (0, 0, 0), "slot {}: {:?}", racer.slot, racer.log);
+        }
     }
 
     /// Every factory car (trim) round the ring at easy's and medium's skill and one over
