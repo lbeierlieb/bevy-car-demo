@@ -42,7 +42,7 @@ impl Stretch {
 
     /// Its points from `from` to `to` metres along it (either way round), both ends
     /// included.
-    fn piece(&self, from: f32, to: f32) -> Vec<Vec2> {
+    pub fn piece(&self, from: f32, to: f32) -> Vec<Vec2> {
         let point = |s: f32| self.point(s);
         let (lo, hi) = (from.min(to), from.max(to));
         let mut points = vec![point(lo)];
@@ -56,6 +56,17 @@ impl Stretch {
             points.reverse();
         }
         points
+    }
+
+    /// Distance along it to each of its points (m).
+    pub fn along(&self) -> &[f32] {
+        &self.along
+    }
+
+    /// The way it runs at `s` metres along it (unit).
+    pub fn way(&self, s: f32) -> Vec2 {
+        let i = (self.along.partition_point(|&a| a <= s)).clamp(1, self.points.len() - 1) - 1;
+        (self.points[i + 1] - self.points[i]).normalize_or(Vec2::NEG_Y)
     }
 
     /// Where driving it `forward` or not begins (m along it), or ends.
@@ -94,8 +105,70 @@ impl Graph {
         building.graph
     }
 
+    /// The graph with only `open` of each stretch (its number, from where to where along it, m, in
+    /// order): where a stretch is cut, the pieces end in dead ends of their own. With it, for each
+    /// of its stretches the one it's a piece of and where on that it begins (m).
+    pub fn cut(&self, open: impl Fn(u32) -> Vec<(f32, f32)>) -> (Self, Vec<OnRoad>) {
+        let mut graph = Self {
+            stretches: Vec::new(),
+            nodes: vec![Vec::new(); self.nodes.len()],
+        };
+        let mut pieces = Vec::new();
+        for (index, stretch) in self.stretches.iter().enumerate() {
+            let length = stretch.length();
+            for (from, to) in open(index as u32) {
+                if to - from < 0.1 {
+                    continue;
+                }
+                let mut end = |whole: bool, node: u32| {
+                    if whole {
+                        node
+                    } else {
+                        graph.nodes.push(Vec::new());
+                        graph.nodes.len() as u32 - 1
+                    }
+                };
+                let ends = [
+                    end(from <= 0.0, stretch.ends[0]),
+                    end(to >= length, stretch.ends[1]),
+                ];
+                let points = if from <= 0.0 && to >= length {
+                    stretch.points.clone()
+                } else {
+                    let mut points = stretch.piece(from, to);
+                    points.dedup();
+                    points
+                };
+                if points.len() < 2 {
+                    continue;
+                }
+                let mut along = vec![0.0];
+                for pair in points.windows(2) {
+                    along.push(along.last().unwrap() + pair[0].distance(pair[1]));
+                }
+                let number = graph.stretches.len() as u32;
+                graph.nodes[ends[0] as usize].push(number);
+                if ends[1] != ends[0] {
+                    graph.nodes[ends[1] as usize].push(number);
+                }
+                pieces.push(OnRoad {
+                    stretch: index as u32,
+                    s: from.max(0.0),
+                });
+                graph.stretches.push(Stretch {
+                    ends,
+                    road: stretch.road,
+                    points,
+                    along,
+                    width: stretch.width,
+                });
+            }
+        }
+        (graph, pieces)
+    }
+
     /// The node `leg` leads to.
-    fn end(&self, leg: Leg) -> u32 {
+    pub fn end(&self, leg: Leg) -> u32 {
         self.stretches[leg.stretch as usize].ends[usize::from(leg.forward)]
     }
 
