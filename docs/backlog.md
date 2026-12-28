@@ -1079,6 +1079,14 @@ Never measured:
 
 ## Ideas and wishes
 
+- Buildings that aren't homes, looking like what they are (the user wants all four, later):
+  supermarkets and big shops (glass front to the parking lot, sign band, delivery door),
+  car dealers and workshops (showroom windows, roller doors), industrial and commercial
+  halls (high windows, roller doors, an office corner), small village shops (a house with a
+  shop window). No names or logos. OpenStreetMap has the shops (`shop`, `craft`, `office`,
+  `amenity`, mostly nodes inside a building tagged only `building=yes`), but the bake
+  doesn't fetch them (`fetch_osm_box`) and `houses::kind` doesn't read them; the survey says only
+  "business" (`lod2::Purpose`). Reckendorf's supermarket (way 136083541) is a `House` now.
 - EGT probes per cylinder (one in each primary), to spot a dead or lean cylinder: the
   probe now reads the collector's gas, one for the engine ("Engine model").
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for
