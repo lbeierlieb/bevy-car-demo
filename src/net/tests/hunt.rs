@@ -47,7 +47,7 @@ fn a_car_hunt_runs_in_a_realm_of_its_own() {
         ..Settings::default()
     };
     run(&mut all, 5);
-    act(all[1], Action::Game(Game::Hunt(settings)));
+    act(all[1], Action::Game(Game::Hunt(settings.clone())));
     run(&mut all, 5);
     let lobby = round(all[1]).unwrap();
     assert_eq!(lobby.host, ben_id);
@@ -61,7 +61,7 @@ fn a_car_hunt_runs_in_a_realm_of_its_own() {
     menu_act(all[2], "Head start", Act::Slide(2.0));
     menu_act(all[2], "Traffic", Act::Toggle(false));
     run(&mut all, 5);
-    assert_eq!(round(all[2]).unwrap().game, Game::Hunt(settings));
+    assert_eq!(round(all[2]).unwrap().game, Game::Hunt(settings.clone()));
     press(all[2], "Start the hunt");
     run(&mut all, 30);
     let running = round(all[1]).unwrap();
@@ -313,7 +313,7 @@ fn a_hunt_lends_cars_and_gives_them_back() {
         traffic: false,
         ..Settings::default()
     };
-    act(all[h], Action::Game(Game::Hunt(settings)));
+    act(all[h], Action::Game(Game::Hunt(settings.clone())));
     run(&mut all, 5);
     assert_eq!(
         round(all[k]).unwrap().game,
@@ -555,4 +555,232 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
         seen[0].2.as_ref().map(|looks| &looks.build),
         Some(&own.build)
     );
+}
+
+fn hunt_settings(app: &App) -> crate::events::hunt::Settings {
+    round(app).unwrap().hunt().unwrap().clone()
+}
+
+fn last_hunt(app: &App) -> crate::events::hunt::Outcome {
+    use crate::events::round::{Outcome, Phase};
+    match round(app).unwrap().phase {
+        Phase::Lobby {
+            last: Some(Outcome::Hunt(outcome)),
+        } => outcome,
+        phase => panic!("still {phase:?}"),
+    }
+}
+
+/// The lobby with AI hunters: the first turns the traffic (on, to begin with) off, whose row is
+/// off with them, saying why; their cars chosen, removed; no more than seven or than the server
+/// takes; one player and one of them are enough to start.
+#[test]
+fn a_hunts_lobby_takes_ai_hunters() {
+    use super::infected::anna_in_lobby;
+    use crate::events::EventKind;
+    use crate::events::race::AiDriver;
+    use crate::events::view::Act;
+    let (mut server, mut anna, _) = anna_in_lobby(EventKind::Hunt, 24);
+    let mut all = [&mut server, &mut anna];
+    let says = |app: &App, what: &str| format!("{:?}", menu(app).unwrap()).contains(what);
+    assert!(row(all[1], "Start the hunt").is_none(), "nobody hunts");
+    assert!(hunt_settings(all[1]).traffic, "as it begins");
+    assert!(says(all[1], "Adding an AI driver turns it off."));
+    press(all[1], "Add AI driver");
+    run(&mut all, 5);
+    let settings = hunt_settings(all[1]);
+    assert_eq!((settings.ai.len(), settings.traffic), (1, false));
+    assert!(row(all[1], "Start the hunt").is_some_and(|row| row.enabled));
+    assert!(!row(all[1], "Traffic").unwrap().enabled);
+    assert!(says(all[1], "Traffic is off with AI drivers."));
+    let first = format!("{} (AI)", crate::events::ai::name(0));
+    let merrow = trim("merrow.r80");
+    menu_act(all[1], &first, Act::Choose(merrow));
+    run(&mut all, 5);
+    assert_eq!(hunt_settings(all[1]).ai, [AiDriver { trim: merrow }]);
+    for _ in 0..8 {
+        if row(all[1], "Add AI driver").unwrap().enabled {
+            press(all[1], "Add AI driver");
+        }
+        run(&mut all, 5);
+    }
+    assert_eq!(hunt_settings(all[1]).ai.len(), 7);
+    assert!(!row(all[1], "Add AI driver").unwrap().enabled);
+    for left in (0..7).rev() {
+        press(all[1], "    Remove");
+        run(&mut all, 5);
+        let ai = hunt_settings(all[1]).ai;
+        assert_eq!(ai.len(), left);
+        assert!(ai.iter().all(|driver| driver.trim != merrow), "the first");
+    }
+    assert!(row(all[1], "Traffic").unwrap().enabled);
+    assert!(row(all[1], "Start the hunt").is_none(), "nobody hunts");
+
+    // A server that takes two.
+    let (mut server, mut anna, _) = anna_in_lobby(EventKind::Hunt, 2);
+    let mut all = [&mut server, &mut anna];
+    for _ in 0..3 {
+        if row(all[1], "Add AI driver").unwrap().enabled {
+            press(all[1], "Add AI driver");
+        }
+        run(&mut all, 5);
+    }
+    assert_eq!(hunt_settings(all[1]).ai.len(), 2);
+}
+
+/// Whole hunts of a player and AI hunters by both rules: from the marker's parking lot, the hunters
+/// held for the head start. Tagged standing some way off; stopped as she drives off; then with
+/// her gone the round's over and its cars too.
+#[test]
+fn ai_hunters_catch_a_player() {
+    use super::infected::{anna_in_lobby, position};
+    use crate::events::ai::roam::{Desk, Driver, Want};
+    use crate::events::hunt::{Catch, Ending, Settings};
+    use crate::events::race::AiDriver;
+    use crate::events::round::{Action, Game};
+    use crate::input::WheelInput;
+    let (mut server, mut anna, _) = anna_in_lobby(crate::events::EventKind::Hunt, 24);
+    let event = server.world().resource::<Server>().events()[0].clone();
+    let mut all = [&mut server, &mut anna];
+    let you = joined(all[1]).unwrap();
+    let named = format!("{} (AI)", crate::events::ai::name(0));
+    let net = std::sync::Arc::new(crate::events::ai::net::Net::new(
+        &Terrain::baked(),
+        Default::default(),
+        None,
+    ));
+    for (catch, hunters) in [(Catch::Tag, 1), (Catch::Stop, 3)] {
+        let settings = Settings {
+            head_start: 8,
+            catch,
+            traffic: false,
+            ai: vec![
+                AiDriver {
+                    trim: trim("shrike.3-7-tt"),
+                };
+                hunters
+            ],
+            ..Settings::default()
+        };
+        act(all[1], Action::Game(Game::Hunt(settings)));
+        run(&mut all, 5);
+        press(all[1], "Start the hunt");
+        run(&mut all, 10);
+        assert!(round(all[1]).unwrap().running());
+        all[1].world_mut().resource_mut::<WantsGhost>().0 = false;
+        let ids = bots(all[0]);
+        assert_eq!(ids.len(), hunters);
+        let begins: Vec<Vec2> = ids.iter().map(|&id| position(all[0], id)).collect();
+        for &at in begins.iter().chain([&position(all[0], you)]) {
+            let near = (event.starts.iter()).any(|(spot, _)| spot.distance(at) < 0.5);
+            assert!(near, "{at} is no spot of the parking lot");
+        }
+        // Tagged, she stands on the lot (nudged on, or she's caught standing); else she drives
+        // off along the roads.
+        let mut driver = Driver::new(net.clone(), Desk::here(), 0.6);
+        let from = position(all[0], you);
+        let (mut frames, mut farthest) = (0, 0.0f32);
+        while round(all[1]).unwrap().running() {
+            if catch == Catch::Stop {
+                driver.want(Some(Want::To {
+                    at: event.at + Vec2::new(0.0, 3000.0),
+                    stop: false,
+                }));
+                let mut mine = car(all[1]);
+                let sense = crate::events::ai::Sense {
+                    others: &[],
+                    resets: false,
+                    taken: false,
+                    now: 0.0,
+                    terrain: None,
+                };
+                let gear = mine.drivetrain.selected_gear();
+                let input = [(); 2].map(|()| driver.drive(&mut mine, &sense))[1];
+                let mut wheel = all[1].world_mut().resource_mut::<WheelInput>();
+                wheel.throttle = Some(input.throttle);
+                wheel.brake = Some(input.brake);
+                wheel.steer = Some(input.steer);
+                wheel.shift_up = gear < 1 && frames % 30 == 0;
+            } else if frames % 300 == 299 {
+                teleport(all[1], |car| {
+                    car.body.velocity = car.body.rotation * Vec3::NEG_Z * 4.0;
+                });
+            }
+            run(&mut all, 1);
+            frames += 1;
+            farthest = farthest.max(position(all[0], you).distance(from));
+            if frames == 60 * 7 {
+                for (&id, &begins) in ids.iter().zip(&begins) {
+                    let far = position(all[0], id).distance(begins);
+                    assert!(far < 0.5, "held, it went {far} m");
+                }
+            }
+            assert!(frames < 60 * 200, "not caught by {catch:?}");
+        }
+        if catch == Catch::Stop {
+            assert!(farthest > 80.0, "she only got {farthest} m");
+        }
+        let ending = last_hunt(all[1]).ending;
+        println!("{ending:?} after {} s", frames / 60);
+        match (&ending, catch) {
+            (Ending::Tagged { by, .. }, Catch::Tag) => assert_eq!(*by, named),
+            (Ending::Caught { .. }, Catch::Stop) => {}
+            _ => panic!("{ending:?}"),
+        }
+        let mut wheel = all[1].world_mut().resource_mut::<WheelInput>();
+        (wheel.throttle, wheel.brake, wheel.steer) = (None, None, None);
+        run(&mut all, 60);
+        assert!(bots(all[0]).is_empty(), "gone with the round");
+    }
+    // The hunted is the only player: gone, it's over.
+    press(all[1], "Start the hunt");
+    run(&mut all, 30);
+    assert_eq!(bots(all[0]).len(), 3);
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    assert!(bots(all[0]).is_empty(), "nobody's round goes on");
+}
+
+/// A player's hunter leaving doesn't end the hunt while an AI car hunts; the hunted leaving does,
+/// and its AI cars are gone.
+#[test]
+fn a_hunt_goes_on_with_only_ai_hunters() {
+    use super::infected::anna_in_lobby;
+    use crate::events::hunt::{Ending, Settings};
+    use crate::events::race::AiDriver;
+    use crate::events::round::{Action, Game};
+    let (mut server, mut anna, listener) = anna_in_lobby(crate::events::EventKind::Hunt, 24);
+    let marker = car(&mut anna).body.position.xz();
+    let mut ben = player_on(&listener, "Ben", marker, Terrain::baked());
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    act(all[2], Action::Lobby(0));
+    run(&mut all, 5);
+    let settings = Settings {
+        traffic: false,
+        ai: vec![AiDriver { trim: 0 }; 2],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Hunt(settings.clone())));
+    act(all[1], Action::Start);
+    run(&mut all, 30);
+    act(all[2], Action::Leave);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running(), "two AI cars hunt");
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    assert!(bots(all[0]).is_empty(), "nobody's round goes on");
+    // With a player's hunter left: back in the lobby, how it ended.
+    for i in [1, 2] {
+        act(all[i], Action::Lobby(0));
+        run(&mut all, 10);
+    }
+    act(all[1], Action::Game(Game::Hunt(settings)));
+    act(all[1], Action::Start);
+    run(&mut all, 30);
+    assert!(round(all[2]).unwrap().running());
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    assert_eq!(last_hunt(all[2]).ending, Ending::HuntedLeft);
+    assert!(bots(all[0]).is_empty(), "gone with the round");
 }

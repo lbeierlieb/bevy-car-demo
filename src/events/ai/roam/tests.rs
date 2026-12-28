@@ -10,10 +10,10 @@ use crate::physics::collision::Obstacles;
 use crate::terrain::Terrain;
 
 /// Random numbers, the same for a seed.
-struct Dice(u64);
+pub(in super::super) struct Dice(pub u64);
 
 impl Dice {
-    fn roll(&mut self) -> f32 {
+    pub fn roll(&mut self) -> f32 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -21,13 +21,13 @@ impl Dice {
         ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         ((self.roll() * n as f32) as usize).min(n - 1)
     }
 }
 
 /// The map with obstacles and its roads, made once for all tests.
-fn gerach() -> (Terrain, Arc<Net>) {
+pub(in super::super) fn gerach() -> (Terrain, Arc<Net>) {
     static NET: std::sync::OnceLock<Arc<Net>> = std::sync::OnceLock::new();
     let terrain = with_obstacles();
     let net = NET
@@ -253,7 +253,7 @@ fn step(terrain: &Terrain, all: &mut [Roamer], time: f32, cost: &mut Cost) -> u3
 }
 
 /// A random place on the roads one gets to and away from, that `keep` says.
-fn place(
+pub(in super::super) fn place(
     net: &Net,
     dice: &mut Dice,
     keep: impl Fn(OnRoad, &crate::terrain::Road) -> bool,
@@ -461,7 +461,10 @@ fn tour(
 }
 
 /// `work` for each of `jobs`, on several threads.
-fn in_parallel<J: Sync, T: Send>(jobs: &[J], work: impl Fn(&J) -> T + Sync) -> Vec<T> {
+pub(in super::super) fn in_parallel<J: Sync, T: Send>(
+    jobs: &[J],
+    work: impl Fn(&J) -> T + Sync,
+) -> Vec<T> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {

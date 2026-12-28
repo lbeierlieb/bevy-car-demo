@@ -71,6 +71,56 @@ impl EventKind {
     }
 }
 
+/// The most AI cars in a round of the hunt or Infected.
+pub const MOST_AI: usize = 7;
+/// The first start spots on a lot are this far from each other (m), as many as there are so: a car
+/// gets out from between others.
+pub const APART: f32 = 8.5;
+
+/// Where the cars of a round start on the parking lot the marker at `at` is on (user's decision:
+/// the hunt and Infected always start on one): `Terrain::lot_spots` where `keep` says, those with
+/// room about them first (`APART`), the nearest the marker first; or what's wrong with the
+/// marker.
+pub fn lot_starts(
+    terrain: &Terrain,
+    at: Vec2,
+    keep: impl Fn(Vec2) -> bool,
+) -> Result<Vec<(Vec2, f32)>, String> {
+    let Some(lot) = terrain.lot_at(at) else {
+        return Err("the marker has to be on a parking lot: rounds start on it".into());
+    };
+    // (Parked cars take none: they keep off lots.)
+    let mut starts: Vec<(Vec2, f32)> = Vec::new();
+    let mut rest = Vec::new();
+    for spot in terrain.lot_spots(lot, at, keep) {
+        if starts.iter().all(|(p, _)| p.distance(spot.0) >= APART) {
+            starts.push(spot);
+        } else {
+            rest.push(spot);
+        }
+    }
+    starts.extend(rest);
+    if starts.is_empty() {
+        return Err("no room for a car on the marker's parking lot".into());
+    }
+    Ok(starts)
+}
+
+/// The most players of a round starting at `starts` (any number before they're found on a map).
+pub fn places(starts: &[(Vec2, f32)]) -> usize {
+    if starts.is_empty() {
+        usize::MAX
+    } else {
+        starts.len()
+    }
+}
+
+/// How many AI cars may be in a round starting at `starts` with so many players: as many as they
+/// leave spots for.
+pub fn ai_places(starts: &[(Vec2, f32)], players: usize) -> usize {
+    MOST_AI.min(starts.len().saturating_sub(players))
+}
+
 /// An event as the server has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
@@ -93,6 +143,8 @@ pub struct Event {
     pub strip: Option<drag::Strip>,
     /// The area a round of Infected is fenced in to (its road spots found by `resolve`).
     pub area: Option<infected::Area>,
+    /// Where a hunt's cars start (found by `resolve`: `lot_starts`; Infected's are its area's).
+    pub starts: Vec<(Vec2, f32)>,
 }
 
 impl Event {
@@ -104,6 +156,11 @@ impl Event {
             at: self.at,
             heading: self.heading,
         }
+    }
+
+    /// Where a round's cars start on the marker's parking lot (the hunt, Infected).
+    pub fn starts(&self) -> &[(Vec2, f32)] {
+        self.area.as_ref().map_or(&self.starts, |area| &area.starts)
     }
 
     /// Its marker's middle and the yaw of a car on it facing its `heading`.
@@ -239,6 +296,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                     start: None,
                     strip: None,
                     area: None,
+                    starts: Vec::new(),
                 });
                 outlines.push(Vec::new());
             }
@@ -291,6 +349,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             start: None,
             strip: None,
             area: None,
+            starts: Vec::new(),
         });
         outlines.push(Vec::new());
     }
@@ -324,10 +383,15 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
     Ok(events)
 }
 
-/// Finds the races' routes along the roads (`routes`), or says what's wrong with one.
+/// Finds the races' routes along the roads (`routes`), the drag strips, and where hunts and
+/// Infected start, or says what's wrong with one.
 pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
     for event in events.iter_mut() {
         resolve_strip(event, terrain)?;
+        if event.kind == EventKind::Hunt {
+            event.starts = lot_starts(terrain, event.at, |_| true)
+                .map_err(|e| format!("{}: {e}", event.name))?;
+        }
         if let Some(area) = &mut event.area {
             (area.resolve(terrain, event.at)).map_err(|e| format!("{}: {e}", event.name))?;
         }
@@ -413,26 +477,22 @@ pub fn marker_spot(
 }
 
 /// Where `player`'s car goes when `round` starts at an event's `marker` (its middle and
-/// yaw, `Event::marker`): by the
-/// marker in a hunt, on the marker's parking lot in Infected (`area`), on the grid in a race
-/// (`course`).
+/// yaw, `Event::marker`): on the marker's parking lot in a hunt and Infected (`starts`:
+/// `Event::starts`), on the grid in a race (`course`).
 pub fn start_spot(
     round: &round::Round,
-    (course, area): (Option<&race::Course>, Option<&infected::Area>),
-    terrain: &Terrain,
-    network: Option<&Network>,
+    course: Option<&race::Course>,
+    starts: &[(Vec2, f32)],
     marker: (Vec2, f32),
     player: crate::net::protocol::PlayerId,
 ) -> Option<(Vec2, f32)> {
     let slot = round.slot(player);
     match round.game {
-        // (In the round's own world: no markers there.)
-        round::Game::Hunt(_) => Some(marker_spot(terrain, network, marker, &[], slot)),
-        // (On the marker's parking lot, found as the area was put on the map.)
-        round::Game::Infected(_) => {
-            let starts = &area?.starts;
-            starts.get(slot % starts.len().max(1)).copied()
+        // (Found as the events were put on the map: always, on a server's.)
+        round::Game::Hunt(_) => {
+            Some((starts.get(slot % starts.len().max(1)).copied()).unwrap_or(marker))
         }
+        round::Game::Infected(_) => starts.get(slot % starts.len().max(1)).copied(),
         round::Game::Race(_) | round::Game::Trial(_) => course.map(|course| course.grid(slot)),
         // (Staged by the server, which knows the car: `rounds`.)
         round::Game::Drag(_) => None,

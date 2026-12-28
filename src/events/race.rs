@@ -935,6 +935,69 @@ pub mod shown {
             ]
         }
 
+        /// Why a lobby with these `ai` drivers can't start, if other rounds have too many of the
+        /// server's.
+        pub fn too_many(ai: &[AiDriver], round: &Round) -> Option<String> {
+            (ai.len() > usize::from(round.ai_room)).then(|| {
+                format!(
+                    "Other rounds have the server's AI drivers: it takes {} now. Remove some, or \
+                     wait for a round to end.",
+                    round.ai_room
+                )
+            })
+        }
+
+        /// The AI cars of a lobby of the hunt or Infected (players of the round like the others,
+        /// started where they leave spots, no difficulty): each one's rows, and the one that adds
+        /// one (`add`: its id and its note's), not while there's `traffic`.
+        pub fn ai_cars(
+            viewer: &crate::events::views::Viewer,
+            ai: &[AiDriver],
+            traffic: bool,
+            add: (u16, u16),
+        ) -> Vec<Row> {
+            let (round, hosting) = (viewer.round, viewer.hosting());
+            let starts = viewer.event().map_or(&[][..], |event| event.starts());
+            let most = crate::events::list::ai_places(starts, round.players.len());
+            let why_not = (ai.len() >= most)
+                .then(|| format!("{most} AI drivers at most."))
+                .or_else(|| why_no_more(ai, traffic, round));
+            let theirs = ai.iter().enumerate().flat_map(|(slot, &driver)| {
+                let label = marked(&crate::events::ai::name(slot), true);
+                ai_rows(slot, driver, label, viewer.catalogue)
+            });
+            (theirs.chain(add_ai_rows(add, why_not)))
+                .map(|row| {
+                    let enabled = row.enabled && hosting;
+                    row.enabled(enabled)
+                })
+                .collect()
+        }
+
+        /// The act on one of the rows of `ai_cars` done to the lobby's `ai` drivers, if it's one.
+        pub fn ai_cars_act(
+            (row, act): (u16, Act),
+            add: u16,
+            ai: &mut Vec<AiDriver>,
+            cars: Cars,
+            catalogue: &crate::catalogue::Catalogue,
+        ) -> Option<()> {
+            if (row, act) == (add, Act::Press) {
+                let start = crate::events::ai::start_trim(catalogue);
+                ai.push(AiDriver {
+                    trim: cars.new_ai_trim(start),
+                });
+                return Some(());
+            }
+            match ai_act(row, act, ai.len())? {
+                AiAct::Drives(slot, trim) => ai[slot].trim = trim,
+                AiAct::Remove(slot) => {
+                    ai.remove(slot);
+                }
+            }
+            Some(())
+        }
+
         /// The row that adds an AI driver, greyed out with the reason `why_not` under it.
         pub fn add_ai_rows((add, note): (u16, u16), why_not: Option<String>) -> Vec<Row> {
             let row = Row::button(add, "Add AI driver").enabled(why_not.is_none());
@@ -2215,6 +2278,7 @@ mod shown_tests {
             start: None,
             strip: None,
             area: None,
+            starts: Vec::new(),
         }]
     }
 

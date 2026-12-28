@@ -190,7 +190,7 @@ impl Desk {
         Self(Some(Arc::new(Mutex::new(send))))
     }
 
-    pub(super) fn give<T: Send + 'static>(
+    pub(in crate::events) fn give<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Work<T> {
@@ -209,20 +209,20 @@ impl Desk {
 }
 
 /// Work given to a desk.
-pub(super) enum Work<T> {
+pub(in crate::events) enum Work<T> {
     Done(Option<Box<T>>),
     /// (In a cell: a driver is part of a server's entity, which has to be `Sync`.)
     Coming(SyncCell<Receiver<Box<T>>>),
 }
 
 /// Not there yet, or never.
-pub(super) enum Not {
+pub(in crate::events) enum Not {
     Yet,
     Ever,
 }
 
 impl<T> Work<T> {
-    pub(super) fn take(&mut self) -> Result<Box<T>, Not> {
+    pub(in crate::events) fn take(&mut self) -> Result<Box<T>, Not> {
         match self {
             Self::Done(done) => done.take().ok_or(Not::Ever),
             Self::Coming(receive) => receive.get().try_recv().map_err(|e| match e {
@@ -629,7 +629,9 @@ impl Driver {
         match std::mem::replace(&mut self.doing, Doing::Stand) {
             Doing::Stand => {
                 let input = self.stand(car);
-                let ready = self.work.is_none() && self.wanting() && car.hold <= 0.0;
+                // (Held at the start, it's got its moves as it's let go.)
+                let held = car.hold > MOVES_TAKE as f32 * STEP;
+                let ready = self.work.is_none() && self.wanting() && !held;
                 let waited = self.without == 0 || self.step >= self.asked + RETRY;
                 if ready && waited && car.body.velocity.length() < 0.4 {
                     self.crowded = (sense.others.iter()).any(|other| {

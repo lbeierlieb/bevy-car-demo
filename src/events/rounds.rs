@@ -6,8 +6,8 @@
 //! A race's AI drivers (`race::Settings::ai`, set in the lobby) are spawned at its start
 //! as players of their own (`Peer::bot`), on the grid where the host has them
 //! (`race::Settings::grid_order`; after the players unless set otherwise), and despawned
-//! once it's over; Infected's AI cars likewise (`infected::Settings::ai`), driven by a mind
-//! of the round's (`ai::infected`). A race set to one trim for everyone (`race::Settings::cars`) lends
+//! once it's over; the hunt's and Infected's AI cars likewise (`hunt::Settings::ai`,
+//! `infected::Settings::ai`), driven by a mind of the round's (`ai::chase`). A race set to one trim for everyone (`race::Settings::cars`) lends
 //! the players a stock car of it at the start, as a hunt and a time trial can, and gives
 //! them their own back once it's over for them.
 
@@ -16,11 +16,13 @@ use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
 
-use super::ai::roam::Desk;
+use super::ai::chase::{self, Ground, Mind, Player, Rule};
+use super::ai::roam::{Desk, Not, Work};
 use super::ai::{self, Bot, Path, Turns};
 use super::drag::{self, LANES, Strip, Timed, Timeslip};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending};
 use super::infected;
+use super::list::{ai_places, places};
 use super::race::shown::menus::marked;
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
@@ -165,8 +167,17 @@ pub struct Lines {
     fences: HashMap<u16, Arc<Obstacles>>,
     /// And the roads inside for its AI cars, whose ways are worked out at the desk (none on a
     /// server without AI cars).
-    grounds: HashMap<u16, ai::infected::Ground>,
+    grounds: HashMap<u16, Ground>,
     desk: Option<Desk>,
+    /// All the map's roads, for the hunts' AI cars (none without a hunt or without AI cars): made
+    /// at the desk, once for a server.
+    map: Option<Whole>,
+}
+
+/// The whole map's ground for AI cars, or its making.
+enum Whole {
+    Made(Ground),
+    Coming(Work<Ground>),
 }
 
 /// The threads of the AI cars' desk.
@@ -188,12 +199,39 @@ impl Lines {
         self.fences.get(&event)
     }
 
-    /// A mind for the AI cars of a round of Infected at `event`, the first infected after `spread`
-    /// seconds.
-    fn mind(&self, event: u16, spread: f32) -> Option<ai::infected::Shared> {
-        let (ground, desk) = (self.grounds.get(&event)?, self.desk.as_ref()?);
-        let mind = ai::infected::Mind::new(ground.clone(), desk.clone(), spread);
+    /// The ground for the AI cars of a round of `rule` at `event`, once it's made.
+    fn ground(&self, event: u16, rule: Rule) -> Option<&Ground> {
+        match (rule, &self.map) {
+            (Rule::Infected { .. }, _) => self.grounds.get(&event),
+            (Rule::Hunt { .. }, Some(Whole::Made(ground))) => Some(ground),
+            (Rule::Hunt { .. }, _) => None,
+        }
+    }
+
+    /// A mind for the AI cars of a round of `rule` at `event`.
+    fn mind(&self, event: u16, rule: Rule) -> Option<chase::Shared> {
+        let mind = Mind::new(self.ground(event, rule)?.clone(), self.desk.clone()?, rule);
         Some(Arc::new(Mutex::new(mind)))
+    }
+
+    /// Takes the whole map's ground up once it's made.
+    fn take_map(&mut self) {
+        let Some(Whole::Coming(work)) = &mut self.map else {
+            return;
+        };
+        match work.take() {
+            Ok(ground) => {
+                let kb = ground.net.memory() / 1024;
+                info!("The AI's roads of the whole map made ({kb} kB)");
+                self.map = Some(Whole::Made(*ground));
+            }
+            Err(Not::Yet) => {}
+            // (It failed: no AI cars in the hunts.)
+            Err(Not::Ever) => {
+                error!("The AI's roads of the whole map couldn't be made");
+                self.map = None;
+            }
+        }
     }
 }
 
@@ -204,6 +242,7 @@ pub fn build_lines(
     terrain: Res<Terrain>,
     catalogue: Res<Current>,
 ) {
+    lines.take_map();
     let version = server.events_version();
     if lines.version == Some(version) {
         return;
@@ -242,9 +281,21 @@ pub fn build_lines(
         let grounds: HashMap<_, _> = areas
             .filter_map(|(e, area)| {
                 let fence = lines.fences.get(&e)?.clone();
-                Some((e, ai::infected::Ground::new(&terrain, fence, area)))
+                Some((e, Ground::new(&terrain, fence, area)))
             })
             .collect();
+        let hunts = (server.events().iter()).any(|event| event.kind == EventKind::Hunt);
+        // (Tests: inline, so a run repeats.)
+        let desk = (hunts || !grounds.is_empty()).then(|| {
+            let desk = lines.desk.get_or_insert_with(|| {
+                if cfg!(test) {
+                    Desk::here()
+                } else {
+                    Desk::threads(DESK_THREADS)
+                }
+            });
+            desk.clone()
+        });
         if !grounds.is_empty() {
             info!(
                 "The AI's roads in {} areas ({} kB) made in {:.0} ms",
@@ -252,16 +303,14 @@ pub fn build_lines(
                 grounds.values().map(|g| g.net.memory()).sum::<usize>() / 1024,
                 started.elapsed().as_secs_f64() * 1e3
             );
-            // (Tests: inline, so a run repeats.)
-            lines.desk.get_or_insert_with(|| {
-                if cfg!(test) {
-                    Desk::here()
-                } else {
-                    Desk::threads(DESK_THREADS)
-                }
-            });
         }
         lines.grounds = grounds;
+        // (Seconds of work: a hunt with AI cars started before it's there waits for it.)
+        if let Some(desk) = desk.filter(|_| hunts && lines.map.is_none()) {
+            let terrain = terrain.clone();
+            lines.map = Some(Whole::Coming(desk.give(move || Ground::whole(&terrain))));
+            lines.take_map();
+        }
     }
     lines.version = Some(version);
     if !lines.paths.is_empty() {
@@ -310,11 +359,11 @@ impl Rounds {
             .all(|live| live.round.game.race().is_none_or(|race| race.collisions))
     }
 
-    /// What thinks for the AI cars of the Infected running in `realm`, and who's infected there.
-    pub fn mind_in(&self, realm: Realm) -> Option<(&ai::infected::Shared, &infected::Spread)> {
+    /// What thinks for the AI cars of the hunt or Infected running in `realm`, and its round.
+    pub fn mind_in(&self, realm: Realm) -> Option<(&chase::Shared, &Round)> {
         (self.list.iter())
-            .filter(|live| live.realm == realm && realm != Realm::NORMAL)
-            .find_map(|live| Some((live.mind.as_ref()?, live.round.spread()?)))
+            .filter(|live| live.realm == realm && realm != Realm::NORMAL && live.round.running())
+            .find_map(|live| Some((live.mind.as_ref()?, &live.round)))
     }
 
     /// The colour of `player`'s name tag: white, but where the round running with them in
@@ -368,11 +417,11 @@ struct Live {
     /// A race's course while it runs, and where each racer's car was last seen (map x, z).
     course: Option<Course>,
     seen: HashMap<PlayerId, Vec2>,
-    /// A race's or Infected's AI drivers while it runs (players of their own, after the
+    /// A race's, hunt's or Infected's AI drivers while it runs (players of their own, after the
     /// others); a drag race's AI opponent.
     bots: Vec<PlayerId>,
-    /// What thinks for Infected's AI cars while it runs.
-    mind: Option<ai::infected::Shared>,
+    /// What thinks for a hunt's or Infected's AI cars while it runs.
+    mind: Option<chase::Shared>,
     /// A drag race's strip while it runs.
     strip: Option<Arc<Strip>>,
     /// When each racer passed each of their gates (s), and since when each has been going
@@ -537,11 +586,11 @@ pub fn run_rounds(
                     continue;
                 };
                 let kind = near.kind;
-                // The most racers the lobby's route has grid spots for, or players of Infected
-                // the parking lot.
+                // The most racers the lobby's route has grid spots for, or players of a hunt or
+                // Infected the parking lot.
                 let room = |live: &Live| {
-                    if let Some(area) = near.area.as_ref() {
-                        return area.places();
+                    if matches!(kind, EventKind::Hunt | EventKind::Infected) {
+                        return places(near.starts());
                     }
                     let route = (live.round.game.race())
                         .and_then(|settings| route_of(events, live.round.event, settings));
@@ -563,10 +612,7 @@ pub fn run_rounds(
                         && (kind != EventKind::Drag || live.round.players.len() < LANES)
                 });
                 match lobby {
-                    Some(live)
-                        if matches!(kind, EventKind::Hunt)
-                            || live.round.players.len() < room(live) =>
-                    {
+                    Some(live) if live.round.players.len() < room(live) => {
                         live.round.players.push(player);
                         // A second player takes a drag race's AI opponent's place.
                         if let Game::Drag(settings) = &mut live.round.game {
@@ -611,16 +657,15 @@ pub fn run_rounds(
                     let routes = (events.get(usize::from(live.round.event)))
                         .map_or(0, |event| event.routes.len());
                     let humans = live.round.players.len();
+                    // AI cars on the start spots the players leave, as many as the server takes.
+                    let most = ai_places(starts_of(events, live.round.event), humans)
+                        .min(ai_cars.saturating_sub(elsewhere));
+                    let trims = catalogue.trims.len();
                     live.round.game = match game {
                         Game::Hunt(settings) => {
-                            Game::Hunt(settings.clamped(catalogue.trims.len(), start_trim))
+                            Game::Hunt(settings.clamped(most, trims, start_trim))
                         }
-                        // AI cars on the start spots the players leave, as many as the
-                        // server takes.
                         Game::Infected(settings) => {
-                            let most = ai_places(events, live.round.event, humans)
-                                .min(ai_cars.saturating_sub(elsewhere));
-                            let trims = catalogue.trims.len();
                             Game::Infected(settings.clamped(most, trims, start_trim))
                         }
                         Game::Race(settings) => {
@@ -690,7 +735,8 @@ pub fn run_rounds(
                     Game::Race(settings) => settings.ai.len(),
                     Game::Drag(settings) => usize::from(settings.ai.is_some()),
                     Game::Infected(settings) => settings.ai.len(),
-                    Game::Hunt(_) | Game::Trial(_) => 0,
+                    Game::Hunt(settings) => settings.ai.len(),
+                    Game::Trial(_) => 0,
                 };
                 if live.round.host != player
                     || live.round.running()
@@ -703,46 +749,41 @@ pub fn run_rounds(
                 let event = events.get(usize::from(live.round.event));
                 // The round's realm (taken once it starts).
                 let realm = Realm(rounds.realm + 1);
+                // The AI cars of a hunt or Infected, players of their own after the others, in
+                // their trims' stock cars.
+                if let Some((drivers, rule)) = chasing(&live.round.game).filter(|_| ai > 0) {
+                    let Some(mind) = lines.mind(live.round.event, rule) else {
+                        continue;
+                    };
+                    let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
+                    let mut bots = Vec::new();
+                    for (slot, driver) in drivers.iter().enumerate() {
+                        let Some((spec, ..)) =
+                            trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
+                        else {
+                            continue;
+                        };
+                        let (skill, _) = ai::skill(ai::BEST, round, slot);
+                        bots.push(spawn_bot(
+                            &mut commands,
+                            &server,
+                            (&mut numbers, &mut baked),
+                            spec,
+                            (ai::name(slot), realm),
+                            |id| Bot::Chase(Box::new(Player::new(id, mind.clone(), skill))),
+                        ));
+                    }
+                    live.round.players.extend(&bots);
+                    live.bots = bots;
+                    live.mind = Some(mind);
+                }
                 let play = match &live.round.game {
                     Game::Hunt(_) => Play::Hunt { slow: None },
                     // (Fenced in to its area: none, none to play.)
-                    Game::Infected(settings) => {
+                    Game::Infected(_) => {
                         if event.and_then(|event| event.area.as_ref()).is_none() {
                             continue;
                         }
-                        // The AI cars, players of their own after the others, in their trims'
-                        // stock cars.
-                        let mind = (ai > 0)
-                            .then(|| lines.mind(live.round.event, f32::from(settings.spread)))
-                            .flatten();
-                        if ai > 0 && mind.is_none() {
-                            continue;
-                        }
-                        let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
-                        let mut bots = Vec::new();
-                        for (slot, driver) in settings.ai.iter().enumerate() {
-                            let (Some(mind), Some((spec, ..))) = (
-                                &mind,
-                                trim_car(&mut rounds.trims, &catalogue.0, driver.trim),
-                            ) else {
-                                continue;
-                            };
-                            let (skill, _) = ai::skill(ai::BEST, round, slot);
-                            bots.push(spawn_bot(
-                                &mut commands,
-                                &server,
-                                (&mut numbers, &mut baked),
-                                spec,
-                                (ai::name(slot), realm),
-                                |id| {
-                                    let player = ai::infected::Player::new(id, mind.clone(), skill);
-                                    Bot::Infected(Box::new(player))
-                                },
-                            ));
-                        }
-                        live.round.players.extend(&bots);
-                        live.bots = bots;
-                        live.mind = mind;
                         Play::Infected(default())
                     }
                     Game::Drag(settings) => {
@@ -936,20 +977,18 @@ pub fn run_rounds(
             live.changed = true;
             continue;
         }
-        let (Phase::Running { start, .. }, Some(&settings)) =
-            (&live.round.phase, live.round.hunt())
+        let (Phase::Running { start, .. }, Some(settings)) = (&live.round.phase, live.round.hunt())
         else {
             continue;
         };
-        let hunted = live.round.host;
-        let hunter = match () {
-            _ if a == hunted => b,
-            _ if b == hunted => a,
+        let hunter = match (live.round.chases(a), live.round.chases(b)) {
+            (true, false) => a,
+            (false, true) => b,
             _ => continue,
         };
         let hunting = *start + f64::from(settings.head_start);
         if settings.catch == Catch::Tag && now >= hunting {
-            let by = name(hunter);
+            let by = marked(&name(hunter), live.bots.contains(&hunter));
             end_hunt(
                 live,
                 Ending::Tagged {
@@ -961,9 +1000,10 @@ pub fn run_rounds(
     }
     // The hunts under way: is the hunted caught, or is the time up?
     for live in &mut rounds.list {
-        let Game::Hunt(settings) = live.round.game else {
+        let Game::Hunt(settings) = &live.round.game else {
             continue;
         };
+        let hunted = live.round.hunted();
         let Phase::Running {
             start,
             play: Play::Hunt { slow },
@@ -976,7 +1016,7 @@ pub fn run_rounds(
             end_hunt(live, Ending::Escaped);
             continue;
         }
-        let speed = present.get(&live.round.host).and_then(|p| p.2);
+        let speed = hunted.and_then(|hunted| present.get(&hunted)?.2);
         let Some(speed) = speed.filter(|_| now >= hunting) else {
             continue;
         };
@@ -1163,6 +1203,12 @@ pub fn run_rounds(
         if live.round.running() {
             continue;
         }
+        let most = ai_places(starts_of(events, live.round.event), humans);
+        // (A hunt's AI cars need the whole map's roads: not there yet just after the server's
+        // start.)
+        let mut preparing = chasing(&live.round.game).is_some_and(|(drivers, rule)| {
+            !drivers.is_empty() && lines.ground(live.round.event, rule).is_none()
+        });
         // The trims its AI drivers drive, and the one lent to its players.
         let lent = live.round.lent_trim();
         let drivers: Vec<u16> = match &mut live.round.game {
@@ -1188,17 +1234,16 @@ pub fn run_rounds(
                 }
                 settings.ai.iter().map(|driver| driver.trim).collect()
             }
-            Game::Infected(settings) => {
-                let most = ai_places(events, live.round.event, humans);
-                if settings.ai.len() > most {
-                    settings.ai.truncate(most);
+            Game::Hunt(hunt::Settings { ai, .. })
+            | Game::Infected(infected::Settings { ai, .. }) => {
+                if ai.len() > most {
+                    ai.truncate(most);
                     live.changed = true;
                 }
-                settings.ai.iter().map(|driver| driver.trim).collect()
+                ai.iter().map(|driver| driver.trim).collect()
             }
-            Game::Hunt(_) | Game::Trial(_) => Vec::new(),
+            Game::Trial(_) => Vec::new(),
         };
-        let mut preparing = false;
         for trim in drivers.into_iter().chain(lent) {
             let Some((_, hardware, print, _)) = trim_car(&mut rounds.trims, &catalogue.0, trim)
             else {
@@ -1249,7 +1294,7 @@ pub fn run_rounds(
         let target = if !live.round.running() || live.round.hunt().is_none() {
             None
         } else {
-            let Some(state) = states.get(&live.round.host) else {
+            let Some(state) = live.round.hunted().and_then(|hunted| states.get(&hunted)) else {
                 // (Kept as it was until the hunted's state comes.)
                 continue;
             };
@@ -1424,9 +1469,8 @@ pub fn run_rounds(
                     }
                     let spot = stage(&peer.shadow).or_else(|| {
                         let at = at(event)?;
-                        let area =
-                            (events.get(usize::from(event))).and_then(|event| event.area.as_ref());
-                        start_spot(&live.round, (course, area), &terrain, network, at, peer.id)
+                        let starts = starts_of(events, event);
+                        start_spot(&live.round, course, starts, at, peer.id)
                     });
                     if let Some((at, yaw)) = spot {
                         // (An AI driver's car is put there a frame or two after the start.)
@@ -1578,12 +1622,25 @@ fn asker<'a>(list: &[Live], events: &'a [Event], event: u16, player: PlayerId) -
     }
 }
 
-/// How many AI cars there's a place for in Infected at `event`, with so many players: the start
-/// spots they leave.
-fn ai_places(events: &[Event], event: u16, players: usize) -> usize {
-    (events.get(usize::from(event)))
-        .and_then(|event| event.area.as_ref())
-        .map_or(0, |area| area.ai_places(players))
+/// Where a round of the hunt or Infected at `event` starts (`Event::starts`).
+fn starts_of(events: &[Event], event: u16) -> &[(Vec2, f32)] {
+    (events.get(usize::from(event))).map_or(&[], |event| event.starts())
+}
+
+/// The AI cars of the games with chasers, and what they go by.
+fn chasing(game: &Game) -> Option<(&[race::AiDriver], Rule)> {
+    match game {
+        Game::Hunt(settings) => {
+            let tag = settings.catch == Catch::Tag;
+            let head_start = f32::from(settings.head_start);
+            Some((&settings.ai, Rule::Hunt { tag, head_start }))
+        }
+        Game::Infected(settings) => {
+            let spread = f32::from(settings.spread);
+            Some((&settings.ai, Rule::Infected { spread }))
+        }
+        Game::Race(_) | Game::Trial(_) | Game::Drag(_) => None,
+    }
 }
 
 /// The route a race's (or time trial's) settings pick at `event`.
@@ -1623,7 +1680,7 @@ fn standing(
 }
 
 /// `player` leaves the round: in the lobby someone else hosts it if they did; a hunt under
-/// way ends if they were hunted, or if they were the last hunter; a race goes on without
+/// way ends if they were hunted, if they were the last hunter, or once only AI cars are left; a race goes on without
 /// them (they're listed as having left), unless nobody's left racing; Infected goes on while
 /// there's an infected and a clean one. Any ends once only AI drivers are left.
 fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, events: &[Event]) {
@@ -1682,9 +1739,11 @@ fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, 
                 }
             }
             _ => {
-                if was_host {
+                let players = &live.round.players;
+                let only_ai = players.iter().all(|p| live.bots.contains(p));
+                if live.round.hunted() == Some(player) {
                     end_hunt(live, Ending::HuntedLeft);
-                } else if live.round.players.len() < 2 {
+                } else if only_ai || players.len() < 2 {
                     end_hunt(live, Ending::NoHunters);
                 }
             }

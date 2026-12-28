@@ -20,6 +20,7 @@ fn drag_event() -> crate::events::Event {
             width: 7.0,
         }),
         area: None,
+        starts: Vec::new(),
     }
 }
 

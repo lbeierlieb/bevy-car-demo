@@ -40,7 +40,7 @@ use super::{NEAR, RATES, SEND_RATE, now};
 use crate::car::{CarSetup, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
-use crate::events::ai::infected::Seen;
+use crate::events::ai::chase::Seen;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::events::view::Rgba;
@@ -1711,9 +1711,9 @@ fn think(
     }
     let (started, mut bots) = (Instant::now(), 0);
     cars.clear();
-    // (Infected's AI cars think together.)
+    // (The hunt's and Infected's AI cars think together.)
     for &realm in &realms {
-        let Some((mind, spread)) = rounds.mind_in(realm) else {
+        let Some((mind, round)) = rounds.mind_in(realm) else {
             continue;
         };
         let there = (peers.iter())
@@ -1722,7 +1722,7 @@ fn think(
                 let car = peer.shadow.latest()?;
                 let seen = Seen {
                     id: peer.id,
-                    infected: spread.infected(peer.id),
+                    chases: round.chases(peer.id),
                     ai: peer.bot.is_some(),
                     car: Other::of(&car.body, &car.setup.hull),
                     height: car.body.position.y,

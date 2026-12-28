@@ -41,7 +41,7 @@ impl Game {
     /// a race's for a race or time trial).
     pub fn with(&self, other: &Game) -> Option<Game> {
         match (self, other) {
-            (Self::Hunt(_), Self::Hunt(s)) => Some(Self::Hunt(*s)),
+            (Self::Hunt(_), Self::Hunt(s)) => Some(Self::Hunt(s.clone())),
             (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(s.clone())),
             (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(s.clone())),
             (Self::Drag(_), Self::Drag(s)) => Some(Self::Drag(*s)),
@@ -164,6 +164,21 @@ impl Round {
         }
     }
 
+    /// The hunted, in a hunt: who sets the options (only a player, so far).
+    pub fn hunted(&self) -> Option<PlayerId> {
+        self.hunt().map(|_| self.host)
+    }
+
+    /// Whether `player`'s car is after others as the round runs: a hunter's in the hunt, an
+    /// infected one's in Infected.
+    pub fn chases(&self, player: PlayerId) -> bool {
+        match (self.hunted(), self.spread()) {
+            (Some(hunted), _) => hunted != player,
+            (None, Some(spread)) => spread.infected(player),
+            (None, None) => false,
+        }
+    }
+
     /// Infected's settings, if it's Infected.
     pub fn infected(&self) -> Option<&infected::Settings> {
         match &self.game {
@@ -201,7 +216,7 @@ impl Round {
             return ResetRule::Road;
         }
         match &self.game {
-            Game::Hunt(settings) if settings.hunters_reset && self.host != player => {
+            Game::Hunt(settings) if settings.hunters_reset && self.chases(player) => {
                 ResetRule::Road
             }
             Game::Infected(settings) if settings.resets => ResetRule::Road,
@@ -225,7 +240,7 @@ impl Round {
     /// start, racers for the countdown.
     pub fn hold(&self, player: PlayerId) -> f32 {
         match &self.game {
-            Game::Hunt(settings) if self.host != player => f32::from(settings.head_start),
+            Game::Hunt(settings) if self.chases(player) => f32::from(settings.head_start),
             Game::Hunt(_) | Game::Infected(_) => 0.0,
             Game::Race(_) | Game::Trial(_) => race::COUNTDOWN as f32,
             // (Only to settle on the line: nothing holds a car at the tree.)

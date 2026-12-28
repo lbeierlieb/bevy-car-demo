@@ -125,6 +125,15 @@ builds. Shops aren't done this way yet (user's decision).
   penalty); the hunted never.
 - Cars can be lent (the race's `race::Cars`): one stock trim for everyone, own cars back
   afterwards as they were; the start waits for the trim's maps.
+- **The start is on the marker's parking lot** (user's decision), as Infected's: `lot_starts`
+  finds the spots as the events come on the map and refuses a marker on no lot, or on one without
+  room. As many players as there are spots.
+- **AI hunters** (`hunt::Settings::ai`): added, removed and given their cars as in Infected (the same
+  code, `race::shown::menus::ai_cars`), no difficulty (user's decision). Adding one turns the
+  traffic off (`race::clamp_ai`; on by default, and the host shouldn't have to find that out),
+  whose row says so. One player and one of them are enough. Only AI cars left: over.
+- Who is hunted is `Round::hunted` and who hunts `Round::chases`, never the host by name: an AI car
+  is to be hunted too (the plan).
 
 ### Infected
 
@@ -141,16 +150,16 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
   left but AI cars: over.
 - **AI cars** (`Settings::ai`, at most `MOST_AI` and as many as start on the lot with the
   players): the host adds, chooses and removes them as in a race's lobby (the rows, acts and
-  limits are the race's: `ai_rows`, `ai_act`, `clamp_ai`), no traffic with them, no difficulty
+  limits are the race's: `ai_cars`, `ai_cars_act`, `clamp_ai`), no traffic with them, no difficulty
   (user's decision: one level, as good as possible). In the round they're players of their own
-  (`Peer::bot`); how they play is "How AI cars play Infected".
+  (`Peer::bot`); how they play is "How AI cars play Infected and hunt".
 - **The fence**: the race's `Barrier`s along the outline (user's decision: road barriers
   do), at most `PIECE` long, overlapping, split on the map where the ground under the
   straight boards is uneven (`Area::resolve`, `fit`). Sent as objects only while the
   round runs (ids from `FENCE_IDS`), solid for players only (traffic drives through, as
   in races; off by default). Its obstacles are built once with the racing lines
   (`Lines::fence`). The outline is a map line, in the lobby too.
-- **The start is on the marker's parking lot** (user's decision; `Area::lot_spots`,
+- **The start is on the marker's parking lot** (user's decision; `lot_starts`:
   `Terrain::lot_spots` inside the area, `Terrain::lot_at`): rows along its longest side,
   facing its end nearer a road, each inside the lot and clear of obstacles (`Area::starts`,
   those with room about them first: a car gets out from between others). A marker on no lot, or on
@@ -382,7 +391,7 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 ### AI drivers on their way at will
 
 `ai::roam::Driver`: drives from anywhere to anywhere on the roads and may be sent elsewhere at
-any step. For the AI cars of Infected and later the hunt (the plan: `docs/ai-chases.md`).
+any step. For the AI cars of Infected and the hunt (the plan: `docs/ai-chases.md`).
 
 - The interface: `Driver::want` (a place, to stop at or pass through, or a sequence of legs of the
   net's graph), `arrived`, `time_left`, `on` and `ahead` (where on the roads it is and what
@@ -406,7 +415,7 @@ any step. For the AI cars of Infected and later the hunt (the plan: `docs/ai-cha
   tires hold.
 - **It says when it doesn't get away** (`Driver::stranded`, after a bounded time: `TOO_LONG`,
   `NO_NEARER`), for the game to send the helicopter; where `Sense::resets` allows it, it
-  presses R itself. The later games rely on this: keep it true whatever is added. The turn it got
+  presses R itself. The games rely on this: keep it true whatever is added. The turn it got
   stranded in it doesn't take again while there's another way (`Driver::hung`): the helicopter puts
   it back just before it.
 - Heights matter at bridges: a road counts only at the height the car is at (`Net::is_at`), and a
@@ -416,17 +425,17 @@ any step. For the AI cars of Infected and later the hunt (the plan: `docs/ai-cha
 - Numbers: the ignored `measure_tours`, `measure_odd_starts`, `measure_seven` and
   `measure_against_racers` (the reference).
 
-### How AI cars play Infected
+### How AI cars play Infected and hunt
 
-`ai::infected` (its header says how clean and infected ones decide; everything goes through
-`Driver::want`, but the last metres).
+`ai::chase` is what both games share, `ai::infected` and `ai::hunt` what each one thinks (their
+headers say how; everything goes through `Driver::want`, but the last metres).
 
 - The same physics as players, no rubber banding and nothing players don't see on the map (user's
-  decision): who'll be infected isn't in what it's given (`Seen`).
+  decision): what they know is in `Seen` (who'll be infected isn't).
 - One `Mind` a round, stepped by `server::think` with every car there; it thinks for all AI cars in
   one go at the desk (`Board::think`), taken up a fixed number of steps later. Nothing heavy may
   go into `Mind::see` or `Player::drive`: they run in the server's step.
-- The roads inside each area (`ai::infected::Ground`) and the desk are made with the racing lines
+- The roads inside each area (`ai::chase::Ground`) and the desk are made with the racing lines
   (`build_lines`), only on a server that takes AI cars. In tests the desk is inline.
 - It reckons in time on the roads: `net::Reach` (one car to everywhere, with its own `Pace`), the
   other way round than `ToPlace`. `Net::leading_on` tells the dead ends.
@@ -439,6 +448,29 @@ any step. For the AI cars of Infected and later the hunt (the plan: `docs/ai-cha
   doesn't cut its engine (`sim::impact`), off the road at most `OFF_ROAD`.
 - The ignored `measure_infected` and `measure_chases` play whole rounds (the reference): compare them
   before and after any change here or to `roam`.
+
+### How AI cars hunt
+
+`ai::hunt`, on top of `ai::chase` (the section before).
+
+- They hunt on the whole map's roads (`Ground::whole`): made once, at the desk, as a server that
+  takes AI cars and has a hunt starts (`Lines`, seconds of work); a lobby with AI hunters started
+  before it's there waits ("Preparing the cars…").
+- **Every search is bounded** by time (`HORIZON`, `LOOKS_FOR`) or count (`LEGS`): the map is far bigger
+  than a hunt.
+- One follows, the others each go where they cut off the most of what the hunted may do next
+  (`Foreseen`, `Board::cut_off`); what one cuts off is worth nothing to the next, which is all that
+  has them come from different sides. A place counts by all the ways that lead through it, so
+  junctions and bridges everything goes through come first.
+- They leave the lot one after the other (`Board::queue`): together they meet abreast in the
+  lot's exit and block each other for longer than the queue takes.
+- **Out of reach** (more than `OFF_ROAD` of open ground from the road or a lot; user's decision: off
+  the road only for the last metres) they wait where it can come back, each at a place of its own.
+- "Stop them": near it each has a `Station` (`Player::press`). A car held at the start never presses
+  or rams: it'd stall its engine against the hold.
+- The ignored `measure_hunts` plays whole hunts all over the map (the reference): compare it before
+  and after a change here, to `ai::chase` or to `roam`, over enough rounds (single ones are
+  decided by little).
 
 ### Drag races
 

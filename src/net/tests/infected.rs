@@ -204,11 +204,19 @@ fn infected_spreads_by_touch() {
 
 /// The server with Gerach's Infected on Gerach, and Anna in its lobby.
 fn anna_in_gerachs_lobby(ai_cars: usize) -> (App, App, LoopbackListener) {
+    anna_in_lobby(crate::events::EventKind::Infected, ai_cars)
+}
+
+/// The server with Gerach's event of this `kind` on Gerach, and Anna in its lobby.
+pub(super) fn anna_in_lobby(
+    kind: crate::events::EventKind,
+    ai_cars: usize,
+) -> (App, App, LoopbackListener) {
     use crate::events::round::Action;
     use crate::events::{Events, Placed, lobby::LobbyPlugin};
     let terrain = Terrain::baked();
     let mut events = crate::events::parse(crate::events::LIST).unwrap();
-    events.retain(|event| event.area.is_some());
+    events.retain(|event| event.kind == kind);
     crate::events::resolve(&mut events, &terrain).unwrap();
     let marker = events[0].at;
     let listener = LoopbackListener::default();
@@ -411,7 +419,7 @@ fn infected_is_played_by_ai_cars() {
 }
 
 /// Where a player's car is on the server.
-fn position(server: &mut App, id: protocol::PlayerId) -> Vec2 {
+pub(super) fn position(server: &mut App, id: protocol::PlayerId) -> Vec2 {
     let world = server.world_mut();
     let mut peers = world.query::<&server::Peer>();
     let peer = peers.iter(world).find(|peer| peer.id == id).unwrap();

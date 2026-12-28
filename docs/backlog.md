@@ -885,6 +885,13 @@ Traffic, events, the rest:
   are caught within seconds of the pick; low cars can hang on a crest in a junction, till the
   helicopter comes;
   traffic drives through the fence ("Infected").
+- Car hunt with AI hunters: never played by people (how hard they are to shake off); they
+  don't expect a hunted that turns off across fields, nor herd it anywhere; one hunter can't hold a
+  car that's stopped for long ("How AI cars hunt").
+- Infected: its AI cars all leave the lot at once and can jam in its exit; the hunt's leave one after
+  the other (`Board::queue`).
+- AI drivers at will: out of the Baunach supermarket lot's exit onto the street they crawl round
+  the corner far slower than a player would (`ai/roam.rs`).
 - AI drivers at will: on the forest tracks' tight, steep junctions and ditches two-wheel
   drive cars get stuck now and then, and some brush the railings of the narrow lane bridges
   right behind a turn (near 2330, 1013 and 1997, 1645); `measure_tours` lists them.

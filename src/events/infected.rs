@@ -15,6 +15,7 @@
 use bevy::math::Vec2;
 
 use super::barriers::Barrier;
+use super::list::lot_starts;
 use crate::maths;
 use crate::net::protocol::PlayerId;
 use crate::terrain::Terrain;
@@ -30,12 +31,6 @@ pub const NEWS: f64 = 5.0;
 /// (a race's choice).
 pub use super::race::Cars;
 use super::race::{AiDriver, clamp_ai};
-
-/// The most AI cars in a round.
-pub const MOST_AI: usize = 7;
-/// The first start spots are this far from each other (m), as many as there are so: a car gets out
-/// from between others.
-const APART: f32 = 8.5;
 
 /// What the host sets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,8 +244,7 @@ pub struct Area {
     pub outline: Vec<Vec2>,
     pub fence: Vec<Barrier>,
     pub spots: Vec<(Vec2, f32)>,
-    /// On the marker's parking lot (`lot_spots`): those with room about them first (`APART`), the
-    /// nearest it first.
+    /// On the marker's parking lot (`lot_starts`).
     pub starts: Vec<(Vec2, f32)>,
 }
 
@@ -271,38 +265,7 @@ fn level(terrain: &Terrain, at: Vec2, yaw: f32) -> bool {
     })
 }
 
-/// `spots`, those `APART` from all before them first.
-fn apart(spots: Vec<(Vec2, f32)>) -> Vec<(Vec2, f32)> {
-    let mut first: Vec<(Vec2, f32)> = Vec::new();
-    let mut rest = Vec::new();
-    for spot in spots {
-        if first.iter().all(|(p, _)| p.distance(spot.0) >= APART) {
-            first.push(spot);
-        } else {
-            rest.push(spot);
-        }
-    }
-    first.extend(rest);
-    first
-}
-
 impl Area {
-    /// The most players of a round: as many as start on the lot (any number before the area's on a
-    /// map).
-    pub fn places(&self) -> usize {
-        if self.starts.is_empty() {
-            usize::MAX
-        } else {
-            self.starts.len()
-        }
-    }
-
-    /// How many AI cars may be in a round with so many players: all but the players start on the
-    /// lot.
-    pub fn ai_places(&self, players: usize) -> usize {
-        MOST_AI.min(self.starts.len().saturating_sub(players))
-    }
-
     /// The area within `outline`, or what's wrong with it.
     pub fn new(outline: Vec<Vec2>) -> Result<Self, String> {
         let n = outline.len();
@@ -384,14 +347,8 @@ impl Area {
                 "the marker has to be {SPOT_IN:.0} m inside the area at least"
             ));
         }
-        if terrain.lot_at(marker).is_none() {
-            return Err("the marker has to be on a parking lot: rounds start on it".into());
-        }
-        // (Parked cars take none: they keep off lots.)
-        self.starts = apart(self.lot_spots(terrain, marker));
-        if self.starts.is_empty() {
-            return Err("no room for a car on the marker's parking lot inside the area".into());
-        }
+        self.starts = lot_starts(terrain, marker, |p| self.depth(p) >= LOT_IN)
+            .map_err(|why| format!("{why}, inside the area"))?;
         self.spots.clear();
         for road in terrain.roads.iter().filter(|road| road.for_cars()) {
             let mut left = 0.0;
@@ -427,6 +384,7 @@ impl Area {
         (self.spots.iter().copied()).min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p)))
     }
 
+    #[cfg(test)]
     /// The start spots on the parking lot the marker at `at` is on (none if it's on
     /// none): `Terrain::lot_spots`, inside the area by `LOT_IN` too, the nearest the
     /// marker first.
@@ -600,15 +558,8 @@ pub mod shown {
             let text = "Waiting for another player: anyone stopping on the marker joins, or add \
                         an AI driver.";
             list.push(Row::note(rows::WAITING, text));
-        } else if settings.ai.len() > usize::from(round.ai_room) {
-            list.push(Row::warning(
-                rows::WAITING,
-                format!(
-                    "Other rounds have the server's AI drivers: it takes {} now. Remove some, \
-                     or wait for a round to end.",
-                    round.ai_room
-                ),
-            ));
+        } else if let Some(why) = race::too_many(&settings.ai, round) {
+            list.push(Row::warning(rows::WAITING, why));
         } else if round.preparing {
             list.push(Row::note(rows::WAITING, "Preparing the cars…"));
         } else {
@@ -621,23 +572,8 @@ pub mod shown {
             let role = if player == round.host { "host" } else { "" };
             list.push(Row::info(race::player_row(player), called(player), role));
         }
-        for (slot, &driver) in settings.ai.iter().enumerate() {
-            let label = race::marked(&crate::events::ai::name(slot), true);
-            let rows = race::ai_rows(slot, driver, label, viewer.catalogue);
-            list.extend(rows.map(|row| row.enabled(hosting)));
-        }
-        let most = (event.area.as_ref()).map_or(0, |area| area.ai_places(round.players.len()));
-        let why_not = (settings.ai.len() >= most)
-            .then(|| format!("{most} AI drivers at most."))
-            .or_else(|| race::why_no_more(&settings.ai, settings.traffic, round));
-        list.extend(
-            race::add_ai_rows((rows::ADD_AI, rows::NO_AI), why_not)
-                .into_iter()
-                .map(|row| {
-                    let enabled = row.enabled && hosting;
-                    row.enabled(enabled)
-                }),
-        );
+        let add = (rows::ADD_AI, rows::NO_AI);
+        list.extend(race::ai_cars(viewer, &settings.ai, settings.traffic, add));
         list.push(Row::section(rows::RULES, "Rules"));
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
         let (lo, hi) = range(SPREAD, 1);
@@ -728,15 +664,10 @@ pub mod shown {
             (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
             (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
             (rows::WEATHER, Act::Choose(i)) => settings.weather = race::weather_chosen(i)?,
-            (rows::ADD_AI, Act::Press) => settings.ai.push(crate::events::race::AiDriver {
-                trim: (settings.cars).new_ai_trim(crate::events::ai::start_trim(catalogue)),
-            }),
-            (row, act) => match race::ai_act(row, act, settings.ai.len())? {
-                race::AiAct::Drives(slot, trim) => settings.ai[slot].trim = trim,
-                race::AiAct::Remove(slot) => {
-                    settings.ai.remove(slot);
-                }
-            },
+            (row, act) => {
+                let cars = settings.cars;
+                race::ai_cars_act((row, act), rows::ADD_AI, &mut settings.ai, cars, catalogue)?;
+            }
         }
         Some(Action::Game(Game::Infected(settings)))
     }
@@ -1315,10 +1246,37 @@ mod gerach {
         }
     }
 
+    /// So do the hunt's: its marker's lot in the repo's list has room for a full round; one on none
+    /// is refused, saying so.
+    #[test]
+    fn a_hunt_starts_on_a_parking_lot() {
+        use crate::events::list::{APART, MOST_AI, ai_places};
+        let terrain = crate::terrain::Terrain::baked();
+        let mut events = crate::events::parse(crate::events::LIST).unwrap();
+        events.retain(|event| event.kind == EventKind::Hunt);
+        crate::events::resolve(&mut events, &terrain).unwrap();
+        for event in &events {
+            let starts = event.starts();
+            assert_eq!(ai_places(starts, 8), MOST_AI, "{}", event.name);
+            for (i, (p, _)) in starts[..1 + MOST_AI].iter().enumerate() {
+                assert!(terrain.lot_at(*p).is_some());
+                for (q, _) in &starts[..i] {
+                    assert!(p.distance(*q) >= APART, "{p} by {q}");
+                }
+            }
+        }
+        // (By the lot, on the road.)
+        let road = &terrain.roads[0];
+        events[0].at = road.points[road.points.len() / 2];
+        let refused = crate::events::resolve(&mut events, &terrain).unwrap_err();
+        assert!(refused.contains("on a parking lot"), "{refused}");
+    }
+
     /// Rounds start on a parking lot: a marker on none is refused as the area comes on the map, and
     /// one on a lot without room for a car; there's room for a full round on Gerach's.
     #[test]
     fn a_marker_has_to_be_on_a_parking_lot_with_room() {
+        use crate::events::list::{APART, MOST_AI, ai_places};
         use crate::physics::collision::{Obstacles, Upright};
         use bevy::prelude::*;
         let mut terrain = crate::terrain::Terrain::baked();
@@ -1329,10 +1287,10 @@ mod gerach {
         area.resolve(&terrain, at).unwrap();
         // (Players and as many AI cars as there can be, each as far from the others as a car
         // needs to get out.)
-        assert_eq!(area.ai_places(8), super::MOST_AI);
-        for (i, (p, _)) in area.starts[..1 + super::MOST_AI].iter().enumerate() {
+        assert_eq!(ai_places(&area.starts, 8), MOST_AI);
+        for (i, (p, _)) in area.starts[..1 + MOST_AI].iter().enumerate() {
             for (q, _) in &area.starts[..i] {
-                assert!(p.distance(*q) >= super::APART, "{p} by {q}");
+                assert!(p.distance(*q) >= APART, "{p} by {q}");
             }
         }
         let street = (area.spots.iter())

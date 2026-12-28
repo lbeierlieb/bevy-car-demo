@@ -3,11 +3,17 @@
 //!
 //! A round starts as a lobby at the event's marker: the first one in is the hunted, the
 //! rest hunters; the hunted sets the options, may hand the part to another and starts it
-//! (with at least one hunter). Running, it's in a realm of its own: everyone starts by the
-//! marker, the hunters held for the head start; they win once the hunted's car has been
-//! slower than `CAUGHT_SPEED` for `CAUGHT_TIME` (anywhere), or (with `Catch::Tag`) once a
-//! hunter's car touches it, the hunted when the time is up. If the hunted leaves, or every hunter, it ends. Then everyone is back at the marker,
-//! in its lobby.
+//! (with at least one hunter). Running, it's in a realm of its own: everyone starts on the
+//! marker's parking lot (`list::lot_starts`), the hunters held for the head start; they win once
+//! the hunted's car has been slower than `CAUGHT_SPEED` for `CAUGHT_TIME` (anywhere), or (with
+//! `Catch::Tag`) once a hunter's car touches it, the hunted when the time is up. If the hunted
+//! leaves, or every hunter, or every player, it ends. Then everyone is back at the marker, in its
+//! lobby.
+//!
+//! The hunted can add AI hunters (`Settings::ai`), players like the others once it runs: how they
+//! play is `ai::hunt`'s.
+
+use super::race::{AiDriver, clamp_ai};
 
 /// The hunted is caught slower than this for this long (m/s, s).
 pub const CAUGHT_SPEED: f32 = 10.0 / 3.6;
@@ -55,13 +61,13 @@ impl Catch {
 }
 
 /// What the hunted sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// How long the hunters are held at the start (s).
     pub head_start: u16,
     /// How long the hunted has to get away, from the end of the head start (s).
     pub duration: u16,
-    /// Whether there's traffic (a round's own).
+    /// Whether there's traffic (a round's own). Not with AI hunters.
     pub traffic: bool,
     /// Whether a hunter's R calls the rescue helicopter (the time it takes is their
     /// penalty for crashing); the hunted's never does.
@@ -70,6 +76,8 @@ pub struct Settings {
     pub catch: Catch,
     /// The round's weather: the world's as it comes, or a state held all through.
     pub weather: crate::weather::Source,
+    /// The AI hunters (a race's list: no difficulty here, user's decision).
+    pub ai: Vec<AiDriver>,
 }
 
 impl Default for Settings {
@@ -82,20 +90,20 @@ impl Default for Settings {
             cars: Cars::Own,
             catch: Catch::Tag,
             weather: crate::weather::Source::World,
+            ai: Vec::new(),
         }
     }
 }
 
 impl Settings {
-    /// Within what can be set, the lent car one of the catalogue's `trims` (`start`, the
-    /// start car's, instead of one that isn't).
-    pub fn clamped(self, trims: usize, start: u16) -> Self {
-        let mut cars = self.cars;
-        super::race::known_trims([], &mut cars, trims, start);
+    /// Within what can be set, at most `most` AI hunters, theirs and the lent car among the
+    /// catalogue's `trims` (`start`, the start car's, instead of one that isn't).
+    pub fn clamped(mut self, most: usize, trims: usize, start: u16) -> Self {
+        clamp_ai(&mut self.ai, &mut self.traffic, most);
+        super::race::known_trims(&mut self.ai, &mut self.cars, trims, start);
         Self {
             head_start: self.head_start.clamp(HEAD_START.0, HEAD_START.1),
             duration: self.duration.clamp(DURATION.0, DURATION.1),
-            cars,
             ..self
         }
     }
@@ -113,7 +121,7 @@ pub enum Ending {
     Escaped,
     /// The hunted left.
     HuntedLeft,
-    /// Every hunter left.
+    /// Every hunter left, or everyone but AI cars.
     NoHunters,
 }
 
@@ -177,6 +185,9 @@ pub mod shown {
             pub const WHO_SETS: u16 = 17;
             pub const LENT: u16 = 18;
             pub const WEATHER: u16 = 19;
+            pub const ADD_AI: u16 = 20;
+            pub const NO_AI: u16 = 21;
+            pub const NO_TRAFFIC: u16 = 22;
         }
 
         pub use crate::events::race::shown::menus::player_row;
@@ -277,17 +288,17 @@ pub mod shown {
                     cars: crate::events::race::Cars::Trim(2),
                     ..Settings::default()
                 };
-                assert_eq!(on(rows::CARS, Act::Choose(3)), changed(lent));
+                assert_eq!(on(rows::CARS, Act::Choose(3)), changed(lent.clone()));
                 // A trim the catalogue doesn't have: the start car's.
                 let unknown = Settings {
                     cars: crate::events::race::Cars::Trim(u16::MAX),
                     ..Settings::default()
                 };
                 assert_eq!(
-                    unknown.clamped(catalogue.trims.len(), 7).cars,
+                    unknown.clamped(0, catalogue.trims.len(), 7).cars,
                     crate::events::race::Cars::Trim(7)
                 );
-                assert_eq!(lent.clamped(catalogue.trims.len(), 7), lent);
+                assert_eq!(lent.clone().clamped(0, catalogue.trims.len(), 7), lent);
             }
         }
     }
@@ -304,7 +315,7 @@ pub mod shown {
         let settings = round.hunt()?;
         let event = viewer.event()?;
         let called = |player: PlayerId| crate::events::race::shown::menus::called(viewer, player);
-        let hunted = called(round.host);
+        let hunted = called(round.hunted()?);
         let hosting = viewer.hosting();
         let mut list = Vec::new();
         if let Some(last) = last {
@@ -313,9 +324,12 @@ pub mod shown {
         if !hosting {
             let text = format!("Waiting for {hunted} to start the hunt.");
             list.push(Row::note(rows::WAITING, text));
-        } else if round.players.len() < 2 {
-            let text = "Waiting for a hunter: anyone stopping on the marker joins.";
+        } else if round.players.len() + settings.ai.len() < 2 {
+            let text = "Waiting for a hunter: anyone stopping on the marker joins, or add an AI \
+                        driver.";
             list.push(Row::note(rows::WAITING, text));
+        } else if let Some(why) = race::too_many(&settings.ai, round) {
+            list.push(Row::warning(rows::WAITING, why));
         } else if round.preparing {
             list.push(Row::note(rows::WAITING, "Preparing the cars…"));
         } else {
@@ -325,7 +339,7 @@ pub mod shown {
         list.push(Row::note(rows::RULE, settings.catch.rule()));
         list.push(Row::section(rows::PLAYERS, "Players"));
         for &player in &round.players {
-            let role = if player == round.host {
+            let role = if round.hunted() == Some(player) {
                 "hunted"
             } else {
                 "hunter"
@@ -338,7 +352,11 @@ pub mod shown {
                 Row::info(id, called(player), role)
             });
         }
+        // (Adding one turns the traffic off, `clamp_ai`: nothing to find out first.)
+        let add = (rows::ADD_AI, rows::NO_AI);
+        list.extend(race::ai_cars(viewer, &settings.ai, false, add));
         list.push(Row::section(rows::RULES, "Rules"));
+        let with_ai = !settings.ai.is_empty();
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
         let (lo, hi) = range(HEAD_START, 1);
         let head_start = f32::from(settings.head_start);
@@ -360,7 +378,7 @@ pub mod shown {
                 minutes,
                 "min",
             ),
-            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic),
+            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic).enabled(!with_ai),
             Row::toggle(
                 rows::RESETS,
                 "Hunters can reset (R)",
@@ -388,7 +406,18 @@ pub mod shown {
             ),
             race::weather_row(rows::WEATHER, settings.weather),
         ];
-        list.extend(settings_rows.map(|row| row.enabled(hosting)));
+        for row in settings_rows {
+            let traffic = row.id == rows::TRAFFIC;
+            let enabled = row.enabled && hosting;
+            list.push(row.enabled(enabled));
+            if traffic && with_ai {
+                let text = "Traffic is off with AI drivers.";
+                list.push(Row::note(rows::NO_TRAFFIC, text));
+            } else if traffic && settings.traffic {
+                let text = "Adding an AI driver turns it off.";
+                list.push(Row::note(rows::NO_TRAFFIC, text));
+            }
+        }
         if settings.cars != Cars::Own {
             list.push(Row::note(
                 rows::LENT,
@@ -420,7 +449,7 @@ pub mod shown {
         round: &Round,
         _player: PlayerId,
         act: &MenuAct,
-        _catalogue: &crate::catalogue::Shared,
+        catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
         use super::Catch;
         use crate::events::round::Game;
@@ -428,7 +457,7 @@ pub mod shown {
         if act.menu != menus::LOBBY {
             return None;
         }
-        let mut settings = *round.hunt()?;
+        let mut settings = round.hunt()?.clone();
         match (act.row, act.act) {
             (rows::START, Act::Press) => return Some(Action::Start),
             (rows::HEAD_START, Act::Slide(value)) => settings.head_start = value.round() as u16,
@@ -438,11 +467,14 @@ pub mod shown {
             (rows::CATCH, Act::Choose(i)) => settings.catch = *Catch::ALL.get(usize::from(i))?,
             (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
             (rows::WEATHER, Act::Choose(i)) => settings.weather = race::weather_chosen(i)?,
-            (row, Act::Press) => {
-                let other = (round.players.iter()).find(|&&p| player_row(p) == row)?;
-                return Some(Action::Host(*other));
+            (row, act) => {
+                let other = (round.players.iter()).find(|&&p| player_row(p) == row);
+                if let (Some(&other), Act::Press) = (other, act) {
+                    return Some(Action::Host(other));
+                }
+                let cars = settings.cars;
+                race::ai_cars_act((row, act), rows::ADD_AI, &mut settings.ai, cars, catalogue)?;
             }
-            _ => return None,
         }
         Some(Action::Game(Game::Hunt(settings)))
     }
@@ -460,11 +492,16 @@ pub mod shown {
         };
         let hunting = start + f64::from(settings.head_start);
         Rules {
-            held_until: (!viewer.hosting()).then_some(Time::server(hunting)),
+            held_until: (!hunted(viewer)).then_some(Time::server(hunting)),
             ghost_players: false,
             private: true,
             leave: Some("Leave the hunt".into()),
         }
+    }
+
+    /// Whether the view is the hunted's.
+    fn hunted(viewer: &Viewer) -> bool {
+        viewer.round.hunted() == Some(viewer.player)
     }
 
     /// The bar's colours (as egui's yellow, red and light green).
@@ -497,8 +534,11 @@ pub mod shown {
             return Vec::new();
         };
         let white = Rgba::WHITE;
-        let hunted = viewer.hosting();
-        let name = viewer.name(viewer.round.host);
+        let Some(prey) = viewer.round.hunted() else {
+            return Vec::new();
+        };
+        let hunted = hunted(viewer);
+        let name = race::marked(viewer.name(prey), viewer.bots.contains(&prey));
         let hunting = Time::server(start + f64::from(settings.head_start));
         let end = Time::server(hunting.at + f64::from(settings.duration));
         let mut lines = vec![if hunted {
@@ -528,7 +568,7 @@ pub mod shown {
         );
         let hunters: Vec<PlayerId> = (viewer.round.players.iter())
             .copied()
-            .filter(|&p| p != viewer.round.host)
+            .filter(|&p| p != prey)
             .collect();
         if hunted && !hunters.is_empty() {
             let distance = PieceKind::Distance {
@@ -544,7 +584,7 @@ pub mod shown {
         if !hunted {
             // Where the hunted is (the map's place, which the server sends everyone in a
             // round): an arrow from our car's heading and how far.
-            let to = Target::NearestOf(vec![viewer.round.host]);
+            let to = Target::NearestOf(vec![prey]);
             let distance = PieceKind::Distance {
                 to: to.clone(),
                 steps: HUNTED_STEPS.to_vec(),

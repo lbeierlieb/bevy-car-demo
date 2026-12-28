@@ -46,6 +46,13 @@ workflow"). Everything else runs in the normal test run and is found by name.
   threads, for what a step costs.
 - `measure_chases` (same file): one chaser after one car, equal, quicker and slower, and three after
   one, from anywhere in the area.
+- `measure_hunts` (`ai/hunt/tests.rs`, the whole matrix over half an hour): hunts from parking lots
+  all over the map (the repo's first) by both rules with 1, 3 and 7 hunters after one that flees
+  as an AI car does, one that drives from place to place, and one that stands (on a road, beside
+  it, out of reach), with equal, quicker and slower cars. It prints when each was caught, how far off the
+  nearest hunter was on average, how often hunters were stuck, called the helicopter, lost their engine
+  or touched something, and what a step's thinking costs. `HUNT_CARS`, `HUNT_PREY`, `HUNT_RULE`, `HUNT_PACE`, `HUNT_PLACE` narrow
+  it, `HUNT_ROUNDS` sets how many of each, `HUNT_LINES=1` prints a line each; `TAG_TRACE` as in `measure_infected`.
 - `look_at_a_drive` (`ai/roam/tests.rs`): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
   `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full

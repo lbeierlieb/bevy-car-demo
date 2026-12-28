@@ -35,7 +35,9 @@ use crate::terrain::Terrain;
 
 mod lock;
 pub use lock::Turns;
-pub mod infected;
+pub mod chase;
+mod hunt;
+mod infected;
 mod manoeuvre;
 pub mod net;
 pub mod roam;
@@ -3112,8 +3114,8 @@ pub enum Bot {
     },
     /// A drag race's opponent.
     Dragster(Box<super::dragster::Driver>),
-    /// A car of a round of Infected.
-    Infected(Box<infected::Player>),
+    /// A car of a round of the hunt or Infected.
+    Chase(Box<chase::Player>),
 }
 
 impl Bot {
@@ -3142,7 +3144,7 @@ impl Bot {
     pub fn along(&self) -> Option<f32> {
         match self {
             Self::Racer { brain, .. } => brain.as_deref().and_then(Brain::along),
-            Self::Dragster(_) | Self::Infected(_) => None,
+            Self::Dragster(_) | Self::Chase(_) => None,
         }
     }
 
@@ -3166,7 +3168,7 @@ impl Bot {
             }
             // (It shifts and works the clutch itself.)
             Self::Dragster(driver) => driver.drive(car, sense.now, sense.terrain),
-            Self::Infected(player) => player.drive(car, sense),
+            Self::Chase(player) => player.drive(car, sense),
         }
     }
 }
