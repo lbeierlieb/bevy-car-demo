@@ -1399,7 +1399,8 @@ pub fn run_rounds(
         if ours && realm.copied() != wanted {
             match wanted {
                 Some(realm) => commands.entity(entity).insert(realm),
-                None => commands.entity(entity).remove::<Realm>(),
+                // (The AI cars of a round just over are despawned above.)
+                None => commands.entity(entity).try_remove::<Realm>(),
             };
         }
         // What R does with their car (in a round fenced in to an area, to the road spot
