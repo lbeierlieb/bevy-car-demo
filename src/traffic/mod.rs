@@ -34,6 +34,7 @@
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
+mod backing;
 mod breakdown;
 mod density;
 mod driver;
@@ -847,14 +848,15 @@ impl TrafficCar {
                 (None, None) if self.broken => crate::audio::EngineRun::default(),
                 (None, None) => idling(),
             },
-            // Traffic never reverses; a wreck's hazards blink until it goes, a broken-down
-            // car's while it stands, a driver's at the tail of a slowdown on the motorway
-            // (`hazards`). A field tractor
+            // Only one backing out of a pass gone wrong reverses (`backing`). A wreck's
+            // hazards blink until it goes, a broken-down car's while it stands, a driver's
+            // at the tail of a slowdown on the motorway (`hazards`). A field tractor
             // signals left on its way out onto the road.
             lamps: Lamps {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking)
                     || self.work.as_ref().is_some_and(|w| w.braking),
-                reversing: false,
+                reversing: (self.driver.as_ref())
+                    .is_some_and(|d| d.overtake.is_some_and(|o| o.backing.is_some())),
                 indicators: match &self.driver {
                     Some(driver) if driver.hazards.on() => Lamps::HAZARDS,
                     Some(driver) => (driver.overtake.and_then(|o| o.indicators()))

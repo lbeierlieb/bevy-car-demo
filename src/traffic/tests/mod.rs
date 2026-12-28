@@ -15,6 +15,7 @@ mod levels;
 mod lorries;
 mod passing;
 mod rig_sound;
+mod standoff;
 mod tractors;
 
 /// A driver whose front axle is `s` along the first leg of `route` (planned on from

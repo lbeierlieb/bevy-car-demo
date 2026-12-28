@@ -102,11 +102,16 @@ impl Driver {
     }
 }
 
+/// One coming the other way is taken to brake this hard for what's on its way (m/s²).
+const COMES_ON: f32 = 5.0;
+
 /// The nearest thing ahead of `vehicles[me]` reaching into its way along `path` (from its
 /// front axle `along` it; `offset` left of it, passing) within `range`: which, its gap
 /// (from the front bumper, the front axle `wheelbase` / 2 ahead of the middle, to its back)
 /// and its speed along the way. A car coming the other way only counts once it's on the
-/// way (its middle within `ONCOMING`); one changing lanes on the motorway counts where it
+/// way (its middle within `ONCOMING`), and, one of the two out passing, to where
+/// it can stop (`COMES_ON`): both would brake for the other as if it stood where it is,
+/// and meet; one changing lanes on the motorway counts where it
 /// moves to too (`Vehicle::changing`): it moves over over a few seconds, and the one it
 /// moves in front of let it in only once it had crept into its way.
 pub(super) fn ahead(
@@ -157,7 +162,13 @@ pub(super) fn ahead(
                 continue;
             };
             let to = start + t * (path.at[k + 1] - path.at[k]);
-            let gap = to - other.half_length - (mine.half_length - wheelbase / 2.0);
+            let on = if mine.passing || other.passing {
+                other.velocity.dot(direction).min(0.0)
+            } else {
+                0.0
+            };
+            let stops = on * on / (2.0 * COMES_ON);
+            let gap = to - other.half_length - (mine.half_length - wheelbase / 2.0) - stops;
             if to > -0.5 * mine.half_length && leader.is_none_or(|(_, g, _)| gap < g) {
                 leader = Some((j, gap, other.velocity.dot(direction).max(0.0)));
             }
@@ -176,7 +187,15 @@ pub(super) fn drive(
     terrain: &Terrain,
     dt: f32,
 ) {
+    if let Some(driver) = car.driver.as_mut()
+        && driver.overtake.is_some_and(|o| o.backing.is_some())
+    {
+        driver.honker.step(dt);
+        backing::back_up(car, me, vehicles, terrain, dt);
+        return;
+    }
     let wheelbase = car.wheels.wheelbase;
+    let hull = car.hull;
     let mass = car.body.mass;
     // The sine of the slope it's on.
     let grade = (car.body.rotation * Vec3::NEG_Z).y;
@@ -395,6 +414,7 @@ pub(super) fn drive(
         ),
         None => leader,
     };
+    let in_front = leader;
     // The car it follows (which, how fast), for honking at.
     let car_ahead = leader.map(|(j, _, speed)| (j, speed));
     let mut leader = leader.map(|(_, gap, speed)| (gap, speed));
@@ -457,6 +477,18 @@ pub(super) fn drive(
         && overtaking::may_go_round(network, driver, *gap)
     {
         *gap -= overtaking::ROUND_GAP - STANDSTILL_GAP;
+    }
+    // One out passing, standing face to face with it or backing up: it leaves that one
+    // room to get back in (`backing`).
+    if let Some((gap, _)) = leader.as_mut()
+        && let Some((j, _)) = car_ahead
+        && !by_line
+        && driver.overtake.is_none()
+        && vehicles[j].passing
+        && vehicles[j].velocity.length() < overtaking::FACING
+        && vehicles[j].forward.dot(vehicles[me].forward) < 0.0
+    {
+        *gap -= overtaking::FACE_GAP - STANDSTILL_GAP;
     }
 
     // The intelligent driver model. Up a ramp and merging onto the motorway it floors it
@@ -562,6 +594,10 @@ pub(super) fn drive(
     }
     let speed = driver.speed;
     let rear = driver.rear;
+    // Standing out passing with no way on: how it gets back in.
+    let others = (vehicles, me);
+    let hull = (hull, wheelbase);
+    backing::look(network, driver, &mut path, hull, others, in_front, dt);
     driver.path = path;
     car.steer = -steer;
     car.rolled += speed * dt;

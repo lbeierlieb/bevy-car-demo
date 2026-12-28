@@ -30,7 +30,9 @@
 //! `ROUND_GAP` back, room to pull out. Out there it keeps its distance to whatever is on
 //! the line it's moving along (`drive` follows along the offsets ahead, oncoming cars
 //! too), drops back in if something comes the other way before it's alongside, and pulls
-//! back in, signalling right, once what it passed is its gap behind it.
+//! back in, signalling right, once what it passed is its gap behind it. Standing out there
+//! with no way on (face to face with one that came faster than the view allows for), it
+//! backs up and gets back in where there's room (`backing.rs`).
 
 use bevy::prelude::*;
 
@@ -50,6 +52,10 @@ const SLOW_BEFORE: f32 = 5.0;
 /// to bumper), and looks this far on past that for a junction that rules it out (m).
 pub(super) const ROUND_GAP: f32 = 10.0;
 const ROUND_JUNCTION: f32 = 40.0;
+/// From one out passing that stands facing it in its lane, or goes no faster than this
+/// (backing up), a driver keeps this far (m/s; m, bumper to bumper): room to get back in.
+pub(super) const FACING: f32 = 3.0;
+pub(super) const FACE_GAP: f32 = 13.0;
 /// Back in its lane, a driver wants this much room behind it to the one it passed, and
 /// this much more for every m/s that one goes (m, s); this much room ahead (m).
 const BACK_GAP: f32 = 4.0;
@@ -61,6 +67,9 @@ const ROOM_AHEAD: f32 = 5.0;
 const SWERVE_TIME: f32 = 3.0;
 const SWERVE_SPEED: f32 = 5.0;
 const DROP_TIME: f32 = 1.5;
+/// It drops back in behind what it was passing only while braking no harder than this
+/// keeps it off that (m/s²).
+const DROP_BRAKING: f32 = 5.0;
 const TIGHTEST: f32 = 8.0;
 /// Squeezing out from too near behind something standing, the move over goes on at least
 /// this fast while it stands (m/s): it turns out on the spot.
@@ -94,7 +103,7 @@ const SPEEDING: f32 = 1.1;
 /// A driver that decided not to pass looks again after this long, and one that passed or
 /// dropped back waits this long before passing again (s); none is out longer than this.
 const LOOK_AGAIN: f32 = 0.5;
-const REST: f32 = 5.0;
+pub(super) const REST: f32 = 5.0;
 const LONGEST: f32 = 30.0;
 /// Something in the way this near the oncoming lane's line counts (m); this near its own
 /// lane's (and not coming), it's what it passes.
@@ -204,7 +213,8 @@ fn swerve_length(v: f32) -> f32 {
 /// A driver passing something: how far left of its path the front axle is (m) and the
 /// move across it's making there, where it's heading, how far ahead of its front axle what
 /// it passes reaches (m), whether it's going round something standing at a walk, whether
-/// it's pulling back in, and for how long it's been out (s).
+/// it's pulling back in, and for how long it's been out (s). Standing with no way on
+/// (`backing`): for how long (s), when it next looks for a way out, and that way.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Overtake {
     pub offset: f32,
@@ -214,12 +224,32 @@ pub(super) struct Overtake {
     pub slow: bool,
     pub back: bool,
     pub time: f32,
+    pub stuck: f32,
+    pub look: f32,
+    pub backing: Option<super::backing::Backing>,
 }
 
 impl Overtake {
+    /// Whether it's done moving out, or on its way back in.
+    pub fn settled(&self) -> bool {
+        self.back || self.swerve.done()
+    }
+
+    /// `offset` left of its path, moving over no farther (m).
+    pub fn stay(&mut self, offset: f32) {
+        self.offset = offset;
+        self.swerve = Swerve::new(offset);
+    }
+
+    /// Back into its lane over `length` of the way (m).
+    pub fn pull_in(&mut self, length: f32) {
+        self.back = true;
+        self.aim(0.0, length);
+    }
+
     /// The indicators it shows: left pulling out, right pulling back in.
     pub fn indicators(&self) -> Option<[bool; 2]> {
-        if self.back {
+        if self.back || self.backing.is_some() {
             Some([false, true])
         } else if self.target - self.offset > 0.2 {
             Some([true, false])
@@ -293,6 +323,9 @@ pub(super) fn overtaking(
     // how far ahead they reach now).
     let (mut still, mut ahead_of_it, mut slowest) = (f32::NEG_INFINITY, false, f32::INFINITY);
     let mut reach = f32::NEG_INFINITY;
+    // Whether it can still get in behind them: stop, or slow to their pace, before them.
+    let mut behind = true;
+    let nose = (mine.at - point).dot(direction) + mine.half_length;
     for (j, other) in vehicles.iter().enumerate() {
         if j == me || other.realm != mine.realm || other.at.distance(point) > 80.0 {
             continue;
@@ -312,17 +345,30 @@ pub(super) fn overtaking(
             still = still.max(x + half + length + gap);
             reach = reach.max(x + half + 2.0);
             ahead_of_it |= x - half > 0.0;
+            let faster = (v - other.velocity.dot(direction)).max(0.0);
+            behind &= x - half - nose > faster * faster / (2.0 * DROP_BRAKING);
             slowest = slowest.min(other.velocity.dot(direction).max(0.0));
         }
     }
     o.reach = reach;
     if !o.back {
         let out = o.offset > 0.8 * o.target;
-        if still == f32::NEG_INFINITY && out {
+        // At a walk or standing, not into what stands before it out there with no room to
+        // get in before that: it stops, and `backing` finds the way.
+        let room = |length: f32| {
+            v > FACING
+                || leader.is_none_or(|(_, gap, speed)| {
+                    speed > CRAWLING || gap > length + super::STANDSTILL_GAP
+                })
+        };
+        let drop = DROP_TIME * v.max(SWERVE_SPEED);
+        if still == f32::NEG_INFINITY && out && room(swerve_length(v)) {
             // Past it: back in.
             o.back = true;
             o.aim(0.0, swerve_length(v));
         } else if ahead_of_it
+            && behind
+            && room(drop)
             && (o.time > LONGEST
                 || coming(
                     (network, terrain),
@@ -337,9 +383,10 @@ pub(super) fn overtaking(
                     false,
                 ))
         {
-            // Something coming before it's alongside: drop back.
+            // Something coming before it's alongside: drop back. (Too late for that it
+            // stays out, brakes for what's coming, and backs up if it must: `backing`.)
             o.back = true;
-            o.aim(0.0, DROP_TIME * v.max(SWERVE_SPEED));
+            o.aim(0.0, drop);
         }
     }
     if o.back && o.swerve.done() {
@@ -464,6 +511,9 @@ fn start(
         slow,
         back: false,
         time: 0.0,
+        stuck: 0.0,
+        look: 0.0,
+        backing: None,
     };
     overtake.aim(target, length);
     driver.overtake = Some(overtake);
@@ -781,7 +831,7 @@ fn coming(
 }
 
 /// Whether a leg is on a two-way road with a lane each way (not one-way, not single-lane).
-fn two_way(network: &Network, leg: Leg) -> bool {
+pub(super) fn two_way(network: &Network, leg: Leg) -> bool {
     let edge = &network.edges[leg.edge as usize];
     edge.oneway == 0 && !edge.single
 }

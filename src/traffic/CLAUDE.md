@@ -32,10 +32,11 @@ file needs of them is `pub(super)`.
   down on the motorway's shoulder (`due`, `may`, `place`, `ahead`). `parked.rs` (a `pub mod`, no glob):
   parked cars (`spots`, `cars`, `ParkedPlugin`, `ShowParkedPlugin`).
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
-  `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`, `hazards.rs` (a driver's
+  `overtaking.rs`, `backing.rs` (out of a pass gone wrong), `motorway.rs`, `powertrain.rs`, `horns.rs`, `hazards.rs` (a driver's
   hazard lights).
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
-  narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
+  narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`, `standoff.rs` backing
+  out of a pass,
   `carriageways.rs` the motorway, `levels.rs` bridges over roads, `breakdowns.rs`, `lorries.rs`, `tractors.rs`,
   `density.rs` how busy the roads are, `rig_sound.rs` the rigs' diesel sound); helpers more than one of them uses
   are in `tests/mod.rs`. The files aren't named after the modules they test: a
@@ -343,8 +344,18 @@ reasonable behaviour; German lights, the numbers first guesses.
   `MotorwayRun::check_lane_changes` (in the busy motorway runs). A pass's offset
   (`overtaking::Swerve`) moves on with the distance driven too: nothing moves a traffic car
   sideways while it stands, but squeezing out from closer than `ROUND_GAP` behind
-  something standing (`CREEP`, traffic never reverses). Following while out goes along
+  something standing (`CREEP`). Following while out goes along
   the offsets ahead (`Overtake::ahead`), not the offset now.
+- **Standing out there with no way on** (face to face with one that came faster than the
+  view allowed for, or a drop back in cut short), a driver gets out of it by itself
+  (`backing.rs`, the only traffic that reverses): straight back as far as it must, then
+  into its lane, forwards where there's room before the other one, else behind what it
+  was passing or its queue. `back_up` drives it in `drive`'s place, every step checked
+  against everyone's boxes, stopping for anyone behind and looking again. A driver
+  facing it keeps `FACE_GAP` off instead of following it back. Too near what it passes
+  to stop behind it, one no longer drops back (`DROP_BRAKING`): it stays out and stops.
+  Whatever moves a passing car sideways goes through its `Swerve` (`Overtake::stay`), or
+  the next step puts it back where that left off. Tests: `tests/standoff.rs`.
 - Indicators (`signal`): decided once per junction and kept until through it. Traffic
   doesn't react to players' indicators (user's decision: not wanted, not a backlog
   item).

@@ -382,9 +382,6 @@ settled with the user.
   belongs out of that test (giving way there has tests of its own).
 - Traffic lights: two of Gerach's signals are no junction's and stand as always-green
   poles ("Traffic lights" in `src/traffic/CLAUDE.md`).
-- Traffic: an oncoming car coming faster than the view allows for when one pulled out (a
-  player's) makes both stop face to face, and nothing resolves it until they despawn
-  (never seen in tests) (`traffic/overtaking.rs`).
 - Traffic: on very narrow streets a car leaving a junction can touch one standing at
   its line on the leg it turns into (`junctions.rs`, `NEAR_PASS`).
 - Traffic: at a busy right-before-left crossing waits get long; the side with the
@@ -871,8 +868,12 @@ Traffic, events, the rest:
 - Traffic overtaking: the view ignores lone trees and rows along roads, buildings on
   open land classes and the vehicle it passes; side roads beyond the passing distance
   aren't looked into (`overtaking::RoadAhead`).
-- Traffic never reverses: one stopped closer than `ROUND_GAP` behind something standing
-  turns out on the spot to go round it (`overtaking::CREEP`).
+- Traffic reverses only out of a pass gone wrong (`traffic/backing.rs`): one stopped
+  closer than `ROUND_GAP` behind something standing turns out on the spot to go round it
+  (`overtaking::CREEP`).
+- Traffic backing out of a pass goes back no farther than the last junction or change to a
+  single-lane or one-way road: with no gap in its lane up to there it waits until one
+  opens (`traffic/backing.rs`, `reach_back`).
 - Traffic: single-lane stretches over `LONG` stay out of the network
   (`traffic/network.rs`); a ring of several lanes is driven in its outer lane only.
 - Traffic on the motorway: drivers come off the loop ramps at 40-60 km/h (their bends at
