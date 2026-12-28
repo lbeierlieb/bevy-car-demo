@@ -92,8 +92,11 @@ standing. What the seat and mirrors are: "Seats and mirrors" in `src/catalogue/C
   opens the central menu. Something that isn't a menu takes only a pressed back
   (`take_pressed_back`: watching a player).
 - The map (M, "Open map"; closed by "Close map", also M, or back) moves with the arrow
-  keys, which `map::take_arrows` takes before `read_wheel`, and with the Map mode's move
-  buttons; its zoom buttons zoom it (`WheelInput::map_move`, `map_zoom_in`/`out`).
+  keys, which `map::take_arrows` takes before `read_wheel` (what it takes is gone from
+  `ButtonInput` though still down, so it follows what's held by the key events themselves), and with
+  the Map mode's move buttons; its zoom buttons zoom it (`WheelInput::map_move`, `map_zoom_in`/`out`).
+- It opens with the car in the middle, at the zoom it was left at (the first time, and on another
+  map, at `map::FIRST_SCALE`).
 - The map's ground is an image of the land use colours at `map::PIXEL` metres a pixel
   (roads, water and houses are drawn over it as lines), so Gerach's fits WebGL 2's 2048
   texture: a finer pixel passes it and four times the memory, barely sharper zoomed in.

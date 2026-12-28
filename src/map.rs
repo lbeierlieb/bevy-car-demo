@@ -9,9 +9,12 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{KeyboardFocusLost, KeyboardInput};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 mod directions;
@@ -35,6 +38,9 @@ pub const PIXEL: f32 = 10.0;
 const HOUSES_BELOW: f32 = 3.0;
 /// Closest zoom (metres per screen point).
 const MIN_SCALE: f32 = 0.2;
+/// The zoom it first opens at (metres per screen point), the car in the middle: some kilometres of
+/// the land round it (the whole map where that's less).
+const FIRST_SCALE: f32 = 6.0;
 /// Narrowest a road is drawn, in screen points, however far out the map is zoomed.
 const MIN_ROAD_WIDTH: f32 = 1.5;
 /// How fast a pad moves the map (screen heights per second) and zooms (e-folds per
@@ -263,7 +269,7 @@ pub struct MapView {
     pub key: KeyCode,
     /// Map point in the middle of the screen (x east, z south).
     center: Vec2,
-    /// Metres per screen point; 0 until the map is first drawn, which fits the whole map.
+    /// Metres per screen point; 0 until the map is first drawn, at `FIRST_SCALE`.
     scale: f32,
     /// The ground image while it's being built.
     ground: Option<GroundImage>,
@@ -309,7 +315,7 @@ impl MapView {
     }
 
     /// Forgets the layers and where it looked: the world is on another map now (joining a
-    /// server on it), drawn whole when next opened.
+    /// server on it), as before it was first opened.
     pub fn forget_map(&mut self) {
         self.rebuild();
         self.center = Vec2::ZERO;
@@ -724,7 +730,8 @@ impl Layers {
 
 /// The profile's "Open map" (M) opens it; its "Close map" (M too, the Map mode's) or
 /// "back" (Escape) closes it; in the editor the view's key does both. Opening centres the
-/// map on the car being driven (without one, where the camera is), at the last zoom.
+/// map on the car being driven (without one, where the camera is), at the last zoom (first:
+/// `FIRST_SCALE`).
 pub(crate) fn toggle(
     keys: Res<ButtonInput<KeyCode>>,
     mut menu_input: Option<ResMut<crate::menu::nav::MenuInput>>,
@@ -749,7 +756,7 @@ pub(crate) fn toggle(
         return;
     }
     view.open = !view.open;
-    if !view.open || view.scale <= 0.0 {
+    if !view.open {
         return;
     }
     if let Ok(car) = cars.single() {
@@ -867,20 +874,40 @@ fn help(
 }
 
 /// While the map is open, the arrow keys always move it (whatever the bindings, as in the
-/// menus): it takes them before the driving reads the keys, so they don't drive the car
-/// (whatever else isn't bound in the Map mode still drives).
-fn take_arrows(mut view: ResMut<MapView>, mut keys: ResMut<ButtonInput<KeyCode>>) {
-    view.arrows = Vec2::ZERO;
-    if !view.open {
-        return;
-    }
-    for (key, direction) in [
+/// menus), for as long as they're held: it takes them before the driving reads the keys, so
+/// they don't drive the car (whatever else isn't bound in the Map mode still drives). Taken
+/// from `ButtonInput` they're gone from it, though still down, until the system repeats the
+/// key: so what's held is followed here, by the presses and releases themselves. Not while
+/// egui has the keyboard (a menu or a text field over the map).
+fn take_arrows(
+    mut view: ResMut<MapView>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    egui: Option<Res<EguiWantsInput>>,
+    mut events: MessageReader<KeyboardInput>,
+    mut unfocused: MessageReader<KeyboardFocusLost>,
+    mut held: Local<[bool; 4]>,
+) {
+    const ARROWS: [(KeyCode, Vec2); 4] = [
         (KeyCode::ArrowUp, Vec2::NEG_Y),
         (KeyCode::ArrowDown, Vec2::Y),
         (KeyCode::ArrowLeft, Vec2::NEG_X),
         (KeyCode::ArrowRight, Vec2::X),
-    ] {
-        if keys.pressed(key) {
+    ];
+    for event in events.read() {
+        if let Some(i) = ARROWS.iter().position(|(key, _)| *key == event.key_code) {
+            held[i] = event.state == ButtonState::Pressed;
+        }
+    }
+    if unfocused.read().count() > 0 {
+        *held = [false; 4];
+    }
+    view.arrows = Vec2::ZERO;
+    if !view.open {
+        return;
+    }
+    let typing = egui.is_some_and(|egui| egui.wants_any_keyboard_input());
+    for ((key, direction), &held) in ARROWS.into_iter().zip(held.iter()) {
+        if held && !typing {
             view.arrows += direction;
         }
         keys.reset(key);
@@ -937,7 +964,7 @@ fn draw(
     let (lo, hi) = terrain.bounds();
     let fit = ((hi.x - lo.x) / screen.width()).max((hi.y - lo.y) / screen.height()) * 1.05;
     if view.scale <= 0.0 {
-        view.scale = fit;
+        view.scale = FIRST_SCALE.min(fit);
     }
     let clicked = egui::Area::new(egui::Id::new("map"))
         .order(egui::Order::Foreground)
@@ -1203,6 +1230,76 @@ fn color32(linear: [f32; 4]) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::keyboard::{Key, keyboard_input_system};
+
+    /// The map opens on the car the first time as every time, and on another map again.
+    #[test]
+    fn it_opens_on_the_car_the_first_time_too() {
+        let mut app = App::new();
+        app.init_resource::<MapView>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, toggle);
+        let car = GlobalTransform::from_xyz(-2650.0, 300.0, -1780.0);
+        app.world_mut().spawn((Camera3d::default(), car));
+        let open = |app: &mut App| {
+            for _ in 0..2 {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.release(KeyCode::KeyM);
+                keys.press(KeyCode::KeyM);
+                app.update();
+                if app.world().resource::<MapView>().open {
+                    break;
+                }
+            }
+            app.world().resource::<MapView>().center
+        };
+        assert_eq!(open(&mut app), Vec2::new(-2650.0, -1780.0));
+        app.world_mut().resource_mut::<MapView>().forget_map();
+        assert_eq!(open(&mut app), Vec2::new(-2650.0, -1780.0));
+    }
+
+    /// An arrow pressed once moves the open map every frame until it's let go (the key's repeats
+    /// come late and slowly), and the driving never sees it.
+    #[test]
+    fn a_held_arrow_keeps_moving_the_map() {
+        let mut app = App::new();
+        app.add_message::<KeyboardInput>()
+            .add_message::<KeyboardFocusLost>()
+            .init_resource::<ButtonInput<Key>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<MapView>()
+            .add_systems(PreUpdate, (keyboard_input_system, take_arrows).chain());
+        let send = |app: &mut App, state| {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::ArrowRight,
+                logical_key: Key::ArrowRight,
+                state,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+        };
+        let arrows = |app: &mut App| {
+            app.update();
+            let keys = app.world().resource::<ButtonInput<KeyCode>>();
+            let driven = keys.pressed(KeyCode::ArrowRight);
+            (app.world().resource::<MapView>().arrows, driven)
+        };
+        // Held as the map opens, it steers until then and moves the map from then on.
+        send(&mut app, ButtonState::Pressed);
+        assert_eq!(arrows(&mut app), (Vec2::ZERO, true));
+        app.world_mut().resource_mut::<MapView>().open = true;
+        for _ in 0..30 {
+            assert_eq!(arrows(&mut app), (Vec2::X, false));
+        }
+        send(&mut app, ButtonState::Released);
+        assert_eq!(arrows(&mut app), (Vec2::ZERO, false));
+        // The window left with the key down: its release goes elsewhere.
+        send(&mut app, ButtonState::Pressed);
+        assert_eq!(arrows(&mut app), (Vec2::X, false));
+        app.world_mut().write_message(KeyboardFocusLost);
+        assert_eq!(arrows(&mut app), (Vec2::ZERO, false));
+    }
 
     /// A pixel's colour from its byte (as a streamed map's layer carries it) is the one
     /// worked out from the ground there: all over Gerach, every 7th pixel.
