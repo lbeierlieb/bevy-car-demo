@@ -296,78 +296,18 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 - **The racing line** (`ai::Path`): built once per route when the events come on the map
   (`rounds::Lines`, `build_lines`, again when `Server::events_version` changes), for the
   catalogue's widest stock car (`ai::widest`), all of it in `racing_line`; nothing of it
-  is worked out per step.
-  - On the road first: the centre line smoothed, the room either side (`road_room`: the
-    road less the widest car and `LINE_MARGIN`), offsets solved for least curvature
-    (`least_curvature`), then `clear` narrows the room by each house, tree or fence
-    nearer than `KEEP_OFF` and it's solved again. Only what stands at the road's own
-    height counts, the race's barriers too (cars moving over beside the line drove into
-    one), at the line's level (`levels`: followed along it, so a bridge's railings over the
-    road don't; on the highest surface they shut the room under every overpass, the
-    motorways' too).
-  - **Off the road where that's quicker**: `verge::beside` (`src/events/ai/verge.rs`)
-    walks out from the road's edge at each point over `Terrain::ground` and says how far
-    a car can drive there. It stops at water, woods, a kerb (a step onto paving: no
-    sidewalks), a bank, a ditch, a hump; the few centimetres' step where the land meets
-    a road's edge is driven over. Two more lines are tried with that room, one cutting
-    the inside of bends (`insides`), one using both sides, each clear of what stands
-    there and of the race's barriers (farther off than on the road, `VERGE_KEEP_OFF`)
-    and solved with the bending put where the grip is (`settle`). Where such a line
-    differs from the one so far, the stretch is driven on whichever a reference car is
-    quicker on by enough (`quicker`, `SAVED`; the same speed model as the bots',
-    `speeds`). Only the points near room that grew are solved again (`NEAR_A_CUT`).
-  - Limits of a cut, all in the line's build: only where the reference car is slow on
-    the road's line (`CUT_SPEEDS`; faster, a wheel on the grass spun the roadster on the
-    power); no farther out than the walk's `REACH`, which is under the gates' reach past
-    the road, so **a line on the verge still goes through every gate**
-    (`the_racing_line_leaves_the_road_where_that_is_quicker` checks each); no deeper
-    into a bend than `FOLD` of the reference line's radius.
-  - **The ground under the line** (`Going`, per point of the path): the share of
-    asphalt's grip (what the wheels either side stand on: a track's gravel or dirt
-    counts too, not only grass), what soft ground takes off pulling away, and off the
-    road a top speed by the ground's humps (`HEAVE`). The speed profile and the brain's
-    own speed limits go by it.
-  - Grass has under half of asphalt's grip (`Surface::grip`), so a cut pays only where
-    it widens a tight bend a lot: the lines leave the road by a metre or two at sharp
-    corners, never straight across a field.
-  - A route's line as resolved would fold back on itself at a checkpoint the roads'
-    graph reaches only from a junction past it (up, back and up again over the same
-    metres): `unfolded` leaves such stretches out of the path, a safety net (`routes.rs`
-    refuses such a route). A loop's path would then begin a little after the
-    course's start, so metres along the path wouldn't be metres along the course there.
-  - Per point the path also keeps the road's `edges`, the obstacle limits and the
-    `ground` it may use.
-- A sprint's path begins on the road its grid stands on (`run_in`, round corners to its
-  last spot; metres along are negative before the start, otherwise every car on the grid is
-  "at the start", blind to the others) and goes on past the finish (`run_out`) for
-  `RUN_OUT`, or to just short of the road's end or the map's edge barricade: the profile
-  stops there. Towards its end cars take the lane that's free farthest (`PULLS_UP`), so
-  they pull up abreast and the next ones still get over the line. **A sprint's finish needs
-  road behind it for its whole grid** (some 3 m of a two-lane road each).
-- `routes.rs` puts no barrier across the road on from a sprint's finish (its own
-  `run_out`).
-- Tried and dropped for the line (don't retry without a reason):
-  - a push-and-smooth `clear` after the line: smoothing undid the gain, pushes kinked it;
-  - a line margin of 0.8 m and a `KEEP_OFF` of 2.0 m: not kept (no reason recorded);
-  - higher grip shares (82 % sideways, 74 % braking): cars touched things;
-  - verges only where the ground is nearly as even as the road (a few cm of step at the
-    road's edge shut most of them out): hardly any room left; the cars take the edge's
-    step and the land's creases at the speeds cuts are driven at;
-  - verges at any speed: quicker, but a wheel on the grass at speed on the power spun
-    the roadster;
-  - a walk farther out than `REACH`, a deeper `FOLD`, the grip counted to other powers
-    in `settle`: the same lines;
-  - the inside wheels' grip counted for less (the load is on the outside ones): no
-    quicker;
-  - a third line with part of the verge: hardly a stretch chosen, a fifth more to build;
-  - taking a cut for any saving at all, and keeping only `KEEP_OFF` from what stands on
-    the verges: a stretch a hundredth quicker moved the line to a fence's limit through
-    a quick S-bend, where cars weave up to a metre under braking, and they touched it;
-  - asking more of a cut than `SAVED` does: the many small ones were a second a lap;
-  - keeping still farther off on the verges, or that far in the road's own room too
-    wherever a verge line is taken: no cleaner, and most of the gain gone;
-  - kerbs counted as drivable (the cars take a sidewalk's kerb at these speeds): bots
-    cutting village corners over the sidewalks.
+  is worked out per step. How it's made, and what was tried and dropped for it: the
+  reference's "The racing line".
+  - It leaves the road where that's quicker (`verge.rs`), but **still goes through every gate**
+    (`the_racing_line_leaves_the_road_where_that_is_quicker` checks each): the walk's `REACH` is
+    under the gates' reach past the road. Never over water, woods, kerbs, banks or ditches.
+  - Only what stands at the road's own height narrows it (`levels`), or a bridge would shut every
+    road below it.
+  - The speed profile and the brain's own limits go by **the ground under the line** (`Going`).
+- **A sprint's finish needs road behind it for its whole grid** (some 3 m of a two-lane road
+  each): the path goes on past it (`run_out`), where cars pull up abreast (`PULLS_UP`), and
+  `routes.rs` puts no barrier there. A sprint's path begins on the road its grid stands on
+  (`run_in`): metres along are negative before the start.
 - The brain, racecraft and recovery, with their own tried-and-dropped list: the
   reference's "AI drivers: how a bot drives". Where the line is off the road the room
   to pass shuts to the line itself (the room is the road's), so nobody passes in a cut.
@@ -430,6 +370,8 @@ any step. For the AI cars of Infected and the hunt.
   presses R itself. The games rely on this: keep it true whatever is added. The turn it got
   stranded in it doesn't take again while there's another way (`Driver::hung`): the helicopter puts
   it back just before it.
+- It asks more of the tires than a race's bot (`PUSH`, by the ground's `hold`, so the profile and the
+  brain's own limits agree): near what a car really holds, less on cold or worn rubber (`rubber`).
 - Heights matter at bridges: a road counts only at the height the car is at (`Net::is_at`), and a
   line's walls are looked for from its road's height (`Path::level`). A goal is a point without a
   height: where roads cross on two levels it may come to the other one.
@@ -523,6 +465,8 @@ The hunt's and Infected's AI cars mind the traffic as another layer of the `Brai
   what a car sees of one is its box, how it moves and what it signals, never its route.
 - **Without traffic near, nothing changes**: `Among::minds` is false and the drive is the same to the
   last bit. Keep it so: the measured runs without traffic compare exactly.
+- Where it only meets some it keeps its line, making room there (`Lane::Room`); overtaking, it
+  thinks of falling in behind each of the next `PASTS` cars, the one it's still beside too.
 - On a lane the car keeps its place across the *road*, not an offset from its line, which swings from
   side to side.
 - Behind traffic that stands with no room past it, it looks for another way (`Among::waits`): the

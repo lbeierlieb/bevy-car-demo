@@ -944,9 +944,8 @@ Traffic, events, the rest:
   (`HUNT_PREY=far` of `measure_hunts`); foreseeing it on the quickest ways to wherever it goes (less
   likely round about) caught a few more of those, but fewer of the ones that flee.
 - AI cars among traffic take a good deal longer over the same ways than without
-  (`measure_time_among_traffic`): most of it goes on keeping a lane more slowly than their line,
-  nobody ahead (`IN_BENDS`, and only some of the road), then on following. Now and then one shunts to
-  and fro by slow moves for minutes, till the helicopter comes.
+  (`measure_time_among_traffic`), and cut a tight junction's corner while making room:
+  "Where it stands" in `docs/ai-chases.md`, with what else is open there and the user's feedback.
 - AI cars among traffic: they still run into it now and then, mostly at
   walking pace where a traffic car stands or turns close by, seldom so hard that their engine goes
   off; a road shut by two broken cars with no ground beside it they keep coming back to
