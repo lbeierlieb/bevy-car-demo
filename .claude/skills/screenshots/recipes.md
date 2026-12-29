@@ -575,6 +575,10 @@ frames. A hunt with two of them after the car, looked back at: the taps after th
 with `ArrowUp` every 2 frames 216–226 and `Enter@230`, `DRIVE="11,234;-97,2344;-87,3200"
 KEYSHELD="240,400"` and the keys `b`; 345 frames with `ALSO` every few from 246 (they go at
 some 250, how near they are when differs from run to run).
+An AI car hunted: `TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowUp@212;ArrowUp@216;Enter@222"`
+(the lobby, 240 frames), with `Enter@230` it starts. Seen from behind some 50 m on:
+`DRIVE="30,258;-76,2372;4,2399;177,2531"`, 268 frames with `ALSO` each from 259 (when it comes by
+differs from run to run; put on the road before it does, the player makes it turn round).
 
 ## Infected
 
