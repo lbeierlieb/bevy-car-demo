@@ -1346,6 +1346,66 @@ fn a_drive_repeats() {
     assert_eq!(drives[0], drives[1]);
 }
 
+/// However late its lines and moves come (`Desk::late`: a busy server's), it gets there, taking up
+/// lines as it goes: it doesn't come to a stand at each one's end.
+#[test]
+fn it_arrives_with_its_ways_worked_out_late() {
+    let (terrain, net) = gerach();
+    let jobs: Vec<(u64, f32)> = [3, 5, 8]
+        .into_iter()
+        .flat_map(|seed| [0.0, 0.5, 1.5, 3.0].map(|late| (seed, late)))
+        .collect();
+    let done = in_parallel(&jobs, |&(seed, late)| {
+        let mut dice = Dice(seed);
+        let begin = place(&net, &mut dice, |on, _| {
+            net.point(on).distance(VILLAGE) < 500.0
+        });
+        let desk = Desk::late((late / STEP) as u32);
+        let at = standing_at(&net, begin, true);
+        let mut roamer = Roamer::new(&terrain, &net, &desk, CARS[0], at);
+        let to = place(&net, &mut dice, |on, _| {
+            (100.0..300.0).contains(&net.point(on).distance(at.0))
+        });
+        let to = net.point(to);
+        roamer.driver.want(Some(Want::To { at: to, stop: true }));
+        // How often it stood once it was on its way.
+        let (mut stands, mut standing) = (0, true);
+        let took = drive(
+            &terrain,
+            std::slice::from_mut(&mut roamer),
+            120.0,
+            &mut Cost::default(),
+            |_, r| {
+                let speed = r[0].car.body.velocity.length();
+                if standing && speed > 3.0 {
+                    standing = false;
+                } else if !standing && speed < 0.3 && matches!(r[0].driver.doing, Doing::Stand) {
+                    standing = true;
+                    stands += 1;
+                }
+                r[0].driver.arrived()
+            },
+        );
+        let there = roamer.driver.arrived() && roamer.at().distance(to) < 6.0;
+        (there, stands, took, roamer.driver.stuck)
+    });
+    for ((seed, late), done) in jobs.iter().zip(&done) {
+        println!("{seed}, {late} s late: {done:?}");
+    }
+    for (job, (there, stands, ..)) in jobs.iter().zip(done) {
+        assert!(there && stands == 0, "{job:?}: stood {stands} times");
+    }
+}
+
+impl<T> Work<T> {
+    /// Waits until it's there.
+    fn wait(&mut self) {
+        if let Self::Coming(receive) = self {
+            *self = Self::Done(receive.get().recv().ok());
+        }
+    }
+}
+
 /// Its lines and moves worked out on threads: it comes there as well.
 #[test]
 fn it_drives_with_its_ways_worked_out_on_threads() {
@@ -1354,6 +1414,7 @@ fn it_drives_with_its_ways_worked_out_on_threads() {
     let begin = place(&net, &mut dice, |on, _| {
         net.point(on).distance(VILLAGE) < 500.0
     });
+    const LATEST: u64 = 60;
     let desk = Desk::threads(2);
     let at = standing_at(&net, begin, true);
     let mut roamer = Roamer::new(&terrain, &net, &desk, CARS[0], at);
@@ -1362,17 +1423,26 @@ fn it_drives_with_its_ways_worked_out_on_threads() {
     });
     let to = net.point(to);
     roamer.driver.want(Some(Want::To { at: to, stop: true }));
-    let started = Instant::now();
     drive(
         &terrain,
         std::slice::from_mut(&mut roamer),
         120.0,
         &mut Cost::default(),
-        |time, r| {
-            // (No faster than so many times the clock: the threads need theirs.)
-            let ahead = Duration::from_secs_f32(time / 20.0).saturating_sub(started.elapsed());
-            std::thread::sleep(ahead);
-            r[0].driver.arrived()
+        |_, r| {
+            // (Its steps go far quicker than the clock, and the threads get as little of a busy
+            // machine as there is: none comes more than so many steps late.)
+            let driver = &mut r[0].driver;
+            if driver.step > LATEST
+                && let Some(pacing) = &mut driver.pacing
+            {
+                pacing.wait();
+            }
+            if let Some((due, work)) = &mut driver.work
+                && driver.step > *due + LATEST
+            {
+                work.wait();
+            }
+            driver.arrived()
         },
     );
     assert!(

@@ -400,7 +400,10 @@ any step. For the AI cars of Infected and the hunt (the plan: `docs/ai-chases.md
   line made for the next stretch of its way (`racing_line` with a `Bound`).
 - **Nothing heavy in a step**: ways, lines and moves are worked out at a `Desk` (threads for the
   server, `Desk::here` inline for tests) and taken up a fixed number of steps after they were asked
-  for, so a run repeats at an inline desk. What the net and a car's pace take (`Net::new`,
+  for, so a run repeats at an inline desk. On a busy server they come later: the next line then
+  parts from the old one as much farther on, or it would be too late each time and the car would stop
+  at its line's end, and waiting for them doesn't count as being stranded. `Desk::late` is a busy
+  server's in a test (never load the machine for that). What the net and a car's pace take (`Net::new`,
   `Pace::new`) is done once, off the step too (`Pace` by the driver itself).
 - `ai::net::Net` is the roads' graph with an event's fence cut out of it (nothing across it or
   outside is planned) and what each road is like; one for all cars. `Pace` is how fast one car goes

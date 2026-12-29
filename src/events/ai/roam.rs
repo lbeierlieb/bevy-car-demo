@@ -12,8 +12,9 @@
 //! Nothing heavy is done in a step: ways, lines and moves are worked out at a `Desk`, on threads
 //! of its own, and taken up a fixed number of steps after they were asked for (`LINE_TAKES`,
 //! `MOVES_TAKE`; later if they aren't there yet: until then it drives on along the line it has,
-//! which it can stop on, or stands). At a desk without threads (`Desk::here`, for tests) they're
-//! worked out as they're asked for and taken up at the same step as ever, so a run repeats.
+//! which it can stop on, or stands; the next line then parts from the old one farther on). At a
+//! desk without threads (`Desk::here`, for tests) they're worked out as they're asked for and taken
+//! up at the same step as ever, so a run repeats.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -35,6 +36,11 @@ use crate::road_graph::{Leg, OnRoad};
 /// A line and a plan of moves are taken up so many steps after they were asked for.
 const LINE_TAKES: u64 = 18;
 const MOVES_TAKE: u64 = 36;
+/// Where the last answer came later than that (a busy server), the next parts from the old one so much
+/// farther on, as far as the car may get in the meantime speeding up so fast (m/s²), but this far
+/// (m) before the old one ends.
+const SPEEDS_UP: f32 = 4.0;
+const BEFORE_END: f32 = 5.0;
 /// A line is made anew this often, and after a new want no sooner than this after the last
 /// (steps).
 const AGAIN: u64 = 90;
@@ -153,14 +159,33 @@ pub enum Want {
 
 /// Where the work is done that would hold up a step.
 #[derive(Clone)]
-pub struct Desk(Option<Arc<Mutex<Sender<Job>>>>);
+pub struct Desk {
+    threads: Option<Arc<Mutex<Sender<Job>>>>,
+    /// Hands everything over so many looks too late (`Desk::late`).
+    #[cfg(test)]
+    late: u32,
+}
 
 type Job = Box<dyn FnOnce() + Send>;
 
 impl Desk {
     /// At once, as it's asked for: for tests.
     pub fn here() -> Self {
-        Self(None)
+        Self {
+            threads: None,
+            #[cfg(test)]
+            late: 0,
+        }
+    }
+
+    /// As `here`, but what's given to it is there only `late` looks after it's first looked for: a
+    /// busy server's, `late` steps behind.
+    #[cfg(test)]
+    pub fn late(late: u32) -> Self {
+        Self {
+            threads: None,
+            late,
+        }
     }
 
     /// On `count` threads of its own at the lowest priority, for as long as anyone has the desk.
@@ -187,14 +212,22 @@ impl Desk {
                 })
                 .expect("couldn't start a thread");
         }
-        Self(Some(Arc::new(Mutex::new(send))))
+        Self {
+            threads: Some(Arc::new(Mutex::new(send))),
+            #[cfg(test)]
+            late: 0,
+        }
     }
 
     pub(in crate::events) fn give<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Work<T> {
-        let Some(desk) = &self.0 else {
+        let Some(desk) = &self.threads else {
+            #[cfg(test)]
+            if self.late > 0 {
+                return Work::Late(self.late, Some(Box::new(work())));
+            }
             return Work::Done(Some(Box::new(work())));
         };
         let (send, receive) = channel();
@@ -213,6 +246,8 @@ pub(in crate::events) enum Work<T> {
     Done(Option<Box<T>>),
     /// (In a cell: a driver is part of a server's entity, which has to be `Sync`.)
     Coming(SyncCell<Receiver<Box<T>>>),
+    #[cfg(test)]
+    Late(u32, Option<Box<T>>),
 }
 
 /// Not there yet, or never.
@@ -225,6 +260,13 @@ impl<T> Work<T> {
     pub(in crate::events) fn take(&mut self) -> Result<Box<T>, Not> {
         match self {
             Self::Done(done) => done.take().ok_or(Not::Ever),
+            #[cfg(test)]
+            Self::Late(0, done) => done.take().ok_or(Not::Ever),
+            #[cfg(test)]
+            Self::Late(looks, _) => {
+                *looks -= 1;
+                Err(Not::Yet)
+            }
             Self::Coming(receive) => receive.get().try_recv().map_err(|e| match e {
                 TryRecvError::Empty => Not::Yet,
                 TryRecvError::Disconnected => Not::Ever,
@@ -343,6 +385,8 @@ enum From {
         /// Where along it it is (m), and how fast (m/s).
         s: f32,
         speed: f32,
+        /// How many steps later than `LINE_TAKES` it's reckoned to come.
+        late: u64,
     },
     Stand {
         pose: Pose,
@@ -428,6 +472,8 @@ pub struct Driver {
     work: Option<(u64, Work<Answer>)>,
     /// When it last asked (steps).
     asked: u64,
+    /// How many steps later than due its last answer came.
+    late: u64,
     step: u64,
     since_shift: f32,
     /// How long its engine has been off (s).
@@ -477,6 +523,7 @@ impl Driver {
             doing: Doing::Stand,
             work: None,
             asked: 0,
+            late: 0,
             step: 0,
             since_shift: SHIFT_AGAIN,
             off: 0.0,
@@ -612,7 +659,12 @@ impl Driver {
         if self.here.0.distance(at) > MIRED_NEAR {
             self.afresh(at);
         }
-        if self.wanting() && car.hold <= 0.0 {
+        // (It isn't to blame for what comes late.)
+        let waits = self.step > 1 && self.pace.is_none()
+            || matches!(self.doing, Doing::Stand)
+                && (self.work.as_ref()).is_some_and(|(due, _)| self.step > *due);
+        if waits {
+        } else if self.wanting() && car.hold <= 0.0 {
             self.here.1 += STEP;
             self.nearest.1 += STEP;
         } else {
@@ -717,6 +769,7 @@ impl Driver {
                 return;
             }
         };
+        self.late = self.step - *due;
         self.work = None;
         if answer.target.version == self.version {
             self.target = Some(answer.target);
@@ -880,6 +933,7 @@ impl Driver {
                     trail: trail.clone(),
                     s,
                     speed: speed.max(0.0),
+                    late: self.late,
                 },
             );
         }
@@ -1095,7 +1149,8 @@ impl Ask {
                 trail,
                 s,
                 speed,
-            } => self.on(path, profile, trail, *s, *speed),
+                late,
+            } => self.on((path, profile, trail), *s, *speed, *late),
             From::Stand {
                 pose,
                 others,
@@ -1131,12 +1186,27 @@ impl Ask {
     }
 
     /// A line on from the one it's on.
-    fn on(&self, path: &Arc<Path>, profile: &Profile, trail: &Trail, s: f32, speed: f32) -> Answer {
+    fn on(
+        &self,
+        (path, profile, trail): (&Arc<Path>, &Profile, &Trail),
+        s: f32,
+        speed: f32,
+        late: u64,
+    ) -> Answer {
         // As far as the old line is kept: until the new one's there and a little; as long as the
         // way's the same, all but its end.
-        let there = s + speed * LINE_TAKES as f32 * STEP;
-        let kept = there + speed * KEPT_TIME + KEPT;
         let last = path.first + (path.points.len() - 1) as f32 * path.step;
+        let mut there = s + speed * LINE_TAKES as f32 * STEP;
+        let mut speed = speed;
+        for _ in 0..late {
+            speed = (speed + SPEEDS_UP * STEP).min(profile.at(path, there).max(0.0));
+            there += speed * STEP;
+        }
+        let mut kept = there + speed * KEPT_TIME + KEPT;
+        if late > 0 {
+            kept = kept.min(last - BEFORE_END);
+            there = there.min(kept);
+        }
         let begin = |kept: f32| -> Option<Begin> {
             let to = path.index(((kept.min(last) - path.first) / SPACING).ceil() as isize);
             let from =
