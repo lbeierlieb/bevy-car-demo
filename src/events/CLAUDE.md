@@ -133,9 +133,9 @@ builds. Shops aren't done this way yet (user's decision).
   finds the spots as the events come on the map and refuses a marker on no lot, or on one without
   room. As many players as there are spots.
 - **AI cars** (`hunt::Settings::ai`), hunters or the hunted: added, removed and given their cars as in Infected (the same
-  code, `race::shown::menus::ai_cars`), no difficulty (user's decision). Adding one turns the
-  traffic off (`race::clamp_ai`; on by default, and the host shouldn't have to find that out),
-  whose row says so. One player and one of them are enough, either way round. Only AI cars left: over.
+  code, `race::shown::menus::ai_cars`), no difficulty (user's decision). Traffic is as the host has
+  it, on by default (user's decision; a race has either). One player and one of them are enough,
+  either way round. Only AI cars left: over.
 - Who is hunted is `Round::hunted` and who hunts `Round::chases`, never `Round::host` (an AI car may be it).
 - **An AI hunted starts on a road out of the lot**, facing out, the hunters clear of it
   (`list::hunted_starts`): it leaves in the head start, while they're held.
@@ -155,8 +155,9 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
   left but AI cars: over.
 - **AI cars** (`Settings::ai`, at most `MOST_AI` and as many as start on the lot with the
   players): the host adds, chooses and removes them as in a race's lobby (the rows, acts and
-  limits are the race's: `ai_cars`, `ai_cars_act`, `clamp_ai`), no traffic with them, no difficulty
-  (user's decision: one level, as good as possible). In the round they're players of their own
+  limits are the race's: `ai_cars`, `ai_cars_act`), with traffic or without as the host has it, no
+  difficulty (user's decision: one level, as good as possible; easier ones only if they turn out
+  really hard to beat). In the round they're players of their own
   (`Peer::bot`); how they play is "How AI cars play Infected and hunt".
 - **The fence**: the race's `Barrier`s along the outline (user's decision: road barriers
   do), at most `PIECE` long, overlapping, split on the map where the ground under the
@@ -396,7 +397,7 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 ### AI drivers on their way at will
 
 `ai::roam::Driver`: drives from anywhere to anywhere on the roads and may be sent elsewhere at
-any step. For the AI cars of Infected and the hunt (the plan: `docs/ai-chases.md`).
+any step. For the AI cars of Infected and the hunt.
 
 - The interface: `Driver::want` (a place, to stop at or pass through, or a sequence of legs of the
   net's graph), `arrived`, `time_left`, `on` and `ahead` (where on the roads it is and what
@@ -429,7 +430,10 @@ any step. For the AI cars of Infected and the hunt (the plan: `docs/ai-chases.md
   stranded in it doesn't take again while there's another way (`Driver::hung`): the helicopter puts
   it back just before it.
 - Heights matter at bridges: a road counts only at the height the car is at (`Net::is_at`), and a
-  line's walls are looked for from its road's height (`Path::level`).
+  line's walls are looked for from its road's height (`Path::level`). A goal is a point without a
+  height: where roads cross on two levels it may come to the other one.
+- A place beside a road is driven to over open ground where there's a way for a car. That's for a
+  fixed goal: reaching a moving car off the road is the game's to add (`Player::straight_at`).
 - A change to `ai.rs` for its sake must leave the race's bots as they are: what differs hangs on
   `Path::rolling`, `Bound` or `Brain::roams`. Compare `measure_routes` before and after.
 - Numbers: the ignored `measure_tours`, `measure_odd_starts`, `measure_seven` and
@@ -500,6 +504,28 @@ headers say how; everything goes through `Driver::want`, but the last metres).
 - It never stands: with nobody near it drives calmly (`CALM`), as standing for `CAUGHT_TIME` loses.
 - The hunters' measured hunts (`measure_hunts`) keep a hunted that flees the simple way (`Mind::simple`,
   tests only), so their numbers stay comparable; `measure_hunted` plays this one.
+
+### AI cars among traffic
+
+The hunt's and Infected's AI cars mind the traffic as another layer of the `Brain`
+(`ai/traffic.rs`, its header says how); a race has none with AI drivers and runs none of it.
+
+- They don't obey traffic rules, as players don't: they overtake, use the other lane, the verge and
+  the gap beside a queue, and fall back in when someone comes.
+- `server::think` gathers a realm's traffic once a step for all its AI cars (`traffic::Vehicle`);
+  what a car sees of one is its box, how it moves and what it signals, never its route.
+- **Without traffic near, nothing changes**: `Among::minds` is false and the drive is the same to the
+  last bit. Keep it so: the measured runs without traffic compare exactly.
+- On a lane the car keeps its place across the *road*, not an offset from its line, which swings from
+  side to side.
+- Behind traffic that stands with no room past it, it looks for another way (`Among::waits`): the
+  leg counts as shut (`Driver::finds_shut`), longer each time, for its own ways and for the round's
+  reckoning (`Mind::shut`), and slow moves don't end behind that queue (`manoeuvre::jammed`).
+- One that waits somewhere goes on to where there's a lane beside it once traffic waits for it
+  (`Player::out_of_the_way`), or a car behind it on a narrow road would wait for the whole round.
+- The last metres mind traffic on their own: `Player::runs_into`, the hunted's `break_out`.
+- What drives into the other loses its engine (`sim::impact`), so a crash into traffic is a hunter
+  out for seconds: `measure_hunted` and the others with `TAG_TRAFFIC` count them.
 
 ### Drag races
 

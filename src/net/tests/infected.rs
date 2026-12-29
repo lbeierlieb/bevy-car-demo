@@ -212,6 +212,15 @@ pub(super) fn anna_in_lobby(
     kind: crate::events::EventKind,
     ai_cars: usize,
 ) -> (App, App, LoopbackListener) {
+    anna_in_lobby_with(kind, ai_cars, |_| ())
+}
+
+/// The same, the server with `more`.
+pub(super) fn anna_in_lobby_with(
+    kind: crate::events::EventKind,
+    ai_cars: usize,
+    more: impl FnOnce(&mut App),
+) -> (App, App, LoopbackListener) {
     use crate::events::round::Action;
     use crate::events::{Events, Placed, lobby::LobbyPlugin};
     let terrain = Terrain::baked();
@@ -230,6 +239,7 @@ pub(super) fn anna_in_lobby(
     with.trust_placements = true;
     with.set_events(events.clone());
     server.add_plugins(ServerPlugin).insert_resource(with);
+    more(&mut server);
     let mut anna = player_on(&listener, "Anna", marker, terrain);
     anna.add_plugins(LobbyPlugin)
         .init_resource::<crate::car::Held>()
@@ -251,7 +261,8 @@ fn infected_settings(app: &App) -> crate::events::infected::Settings {
 }
 
 /// The lobby with AI cars: added, their cars chosen, removed; no more than seven or than the
-/// server takes; no traffic with them; one player and one AI car are enough to start.
+/// server takes; with traffic or without, as the host has it; one player and one AI car are enough
+/// to start.
 #[test]
 fn infecteds_lobby_takes_ai_cars() {
     use crate::events::race::AiDriver;
@@ -262,14 +273,15 @@ fn infecteds_lobby_takes_ai_cars() {
     menu_act(all[1], "Traffic", Act::Toggle(true));
     run(&mut all, 5);
     assert!(infected_settings(all[1]).traffic);
-    assert!(!row(all[1], "Add AI driver").unwrap().enabled, "either-or");
-    menu_act(all[1], "Traffic", Act::Toggle(false));
-    run(&mut all, 5);
     press(all[1], "Add AI driver");
     run(&mut all, 5);
-    assert_eq!(infected_settings(all[1]).ai.len(), 1);
+    let settings = infected_settings(all[1]);
+    assert_eq!((settings.ai.len(), settings.traffic), (1, true));
     assert!(row(all[1], "Start").is_some_and(|row| row.enabled));
-    assert!(!row(all[1], "Traffic").unwrap().enabled, "either-or");
+    menu_act(all[1], "Traffic", Act::Toggle(false));
+    run(&mut all, 5);
+    let settings = infected_settings(all[1]);
+    assert_eq!((settings.ai.len(), settings.traffic), (1, false));
     // Its car, as in a race's lobby.
     let first = format!("{} (AI)", crate::events::ai::name(0));
     let merrow = trim("merrow.r80");
@@ -477,4 +489,82 @@ fn infected_goes_on_while_an_ai_car_is_infected() {
     act(all[stays], Action::Leave);
     run(&mut all, 10);
     assert!(bots(all[0]).is_empty(), "nobody's round goes on");
+}
+
+/// Infected with AI cars among the normal traffic, as the server runs it: nobody's engine goes off
+/// for driving into it.
+#[test]
+fn ai_cars_play_infected_among_traffic() {
+    use crate::events::infected::Settings;
+    use crate::events::race::AiDriver;
+    use crate::events::round::{Action, Game};
+    let traffic = |server: &mut App| {
+        server.add_plugins(crate::traffic::TrafficPlugin);
+    };
+    let kind = crate::events::EventKind::Infected;
+    let (mut server, mut anna, _) = anna_in_lobby_with(kind, 24, traffic);
+    let settings = Settings {
+        spread: 45,
+        traffic: true,
+        ai: vec![
+            AiDriver {
+                trim: trim("vireo.2-0"),
+            };
+            4
+        ],
+        ..Settings::default()
+    };
+    act(&mut anna, Action::Game(Game::Infected(settings)));
+    run(&mut [&mut server, &mut anna], 5);
+    press(&mut anna, "Start");
+    among_traffic(&mut server, &mut anna, 4, 80);
+}
+
+/// Runs a round with so many AI cars for `seconds` or until it's over: there's traffic by them, and
+/// no engine of theirs goes off beside a traffic car.
+pub(super) fn among_traffic(server: &mut App, anna: &mut App, ai: usize, seconds: usize) {
+    use crate::traffic::TrafficCar;
+    /// A traffic car's middle this near (m) may be the one it hit; this near they meet.
+    const BY: f32 = 7.0;
+    const MEET: f32 = 15.0;
+    run(&mut [&mut *server, &mut *anna], 10);
+    let ids = bots(server);
+    assert_eq!(ids.len(), ai);
+    let mut ran = vec![false; ai];
+    let (mut met, mut most, mut frames) = (std::collections::HashSet::new(), 0, 0);
+    while frames < 60 * seconds && round(anna).unwrap().running() {
+        run(&mut [&mut *server, &mut *anna], 1);
+        frames += 1;
+        let world = server.world_mut();
+        let mut query = world.query::<(Entity, &TrafficCar, &crate::traffic::Realm)>();
+        let traffic: Vec<_> = (query.iter(world))
+            .filter(|(.., realm)| realm.0 != 0)
+            .map(|(entity, car, _)| (entity, car.body.position))
+            .collect();
+        most = most.max(traffic.len());
+        let mut peers = world.query::<&server::Peer>();
+        for (id, ran) in ids.iter().zip(&mut ran) {
+            let Some(peer) = peers.iter(world).find(|peer| peer.id == *id) else {
+                continue;
+            };
+            let car = peer.shadow.latest().unwrap();
+            let at = car.body.position;
+            let near = |far: f32| {
+                traffic
+                    .iter()
+                    .filter(move |(_, there)| there.distance(at) < far)
+            };
+            met.extend(near(MEET).map(|(entity, _)| (*id, *entity)));
+            let running = car.drivetrain.running;
+            assert!(
+                running || !*ran || near(BY).next().is_none(),
+                "{id:?} drove into the traffic at {at:.0} after {} s",
+                frames / 60
+            );
+            *ran = running;
+        }
+    }
+    println!("{} s: {most} cars, met {}", frames / 60, met.len());
+    assert!(most > 5, "only {most} cars about");
+    assert!(met.len() > 2, "only {} met", met.len());
 }

@@ -27,10 +27,10 @@ pub const DURATION: (u16, u16) = (60, 1800);
 /// The bar says who infected whom for this long (s).
 pub const NEWS: f64 = 5.0;
 
+use super::race::AiDriver;
 /// Which cars are driven: everyone their own, or everyone lent a stock car of one trim
 /// (a race's choice).
 pub use super::race::Cars;
-use super::race::{AiDriver, clamp_ai};
 
 /// What the host sets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub struct Settings {
     pub spread: u16,
     /// How long the clean ones have to stay clean, from the first infection (s).
     pub duration: u16,
-    /// Whether there's traffic (a round's own: it drives through the fence). Not with AI cars.
+    /// Whether there's traffic (a round's own: it drives through the fence).
     pub traffic: bool,
     /// Whether R calls the rescue helicopter (to a road inside the area; the time it takes
     /// is the penalty).
@@ -69,7 +69,7 @@ impl Settings {
     /// Within what can be set, at most `most` AI cars, theirs and the lent car among the
     /// catalogue's `trims` (`start`, the start car's, instead of one that isn't).
     pub fn clamped(mut self, most: usize, trims: usize, start: u16) -> Self {
-        clamp_ai(&mut self.ai, &mut self.traffic, most);
+        self.ai.truncate(most);
         super::race::known_trims(&mut self.ai, &mut self.cars, trims, start);
         Self {
             spread: self.spread.clamp(SPREAD.0, SPREAD.1),
@@ -506,7 +506,6 @@ pub mod shown {
             pub const AI: u16 = 19;
             pub const ADD_AI: u16 = 20;
             pub const NO_AI: u16 = 21;
-            pub const NO_TRAFFIC: u16 = 22;
         }
     }
 
@@ -573,19 +572,11 @@ pub mod shown {
             list.push(Row::info(race::player_row(player), called(player), role));
         }
         let add = (rows::ADD_AI, rows::NO_AI);
-        list.extend(race::ai_cars(
-            viewer,
-            &settings.ai,
-            settings.traffic,
-            add,
-            |_| None,
-        ));
+        list.extend(race::ai_cars(viewer, &settings.ai, add, |_| None));
         list.push(Row::section(rows::RULES, "Rules"));
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
         let (lo, hi) = range(SPREAD, 1);
         let (lo_minutes, hi_minutes) = range(DURATION, 60);
-        // (AI drivers and traffic are either-or, as in races.)
-        let with_ai = !settings.ai.is_empty();
         let settings_rows = [
             Row::slider(
                 rows::SPREAD,
@@ -601,7 +592,7 @@ pub mod shown {
                 f32::from(settings.duration / 60),
                 "min",
             ),
-            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic).enabled(!with_ai),
+            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic),
             Row::toggle(rows::RESETS, "Reset (R)", settings.resets),
             Row::note(
                 rows::RESETS_NOTE,
@@ -617,12 +608,8 @@ pub mod shown {
             race::weather_row(rows::WEATHER, settings.weather),
         ];
         for row in settings_rows {
-            let traffic = row.id == rows::TRAFFIC;
             let enabled = row.enabled && hosting;
             list.push(row.enabled(enabled));
-            if traffic && with_ai {
-                list.push(Row::note(rows::NO_TRAFFIC, "Not with AI drivers."));
-            }
         }
         if settings.cars != Cars::Own {
             list.push(Row::note(

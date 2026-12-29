@@ -59,6 +59,11 @@ workflow"). Everything else runs in the normal test run and is found by name.
   `HUNT_PLACE`, `HUNT_ROUNDS` and `HUNT_LINES` as above; `HUNT_BY=ai|player`: AI hunters or ones that just follow it, as a
   person might; `HUNT_SIMPLE=1`: the simple way to flee, to compare; `HUNT_WHY=1` with `TAG_TRACE`
   prints what it thinks of its ways.
+- Any of the hunts' and Infected's runs with `TAG_TRAFFIC=30` has so much traffic round each car
+  (`traffic::bench`, the server's own systems, repeatable) and adds to each round's line the hits into
+  traffic, those that cut an engine (wrecks), the longest wait behind some (queue) and the longest a
+  traffic car stood because of an AI car (holding); `TAG_HITS=1` prints each hit with what the car did in the seconds
+  before, each traffic car held for long and each rescue.
 - `look_at_a_drive` (`ai/roam/tests.rs`): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
   `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full

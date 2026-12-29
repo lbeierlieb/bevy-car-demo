@@ -423,7 +423,8 @@ impl Cars {
     }
 }
 
-/// At most `most` AI drivers in a lobby's list, and no traffic with any: they're either-or.
+/// At most `most` AI drivers in a race's lobby, and no traffic with any: they're either-or there
+/// (user's decision).
 pub fn clamp_ai(ai: &mut Vec<AiDriver>, traffic: &mut bool, most: usize) {
     ai.truncate(most);
     if !ai.is_empty() {
@@ -949,12 +950,11 @@ pub mod shown {
 
         /// The AI cars of a lobby of the hunt or Infected (players of the round like the others,
         /// started where they leave spots, no difficulty): each one's rows, and the one that adds
-        /// one (`add`: its id and its note's), not while there's `traffic`. `part`: a row more for the
-        /// one in a slot, under its car.
+        /// one (`add`: its id and its note's). `part`: a row more for the one in a slot, under its
+        /// car.
         pub fn ai_cars(
             viewer: &crate::events::views::Viewer,
             ai: &[AiDriver],
-            traffic: bool,
             add: (u16, u16),
             part: impl Fn(usize) -> Option<Row>,
         ) -> Vec<Row> {
@@ -963,7 +963,7 @@ pub mod shown {
             let most = crate::events::list::ai_places(starts, round.players.len());
             let why_not = (ai.len() >= most)
                 .then(|| format!("{most} AI drivers at most."))
-                .or_else(|| why_no_more(ai, traffic, round));
+                .or_else(|| why_no_more(ai, false, round));
             let theirs = ai.iter().enumerate().flat_map(|(slot, &driver)| {
                 let label = marked(&crate::events::ai::name(slot), true);
                 let [car, removal] = ai_rows(slot, driver, label, viewer.catalogue);

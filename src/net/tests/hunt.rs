@@ -571,9 +571,9 @@ fn last_hunt(app: &App) -> crate::events::hunt::Outcome {
     }
 }
 
-/// The lobby with AI hunters: the first turns the traffic (on, to begin with) off, whose row is
-/// off with them, saying why; their cars chosen, removed; no more than seven or than the server
-/// takes; one player and one of them are enough to start.
+/// The lobby with AI hunters: the traffic stays as the host has it (on, to begin with); their cars
+/// chosen, removed; no more than seven or than the server takes; one player and one of them are
+/// enough to start.
 #[test]
 fn a_hunts_lobby_takes_ai_hunters() {
     use super::infected::anna_in_lobby;
@@ -582,17 +582,19 @@ fn a_hunts_lobby_takes_ai_hunters() {
     use crate::events::view::Act;
     let (mut server, mut anna, _) = anna_in_lobby(EventKind::Hunt, 24);
     let mut all = [&mut server, &mut anna];
-    let says = |app: &App, what: &str| format!("{:?}", menu(app).unwrap()).contains(what);
     assert!(row(all[1], "Start the hunt").is_none(), "nobody hunts");
     assert!(hunt_settings(all[1]).traffic, "as it begins");
-    assert!(says(all[1], "Adding an AI driver turns it off."));
     press(all[1], "Add AI driver");
     run(&mut all, 5);
     let settings = hunt_settings(all[1]);
-    assert_eq!((settings.ai.len(), settings.traffic), (1, false));
+    assert_eq!((settings.ai.len(), settings.traffic), (1, true));
     assert!(row(all[1], "Start the hunt").is_some_and(|row| row.enabled));
-    assert!(!row(all[1], "Traffic").unwrap().enabled);
-    assert!(says(all[1], "Traffic is off with AI drivers."));
+    for on in [false, true] {
+        menu_act(all[1], "Traffic", Act::Toggle(on));
+        run(&mut all, 5);
+        let settings = hunt_settings(all[1]);
+        assert_eq!((settings.ai.len(), settings.traffic), (1, on));
+    }
     let first = format!("{} (AI)", crate::events::ai::name(0));
     let merrow = trim("merrow.r80");
     menu_act(all[1], &first, Act::Choose(merrow));
@@ -689,6 +691,7 @@ fn ai_hunters_catch_a_player() {
                 let mut mine = car(all[1]);
                 let sense = crate::events::ai::Sense {
                     others: &[],
+                    traffic: &[],
                     resets: false,
                     taken: false,
                     now: 0.0,
@@ -1105,4 +1108,34 @@ fn ai_cars_hunt_an_ai_car() {
     act(all[1], Action::Leave);
     run(&mut all, 10);
     assert!(bots(all[0]).is_empty());
+}
+
+/// A hunt of AI cars among the normal traffic, as the server runs it: the hunted gets away from
+/// three hunters or doesn't, but none of them drives into the traffic so its engine goes off.
+#[test]
+fn ai_cars_hunt_among_traffic() {
+    use super::infected::{among_traffic, anna_in_lobby_with};
+    use crate::events::hunt::Settings;
+    use crate::events::race::AiDriver;
+    use crate::events::round::{Action, Game};
+    let traffic = |server: &mut App| {
+        server.add_plugins(crate::traffic::TrafficPlugin);
+    };
+    let (mut server, mut anna, _) = anna_in_lobby_with(crate::events::EventKind::Hunt, 24, traffic);
+    let settings = Settings {
+        head_start: 8,
+        ai: vec![
+            AiDriver {
+                trim: trim("vireo.2-0"),
+            };
+            4
+        ],
+        ai_hunted: Some(0),
+        ..Settings::default()
+    };
+    assert!(settings.traffic, "as it begins");
+    act(&mut anna, Action::Game(Game::Hunt(settings)));
+    run(&mut [&mut server, &mut anna], 5);
+    press(&mut anna, "Start the hunt");
+    among_traffic(&mut server, &mut anna, 4, 60);
 }

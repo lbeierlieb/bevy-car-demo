@@ -14,7 +14,7 @@
 //! The host can add AI cars (`Settings::ai`), players like the others once it runs: how they hunt
 //! is `ai::hunt`'s, how the hunted one gets away `ai::hunted`'s.
 
-use super::race::{AiDriver, clamp_ai};
+use super::race::AiDriver;
 
 /// The hunted is caught slower than this for this long (m/s, s).
 pub const CAUGHT_SPEED: f32 = 10.0 / 3.6;
@@ -68,7 +68,7 @@ pub struct Settings {
     pub head_start: u16,
     /// How long the hunted has to get away, from the end of the head start (s).
     pub duration: u16,
-    /// Whether there's traffic (a round's own). Not with AI cars.
+    /// Whether there's traffic (a round's own).
     pub traffic: bool,
     /// Whether a hunter's R calls the rescue helicopter (the time it takes is their
     /// penalty for crashing); the hunted's never does.
@@ -102,7 +102,7 @@ impl Default for Settings {
 impl Settings {
     /// At most `most` AI cars; the host is hunted again if the one that was is among those gone.
     pub fn limit_ai(&mut self, most: usize) {
-        clamp_ai(&mut self.ai, &mut self.traffic, most);
+        self.ai.truncate(most);
         self.ai_hunted = (self.ai_hunted).filter(|&slot| usize::from(slot) < self.ai.len());
     }
 
@@ -209,7 +209,6 @@ pub mod shown {
             pub const WEATHER: u16 = 19;
             pub const ADD_AI: u16 = 20;
             pub const NO_AI: u16 = 21;
-            pub const NO_TRAFFIC: u16 = 22;
             /// Each AI car's part (its slot on from here): hunted or hunter.
             pub const AI_PARTS: u16 = 0x100;
         }
@@ -382,9 +381,8 @@ pub mod shown {
             let hunted = round.hunted() == Some(player);
             list.push(part(player_row(player), (name, ask), hunted, hosting));
         }
-        // (Adding one turns the traffic off, `clamp_ai`: nothing to find out first.)
         let add = (rows::ADD_AI, rows::NO_AI);
-        list.extend(race::ai_cars(viewer, &settings.ai, false, add, |slot| {
+        list.extend(race::ai_cars(viewer, &settings.ai, add, |slot| {
             let (id, slot) = (rows::AI_PARTS + slot as u16, slot as u8);
             let name = format!("    {}", crate::events::ai::name(usize::from(slot)));
             let ask = "    Make them the hunted".to_string();
@@ -396,7 +394,6 @@ pub mod shown {
             ))
         }));
         list.push(Row::section(rows::RULES, "Rules"));
-        let with_ai = !settings.ai.is_empty();
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
         let (lo, hi) = range(HEAD_START, 1);
         let head_start = f32::from(settings.head_start);
@@ -418,7 +415,7 @@ pub mod shown {
                 minutes,
                 "min",
             ),
-            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic).enabled(!with_ai),
+            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic),
             Row::toggle(
                 rows::RESETS,
                 "Hunters can reset (R)",
@@ -447,16 +444,8 @@ pub mod shown {
             race::weather_row(rows::WEATHER, settings.weather),
         ];
         for row in settings_rows {
-            let traffic = row.id == rows::TRAFFIC;
             let enabled = row.enabled && hosting;
             list.push(row.enabled(enabled));
-            if traffic && with_ai {
-                let text = "Traffic is off with AI drivers.";
-                list.push(Row::note(rows::NO_TRAFFIC, text));
-            } else if traffic && settings.traffic {
-                let text = "Adding an AI driver turns it off.";
-                list.push(Row::note(rows::NO_TRAFFIC, text));
-            }
         }
         if settings.cars != Cars::Own {
             list.push(Row::note(
