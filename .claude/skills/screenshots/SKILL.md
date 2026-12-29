@@ -163,9 +163,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   between, waiting where the map isn't here yet. `SLOWFRAMES=ms` logs every frame whose
   main schedule (the CPU's work outside rendering) took longer ("SLOW frame …") and the
   longest at the shot's frame. Recipe: "Measuring a drive" in `recipes.md`.
-- `TIME=day|dusk|night` holds that time of day from the start in place of the server's
-  (the game has no setting for it); `TIME="night@100;server@108"` at those frames
-  (`server`: the server's again). Without it the sky is the server's clock's.
+- `TIME=day|dusk|night|hh:mm` holds that time of day from the start in place of the server's
+  (the game has no setting for it); `TIME="night@100;17:30@120;server@128"` at those frames
+  (`server`: the server's again). A time is the server's clock's (sunrise 6:00, sunset
+  18:00), its look the cycle's then. Without it the sky is the server's clock's.
 - `WEATHER=<state>` runs the shot's server with `--weather` (`clear`, `cloudy`,
   `overcast`, `fog`, `drizzle`, `rain`, `heavy-rain`; without it the cycle, a new seed
   each shot): the forecast window and the sky alike. `SKY=<state>` (or `server`) holds
@@ -189,7 +190,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   (`scenery::Layer`, a component on the chunks' meshes in shots), car parts (the cars'
   material) and the rest ("VISIBLE …"), and the draws a frame of the opaque, alpha-mask,
   blended and shadow phases ("DRAWS …": a binned phase's bins and unbatchable entities,
-  each at least a draw; with `WEBGL=1` a bin splits where its uniforms cross a batch).
+  each at least a draw; with `WEBGL=1` a bin splits where its uniforms cross a batch);
+  and what the sun's cascades draw for the main camera ("CASTERS …": the meshes and
+  triangles a frame by cascade, the triangles by houses, trees, cars).
 - `PIPELINES=1` logs every frame that put new render pipelines into bevy's cache (on
   the web each is compiled at once, in that frame: a hitch), how many and which (label
   and fragment shader): "PIPELINES frame …". With `WEBGL=1` (the web's shader defs) a

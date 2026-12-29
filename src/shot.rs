@@ -1874,11 +1874,11 @@ fn settings(mut frame: Local<u32>, graphics: Option<ResMut<crate::graphics::Grap
     }
 }
 
-/// TIME="night" (`day`, `dusk`, `night` or `server`): holds that time of day from the
-/// start in place of the server's (`grade::Fixed`; players can't); `TIME="night@100;
-/// server@108"` sets each at that frame instead.
+/// TIME="night" (`day`, `dusk`, `night`, a time as `17:30`, or `server`): holds that time of
+/// day from the start in place of the server's (`grade::Fixed`; players can't);
+/// `TIME="night@100;server@108"` sets each at that frame instead.
 fn time_of_day(mut frame: Local<u32>, fixed: Option<ResMut<crate::grade::Fixed>>) {
-    use crate::grade::Look;
+    use crate::grade::Held;
     *frame += 1;
     let (Ok(spec), Some(mut fixed)) = (std::env::var("TIME"), fixed) else {
         return;
@@ -1892,11 +1892,20 @@ fn time_of_day(mut frame: Local<u32>, fixed: Option<ResMut<crate::grade::Fixed>>
             continue;
         }
         fixed.0 = match name.trim() {
-            "day" => Some(Look::DAY),
-            "dusk" => Some(Look::DUSK),
-            "night" => Some(Look::NIGHT),
+            "day" => Some(Held::DAY),
+            "dusk" => Some(Held::DUSK),
+            "night" => Some(Held::NIGHT),
             "server" => None,
-            other => panic!("TIME: day, dusk, night or server, not {other}"),
+            other => {
+                let time = other.split_once(':').and_then(|(h, m)| {
+                    let (h, m): (f32, f32) = (h.parse().ok()?, m.parse().ok()?);
+                    Some(h + m / 60.0)
+                });
+                match time {
+                    Some(hour) => Some(Held::at((hour / 24.0 - 0.25).rem_euclid(1.0))),
+                    None => panic!("TIME: day, dusk, night, hh:mm or server, not {other}"),
+                }
+            }
         };
         warn!("TIME {name} at frame {}", *frame);
     }
@@ -2131,6 +2140,110 @@ fn draws(
         warn!("DRAWS frames {from}..{to} a frame (the most): {line}");
     }
 }
+
+/// What each of the sun's cascades for the main camera draws this frame (`MESHES`): the
+/// meshes, by what they are (`CASTERS`).
+#[derive(Resource, Clone, Default, bevy::render::extract_resource::ExtractResource)]
+#[extract_app(bevy::render::RenderApp)]
+struct Casters(Vec<Vec<(usize, AssetId<Mesh>)>>);
+
+/// What casts: the houses, the trees, the chunks' other casters, cars, the rest.
+const CASTERS: [&str; 5] = ["houses", "trees", "chunks' rest", "cars", "other"];
+
+#[allow(clippy::type_complexity)]
+fn casters_seen(
+    suns: Query<&bevy::camera::visibility::CascadesVisibleEntities>,
+    cameras: Query<Entity, crate::mirrors::MainView>,
+    meshes: Query<(
+        &Mesh3d,
+        Option<&crate::scenery::Layer>,
+        Has<MeshMaterial3d<crate::visuals::CarMaterial>>,
+    )>,
+    mut casters: ResMut<Casters>,
+) {
+    use crate::scenery::Layer;
+    casters.0.clear();
+    let (Some(sun), Some(camera)) = (suns.iter().next(), cameras.iter().next()) else {
+        return;
+    };
+    for cascade in sun.entities.get(&camera).into_iter().flatten() {
+        let kinds = meshes.iter_many(&cascade.entities).flatten();
+        casters.0.push(
+            kinds
+                .map(|(mesh, layer, car)| {
+                    let kind = match (layer, car) {
+                        (Some(Layer::SimpleHouses | Layer::HouseCasters), _) => 0,
+                        (Some(Layer::Trees), _) => 1,
+                        (Some(_), _) => 2,
+                        (None, true) => 3,
+                        (None, false) => 4,
+                    };
+                    (kind, mesh.id())
+                })
+                .collect(),
+        );
+    }
+}
+
+/// MESHES, in the render world: the casters the sun's cascades draw for the main camera and
+/// their triangles, a frame, logged at `to` with the most triangles in a frame ("CASTERS …").
+fn casters_drawn(
+    casters: Option<Res<Casters>>,
+    meshes: Res<bevy::render::render_asset::RenderAssets<bevy::render::mesh::RenderMesh>>,
+    mut frame: Local<u32>,
+    mut sums: Local<(Vec<[u64; 2]>, [u64; 5], u64, u32)>,
+) {
+    use bevy::render::mesh::RenderMeshBufferInfo;
+    *frame += 1;
+    let (Some((from, to)), Some(casters)) = (meshes_frames(), casters) else {
+        return;
+    };
+    if *frame < from || *frame > to {
+        return;
+    }
+    let cascades = casters.0.len().max(sums.0.len());
+    sums.0.resize(cascades, [0; 2]);
+    let mut all = 0;
+    for (k, cascade) in casters.0.iter().enumerate() {
+        for &(kind, mesh) in cascade {
+            let triangles = meshes.get(mesh).map_or(0, |mesh| match mesh.buffer_info {
+                RenderMeshBufferInfo::Indexed { count, .. } => u64::from(count) / 3,
+                RenderMeshBufferInfo::NonIndexed => u64::from(mesh.vertex_count) / 3,
+            });
+            sums.0[k][0] += 1;
+            sums.0[k][1] += triangles;
+            sums.1[kind] += triangles;
+            all += triangles;
+        }
+    }
+    sums.2 = sums.2.max(all);
+    sums.3 += 1;
+    if *frame == to {
+        let n = f64::from(sums.3.max(1));
+        let cascades: Vec<String> = (sums.0.iter())
+            .map(|&[count, triangles]| {
+                format!(
+                    "{:.1} of {:.1} k",
+                    count as f64 / n,
+                    triangles as f64 / n / 1e3
+                )
+            })
+            .collect();
+        let kinds: Vec<String> = (CASTERS.iter().zip(sums.1))
+            .map(|(name, triangles)| format!("{name} {:.1} k", triangles as f64 / n / 1e3))
+            .collect();
+        let total: u64 = sums.0.iter().map(|c| c[1]).sum();
+        warn!(
+            "CASTERS frames {from}..{to} a frame: {:.1} k triangles (the most {:.1} k); by \
+             cascade {}; {}",
+            total as f64 / n / 1e3,
+            sums.2 as f64 / 1e3,
+            cascades.join(", "),
+            kinds.join(", ")
+        );
+    }
+}
+
 /// WEBGL=1: the GPU's limits cut to WebGL 2's (no storage buffers or compute shaders;
 /// the textures keep the GPU's sizes), so bevy takes the browser's paths natively: no
 /// GPU preprocessing, mesh data in uniform buffers. (Bevy's own
@@ -2171,8 +2284,13 @@ impl Plugin for WebglPlugin {
         {
             render.add_systems(
                 bevy::render::Render,
-                draws.in_set(bevy::render::RenderSystems::PrepareBindGroups),
+                (draws, casters_drawn).in_set(bevy::render::RenderSystems::PrepareBindGroups),
             );
+            app.init_resource::<Casters>()
+                .add_plugins(bevy::render::extract_resource::ExtractResourcePlugin::<
+                    Casters,
+                >::default())
+                .add_systems(Last, casters_seen);
         }
         if std::env::var("PIPELINES").is_ok()
             && let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp)

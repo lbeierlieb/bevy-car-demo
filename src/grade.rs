@@ -100,7 +100,40 @@ const LOCAL_DAY: f32 = 24.0 * 60.0;
 /// A time of day held in place of the cycle (the server's or the local one): only shots
 /// set it (`TIME` in `shot`); players always see the server's time (user's decision).
 #[derive(Resource, Default)]
-pub struct Fixed(pub Option<Look>);
+pub struct Fixed(pub Option<Held>);
+
+/// A time of day held: its look and how far through the day it is (as `Clock`: where the sun
+/// stands).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    pub look: Look,
+    pub phase: f32,
+}
+
+impl Held {
+    /// The plain day, the sun high in the south-east.
+    pub const DAY: Self = Self {
+        look: Look::DAY,
+        phase: 0.19,
+    };
+    /// Golden hour, the sun low in the west.
+    pub const DUSK: Self = Self {
+        look: Look::DUSK,
+        phase: 0.465,
+    };
+    pub const NIGHT: Self = Self {
+        look: Look::NIGHT,
+        phase: 0.75,
+    };
+
+    /// The day's cycle standing still there.
+    pub fn at(phase: f32) -> Self {
+        Self {
+            look: Look::cycle(phase),
+            phase,
+        }
+    }
+}
 
 /// How dark it is (0 day, 1 night): how much `night`'s lamps and windows glow.
 #[derive(Resource, Default)]
@@ -500,7 +533,7 @@ pub(crate) fn apply(
     let away = away.is_some_and(|away| away.0);
     let look = match fixed.0 {
         _ if away => Look::ROOM,
-        Some(look) => look,
+        Some(held) => held.look,
         None => Look::cycle(clock.0),
     };
     // The weather over the time of day (the lamps' darkness from the time of day's own
