@@ -8,6 +8,8 @@ use super::super::{Sense, chase};
 use super::*;
 use crate::events::list::{hunted_starts, lot_starts};
 
+mod rival;
+
 const EQUAL: &str = "vireo.2-0";
 const FAST: &str = "shrike.3-7-tt";
 
@@ -30,9 +32,14 @@ fn from_lot(trims: &[&str], at: Vec2, tag: bool, head_start: f32, seed: u64) -> 
 /// A player's hunter that just comes after the hunted, the quickest way to where it is, and goes
 /// straight at it once it's near.
 fn follower(mind: chase::Shared, id: u32) -> Driven {
+    follower_at(mind, id, 0.97)
+}
+
+/// Such a one with so much of the skill (`Grip::times`).
+fn follower_at(mind: chase::Shared, id: u32, skill: f32) -> Driven {
     let (_, net) = gerach();
-    let mut player = Player::new(id, mind.clone(), 0.97);
-    player.roam = Driver::new(net, Desk::here(), 0.97);
+    let mut player = Player::new(id, mind.clone(), skill);
+    player.roam = Driver::new(net, Desk::here(), skill);
     let mut steps = 0u64;
     Box::new(move |car: &mut Car, sense: &Sense| {
         let prey = (mind.lock().unwrap().seen.iter())
@@ -297,7 +304,8 @@ fn how(hunt: &Hunt, over: Option<f32>) -> How {
 
 /// Whole hunts with an AI car hunted, from the lot, five minutes each: how long it lasts and how it's
 /// caught. (`HUNT_CARS=n` hunters, `HUNT_RULE=tag|stop`, `HUNT_PACE=equal|quicker|slower`,
-/// `HUNT_BY=ai|player`: AI hunters, or ones that only follow; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
+/// `HUNT_BY=ai|player|rival`: AI hunters, or ones that only follow, or at a good player's pace
+/// (`rival`); `HUNT_PREY=rival` the hunted is such a player; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
 /// of each, `HUNT_SIMPLE=1` one that flees as Infected's clean cars do, `HUNT_LINES=1` a line each,
 /// `TAG_TRACE=steps` what each does so often.)
 #[test]
@@ -308,7 +316,8 @@ fn measure_hunted() {
     let simple = std::env::var("HUNT_SIMPLE").is_ok();
     let lots = lots(8);
     let mut cells = Vec::new();
-    for by in ["ai", "player"] {
+    let rival = std::env::var("HUNT_PREY").is_ok_and(|v| v == "rival");
+    for by in ["ai", "player", "rival"] {
         for rule in ["tag", "stop"] {
             for count in [1usize, 3, 7] {
                 for pace in ["equal", "quicker", "slower"] {
@@ -342,9 +351,14 @@ fn measure_hunted() {
         let head_start = [10.0, 15.0, 20.0, 5.0][place / lots.len() % 4];
         let mut hunt = from_lot(&trims, lot, rule == "tag", head_start, place as u64);
         hunt.field.mind.lock().unwrap().simple = simple;
-        if by == "player" {
+        if rival {
+            let driven = rival::hunted(hunt.field.mind.clone(), 0, (place as u64, head_start));
+            hunt.field.all[0].driven = Some(driven);
+        }
+        if by != "ai" {
+            let skill = if by == "rival" { rival::PACE } else { 0.97 };
             for i in 1..=count {
-                let driven = follower(hunt.field.mind.clone(), i as u32);
+                let driven = follower_at(hunt.field.mind.clone(), i as u32, skill);
                 hunt.field.all[i].driven = Some(driven);
             }
         }
@@ -366,7 +380,10 @@ fn measure_hunted() {
             how,
             over,
             left,
-            hunt.slowly,
+            (
+                hunt.slowly,
+                hunt.far.iter().map(|far| far.0).sum::<f32>() / hunt.far.len().max(1) as f32,
+            ),
             [prey.cuts, prey.touches, prey.player.roam.stuck],
             {
                 hunt.field.thought.sort();
@@ -386,19 +403,20 @@ fn measure_hunted() {
         let sum = |k: usize| these.iter().map(|d| d.4[k]).sum::<u32>();
         println!(
             "== {by} {rule} {count} {pace}: away {} of {}, tagged {}, boxed {}, by itself {}; after {times:?}; \
-             slow {:.0} s a hunt, cuts {} touches {} stuck {}, {:.0} m off at the start (least {:.0}); a \
+             slow {:.0} s a hunt, cuts {} touches {} stuck {}, {:.0} m off at the start (least {:.0}), the nearest {:.0} m off on average; a \
              step's thinking {:?}, most {:?}",
             of(How::Away),
             these.len(),
             of(How::Tagged),
             of(How::Boxed),
             of(How::Itself),
-            these.iter().map(|d| d.3).sum::<f32>() / these.len() as f32,
+            these.iter().map(|d| d.3.0).sum::<f32>() / these.len() as f32,
             sum(0),
             sum(1),
             sum(2),
             these.iter().map(|d| d.2).sum::<f32>() / these.len() as f32,
             these.iter().map(|d| d.2).fold(f32::INFINITY, f32::min),
+            these.iter().map(|d| d.3.1).sum::<f32>() / these.len() as f32,
             these.iter().map(|d| d.5.0).max().unwrap(),
             these.iter().map(|d| d.5.1).max().unwrap(),
         );
