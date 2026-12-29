@@ -2185,13 +2185,17 @@ fn casters_seen(
     }
 }
 
+/// By cascade the casters and their triangles, the triangles by kind, the most in a frame, the
+/// frames.
+type CasterSums = (Vec<[u64; 2]>, [u64; 5], u64, u32);
+
 /// MESHES, in the render world: the casters the sun's cascades draw for the main camera and
 /// their triangles, a frame, logged at `to` with the most triangles in a frame ("CASTERS …").
 fn casters_drawn(
     casters: Option<Res<Casters>>,
     meshes: Res<bevy::render::render_asset::RenderAssets<bevy::render::mesh::RenderMesh>>,
     mut frame: Local<u32>,
-    mut sums: Local<(Vec<[u64; 2]>, [u64; 5], u64, u32)>,
+    mut sums: Local<CasterSums>,
 ) {
     use bevy::render::mesh::RenderMeshBufferInfo;
     *frame += 1;
