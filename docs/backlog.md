@@ -885,7 +885,8 @@ Traffic, events, the rest:
   are caught within seconds of the pick; low cars can hang on a crest in a junction, till the
   helicopter comes;
   traffic drives through the fence ("Infected").
-- Car hunt with AI hunters: never played by people (how hard they are to shake off); they
+- Car hunt with AI hunters: too weak for the user: they don't keep up and don't really attack, and
+  head-on they can always be dodged; they
   don't expect a hunted that turns off across fields, nor herd it anywhere; one hunter can't hold a
   car that's stopped for long ("How AI cars hunt").
 - AI chases: a car standing a few metres up a steep bank: the hunter turning off to it from the road
@@ -895,14 +896,18 @@ Traffic, events, the rest:
   the helicopter comes; the
   hunt's queue (`Board::queue`) made it worse there: fewer were out in the spread time.
 - AI cars of the hunt and Infected cutting across fields: later, if at all (user's decision).
-- Car hunt with an AI hunted: never played by people (how hard it is to catch); between seven
+- Car hunt with an AI hunted: too easy for the user, who caught one in as good a car alone; between seven
   hunters it's caught more often than not; started inside a pocket of the map with one way in it
   sometimes stays there going round until it's caught; the start looks only a little way down the roads
   out of the lot (`list::hunted_starts`), so it may face one it'd rather not take.
 - AI hunters: one as quick that drives far without turning back isn't caught once it's out of reach
   (`HUNT_PREY=far` of `measure_hunts`); foreseeing it on the quickest ways to wherever it goes (less
   likely round about) caught a few more of those, but fewer of the ones that flee.
-- AI cars among traffic: never played by people; they still run into it now and then, mostly at
+- AI cars among traffic take a good deal longer over the same ways than without
+  (`measure_time_among_traffic`): most of it goes on keeping a lane more slowly than their line,
+  nobody ahead (`IN_BENDS`, and only some of the road), then on following. Now and then one shunts to
+  and fro by slow moves for minutes, till the helicopter comes.
+- AI cars among traffic: they still run into it now and then, mostly at
   walking pace where a traffic car stands or turns close by, seldom so hard that their engine goes
   off; a road shut by two broken cars with no ground beside it they keep coming back to
   (`ai/traffic.rs`, `Driver::finds_shut`).
