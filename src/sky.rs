@@ -1,9 +1,10 @@
 //! The sky: a dome around the camera, deep blue overhead fading to a pale haze at the
-//! horizon (the fog's colour, so the land melts into it), a glow around the sun and a
-//! layer of clouds lit from the sun's side. The clear sky and the clouds' noise are a
-//! texture worked out at startup; the clouds are shaded from the noise by the dome's
-//! shader (`shaders/sky.wesl`) with the weather's cover, darkness and fog
-//! (`weather::look::sky_look`), so the weather changes them without a new texture.
+//! horizon (the fog's colour, so the land melts into it), the sun and the moon with the glow
+//! around them and a layer of clouds lit from the sun's side. The clear sky and the clouds'
+//! noise are a texture worked out at startup; the sun, the moon and the clouds are drawn by
+//! the dome's shader (`shaders/sky.wesl`), the clouds from the noise with the weather's cover,
+//! darkness and fog (`weather::look::sky_look`), so neither the time of day nor the weather
+//! needs a new texture. Where the sun stands is `sun`'s.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -19,16 +20,26 @@ use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
 
 use crate::maths::smoothstep;
+use crate::sun::Daylight;
 use crate::terrain::hash;
 
-/// Towards the sun (not normalised): where the sunlight comes from.
-pub const SUN: Vec3 = Vec3::new(30.0, 60.0, 20.0);
 /// The haze at the horizon, also the fog's colour (in clear weather).
 pub const HAZE: Color = Color::srgb(0.74, 0.83, 0.92);
 /// Straight up.
 pub const ZENITH: Color = Color::srgb(0.13, 0.38, 0.84);
-/// The sun's glow and its disc (the clouds' colours are the shader's).
-const GLOW: Color = Color::srgb(1.0, 0.93, 0.78);
+/// The sun's glow over the sky towards it (linear; it falls off as `GLOW_POWER`): high up,
+/// and near the horizon, where it's warm and lights up that side of the sky.
+const GLOW_HIGH: Vec3 = Vec3::new(0.18, 0.154, 0.103);
+const GLOW_LOW: Vec3 = Vec3::new(0.50, 0.25, 0.07);
+/// How the glow falls off with the angle from the sun (the cosine to this power), as in the
+/// dome's shader (the fog's too).
+pub const GLOW_POWER: f32 = 6.0;
+/// The halo close round the sun: how strong, high up and near the horizon (mild, user's
+/// decision).
+const HALO: (f32, f32) = (0.35, 0.5);
+/// How bright the disc is with post-processing (the picture is HDR, and its bloom gives the
+/// disc its glare) and without.
+const DISC: (f32, f32) = (3.0, 1.0);
 
 /// The dome's radius (m): inside the camera's far plane (1000 m), outside the loaded land.
 const RADIUS: f32 = 900.0;
@@ -79,19 +90,41 @@ pub struct SkyUniforms {
     /// The noise level the clouds start at, how dark they are, how much the sun lights
     /// their edges, how much fog hides the sky (`weather::look::sky_look`).
     pub clouds: Vec4,
-    /// Towards the sun (xyz, normalised).
+    /// Towards the sun (xyz, normalised) and its disc's brightness (w).
     pub sun: Vec4,
+    /// The sun's glow over the sky (rgb, before the tint) and its halo's strength (a).
+    pub glow: Vec4,
+    /// Towards the moon (xyz, normalised) and how much it shows (w).
+    pub moon: Vec4,
+}
+
+impl SkyUniforms {
+    /// The sun and the moon as they stand; `hdr`: with post-processing.
+    pub fn lit(self, daylight: &Daylight, hdr: bool) -> Self {
+        let low = daylight.low;
+        let glow = GLOW_HIGH.lerp(GLOW_LOW, low) * daylight.glow;
+        let halo = (HALO.0 + (HALO.1 - HALO.0) * low) * daylight.glow;
+        Self {
+            sun: daylight.sun.extend(if hdr { DISC.0 } else { DISC.1 }),
+            glow: glow.extend(halo),
+            moon: daylight.moon.extend(daylight.moon_shown),
+            ..self
+        }
+    }
 }
 
 impl Default for SkyUniforms {
-    /// A clear day's.
+    /// A clear day's, the sun where it stands without a time of day.
     fn default() -> Self {
         Self {
             tint: Vec4::ONE,
             haze: HAZE.to_linear().to_vec3().extend(0.0),
             clouds: Vec4::new(0.5, 0.0, 1.0, 0.0),
-            sun: SUN.normalize().extend(0.0),
+            sun: Vec4::ZERO,
+            glow: Vec4::ZERO,
+            moon: Vec4::ZERO,
         }
+        .lit(&Daylight::fixed(), false)
     }
 }
 
@@ -204,14 +237,13 @@ fn dome() -> Mesh {
 /// The sky's texture, in the dome's coordinates: the clear sky's colour (rgb) and the
 /// clouds' noise (a, 0..1; a half where there are no clouds to draw).
 fn texture() -> Image {
-    let sun = SUN.normalize();
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 4);
     for j in 0..HEIGHT {
         let e = FRAC_PI_2 * (1.0 - (j as f32 + 0.5) / HEIGHT as f32);
         for i in 0..WIDTH {
             let a = TAU * (i as f32 + 0.5) / WIDTH as f32;
             let d = Vec3::new(e.cos() * a.cos(), e.sin(), e.cos() * a.sin());
-            let color = Srgba::from(LinearRgba::from_vec3(sky(d, sun)));
+            let color = Srgba::from(LinearRgba::from_vec3(sky(d)));
             let [r, g, b, _] = color.to_u8_array();
             let noise = (clouds(d) * 255.0).round().clamp(0.0, 255.0) as u8;
             data.extend([r, g, b, noise]);
@@ -234,18 +266,10 @@ fn linear(color: Color) -> Vec3 {
     color.to_linear().to_vec3()
 }
 
-/// The clear sky's colour (linear) looking along `d`, with the sun towards `sun`.
-fn sky(d: Vec3, sun: Vec3) -> Vec3 {
-    let up = d.y.max(0.0);
-    let toward = d.dot(sun).max(0.0);
+/// The clear sky's colour (linear) looking along `d`, without the sun.
+fn sky(d: Vec3) -> Vec3 {
     // Haze thins quickly above the horizon.
-    let mut color = linear(ZENITH).lerp(linear(HAZE), (-up * 3.2).exp());
-    // A broad glow round the sun, a tighter halo and the disc.
-    let glow = linear(GLOW);
-    color += glow * (0.18 * toward.powi(6) + 0.35 * toward.powi(120));
-    let cos_edge = 0.55_f32.to_radians().cos();
-    let disc = ((toward - cos_edge) / (1.0 - cos_edge) * 6.0).clamp(0.0, 1.0);
-    color.lerp(Vec3::splat(1.0), disc)
+    linear(ZENITH).lerp(linear(HAZE), (-d.y.max(0.0) * 3.2).exp())
 }
 
 /// The clouds' noise looking along `d` (0..1): a flat layer, seen in perspective.

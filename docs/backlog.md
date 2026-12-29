@@ -10,6 +10,11 @@ limitation is left in; delete it when it's done.
 Picked by Claude while the user was away; true now and described in the notes, but not
 settled with the user.
 
+- The moving sun (Claude's choices, `src/sun.rs`): its hours run faster or slower than the
+  sky's so that it rises and sets by the game clock; the light never comes from lower than
+  `LOWEST`; shaded ground under a low sun a little lighter than real (`Daylight::sky_gain`);
+  the moon always full, high in the south and there every night; the start menu's sun moves
+  too, shops' and editors' doesn't.
 - AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash
   cut its engine; those who finished a sprint pull up abreast at its run-out's end.
 - Autobahn Lang's finish is some 16 m before the map's edge barricade, where a full grid
@@ -555,6 +560,11 @@ Map, water, scenery:
 - Terrain: a finer grid near roads (smoother verges); needs the full-detail `heights`
   per chunk (memory, the web build); the user decides after driving the current land
   ("The land" in `src/editor/CLAUDE.md`).
+- Sun (`visuals` skill, "The sun and the moon"): hills throw no shadow (the ground is lit
+  by its slope alone), and shadows end with the cascades (some 120 m), so a far hillside
+  in a hill's shade is still sunlit; under a low sun the flat-shaded ground's triangles
+  show, and shadows lying along a slope the light grazes have ragged edges in the far
+  cascade.
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and

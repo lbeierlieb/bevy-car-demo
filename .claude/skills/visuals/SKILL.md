@@ -1,12 +1,12 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
 
 All of this is local and cosmetic: nothing is sent to the server. Only the time of day
-comes from it ("Server time", below), and the weather ("Weather's look").
+(and with it where the sun stands) comes from it ("Server time", below), and the weather ("Weather's look").
 
 In files of their own beside this one, read the one a task needs:
 
@@ -379,20 +379,55 @@ decision): `Look::ungraded`.
   strong enough by day that shaded walls keep their colours (user's decision), without
   touching the grade. A change to it means looking at overcast and rain too
   (`look::weathered` adds to it there) and at the car's cabin.
-- In a shop's scene (`car::Away`) it's always day, with less ambient light (`Look::ROOM`). The sun's direction doesn't move.
+- In a shop's scene (`car::Away`) it's always day, with less ambient light (`Look::ROOM`), the
+  sun at its fixed place (`Daylight::fixed`).
+
+## The sun and the moon (`src/sun.rs`)
+
+- **One source** of where the sun stands (`sun::Daylight::at`, from `grade::Clock` and the map's
+  `sun::Compass`; the module's header has the rules). `grade::apply` puts it on the light (its
+  transform and strength), the dome (`SkyUniforms::lit`) and the fog; the water takes the dome's
+  and the light's, everything lit takes the light. A shader wanting the sun's direction gets it
+  from bevy's directional light or the dome's uniforms, never from a constant.
+- The path is a late spring day's at the map's latitude, all year (user's decision: no seasons),
+  by true north, not the map's grid. Without a time of day (the editors, the catalogue viewer,
+  shops' scenes) the light stands at `sun::FIXED`. The start menu's sky runs on `LOCAL_DAY`, the
+  sun with it.
+- **Everything goes by steps of the day** (`sun::STEPS`, the look too): between two nothing is
+  written (`between_two_steps_of_the_day_nothing_is_written`). A shadow map turned at all lays its
+  texels anew over the world (bevy snaps them only against the camera's moves), so shadows' edges
+  may move by up to a texel a step: keep steps rare, never turn the light every frame.
+- The light comes from no lower than `LOWEST` and fades out before the sun is down; the moon's
+  fades in after, from high up, so night's ground stays as light as it was made to be. Lower than
+  that, shadows on slopes break up into the far cascade's texels and casters come from far off.
+- Under a low sun flat ground gets little of the light: `Daylight::gain` and `sky_gain` make up
+  for some of it. A change to them means looking at a village street in the shade before sunset.
+- **Low sun's casters** (`src/sun/casters.rs`): a cascade's box takes in all that stands under it
+  towards the sun, in a town every parked car for hundreds of metres; its lower side is moved up
+  to the lowest ground in the picture (the land looked up at the same few points every frame),
+  on bevy's `CascadesFrusta` before the casters are looked for. The picture must be the same
+  to the pixel with and without it. Counted by the shots' `MESHES` ("CASTERS").
+- Towards a low sun the fog takes the sky's glow (bevy's `DistanceFog::directional_light_color`,
+  the dome's formula, `sky::GLOW_POWER`), so far land still melts into the sky. It's off (no cost)
+  with the sun high and at night.
+- The glare is mild (user's decision): a disc brighter than white only with post-processing, so
+  the bloom spreads it, and a halo; cloud, rain and fog cover them in the dome's shader.
+- Things lit by normals of their own that don't follow the ground (tufts, posts) stand out against
+  it under a low sun: give them the ground's slope (`crops::tufts`).
 
 ## Sky (`src/sky.rs`, `src/shaders/sky.wesl`)
 
 A dome inside the far plane, following the camera, unlit and unfogged. Its texture,
-made at startup, holds the clear sky's colour (rgb) and the clouds' noise (a); the dome's
-material (`sky::DomeMaterial`, the standard one with `sky.wesl` as its fragment shader)
-shades the clouds from that noise with the weather (`sky::SkyUniforms`: the time of
+made at startup, holds the clear sky's colour (rgb, without the sun) and the clouds' noise
+(a); the dome's material (`sky::DomeMaterial`, the standard one with `sky.wesl` as its
+fragment shader) draws the sun and the moon with their glow and shades the clouds from that
+noise with the weather (`sky::SkyUniforms`: where the sun and the moon stand, the time of
 day's tint, the weather's haze and how grey the sky has gone, where the clouds start,
-how dark they are, the fog), so the cover changes without a new texture. `grade::apply`
+how dark they are, the fog), so neither needs a new texture. `grade::apply`
 writes the uniforms when they change (one mesh). `HAZE` is the clear weather's haze and
-fog colour (so the land fades into the horizon), and `SUN` also where the directional
-light sits. The sun is high, so it's never in the chase view. Knobs at the top of the
-file; the clouds' colours are the shader's. The editors' dome keeps the default
+fog colour (so the land fades into the horizon). In the chase view, which looks a little
+down, the low sun stands at the picture's upper edge; the driver's view has it in full.
+Knobs at the top of the file; the clouds' and the discs' colours are the shader's. The editors' dome keeps the default
 (`SkyUniforms::default`, fair weather).
 
 ## Weather's look (`src/weather/look.rs`)

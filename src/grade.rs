@@ -10,10 +10,11 @@
 //! The day is graded like a modern spy thriller: cool, teal shadows against warm
 //! highlights, crushed blacks, a firm S-curve, a little less saturation, a teal sky.
 //! Night is "day for night" as in film (darker, bluer, washed out, the sky held down),
-//! with the sun turned into weak, cold moonlight so shadows fade. Off in the graphics
+//! lit by weak, cold moonlight. Where the sun and the moon stand and how much of their light
+//! there is comes from `sun`. Off in the graphics
 //! settings, there's no pass, and the time of day is in the lights and the sky alone
 //! (`Look::ungraded`; the web starts with it off). In a shop's scene
-//! (`car::Away`) it's always day, so the rooms stay lit.
+//! (`car::Away`) it's always day, the sun at its fixed place, so the rooms stay lit.
 //!
 //! With post-processing the camera renders in HDR with bloom (stronger at night, for
 //! `night`'s lamps and windows), and one pass tonemaps the picture and grades it
@@ -21,7 +22,7 @@
 //! the pass does TonyMcMapface and the deband dither as bevy's would), before FXAA.
 
 use bevy::anti_alias::fxaa::fxaa;
-use bevy::camera::Hdr;
+use bevy::camera::{Exposure, Hdr};
 use bevy::core_pipeline::tonemapping::{
     DebandDither, Tonemapping, TonemappingLuts, get_lut_bind_group_layout_entries,
     get_lut_bindings, tonemapping,
@@ -42,8 +43,10 @@ use bevy::render::texture::{FallbackImage, GpuImage};
 use bevy::render::view::{ExtractedView, ViewTarget};
 use bevy::render::{GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
+use bevy::transform::TransformSystems;
 
 use crate::graphics::Graphics;
+use crate::sun::{Compass, Daylight};
 
 pub struct GradePlugin;
 
@@ -53,11 +56,12 @@ impl Plugin for GradePlugin {
         app.add_plugins((
             ExtractComponentPlugin::<Grade>::default(),
             UniformComponentPlugin::<Grade>::default(),
+            crate::sun::SunPlugin,
         ))
         .init_resource::<Clock>()
         .init_resource::<Fixed>()
         .init_resource::<Darkness>()
-        .add_systems(PostUpdate, apply);
+        .add_systems(PostUpdate, apply.before(TransformSystems::Propagate));
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
@@ -511,14 +515,14 @@ pub(crate) fn apply(
     connection: Option<Res<crate::net::Connection>>,
     away: Option<Res<crate::car::Away>>,
     mut clock: ResMut<Clock>,
-    fixed: Res<Fixed>,
+    (fixed, compass): (Res<Fixed>, Res<Compass>),
     mut darkness: ResMut<Darkness>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut clear: ResMut<ClearColor>,
     dome: Option<Res<crate::sky::SkyMaterial>>,
     mut domes: ResMut<Assets<crate::sky::DomeMaterial>>,
     weather: Option<Res<crate::weather::look::Shown>>,
-    mut suns: Query<&mut DirectionalLight>,
+    mut suns: Query<(&mut DirectionalLight, &mut Transform)>,
     mut fogs: Query<&mut DistanceFog>,
     mut cameras: Query<
         (Entity, &Camera, Option<&mut Grade>, Option<&mut Bloom>),
@@ -531,41 +535,66 @@ pub(crate) fn apply(
         None => (clock.0 + time.delta_secs() / LOCAL_DAY).fract(),
     };
     let away = away.is_some_and(|away| away.0);
-    let look = match fixed.0 {
-        _ if away => Look::ROOM,
-        Some(held) => held.look,
-        None => Look::cycle(clock.0),
+    // By steps of the day: between two of them nothing here changes, so nothing is written.
+    let (mut look, daylight) = match fixed.0 {
+        _ if away => (Look::ROOM, Daylight::fixed()),
+        Some(held) => (held.look, Daylight::at(held.phase, &compass)),
+        None => {
+            let phase = crate::sun::stepped(clock.0);
+            (Look::cycle(phase), Daylight::at(phase, &compass))
+        }
     };
     // The weather over the time of day (the lamps' darkness from the time of day's own
     // sun, so an overcast noon doesn't light them all).
     let weather = weather.map_or(crate::weather::look::Shown::default().0, |w| w.0);
     let dark = crate::weather::look::darkness(look.darkness(), &weather);
+    if daylight.moonlight {
+        look.sun = Look::NIGHT.sun;
+    }
     let look = crate::weather::look::weathered(look, &weather);
-    let (sun, light, sky) = if graphics.post {
+    let (mut sun, mut light, sky) = if graphics.post {
         (look.sun, look.ambient, look.sky)
     } else {
         look.ungraded()
     };
+    sun.w *= daylight.strength * daylight.gain;
+    light.w *= daylight.sky_gain;
     let color = |v: Vec4| Color::linear_rgb(v.x, v.y, v.z);
     let haze_weathered = crate::weather::look::haze(&weather);
     let haze = Color::from(LinearRgba::from_vec3(haze_weathered * sky.truncate()));
     if clear.0 != haze {
         clear.0 = haze;
     }
+    let (clouds, grey) = crate::weather::look::sky_look(&weather);
+    let uniforms = crate::sky::SkyUniforms {
+        tint: sky.truncate().extend(1.0),
+        haze: haze_weathered.extend(grey),
+        clouds,
+        ..default()
+    }
+    .lit(&daylight, graphics.post);
+    // Towards a low sun the fog takes the sky's glow, so the far land still melts into the
+    // sky there. Bevy adds the light's own colour and strength times this.
+    let lit = sun.truncate() * SUN * sun.w * Exposure::default().exposure();
+    let glow = if daylight.moonlight || daylight.low == 0.0 || lit.min_element() < 1e-3 {
+        Color::NONE
+    } else {
+        let glow = uniforms.glow.truncate() * sky.truncate() * (1.0 - grey);
+        Color::from(LinearRgba::from_vec3(
+            glow * daylight.low * daylight.strength / lit,
+        ))
+    };
     for mut fog in &mut fogs {
         if fog.color != haze {
             fog.color = haze;
         }
+        if fog.directional_light_color != glow {
+            fog.directional_light_color = glow;
+            fog.directional_light_exponent = crate::sky::GLOW_POWER;
+        }
     }
     if let Some(dome) = dome {
         // One mesh: written when it changes.
-        let (clouds, grey) = crate::weather::look::sky_look(&weather);
-        let uniforms = crate::sky::SkyUniforms {
-            tint: sky.truncate().extend(1.0),
-            haze: haze_weathered.extend(grey),
-            clouds,
-            sun: crate::sky::SUN.normalize().extend(0.0),
-        };
         if domes
             .get(&dome.0)
             .is_some_and(|m| m.extension.uniforms != uniforms)
@@ -574,12 +603,19 @@ pub(crate) fn apply(
             material.extension.uniforms = uniforms;
         }
     }
-    for mut light in &mut suns {
-        light.color = color(sun);
-        light.illuminance = SUN * sun.w;
+    let (sun_color, illuminance) = (color(sun), SUN * sun.w);
+    for (mut light, mut at) in &mut suns {
+        if light.color != sun_color || light.illuminance != illuminance {
+            light.color = sun_color;
+            light.illuminance = illuminance;
+        }
+        at.set_if_neq(crate::sun::transform(daylight.light));
     }
-    ambient.color = color(light);
-    ambient.brightness = AMBIENT * light.w;
+    let (sky_color, brightness) = (color(light), AMBIENT * light.w);
+    if ambient.color != sky_color || ambient.brightness != brightness {
+        ambient.color = sky_color;
+        ambient.brightness = brightness;
+    }
     if darkness.0 != dark {
         darkness.0 = dark;
     }
@@ -674,6 +710,117 @@ mod tests {
                 Look::cycle((i + 1) as f32 / 1440.0),
             );
             assert!(differ(a, b) < 0.05, "at {i}");
+        }
+    }
+
+    /// What the sky and the light are, over some frames of the evening: written once a step
+    /// of the day (`sun::STEPS`), not a frame, the light where the sun is.
+    #[test]
+    fn between_two_steps_of_the_day_nothing_is_written() {
+        #[derive(Resource, Default)]
+        struct Written([u32; 4]);
+        #[allow(clippy::type_complexity)]
+        fn count(
+            moved: Query<(), (With<DirectionalLight>, Changed<Transform>)>,
+            lit: Query<(), Changed<DirectionalLight>>,
+            fogged: Query<(), Changed<DistanceFog>>,
+            mut domes: MessageReader<AssetEvent<crate::sky::DomeMaterial>>,
+            mut written: ResMut<Written>,
+        ) {
+            let dome = domes
+                .read()
+                .filter(|e| matches!(e, AssetEvent::Modified { .. }));
+            let dome = dome.count() as u32;
+            let now = [
+                moved.iter().count() as u32,
+                lit.iter().count() as u32,
+                fogged.iter().count() as u32,
+                dome.min(1),
+            ];
+            for (sum, now) in written.0.iter_mut().zip(now) {
+                *sum += now;
+            }
+        }
+        const FPS: f32 = 120.0;
+        const FRAMES: usize = 600;
+        const EVENING: f32 = 0.45;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs_f32(1.0 / FPS),
+            ))
+            .init_asset::<crate::sky::DomeMaterial>()
+            .init_resource::<Graphics>()
+            .init_resource::<GlobalAmbientLight>()
+            .init_resource::<ClearColor>()
+            .init_resource::<Fixed>()
+            .init_resource::<Darkness>()
+            .init_resource::<Compass>()
+            .init_resource::<Written>()
+            .insert_resource(Clock(EVENING))
+            .add_systems(PostUpdate, apply)
+            .add_systems(Last, count);
+        let dome = (app.world_mut())
+            .resource_mut::<Assets<crate::sky::DomeMaterial>>()
+            .add(crate::sky::DomeMaterial::default());
+        app.insert_resource(crate::sky::SkyMaterial(dome));
+        crate::spawn_sun(&mut app.world_mut().commands());
+        app.world_mut().spawn(DistanceFog::default());
+        for _ in 0..3 {
+            app.update();
+        }
+        app.world_mut().resource_mut::<Written>().0 = [0; 4];
+        for _ in 0..FRAMES {
+            app.update();
+        }
+        let steps = FRAMES as f32 / FPS / LOCAL_DAY * crate::sun::STEPS;
+        for (n, what) in (app.world().resource::<Written>().0).into_iter().zip([
+            "the light's place",
+            "the light",
+            "the fog",
+            "the dome",
+        ]) {
+            assert!(
+                (n as f32) < steps + 3.0 && n as f32 > steps - 3.0,
+                "{what}: written in {n} frames, {steps} steps"
+            );
+        }
+        let phase = crate::sun::stepped(app.world().resource::<Clock>().0);
+        let sun = crate::sun::sun(phase, &Compass::default());
+        let at = (app.world_mut())
+            .query_filtered::<&Transform, With<DirectionalLight>>()
+            .single(app.world())
+            .unwrap();
+        assert!(at.back().angle_between(sun) < 1e-3);
+    }
+
+    /// The sun and the moon change over in the dark: under any weather the light is next to
+    /// nothing there, and the ground (the sky's light with it) never darker than at night.
+    #[test]
+    fn the_ground_darkens_into_the_night_and_no_further() {
+        let compass = Compass::default();
+        let ground = |phase: f32| {
+            let daylight = Daylight::at(phase, &compass);
+            let look = Look::cycle(phase);
+            let sun = if daylight.moonlight {
+                Look::NIGHT.sun.w
+            } else {
+                look.sun.w
+            };
+            let light = SUN * sun * daylight.strength * daylight.gain * daylight.light.y
+                / std::f32::consts::PI;
+            light + AMBIENT * look.ambient.w * daylight.sky_gain
+        };
+        let night = ground(0.75);
+        // About as bright as with the light from where it is without a time of day.
+        assert!((night / 204.0 - 1.0).abs() < 0.1, "{night}");
+        for i in 0..2000 {
+            let phase = i as f32 / 2000.0;
+            assert!(
+                ground(phase) > 0.85 * night,
+                "at {phase}: {}",
+                ground(phase)
+            );
         }
     }
 }

@@ -166,7 +166,8 @@ the strip; recipes in `recipes.md`, "Drag races").
 - `TIME=day|dusk|night|hh:mm` holds that time of day from the start in place of the server's
   (the game has no setting for it); `TIME="night@100;17:30@120;server@128"` at those frames
   (`server`: the server's again). A time is the server's clock's (sunrise 6:00, sunset
-  18:00), its look the cycle's then. Without it the sky is the server's clock's.
+  18:00), its look the cycle's then. `day` has the sun high in the south-east (a car facing
+  north sunlit on its right), `dusk` low in the west. Without it the sky is the server's clock's.
 - `WEATHER=<state>` runs the shot's server with `--weather` (`clear`, `cloudy`,
   `overcast`, `fog`, `drizzle`, `rain`, `heavy-rain`; without it the cycle, a new seed
   each shot): the forecast window and the sky alike. `SKY=<state>` (or `server`) holds

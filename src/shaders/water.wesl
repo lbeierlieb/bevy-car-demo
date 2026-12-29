@@ -28,6 +28,9 @@ struct Uniforms {
     sun: vec4<f32>,
     // The sun's colour (rgb) and how many ripple layers (w).
     light: vec4<f32>,
+    // Towards the sun in the sky (xyz) and its glow over the sky (rgb, as the dome's).
+    glow_from: vec4<f32>,
+    glow: vec4<f32>,
 }
 
 @group(3) @binding(100) var<uniform> water: Uniforms;
@@ -281,7 +284,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let least = mix(0.06, 0.2, stream);
     var fresnel = least + (1.0 - least) * pow(1.0 - cosine, 5.0);
     let r = reflect(-to_eye, n);
-    let sky = mix(water.haze.rgb, water.zenith.rgb, smoothstep(0.0, 0.6, r.y));
+    let sky = mix(water.haze.rgb, water.zenith.rgb, smoothstep(0.0, 0.6, r.y))
+        + water.glow.rgb * pow(max(dot(r, water.glow_from.xyz), 0.0), 6.0);
     var color = mix(lit, sky, fresnel);
     // The sun's glint (detailed only), sparkling: tiny facets flicking in and out.
     let sparkle = noise(eye * 9.0 + vec2(globals.time * 3.0, 0.0), offset * 9.0).x;

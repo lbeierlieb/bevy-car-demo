@@ -16,8 +16,8 @@ into the backlog.
 
 ## Steps
 
-1. **Moving sun**: the light, the shadows, the sky, the water and the wet roads follow one
-   direction worked out from the game clock; moonlight at night.
+1. **Moving sun**: built, see "The sun and the moon" in the `visuals` skill. To be judged on
+   the user's machine: the shadows' edges as the sun steps, the glare, the frame times.
 2. **Nicer trees**: pictures of the same spot in two or three styles for the user to choose.
 3. **Ground detail** by land use: a subtle and a stronger version to choose from.
 4. **Foliage** near the eye.

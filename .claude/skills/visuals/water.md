@@ -66,8 +66,9 @@ decision; see "Wading" in the physics notes).
   blue-green (deep, far from it), a lighter band at the shore.
 - Uniforms (`water::Uniforms`) are `Vec4`s at binding 100 of group 3; it works under
   WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`). The ripples' time is the shader's
-  `globals.time`; the sky's tint and the sun (changing a little every frame with the
-  day) are written at most every `wind::TOLD_EVERY`, at once on a change of setting (a
+  `globals.time`; the sky's tint and the sun (changing a little with every step of
+  the day) are written once they've moved a little (`water::STEP`) and at most every
+  `wind::TOLD_EVERY`, at once on a change of setting (a
   material written makes bevy prepare every chunk's water again: see "Trees in the
   wind" in `SKILL.md`).
 - `Graphics::water` (`water simple|detailed`): detailed has more ripple layers and the

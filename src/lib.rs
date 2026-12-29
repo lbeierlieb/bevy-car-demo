@@ -140,6 +140,8 @@ pub mod spec;
 pub mod spray;
 mod springs;
 pub mod storage;
+#[allow(clippy::disallowed_methods)]
+pub mod sun;
 #[cfg(any(test, editors))]
 pub mod swaps;
 pub mod terrain;
@@ -299,8 +301,9 @@ pub fn main_layers() -> bevy::camera::visibility::RenderLayers {
     bevy::camera::visibility::RenderLayers::from_layers(&[0, mirrors::MAIN_ONLY])
 }
 
-/// The sun, with shadows near the camera (the high setting's, until the graphics
-/// settings are applied; the editors keep them). It sees the shadow casters no camera
+/// The sun (at night the moon), with shadows near the camera (the high setting's, until the
+/// graphics settings are applied; the editors keep them). It stands at `sun::FIXED` until
+/// `grade::apply` moves it (the editors and the catalogue viewer leave it there). It sees the shadow casters no camera
 /// draws (`scenery::SHADOW_LAYER`).
 pub fn spawn_sun(commands: &mut Commands) {
     commands.spawn((
@@ -315,7 +318,7 @@ pub fn spawn_sun(commands: &mut Commands) {
             scenery::SHADOW_LAYER,
             travel::show::ALOFT,
         ]),
-        Transform::from_translation(sky::SUN).looking_at(Vec3::ZERO, Vec3::Y),
+        sun::transform(sun::FIXED.normalize()),
         graphics::cascades(graphics::Shadows::High),
     ));
 }

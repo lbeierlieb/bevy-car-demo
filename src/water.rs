@@ -56,10 +56,33 @@ pub struct Uniforms {
     /// The sky straight up and at the horizon as the dome draws them (rgb, linear).
     pub zenith: Vec4,
     pub haze: Vec4,
-    /// Towards the sun (xyz) and its glint's strength (w: 0 for none).
+    /// Towards the sun, at night the moon (xyz), and its glint's strength (w: 0 for none).
     pub sun: Vec4,
     /// The sun's colour (rgb); ripple layers (w).
     pub light: Vec4,
+    /// Towards the sun itself (xyz), and its glow over the sky as the dome draws it (rgb).
+    pub glow_from: Vec4,
+    pub glow: Vec4,
+}
+
+/// How far a number of the water's look moves before it's told (a colour's, or the sun's
+/// place's: a fifth of a degree), so the sun's steps don't each write the material.
+const STEP: f32 = 0.0035;
+
+impl Uniforms {
+    /// Whether `now` looks any different.
+    fn moved(&self, now: &Self) -> bool {
+        [
+            self.zenith - now.zenith,
+            self.haze - now.haze,
+            self.sun - now.sun,
+            self.light - now.light,
+            self.glow_from - now.glow_from,
+            self.glow - now.glow,
+        ]
+        .iter()
+        .any(|d| d.abs().max_element() > STEP)
+    }
 }
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
@@ -115,7 +138,7 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<WaterMaterial>>) {
 
 /// Follows the sky (the dome's tint for the time of day), the sun and the setting: the
 /// material written at most every `wind::TOLD_EVERY` (the day's light changes a little
-/// every frame, and a material written makes bevy prepare every chunk's water again),
+/// with every step, and a material written makes bevy prepare every chunk's water again),
 /// at once when the setting changed.
 #[allow(clippy::too_many_arguments)]
 fn look(
@@ -124,7 +147,7 @@ fn look(
     graphics: Option<Res<Graphics>>,
     dome: Option<Res<crate::sky::SkyMaterial>>,
     domes: Res<Assets<crate::sky::DomeMaterial>>,
-    suns: Query<&DirectionalLight>,
+    suns: Query<(&DirectionalLight, &Transform)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     mut written: Local<Option<(f32, bool)>>,
 ) {
@@ -142,29 +165,37 @@ fn look(
     let sky = dome
         .and_then(|dome| domes.get(&dome.0))
         .map_or(crate::sky::SkyUniforms::default(), |m| m.extension.uniforms);
+    let (glow_from, glow) = (sky.sun, sky.glow.truncate() * (1.0 - sky.haze.w));
     let haze = sky.haze.truncate();
     let zenith = crate::sky::ZENITH
         .to_linear()
         .to_vec3()
         .lerp(haze, sky.haze.w);
     let sky = |c: Vec3| (c * sky.tint.truncate()).extend(1.0);
-    let (color, strength) = suns.iter().next().map_or((Vec4::ONE, 1.0), |sun| {
-        (
-            sun.color.to_linear().to_vec4(),
-            sun.illuminance / crate::grade::SUN,
-        )
-    });
+    let (color, strength, from) =
+        (suns.iter().next()).map_or((Vec4::ONE, 1.0, Vec3::Y), |(sun, at)| {
+            (
+                sun.color.to_linear().to_vec4(),
+                sun.illuminance / crate::grade::SUN,
+                at.back().as_vec3(),
+            )
+        });
+    // The light comes from no lower than `sun::LOWEST`; the glint lies under the disc.
+    let from = match glow_from.truncate() {
+        sun if from.dot(sun) > 0.95 => sun,
+        _ => from,
+    };
     let uniforms = Uniforms {
         zenith: sky(zenith),
         haze: sky(haze),
-        sun: crate::sky::SUN
-            .normalize()
-            .extend(if detailed { strength } else { 0.0 }),
+        sun: from.extend(if detailed { strength } else { 0.0 }),
         light: color.truncate().extend(if detailed { 4.0 } else { 2.0 }),
+        glow_from,
+        glow: sky(glow),
     };
     if materials
         .get(&water.0)
-        .is_some_and(|m| m.extension.uniforms != uniforms)
+        .is_some_and(|m| m.extension.uniforms.moved(&uniforms))
         && let Some(mut material) = materials.get_mut(&water.0)
     {
         material.extension.uniforms = uniforms;

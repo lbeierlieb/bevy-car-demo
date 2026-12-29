@@ -332,6 +332,21 @@ timeline's), a config dir of its own, `BUILDINGS=detailed`:
   blended draw).
 - Frame costs in rain: "Measuring a drive" with `WEATHER=heavy-rain` (`FRAMES=800`).
 
+## The sun over the day
+
+A clear sky, `STEP=0.05 TRAFFIC=20`, a config dir of its own; several times in one shot:
+`TIME="06:45;12:00@160;16:00@190;17:30@220;00:00@250" SKY=clear ALSO="158;188;218;248"`, 278
+frames:
+- Open country with trees, the evening sun over the hill:
+  `EYE="-1750,1300,1.6,-2200,1050,1"` (long shadows over the road, the sky's glow, crops).
+- Driving into the evening sun: `PLACE="-3440,-2792,200,68,15"` (the same again at each time's
+  frame), the driver's view with keys `c`, `KEYSHELD=80,121`.
+- A village street: Reckendorf's ("Villages"). Over the big lake (the glint):
+  `EYE="3276,1627,8,3080,1560"`.
+- The sun and the moon changing over: `17:45`, `17:55`, `18:08`, `18:20`, `18:50`.
+- With `GRAPHICS="post off@1"`, and `WEBGL=1 PRESET=low` (one cascade).
+- What the cascades draw in a town: `PLACE="645,2572,100" TRAFFIC=30 MESHES=200,230`.
+
 ## Trees in the wind
 
 - A pair a second apart (the wind is seeded, so `STEP` makes it repeatable): `STEP=0.05
