@@ -76,7 +76,7 @@ const OFF_ITS_WAY: f32 = 8.0;
 /// Times within so much of each other (s) are taken for the same.
 const MOMENT: f32 = 1.0;
 /// Every hunter farther from it than this (s) it drives calmly, till one's nearer than this.
-const CALM: (f32, f32) = (45.0, 32.0);
+const CALM: (f32, f32) = (90.0, 70.0);
 
 /// Calmly it goes no faster than this (m/s).
 const CALMLY: f32 = 20.0;

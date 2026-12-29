@@ -2458,6 +2458,20 @@ impl Brain {
                 aimed = aimed.min((v * v + 2.0 * self.grip.braking * hold * d).sqrt());
             }
         }
+        #[cfg(test)]
+        {
+            self.among.slows = if aimed > speed + 1.0 {
+                "gains "
+            } else if aimed >= wanted_speed {
+                "profile "
+            } else if aimed >= follow {
+                "follow "
+            } else if aimed >= turn {
+                "turn "
+            } else {
+                "corner "
+            };
+        }
         let error = aimed - speed;
         if going {
             self.integral =

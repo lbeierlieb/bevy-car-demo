@@ -3,8 +3,8 @@
 //! the round's other cars let it (`Brain::plan`, `evade`).
 //!
 //! Every `DECIDES` steps it plays forward a few ways to go on for the next `AHEAD` seconds
-//! (`Way`): along its line, or on a lane of the road, or on that one only until it's past the
-//! car it catches up, each braking for what's in its way; if all of them end in a crash, slower
+//! (`Way`): along its line, or on a lane of the road, or on that one only until it's past one of the
+//! next cars ahead, each braking for what's in its way; if all of them end in a crash, slower
 //! ones too. The one that gets on best without touching anything is taken, and played forward
 //! again each step for how fast it may go. So overtaking, waiting for a gap, making room for one
 //! that comes and squeezing past a queue are all the same choice.
@@ -60,9 +60,13 @@ const GAP: f32 = 2.5;
 const GAP_STANDS: f32 = 7.0;
 const GAP_TIME: f32 = 0.5;
 /// How hard it brakes for one, of what its tires do.
-const BRAKING: f32 = 0.6;
+const BRAKING: f32 = 0.85;
 /// How much of its grip it uses in bends on a lane: running wide there meets someone.
-const IN_BENDS: f32 = 0.75;
+const IN_BENDS: f32 = 0.9;
+/// One that comes has the line make room for it so far before and after where they meet (m, and
+/// of how far off that is still), and it gets there and back so fast (m across a metre along).
+const ROOM: (f32, f32) = (6.0, 0.12);
+const ROOM_SWINGS: f32 = 0.06;
 /// The room beside one (m), more at speed (s).
 const BESIDE: f32 = 0.5;
 const BESIDE_TIME: f32 = 0.012;
@@ -82,7 +86,9 @@ const OFF_LINE: f32 = 0.05;
 /// What a crash into one of the round's cars counts beside one into traffic.
 const MATES: f32 = 0.3;
 /// Slower ways tried where every other one crashes, of its speed.
-const SLOWER: [f32; 3] = [0.6, 0.3, 0.0];
+const SLOWER: [f32; 5] = [0.85, 0.7, 0.5, 0.25, 0.0];
+/// It thinks of falling in again behind each of so many cars ahead.
+const PASTS: usize = 3;
 /// Among traffic it moves across the road at most this fast: more by so much with its speed, up
 /// to so much (m/s).
 const ASIDE: (f32, f32) = (0.1, 3.5);
@@ -111,6 +117,8 @@ pub(super) struct Met {
 enum Lane {
     /// Along its line, as far off it as the round's other cars have it.
     Line,
+    /// Along its line, but on its own side where it meets one that comes.
+    Room,
     /// So far left of the road's middle (m).
     At(f32),
 }
@@ -122,6 +130,13 @@ pub(super) struct Way {
     /// Only until it's past this one, then on the right again.
     past: Option<Met>,
     most: f32,
+}
+
+impl Way {
+    /// Whether it's on a lane of the road (else it's by its line).
+    fn is_lane(&self, past: bool) -> bool {
+        past || matches!(self.lane, Lane::At(_))
+    }
 }
 
 /// What it keeps of the traffic from step to step.
@@ -136,9 +151,18 @@ pub(super) struct Among {
     pub lane: Option<(f32, f32)>,
     /// How fast it takes the road's bends on a lane (m/s): from where along (m), every `SPACING`.
     bends: (f32, Vec<f32>),
+    /// How far left of its path it may be there for those that come, and how fast where that
+    /// takes it off its line (m/s).
+    room: Vec<(f32, f32)>,
     /// Where it is now (m left of the road's middle).
     #[cfg(test)]
     here: f32,
+    /// What keeps it from going faster on its way.
+    #[cfg(test)]
+    why: &'static str,
+    /// What of the brain's own limits does (`Brain::think`).
+    #[cfg(test)]
+    pub slows: &'static str,
     /// How long it's stood behind some (s), and where along the path the first of them is (m).
     pub waits: f32,
     pub behind: f32,
@@ -153,6 +177,12 @@ impl Among {
     fn bend(&self, s: f32) -> f32 {
         let i = ((s - self.bends.0) / SPACING).max(0.0) as usize;
         self.bends.1.get(i).copied().unwrap_or(f32::INFINITY)
+    }
+
+    /// How far left of the path it may be there, and how fast (`room`).
+    fn room(&self, s: f32) -> (f32, f32) {
+        let i = ((s - self.bends.0) / SPACING).max(0.0) as usize;
+        (self.room.get(i).copied()).unwrap_or((f32::INFINITY, f32::INFINITY))
     }
 }
 
@@ -185,7 +215,12 @@ impl Among {
             .lane
             .map_or(String::new(), |(lane, _)| format!(" lane {lane:.1}"))
             + &format!(" at {:.1}", self.here);
-        format!("{way}{lane}:{}", met.collect::<String>())
+        format!(
+            "{} {}{way}{lane}:{}",
+            self.why,
+            self.slows,
+            met.collect::<String>()
+        )
     }
 }
 
@@ -364,6 +399,9 @@ impl Me {
 struct Play {
     cost: f32,
     goes: f32,
+    /// Someone in its way keeps it to that, not a bend.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the measuring runs"))]
+    held: bool,
     crashes: bool,
 }
 
@@ -450,6 +488,7 @@ impl Brain {
         if among.way.is_none() || among.since >= DECIDES {
             among.since = 0;
             self.bends(path, s, me.speed, &mut among.bends);
+            self.room_for(path, &me, &mut among);
             among.way = Some(self.decide(path, &me, &among, most));
         }
         let mut way = among.way.unwrap();
@@ -462,14 +501,23 @@ impl Brain {
             *met = *now.unwrap_or(met);
         }
         among.way = Some(way);
-        let go = self.play(path, &me, &among, &way, most, Some(1)).goes;
+        let play = self.play(path, &me, &among, &way, most, Some(1));
+        let go = play.goes;
+        #[cfg(test)]
+        {
+            among.why = match (play.goes < me.speed + 2.0, play.held) {
+                (false, _) => "open",
+                (true, true) => "held",
+                (true, false) => "bend",
+            };
+        }
         // Where the way has it a little on, as an offset from its line.
         let at = s + (0.5 * me.speed).max(4.0);
         let past = (way.past).is_some_and(|met| is_past(&me, &met, s, me.speed, 0.0));
-        let target = self.target(path, &me, &way, past, at, me.speed);
+        let target = self.target(path, &me, &among, &way, past, (at, me.speed));
         self.verge = self.verge.max(verge(me.speed));
         // (On a lane it keeps its place across the road as the line goes from side to side.)
-        among.lane = if way.lane == Lane::Line && !past {
+        among.lane = if !way.is_lane(past) {
             self.wanted = target;
             None
         } else {
@@ -526,22 +574,66 @@ impl Brain {
         }
     }
 
+    /// Where the line has to make room for those that come, and how fast it goes there
+    /// (`Among::room`).
+    fn room_for(&self, path: &Path, me: &Me, among: &mut Among) {
+        let mut room = std::mem::take(&mut among.room);
+        room.clear();
+        room.resize(among.bends.1.len(), (f32::INFINITY, f32::INFINITY));
+        let from = among.bends.0;
+        for met in &among.met {
+            if met.mate || met.speed > -STANDS || met.across != 0.0 {
+                continue;
+            }
+            let gap = met.s - me.s;
+            let share = me.speed.max(3.0) / (me.speed.max(3.0) - met.speed);
+            let there = me.s + gap.max(0.0) * share;
+            let reach = met.along + me.half.x + ROOM.0 + ROOM.1 * gap.max(0.0);
+            let limit = met.lane - met.wide - me.half.y - BESIDE - BESIDE_TIME * 40.0;
+            for (i, (left, _)) in room.iter_mut().enumerate() {
+                let s = from + i as f32 * SPACING;
+                let past = ((s - there).abs() - reach).max(0.0);
+                if past * ROOM_SWINGS < 8.0 {
+                    *left = left.min(path.middle(s) + limit + past * ROOM_SWINGS);
+                }
+            }
+        }
+        // (Off its line it takes the road's own bends.)
+        let braking = 2.0 * self.grip.braking * BRAKING * SPACING;
+        for i in (0..room.len()).rev() {
+            let own = if room[i].0 < me.line - 0.15 {
+                among.bends.1[i]
+            } else {
+                f32::INFINITY
+            };
+            let next = room.get(i + 1).map_or(f32::INFINITY, |next| next.1);
+            room[i].1 = own.min((next * next + braking).sqrt());
+        }
+        among.room = room;
+    }
+
     /// The best way to go on now.
     fn decide(&self, path: &Path, me: &Me, among: &Among, most: f32) -> Way {
         let at = me.s + (me.speed * 1.0).max(6.0);
         let (right, left) = path.edges_at(at);
         let half = (left - right) / 2.0;
         let out = (half - me.half.y - SIDE_MARGIN + verge(me.speed)).max(0.0);
-        // The one it catches up first, and its own side once it's past.
-        let past = (among.met.iter())
-            .filter(|met| met.s > me.s && met.speed > -STANDS && met.across == 0.0)
-            .min_by(|a, b| a.s.total_cmp(&b.s))
-            .copied();
+        // Those it catches up first, and its own side once it's past one of them.
+        let mut pasts: [Option<Met>; PASTS] = [None; PASTS];
+        let mut after = f32::NEG_INFINITY;
+        for past in pasts.iter_mut() {
+            *past = (among.met.iter())
+                .filter(|met| met.s > after && met.speed > -STANDS && met.across == 0.0)
+                .filter(|met| !met.mate && !is_past(me, met, me.s, me.speed, 0.0))
+                .min_by(|a, b| a.s.total_cmp(&b.s))
+                .copied();
+            after = past.map_or(f32::INFINITY, |met| met.s + 1.0);
+        }
         let now = among.way;
         let lanes = (0..LANES).map(|i| -out + 2.0 * out * i as f32 / (LANES - 1) as f32);
         let kept = now.and_then(|way| match way.lane {
             Lane::At(lane) => Some(lane.clamp(-out, out)),
-            Lane::Line => None,
+            Lane::Line | Lane::Room => None,
         });
         let mut best = (
             Way {
@@ -560,8 +652,8 @@ impl Brain {
                 f32::INFINITY
             };
             let lanes = (lanes.clone().chain(kept)).map(Lane::At);
-            for lane in std::iter::once(Lane::Line).chain(lanes) {
-                for past in std::iter::once(None).chain(past.map(Some)) {
+            for lane in [Lane::Line, Lane::Room].into_iter().chain(lanes) {
+                for past in std::iter::once(None).chain(pasts.into_iter().flatten().map(Some)) {
                     let way = Way {
                         lane,
                         past,
@@ -571,6 +663,7 @@ impl Brain {
                     let mut cost = play.cost;
                     let goes = match lane {
                         Lane::Line => me.line - path.middle(at),
+                        Lane::Room => me.line.min(among.room(at).0) - path.middle(at),
                         Lane::At(lane) => {
                             cost += OFF_LINE * (lane - (me.line - path.middle(at))).abs();
                             lane
@@ -594,11 +687,20 @@ impl Brain {
     }
 
     /// Where `way` has it `s` metres along (left of its line).
-    fn target(&self, path: &Path, me: &Me, way: &Way, past: bool, s: f32, speed: f32) -> f32 {
+    fn target(
+        &self,
+        path: &Path,
+        me: &Me,
+        among: &Among,
+        way: &Way,
+        past: bool,
+        (s, speed): (f32, f32),
+    ) -> f32 {
         let (right, left) = road_at(path, s, me.half.y, verge(speed));
         match way.lane {
             Lane::At(lane) if !past => (path.middle(s) + lane).clamp(right, left),
             Lane::Line if !past => me.line.clamp(right, left),
+            Lane::Room if !past => me.line.min(among.room(s).0).clamp(right, left),
             _ => {
                 let (edge_right, edge_left) = path.edges_at(s);
                 (path.middle(s) - (edge_left - edge_right) / 4.0).clamp(right, left)
@@ -620,17 +722,17 @@ impl Brain {
         let braking = self.grip.braking * BRAKING;
         let (mut s, mut left, mut speed) = (me.s, me.left, me.speed);
         let mut cost = 0.0;
-        let mut goes = f32::INFINITY;
+        let (mut goes, mut held) = (f32::INFINITY, false);
         let mut past = false;
         let mut gone = 0.0;
         for step in 0..steps {
             let t = step as f32 * EVERY;
             past |= (way.past).is_some_and(|met| is_past(me, &met, s, speed, t));
             // (Across the road on a lane, off its line else.)
-            let lane = way.lane != Lane::Line || past;
+            let lane = way.is_lane(past);
             let zero = |s: f32| if lane { path.middle(s) } else { 0.0 };
             let look = s + (0.5 * speed).max(3.0);
-            let target = self.target(path, me, way, past, look, speed) - zero(look);
+            let target = self.target(path, me, among, way, past, (look, speed)) - zero(look);
             let here = left - zero(s);
             // How fast what's in its way lets it go.
             let mut top = way.most;
@@ -648,7 +750,8 @@ impl Brain {
                 let (there, theirs) = met.at(t + time);
                 let theirs = path.middle(there) + theirs;
                 // (Where it'll be across the road by then.)
-                let wants = self.target(path, me, way, past, there, speed) - zero(there) - here;
+                let wants =
+                    self.target(path, me, among, way, past, (there, speed)) - zero(there) - here;
                 let can = across(time, ASIDE.1).min(me.turns_out((speed * time).max(gap)));
                 let mine = zero(there) + here + wants.clamp(-can, can);
                 let clear = me.half.y + met.wide + CLEARANCE_SLOW * 0.6;
@@ -673,10 +776,13 @@ impl Brain {
             let ahead = s + 0.3 * speed;
             let bends = if lane {
                 among.bend(ahead)
+            } else if way.lane == Lane::Room {
+                among.room(ahead).1
             } else {
                 f32::INFINITY
             };
             if step == 0 {
+                held = goes < bends;
                 goes = goes.min(bends);
             }
             let top = (top.min(most).min(bends)).min(self.profile.at(path, ahead));
@@ -721,6 +827,7 @@ impl Brain {
                     return Play {
                         cost: cost - gone / AHEAD,
                         goes,
+                        held,
                         crashes: true,
                     };
                 }
@@ -732,6 +839,7 @@ impl Brain {
         Play {
             cost: cost - gone / AHEAD,
             goes,
+            held,
             crashes: false,
         }
     }

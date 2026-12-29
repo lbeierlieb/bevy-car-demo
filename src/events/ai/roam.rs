@@ -52,7 +52,7 @@ const STRANDED: u32 = 3;
 /// With another car standing this near it (m) it waits for that to go.
 const WAITS_FOR: f32 = 12.0;
 /// So is one stuck so many times with no more than this between (m).
-const MIRED: u32 = 5;
+const MIRED: u32 = 3;
 const MIRED_NEAR: f32 = 15.0;
 /// So near a junction along its line (m) it's taking the turn there.
 const AT_TURN: f32 = 8.0;
@@ -79,6 +79,12 @@ const LOOSE: f32 = 60.0;
 const CLOSE: f32 = 0.15;
 const CARE: usize = 3;
 const CAREFUL: f32 = 2.0;
+/// Of what `Grip` counts on it asks this much of the tires, on a road and on a track (narrower than
+/// `TRACK`, m): what the car really holds (`roam::tests::yardstick`), with a little to spare. Less on
+/// rubber that's colder or more worn than reckoned, down to so much.
+const PUSH: (f32, f32) = (1.2, 1.08);
+const TRACK: f32 = 4.0;
+const RUBBER: f32 = 0.85;
 /// A turn a line leaves the room at is within this of there (m), at most so far past it.
 const TIGHT_NEAR: f32 = 25.0;
 const TIGHT_PAST: f32 = 6.0;
@@ -121,7 +127,7 @@ const HURRY_WAITS: f32 = 0.8;
 /// go (the automatic clutch opens) until they have caught, and goes on from this share of it.
 const GAS: f32 = 0.3;
 const FIRM: f32 = 0.8;
-const MORE_GAS: f32 = 0.06;
+const MORE_GAS: f32 = 0.12;
 const MORE_FIRM: f32 = 0.4;
 const MOST_GAS: f32 = 1.0;
 const SPINS: f32 = 6.0;
@@ -142,9 +148,13 @@ const DONE: f32 = 0.2;
 /// (within this of its place (m) and the way it's to face (the sine)), else at its end.
 const TAKES_OVER: f32 = 1.6;
 const IN_LINE: f32 = 0.12;
+/// Giving up this near to a turn's middle (m), that turn is what it doesn't get round.
+const IN_TURN: f32 = 10.0;
 /// So far off its line (m) at less than this (m/s) it stops, and goes on by moves: its lock doesn't
-/// turn there, or something pushed it.
+/// turn there, or something pushed it. Each time it has done so about here that's so much more: a
+/// place too tight for its line would have it go to and fro for ever.
 const WIDE: f32 = 1.5;
+const WIDER: f32 = 1.0;
 const CRAWLS: f32 = 4.5;
 /// Farther off its moves than this (m), or held up for this long (s), it plans anew.
 const OFF: f32 = 1.0;
@@ -354,6 +364,16 @@ impl Trail {
             .find(|pair| pair[0].leg != pair[1].leg && (pair[0].until - s).abs() < AT_TURN)
             .map(|pair| (pair[0].leg, pair[1].leg))
     }
+
+    /// The turn it's in or has just taken, or is about to.
+    fn turned(&self, s: f32) -> Option<Turn> {
+        (self.pieces.windows(2))
+            .filter(|pair| pair[0].leg != pair[1].leg)
+            .map(|pair| ((pair[0].until - s).abs(), (pair[0].leg, pair[1].leg)))
+            .filter(|(far, _)| *far < IN_TURN)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, turn)| turn)
+    }
 }
 
 /// A line to drive: the points up to `from` metres along are the last line's.
@@ -404,6 +424,8 @@ struct Ask {
     /// Traffic blocks a road by it (`Driver::shut`).
     shut: bool,
     shape: Shape,
+    /// How well its rubber grips, of what's reckoned with (`rubber`).
+    rubber: f32,
     from: From,
 }
 
@@ -526,6 +548,10 @@ pub struct Driver {
     /// How long its wheels have spun without getting it away (s), and its foot since.
     dug_in: f32,
     foot: Option<Foot>,
+    /// How much gas it took on its last moves, that didn't get it off its place.
+    pushed: Option<Foot>,
+    /// How often about here it was too wide of its line (`WIDE`).
+    wides: u32,
     /// Which way (back, or on) it couldn't move.
     held: Option<bool>,
     /// How often it was stuck (gave up its line or its moves); how often in a row about here.
@@ -585,6 +611,8 @@ impl Driver {
             held_up: 0.0,
             dug_in: 0.0,
             foot: None,
+            pushed: None,
+            wides: 0,
             held: None,
             stuck: 0,
             mired: 0,
@@ -640,6 +668,33 @@ impl Driver {
         };
         let (leg, s, _) = trail.on(brain.along()?)?;
         (target.version == self.version).then(|| target.to.from(&self.net, pace, leg, s))
+    }
+
+    /// What it does, for a trace.
+    #[cfg(test)]
+    pub(super) fn does(&self) -> String {
+        match &self.doing {
+            Doing::Stand => format!(
+                "stands, without {}, tight {}, hung {}",
+                self.without,
+                self.tight.len(),
+                self.hung.len()
+            ),
+            Doing::Drive(_, trail) => format!("drives to its {:?}", trail.end),
+            Doing::Move(moving) => format!(
+                "moves {} of {} ({}, {:.0} m)",
+                moving.run + 1,
+                moving.moves.runs.len(),
+                if moving.moves.runs[moving.run].back {
+                    "back"
+                } else {
+                    "on"
+                },
+                (moving.moves.runs[moving.run].points.windows(2))
+                    .map(|p| p[0].0.distance(p[1].0))
+                    .sum::<f32>(),
+            ),
+        }
     }
 
     /// What it does about the traffic, for a trace.
@@ -736,6 +791,8 @@ impl Driver {
     fn afresh(&mut self, at: Vec2) {
         self.without = 0;
         self.mired = 0;
+        self.wides = 0;
+        self.pushed = None;
         self.here = (at, 0.0);
     }
 
@@ -883,6 +940,7 @@ impl Driver {
             evades: self.evades.is_some(),
             shut: !self.shut.is_empty(),
             shape: Shape::of(&car.setup, wet_of(car)),
+            rubber: rubber(car),
             from,
         };
         self.asked = self.step;
@@ -939,7 +997,7 @@ impl Driver {
                         at: 0,
                         held: 0.0,
                         integral: 0.0,
-                        foot: Foot::default(),
+                        foot: self.pushed.take().unwrap_or_default(),
                     }));
                 }
             }
@@ -1087,6 +1145,13 @@ impl Driver {
             return self.stand(car);
         }
         if brain.gave_up {
+            // (A turn that takes it round faster than its lock does: by moves from now on.)
+            if speed < CRAWLS
+                && let Some(turn) = trail.turned(s)
+                && !self.tight.contains(&turn)
+            {
+                self.tight.push(turn);
+            }
             self.is_stuck();
             self.held = Some(false);
             self.work = None;
@@ -1094,8 +1159,10 @@ impl Driver {
             return self.stand(car);
         }
         if speed < CRAWLS
-            && (brain.off_left(&brain.path, s, car.body.position.xz()) - brain.offset).abs() > WIDE
+            && (brain.off_left(&brain.path, s, car.body.position.xz()) - brain.offset).abs()
+                > WIDE + WIDER * self.wides as f32
         {
+            self.wides += 1;
             self.work = None;
             self.doing = Doing::Stand;
             return self.stand(car);
@@ -1151,7 +1218,7 @@ impl Driver {
         let (hurry, near, waits) = if self.evades.is_some() {
             (HURRY, HURRY_GAP, HURRY_WAITS)
         } else {
-            (1.0, GAP, HELD_UP)
+            (HURRY, GAP, HELD_UP)
         };
         let speed = car.forward_speed() * sign;
         // Where along the run it is.
@@ -1312,6 +1379,7 @@ impl Driver {
         };
         if moving.held > waits {
             self.held = Some(run.back);
+            self.pushed = Some(moving.foot);
             self.is_stuck();
             self.doing = Doing::Stand;
             return input;
@@ -2014,6 +2082,7 @@ impl Ask {
             })
             .map(|(turn, _)| turn);
         let path = with_care(path, self.pace.turns.tightest);
+        let path = pushed(path, self.rubber);
         let profile = Profile::new(&path, self.pace.grip);
         let trail = Arc::new(Trail {
             pieces,
@@ -2038,6 +2107,27 @@ impl Ask {
 /// How wet the ground is under `car` (0 dry, 1 soaked).
 pub(super) fn wet_of(car: &Car) -> f32 {
     car.climate.map_or(0.0, |climate| climate.now().1)
+}
+
+/// How well `car`'s tires grip, warm or cold and worn as they are, of what `Grip::of` reckons with (the
+/// worse axle; no more than all of it).
+fn rubber(car: &Car) -> f32 {
+    let axle = |front: bool| {
+        let tire = &car.setup.axle(front).tire;
+        let corners = if front { [0, 1] } else { [2, 3] };
+        let grips = corners.map(|i| tire.condition(&car.corners[i].tread));
+        (grips[0] + grips[1]) / (1.0 + tire.compound.cold)
+    };
+    axle(true).min(axle(false)).clamp(RUBBER, 1.0)
+}
+
+/// `path` with all asked of the tires that they hold there (`PUSH`).
+fn pushed(path: Arc<Path>, rubber: f32) -> Arc<Path> {
+    let mut path = Arc::unwrap_or_clone(path);
+    for (hold, width) in path.going.hold.iter_mut().zip(&path.widths) {
+        *hold *= rubber * if *width < TRACK { PUSH.1 } else { PUSH.0 };
+    }
+    Arc::new(path)
 }
 
 /// `path`, with its bends between close walls taken more slowly (a gate, a bridge's railings

@@ -189,8 +189,17 @@ fn a_shut_road_is_got_round() {
 enum Does {
     /// No traffic matters to it.
     Drives,
-    /// It keeps a lane for it (its bends gentler, `IN_BENDS`), nobody right ahead there.
+    /// It keeps a lane for it, nobody right ahead there, at what its line allows.
     Keeps,
+    /// The same, slower for a bend (`IN_BENDS`).
+    Bends,
+    /// Slower for one it meets.
+    Meets,
+    /// Nothing holds it: it's gaining the speed it lost.
+    Gains,
+    /// Slower for getting back to its place across the road, or for the corners ahead off its line.
+    Turn,
+    Corner,
     Follows,
     Passes,
     Waits,
@@ -264,6 +273,15 @@ fn way_of(
         }
         let input = driver.drive(car, sense);
         let what = driver.among_what();
+        if std::env::var("TRACE").is_ok() && steps % 12 == 0 && steps as f32 * STEP < 200.0 {
+            println!(
+                "{:.2} s at {:.1} v {:.1} : {} | {what}",
+                steps as f32 * STEP,
+                car.body.position.xz(),
+                car.forward_speed(),
+                driver.does()
+            );
+        }
         *said.lock().unwrap() = if !car.drivetrain.running {
             Does::Broken
         } else if what == "stands" || what == "moves" {
@@ -276,8 +294,18 @@ fn way_of(
             Does::Drives
         } else if someone_ahead(&what) {
             Does::Follows
-        } else {
+        } else if what.contains("open ") && what.contains("gains ") {
+            Does::Gains
+        } else if what.contains("open ") && what.contains("turn ") {
+            Does::Turn
+        } else if what.contains("open ") && what.contains("corner ") {
+            Does::Corner
+        } else if what.contains("open ") {
             Does::Keeps
+        } else if what.contains("bend ") {
+            Does::Bends
+        } else {
+            Does::Meets
         };
         input
     }));
@@ -305,14 +333,17 @@ fn way_of(
 
 /// Measuring: what the traffic costs a car on its way: the same ways with and without it. Where the
 /// time goes is reckoned against how fast it was at each place without. (`WAYS=n`, `CARS=n` round
-/// it.)
+/// it; `ONE=k`: only that way; `TRACE=1`: what it does five times a second.)
 #[test]
 #[ignore = "measures: minutes"]
 fn measure_time_among_traffic() {
     let var = |name: &str, or: usize| std::env::var(name).map_or(or, |v| v.parse().unwrap());
     let (ways, cars) = (var("WAYS", 32) as u64, var("CARS", 30));
     let (_, net) = gerach();
-    let jobs: Vec<u64> = (0..ways).collect();
+    let jobs: Vec<u64> = match std::env::var("ONE") {
+        Ok(one) => vec![one.parse().unwrap()],
+        Err(_) => (0..ways).collect(),
+    };
     let all = super::super::roam::tests::in_parallel(&jobs, |&seed| {
         let mut dice = Dice(100 + seed);
         let from = place(&net, &mut dice, |_, road| {
@@ -332,9 +363,14 @@ fn measure_time_among_traffic() {
         let go = |traffic| way_of(&net, (start, net.point(to)), trim, traffic);
         Some((go(None)?, go(Some((cars, seed)))))
     });
-    const DOES: [Does; 7] = [
+    const DOES: [Does; 12] = [
         Does::Drives,
         Does::Keeps,
+        Does::Bends,
+        Does::Meets,
+        Does::Gains,
+        Does::Turn,
+        Does::Corner,
         Does::Follows,
         Does::Passes,
         Does::Waits,
@@ -342,7 +378,7 @@ fn measure_time_among_traffic() {
         Does::Broken,
     ];
     let (mut free, mut among, mut more) = (0.0, 0.0, Vec::new());
-    let (mut lost, mut elsewhere, mut hits) = ([0.0f32; 7], 0.0, 0);
+    let (mut lost, mut elsewhere, mut hits) = ([0.0f32; 12], 0.0, 0);
     for (seed, done) in all.iter().enumerate() {
         let Some(((alone, _), with)) = done else {
             println!("way {seed}: not even without");
@@ -361,7 +397,7 @@ fn measure_time_among_traffic() {
         for (at, speed, _) in alone.iter().step_by(6) {
             cells.entry(cell(*at)).or_default().push((*at, *speed));
         }
-        let mut here = [0.0f32; 7];
+        let mut here = [0.0f32; 12];
         let mut away = 0.0;
         for (at, speed, does) in with {
             let c = cell(*at);
