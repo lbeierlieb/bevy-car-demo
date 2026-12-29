@@ -1471,3 +1471,54 @@ fn a_given_way_takes_about_as_long_as_a_race() {
         );
     }
 }
+
+/// Told its way anew again and again, from the road it's on, it drives on as if it had been told
+/// once: no road left out, nor turned round on.
+#[test]
+fn a_way_told_anew_is_driven_on() {
+    let (terrain, net) = gerach();
+    let course = super::super::tests::user_course(&terrain, "Geracher Dorfrunde", 1);
+    let legs = legs_of(&net, &course);
+    let took = in_parallel(&[false, true], |&anew| {
+        let at = course.grid(0);
+        let setup = CarSetup::named(CARS[0]);
+        let desk = Desk::here();
+        let mut all = [Roamer::of(&terrain, &net, &desk, CARS[0], setup, at, None)];
+        all[0].driver.want(Some(Want::Along(legs.clone())));
+        let (mut last, mut passed, mut told, mut left) = (all[0].at(), 0, 0.0, 0);
+        let took = drive(
+            &terrain,
+            &mut all,
+            600.0,
+            &mut Cost::default(),
+            |time, r| {
+                let at = r[0].at();
+                if passed < course.gates.len() && course.gates[passed].crossed(last, at) {
+                    passed += 1;
+                }
+                last = at;
+                if anew && time > told + 0.7 {
+                    told = time;
+                    let on = r[0].driver.on().map(|(leg, _)| leg);
+                    left += (legs[left..].iter())
+                        .position(|leg| Some(*leg) == on)
+                        .unwrap_or(0);
+                    r[0].driver.want(Some(Want::Along(legs[left..].to_vec())));
+                }
+                passed == course.gates.len() || r[0].standing > 30.0
+            },
+        );
+        assert_eq!(
+            passed,
+            course.gates.len(),
+            "gates passed, told anew: {anew}"
+        );
+        took
+    });
+    assert!(
+        (took[1] / took[0] - 1.0).abs() < 0.03,
+        "{} s told once, {} s told anew",
+        took[0],
+        took[1]
+    );
+}

@@ -305,6 +305,8 @@ struct Trail {
     end: End,
     /// Where along the line it's at the place it wants to (m), or past the last of its legs.
     there: Option<f32>,
+    /// Of which `Driver::want` it is.
+    version: u32,
     /// How many of the legs it wants it has come to where the line's new part begins
     /// (`Want::Along`), and how many by each piece.
     come: Vec<usize>,
@@ -876,7 +878,9 @@ impl Driver {
             input.throttle = foot.press(car, input.throttle);
         }
         let s = brain.along().unwrap_or(0.0);
-        if let Some((.., i)) = trail.on(s) {
+        if let Some((.., i)) = trail.on(s)
+            && trail.version == self.version
+        {
             self.come = self.come.max(trail.come[i]);
         }
         if let Some(turn) = trail.turning(s) {
@@ -1207,6 +1211,9 @@ impl Ask {
             kept = kept.min(last - BEFORE_END);
             there = there.min(kept);
         }
+        // (The legs may be others by now: looked for from the first.)
+        let old = trail.version != self.version;
+        let come_to = |i: usize| if old { 0 } else { trail.come[i] };
         let begin = |kept: f32| -> Option<Begin> {
             let to = path.index(((kept.min(last) - path.first) / SPACING).ceil() as isize);
             let from =
@@ -1218,9 +1225,9 @@ impl Ask {
             }
             let first = path.first + from as f32 * SPACING;
             let kept_pieces = || {
-                (trail.pieces.iter().zip(&trail.come))
+                (trail.pieces.iter().enumerate())
                     .take(piece + 1)
-                    .filter(|(piece, _)| piece.until > first)
+                    .filter(|(_, piece)| piece.until > first)
             };
             Some(Begin {
                 held: path.points[from..=to].to_vec(),
@@ -1230,13 +1237,13 @@ impl Ask {
                 leg,
                 s: on,
                 speed,
-                come: trail.come[piece],
-                pieces: kept_pieces().map(|(piece, _)| *piece).collect(),
-                pieces_come: kept_pieces().map(|(_, come)| *come).collect(),
+                come: self.wanted_come(Some(leg), come_to(piece)),
+                pieces: kept_pieces().map(|(_, piece)| *piece).collect(),
+                pieces_come: kept_pieces().map(|(i, _)| come_to(i)).collect(),
                 pieces_from: piece,
             })
         };
-        let come = trail.on(kept).map_or(0, |(.., i)| trail.come[i]);
+        let come = trail.on(kept).map_or(0, |(.., i)| come_to(i));
         let target = self.target(self.wanted_come(trail.on(kept).map(|on| on.0), come));
         let keep = |target: Target| Answer {
             target,
@@ -1619,6 +1626,9 @@ impl Ask {
             match pieces.last_mut() {
                 Some(last) if last.leg == leg && (last.until - walked).abs() < 0.01 => {
                     last.until = walked + length;
+                    if let Some(come) = come.last_mut() {
+                        *come = by;
+                    }
                 }
                 _ => {
                     pieces.push(Piece {
@@ -1770,6 +1780,7 @@ impl Ask {
                 End::Place => Some(path.length),
                 _ => way.there,
             },
+            version: self.version,
             come,
         });
         let line = NewLine {
