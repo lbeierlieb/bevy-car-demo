@@ -377,7 +377,10 @@ decision): `Look::ungraded`.
   flicker.
 - The ambient light alone lights the shade (`grade::AMBIENT` times the look's share):
   strong enough by day that shaded walls keep their colours (user's decision), without
-  touching the grade. A change to it means looking at overcast and rain too
+  touching the grade. Under a high sun the walls facing away get light thrown back by the
+  ground too (`Look::bounced`, `sun::Daylight::bounce`: warm, as much again as the sky's; the
+  sky's alone went grey-green under the day's contrast, and at noon half of every village is in
+  shade). A change to it means looking at overcast and rain too
   (`look::weathered` adds to it there) and at the car's cabin.
 - In a shop's scene (`car::Away`) it's always day, with less ambient light (`Look::ROOM`), the
   sun at its fixed place (`Daylight::fixed`).

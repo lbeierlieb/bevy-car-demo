@@ -114,8 +114,9 @@ mod tests {
                 let height = height.to_radians();
                 let light = Vec3::new(height.cos(), height.sin(), 0.0);
                 let up = super::super::transform(light).up().as_vec3();
-                let view = Transform::from_translation(eye)
-                    .with_rotation(Quat::from_rotation_y(heading as f32 * 0.5236));
+                let view = Transform::from_translation(eye).with_rotation(Quat::from_rotation_y(
+                    heading as f32 * std::f32::consts::FRAC_PI_6,
+                ));
                 let projection = Projection::default();
                 let corners = (projection.get_frustum_corners(-0.1, -120.0))
                     .map(|c| view.transform_point(c.into()));

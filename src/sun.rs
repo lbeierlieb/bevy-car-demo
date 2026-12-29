@@ -162,6 +162,9 @@ pub struct Daylight {
     /// What the light and the sky's light are raised by under a low sun.
     pub gain: f32,
     pub sky_gain: f32,
+    /// How much of a high sun's light the ground throws back at what's in the shade (0..1; a
+    /// low sun's is in `sky_gain`): half of every village is in shade at noon.
+    pub bounce: f32,
     /// Towards the sun and the moon in the sky (one long).
     pub sun: Vec3,
     pub moon: Vec3,
@@ -183,6 +186,7 @@ impl Daylight {
             strength: 1.0,
             gain: 1.0,
             sky_gain: 1.0,
+            bounce: 0.0,
             sun,
             moon: -sun,
             moon_shown: 0.0,
@@ -213,6 +217,7 @@ impl Daylight {
             strength: if moonlight { moon_shown } else { sunlight },
             gain: if moonlight { 1.0 } else { 1.0 + 0.5 * dim },
             sky_gain: 1.0 + 1.9 * dim * there,
+            bounce: (1.0 - dim) * (1.0 - dim) * there,
             sun,
             moon,
             moon_shown,
@@ -288,6 +293,7 @@ mod tests {
             for (a, b) in [
                 (now.strength * now.gain, was.strength * was.gain),
                 (now.sky_gain, was.sky_gain),
+                (now.bounce, was.bounce),
                 (now.low, was.low),
                 (now.glow, was.glow),
                 (now.moon_shown, was.moon_shown),

@@ -12,7 +12,8 @@ settled with the user.
 
 - The moving sun (Claude's choices, `src/sun.rs`): its hours run faster or slower than the
   sky's so that it rises and sets by the game clock; the light never comes from lower than
-  `LOWEST`; shaded ground under a low sun a little lighter than real (`Daylight::sky_gain`);
+  `LOWEST`; the shade a little lighter than real, under a low sun (`Daylight::sky_gain`) and
+  a high one (`Look::bounced`);
   the moon always full, high in the south and there every night; the start menu's sun moves
   too, shops' and editors' doesn't.
 - AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash

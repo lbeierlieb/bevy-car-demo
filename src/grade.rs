@@ -487,6 +487,32 @@ impl Look {
         ((day - self.sun.w) / (day - night)).clamp(0.0, 1.0)
     }
 
+    /// The time of day's look with the sun and the moon where they stand, and the weather over
+    /// it.
+    fn under(mut self, daylight: &Daylight, weather: &crate::weather::Conditions) -> Self {
+        if daylight.moonlight {
+            self.sun = Self::NIGHT.sun;
+        }
+        let clear = self.sun.w;
+        let mut look = crate::weather::look::weathered(self, weather);
+        let shining = look.sun.w / clear;
+        look.sun.w *= daylight.strength * daylight.gain;
+        look.ambient.w *= daylight.sky_gain;
+        look.bounced(daylight.bounce * shining);
+        look
+    }
+
+    /// Light thrown back by sunlit ground onto what's in the shade (`share`, 0..1): as much
+    /// again as the sky's, and warm, so that walls facing away from a high sun keep their
+    /// colours through the day's hard contrast; the sun a little weaker, so what it lights
+    /// stays about as bright.
+    fn bounced(&mut self, share: f32) {
+        let warm = Vec3::new(1.05, 0.95, 0.9);
+        let color = self.ambient.truncate().lerp(warm, 0.6 * share);
+        self.ambient = color.extend(self.ambient.w * (1.0 + share));
+        self.sun.w *= 1.0 - 0.1 * share;
+    }
+
     /// The sun's, the ambient light's and the sky's colour and strength without the grade
     /// (post-processing off): the look's against the day's, with the grade's tint and
     /// exposure in them, so the plain day's lights stay as they are (all ones) and the
@@ -536,7 +562,7 @@ pub(crate) fn apply(
     };
     let away = away.is_some_and(|away| away.0);
     // By steps of the day: between two of them nothing here changes, so nothing is written.
-    let (mut look, daylight) = match fixed.0 {
+    let (look, daylight) = match fixed.0 {
         _ if away => (Look::ROOM, Daylight::fixed()),
         Some(held) => (held.look, Daylight::at(held.phase, &compass)),
         None => {
@@ -548,17 +574,12 @@ pub(crate) fn apply(
     // sun, so an overcast noon doesn't light them all).
     let weather = weather.map_or(crate::weather::look::Shown::default().0, |w| w.0);
     let dark = crate::weather::look::darkness(look.darkness(), &weather);
-    if daylight.moonlight {
-        look.sun = Look::NIGHT.sun;
-    }
-    let look = crate::weather::look::weathered(look, &weather);
-    let (mut sun, mut light, sky) = if graphics.post {
+    let look = look.under(&daylight, &weather);
+    let (sun, light, sky) = if graphics.post {
         (look.sun, look.ambient, look.sky)
     } else {
         look.ungraded()
     };
-    sun.w *= daylight.strength * daylight.gain;
-    light.w *= daylight.sky_gain;
     let color = |v: Vec4| Color::linear_rgb(v.x, v.y, v.z);
     let haze_weathered = crate::weather::look::haze(&weather);
     let haze = Color::from(LinearRgba::from_vec3(haze_weathered * sky.truncate()));
@@ -801,15 +822,8 @@ mod tests {
         let compass = Compass::default();
         let ground = |phase: f32| {
             let daylight = Daylight::at(phase, &compass);
-            let look = Look::cycle(phase);
-            let sun = if daylight.moonlight {
-                Look::NIGHT.sun.w
-            } else {
-                look.sun.w
-            };
-            let light = SUN * sun * daylight.strength * daylight.gain * daylight.light.y
-                / std::f32::consts::PI;
-            light + AMBIENT * look.ambient.w * daylight.sky_gain
+            let look = Look::cycle(phase).under(&daylight, &clear());
+            SUN * look.sun.w * daylight.light.y / std::f32::consts::PI + AMBIENT * look.ambient.w
         };
         let night = ground(0.75);
         // About as bright as with the light from where it is without a time of day.
@@ -822,5 +836,34 @@ mod tests {
                 ground(phase)
             );
         }
+    }
+
+    fn clear() -> crate::weather::Conditions {
+        crate::weather::look::Shown::default().0
+    }
+
+    /// Walls facing away from the sun get about as much light at noon as in the afternoon, and
+    /// no bluer; under cloud, at night and without a time of day nothing is added.
+    #[test]
+    fn shaded_walls_keep_their_colours_all_day() {
+        let shade = |phase: f32, weather: &crate::weather::Conditions| {
+            Look::cycle(phase)
+                .under(&Daylight::at(phase, &Compass::default()), weather)
+                .ambient
+        };
+        let afternoon = shade(10.0 / 24.0, &clear());
+        for hour in 9..=15 {
+            let at = shade((hour as f32 - 6.0) / 24.0, &clear());
+            assert!(at.w > 0.75 * afternoon.w, "at {hour}: {at} for {afternoon}");
+            assert!(at.x > 0.9 * at.z, "at {hour}: {at}");
+        }
+        let mut overcast = clear();
+        overcast.cover = 1.0;
+        assert!(shade(0.25, &overcast).w < 0.7 * shade(0.25, &clear()).w);
+        let mut cloudless = clear();
+        cloudless.cover = 0.0;
+        assert_eq!(shade(0.75, &cloudless), Look::NIGHT.ambient);
+        let fixed = Look::DAY.under(&Daylight::fixed(), &cloudless);
+        assert_eq!(fixed.ambient, Look::DAY.ambient);
     }
 }
