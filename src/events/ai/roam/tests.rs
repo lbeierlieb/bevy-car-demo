@@ -176,6 +176,7 @@ fn step(terrain: &Terrain, all: &mut [Roamer], time: f32, cost: &mut Cost) -> u3
         }));
         let sense = Sense {
             others: &near,
+            traffic: &[],
             resets: false,
             taken: false,
             now: 0.0,
@@ -1244,6 +1245,7 @@ fn it_says_when_it_does_not_get_away() {
     );
     let mut sense = Sense {
         others: &[],
+        traffic: &[],
         resets: true,
         taken: false,
         now: 0.0,
@@ -1325,6 +1327,33 @@ fn seven_drive_about_together() {
         })
         .collect();
     assert!(stood.is_empty(), "{stood:#?}");
+}
+
+/// Its line between bends, cut over the ground beside the road, doesn't go through a post there (a
+/// petrol station's canopy's, close by the road).
+#[test]
+fn a_post_between_bends_is_kept_off() {
+    let (terrain, net) = gerach();
+    let begin = net.near(Vec2::new(2258.0, 4256.0), 6.0)[0].on;
+    let mut roamer = Roamer::new(
+        &terrain,
+        &net,
+        &Desk::here(),
+        "vireo.2-0",
+        standing_at(&net, begin, true),
+    );
+    let to = Vec2::new(2204.3, 4211.8);
+    roamer.driver.want(Some(Want::To {
+        at: to,
+        stop: false,
+    }));
+    let mut all = [roamer];
+    let time = drive(&terrain, &mut all, 30.0, &mut Cost::default(), |_, all| {
+        all[0].at().distance(to) < 15.0
+    });
+    println!("there after {time:.1} s");
+    assert!(time < 30.0, "still at {:.0}", all[0].at());
+    assert_eq!(all[0].touched, 0, "at {:?}", all[0].touches);
 }
 
 /// The same wants give the same drive, bit for bit.

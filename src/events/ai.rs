@@ -848,8 +848,13 @@ fn racing_line(
         // (Never less room than it has already; and far from any wider room, the line
         // stays as it is.)
         let near = near(&wider);
+        // (On the way at will not where it's past something the other way: the room of both
+        // would have that in its middle.)
         for i in 0..n {
-            cut_room[i] = if near[i] {
+            let apart = cut_room[i].1 < room[i].0 || cut_room[i].0 > room[i].1;
+            cut_room[i] = if bound.rolling && apart {
+                room[i]
+            } else if near[i] {
                 (cut_room[i].0.min(room[i].0), cut_room[i].1.max(room[i].1))
             } else {
                 (offsets[i], offsets[i])
