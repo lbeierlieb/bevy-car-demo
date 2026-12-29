@@ -140,7 +140,21 @@ pub struct Round {
     pub preparing: bool,
 }
 
+/// What a round at `event` starting at `start` (s, the server's clock) draws its chances by: another
+/// number for every round.
+pub fn seed(event: u16, start: f64) -> u64 {
+    start.to_bits() ^ u64::from(event).rotate_left(48)
+}
+
 impl Round {
+    /// What it draws its chances by, once it runs (`seed`).
+    pub fn seed(&self) -> u64 {
+        match self.phase {
+            Phase::Running { start, .. } => seed(self.event, start),
+            Phase::Lobby { .. } => 0,
+        }
+    }
+
     /// Where `player` starts: while a race runs, their place on its grid; else their
     /// place among the players.
     pub fn slot(&self, player: PlayerId) -> usize {

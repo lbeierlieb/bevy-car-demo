@@ -108,17 +108,23 @@ pub fn lot_starts(
     Ok(starts)
 }
 
+/// Whether a road goes on from a point the way it goes there.
+pub type Leads<'a> = &'a dyn Fn(Vec2, Vec2) -> bool;
+
 /// Where the cars of a hunt start whose hunted is an AI car (`starts`: `lot_starts`, the first the
 /// nearest the marker): the hunted's spot, then those of its `hunters`. It leaves while they're
 /// held, so it starts on a road out of the lot, near its edge and facing out, with none of them
-/// near (`APART`).
+/// near (`APART`): on which one, `seed` draws among those that go on (`leads`: from a point the way
+/// it goes there), the paved ones if there are any.
 pub fn hunted_starts(
     terrain: &Terrain,
     starts: &[(Vec2, f32)],
     hunters: usize,
+    leads: Leads,
+    seed: u64,
 ) -> Vec<(Vec2, f32)> {
     let first = starts.first().map(|&(at, _)| at);
-    let Some((marker, lot)) = first.and_then(|at| Some((at, terrain.lot_at(at)?))) else {
+    let Some(lot) = first.and_then(|at| terrain.lot_at(at)) else {
         return starts.to_vec();
     };
     let (lo, hi) = lot.bounds();
@@ -134,7 +140,8 @@ pub fn hunted_starts(
             .filter(move |(at, _)| at.distance(own) >= APART)
             .take(hunters)
     };
-    let mut best: Option<(f32, Vec2, f32)> = None;
+    // (How good, where, facing how.)
+    let mut ways: Vec<(u8, Vec2, f32)> = Vec::new();
     let roads = (terrain.roads.iter()).filter(|r| r.for_cars() && !r.rail() && !r.bridge);
     for road in roads.filter(|r| r.points.iter().any(|&p| near(p))) {
         for out in [1i8, -1] {
@@ -169,15 +176,21 @@ pub fn hunted_starts(
                 let Some(k) = spot else { continue };
                 let own = points[k];
                 let along = points[k + 1] - own;
-                let far = own.distance(marker) + if road.kind.paved() { 0.0 } else { UNPAVED };
-                if best.is_none_or(|(least, ..)| far < least) {
-                    best = Some((far, own, maths::atan2(-along.x, -along.y)));
+                let good = 2 * u8::from(leads(w[1], along.normalize_or(Vec2::X)))
+                    + u8::from(road.kind.paved());
+                // (The same road once more, drawn in two parts.)
+                if ways.iter().all(|(_, at, _)| at.distance(own) > SAME_ROAD) {
+                    ways.push((good, own, maths::atan2(-along.x, -along.y)));
                 }
             }
         }
     }
     // (No road onto the lot, or no room: as in any round.)
-    let Some((_, own, yaw)) = best else {
+    let best = ways.iter().map(|way| way.0).max();
+    ways.retain(|way| Some(way.0) == best);
+    let Some(&(_, own, yaw)) =
+        ways.get((maths::splitmix(seed) % ways.len().max(1) as u64) as usize)
+    else {
         return starts.to_vec();
     };
     std::iter::once((own, yaw)).chain(theirs(own)).collect()
@@ -186,8 +199,8 @@ pub fn hunted_starts(
 const FROM_EDGE: f32 = 16.0;
 /// The hunters keep so far off its way there (m).
 const LANE: f32 = 3.0;
-/// Rather a paved road out so much farther from the marker (m).
-const UNPAVED: f32 = 40.0;
+/// Starts this near each other (m) are on the same road out.
+const SAME_ROAD: f32 = 3.0;
 
 /// The most players of a round starting at `starts` (any number before they're found on a map).
 pub fn places(starts: &[(Vec2, f32)]) -> usize {
@@ -561,12 +574,12 @@ pub fn marker_spot(
 
 /// Where `player`'s car goes when `round` starts at an event's `marker` (its middle and
 /// yaw, `Event::marker`): on the marker's parking lot in a hunt and Infected (`starts`:
-/// `Event::starts`), on the grid in a race (`course`).
+/// `Event::starts`, and which roads go on for an AI car hunted), on the grid in a race (`course`).
 pub fn start_spot(
     terrain: &Terrain,
     round: &round::Round,
     course: Option<&race::Course>,
-    starts: &[(Vec2, f32)],
+    (starts, leads): (&[(Vec2, f32)], Leads),
     marker: (Vec2, f32),
     player: crate::net::protocol::PlayerId,
 ) -> Option<(Vec2, f32)> {
@@ -575,7 +588,8 @@ pub fn start_spot(
         // (Found as the events were put on the map: always, on a server's.)
         round::Game::Hunt(settings) => {
             if let Some(hunted) = round.hunted().filter(|_| settings.ai_hunted.is_some()) {
-                let starts = hunted_starts(terrain, starts, round.players.len().saturating_sub(1));
+                let hunters = round.players.len().saturating_sub(1);
+                let starts = hunted_starts(terrain, starts, hunters, leads, round.seed());
                 let own = round.slot(hunted);
                 let slot = match slot {
                     _ if hunted == player => 0,

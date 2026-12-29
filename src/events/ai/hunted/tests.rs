@@ -14,9 +14,11 @@ const FAST: &str = "shrike.3-7-tt";
 /// A hunt from the parking lot at `at` as the server starts it, the first of `trims` hunted.
 fn from_lot(trims: &[&str], at: Vec2, tag: bool, head_start: f32, seed: u64) -> Hunt {
     let mut hunt = Hunt::new(trims, at, tag, head_start, seed);
-    let (terrain, _) = gerach();
+    let (terrain, net) = gerach();
     let starts = lot_starts(&terrain, at, |_| true).unwrap();
-    let starts = hunted_starts(&terrain, &starts, trims.len() - 1);
+    let ground = Ground::of(net);
+    let leads = |at: Vec2, way: Vec2| ground.leads(at, way);
+    let starts = hunted_starts(&terrain, &starts, trims.len() - 1, &leads, seed);
     for (i, &start) in starts.iter().enumerate().take(trims.len()) {
         let hold = hunt.field.all[i].car.hold;
         hunt.field.puts(i, start);
@@ -67,19 +69,24 @@ fn on_road(net: &Net, leg: Leg, s: f32) -> (Vec2, f32) {
 /// It starts on a road off the lot, facing out, the hunters clear of its way.
 #[test]
 fn it_starts_on_its_way_off_the_lot() {
-    let (terrain, _) = gerach();
+    let (terrain, net) = gerach();
+    let ground = Ground::of(net);
+    let leads = |at: Vec2, way: Vec2| ground.leads(at, way);
     let mut by_road = 0;
     let lots = lots(24);
-    for &at in &lots {
+    for (at, seed) in lots
+        .iter()
+        .flat_map(|&at| (0..4).map(move |seed| (at, seed)))
+    {
         let starts = lot_starts(&terrain, at, |_| true).unwrap();
-        let all = hunted_starts(&terrain, &starts, 7);
+        let all = hunted_starts(&terrain, &starts, 7, &leads, seed);
         assert!(all.len() >= 8, "at {at}");
         let (own, yaw) = all[0];
         assert!(terrain.lot_at(own).is_some(), "at {at}: {own}");
         if own == starts[0].0 {
             continue;
         }
-        by_road += 1;
+        by_road += usize::from(seed == 0);
         let ahead = -Vec2::new(maths::sin(yaw), maths::cos(yaw));
         for (other, _) in &all[1..] {
             let off = *other - own;
@@ -396,4 +403,43 @@ fn measure_hunted() {
             these.iter().map(|d| d.5.1).max().unwrap(),
         );
     }
+}
+
+/// The stretches the hunted took in a hunt's first so many seconds from `lot`, in their order.
+fn way_taken(lot: Vec2, seed: u64, seconds: f32) -> Vec<u32> {
+    let mut hunt = from_lot(&[EQUAL, EQUAL], lot, true, 15.0, seed);
+    hunt.field.all[1].driven = Some(follower(hunt.field.mind.clone(), 1));
+    let mut way: Vec<u32> = Vec::new();
+    while hunt.field.time < seconds {
+        hunt.play(hunt.field.time - 15.0 + 0.5);
+        if let Some((leg, _)) = hunt.field.all[0].player.roam.on()
+            && way.last() != Some(&leg.stretch)
+        {
+            way.push(leg.stretch);
+        }
+    }
+    way
+}
+
+/// From the same lot it goes another way in another round, and the same in the same.
+#[test]
+fn rounds_from_one_lot_go_different_ways() {
+    let (_, net) = gerach();
+    let jobs = [1, 2, 3, 4, 5, 6, 1];
+    let ways = in_parallel(&jobs, |&seed| way_taken(marker(), seed, 50.0));
+    assert_eq!(ways[0], ways[6], "the same round goes another way");
+    // (How much of the one's road the other took too.)
+    let length = |stretch: &u32| net.graph.stretches[*stretch as usize].length();
+    let shared = |a: &[u32], b: &[u32]| {
+        let both: f32 = a.iter().filter(|s| b.contains(s)).map(length).sum();
+        both / a.iter().map(length).sum::<f32>()
+    };
+    let mut different: Vec<&Vec<u32>> = Vec::new();
+    for way in &ways[..6] {
+        if different.iter().all(|other| shared(way, other) < 0.5) {
+            different.push(way);
+        }
+    }
+    println!("{} of 6 clearly different: {ways:?}", different.len());
+    assert!(different.len() >= 3, "{ways:?}");
 }

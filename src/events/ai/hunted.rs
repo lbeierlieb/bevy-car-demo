@@ -5,7 +5,8 @@
 //!   leg before any hunter can be there, how much road lies open beyond it, and in how many ways. It
 //!   takes the one with the most open to it, so it keeps where roads branch, and leaves a stretch while
 //!   both its ends are still open. Turning round is one of the ways. A way is worth less where cars get
-//!   stuck (`Net::hardship`), into a dead end or a pocket with one way in (`Net::pockets`).
+//!   stuck (`Net::hardship`), into a dead end or a pocket with one way in (`Net::pockets`). Of ways
+//!   nearly as good as the best the round's seed has one taken (`Board::likes_turn`).
 //! - With nobody near it drives calmly (`CALM`), but it never stops: slow for long it'd be caught.
 //! - On the road it passes hunters where there's room (`Brain::evade`).
 //! - Stopped by them, it gets out where there's the most room about it, forwards or back, and
@@ -44,15 +45,30 @@ const OTHERS: f32 = 0.25;
 const NOWHERE: f32 = 0.03;
 /// Into a pocket of the map with one way in it goes the more seldom the less road there is in it: at
 /// so much (m) as if it were open country.
-const COUNTRY: f32 = 8000.0;
+pub(super) const COUNTRY: f32 = 8000.0;
 const POCKET: f32 = 0.1;
 /// A turn its lock takes with no more than this much of its radius (times) to spare costs, down to
 /// so little that it has to shunt: then it's worth so much.
 const EASY: f32 = 1.8;
 const TIGHT: f32 = 0.75;
 const SHUNTS: f32 = 0.5;
+/// Less with more time in hand than the first (s; by the second a third): it's lost some, not caught.
+const SPARE: (f32, f32) = (6.0, 8.0);
+/// The choice at a junction counts wholly this far from the last (m).
+const BLOCK: f32 = 150.0;
 /// The way it's on is worth so much more.
 const KEPT: f32 = 1.25;
+/// Each way is liked so much more or less by the round's chance: of those nearly as good as the best (no
+/// less than this much of it) another is taken in another round.
+const NEARLY: f32 = 0.85;
+/// With nobody near it can take its pick: this much of the best is enough then, from the first to the
+/// second so much in hand (s).
+const PICKS: f32 = 0.3;
+const UNHURRIED: (f32, f32) = (10.0, 20.0);
+/// And the roads of each part of the map, so wide (m), count for this much to all of what they are: it
+/// heads another way in another round.
+const PART: f32 = 700.0;
+const LIKED: f32 = 0.4;
 /// Its way is as long as this (s).
 const LONG: f32 = 40.0;
 /// It's on the road its driver says, if no farther off it than this (m).
@@ -172,7 +188,10 @@ impl Open<'_> {
         };
         let far = 1.0 - maths::exp(-hand.max(0.0) / FAR_OFF);
         let time = end.min(AHEAD) - start;
-        let road = time * maths::exp(-end.min(AHEAD) / SOONER) * (0.2 + 0.8 * far);
+        let road = time
+            * maths::exp(-end.min(AHEAD) / SOONER)
+            * (0.2 + 0.8 * far)
+            * board.likes_part(leg, behind);
         let beyond = if end < AHEAD {
             self.beyond(leg, end).0
         } else {
@@ -205,10 +224,11 @@ impl Open<'_> {
         }
         let net = &*self.board.ground.net;
         let behind = self.danger[net.graph.end(leg) as usize] - time;
-        let (mut best, mut all) = ((0.0, 0.0, None), 0.0);
+        let (mut best, mut most, mut all) = ((0.0, None), 0.0f32, 0.0);
         for next in net.onwards(leg).chain([super::net::back(leg)]) {
             // (Each takes a while, or there'd be no end to them.)
             let (takes, eased) = self.turn(leg, next);
+            let eased = 1.0 - (1.0 - eased) * maths::exp(-(behind - SPARE.0).max(0.0) / SPARE.1);
             let start = time + takes.max(0.05);
             let end = start + self.pace.part(net, next, self.board.length(next));
             if start > AHEAD {
@@ -219,16 +239,21 @@ impl Open<'_> {
                 worth *= round(behind, takes);
             }
             all += worth;
+            most = worth.max(most);
             let kept = if self.before.windows(2).any(|pair| pair == [leg, next]) {
                 KEPT * worth
             } else {
                 worth
             };
-            if kept > best.0 {
-                best = (kept, worth, Some((next, end)));
+            let liked = kept * self.board.likes_turn(leg, next, behind);
+            if liked > best.0 {
+                best = (liked, Some((next, end)));
             }
         }
-        let known = (best.1 + OTHERS * (all - best.1).min(best.1), best.2);
+        // (By how long it's been on its way since the last: ten junctions in a village's street aren't
+        // ten times the choice.)
+        let others = OTHERS * (self.board.length(leg) / BLOCK).min(1.0);
+        let known = (most + others * (all - most).min(most), best.1);
         self.ways.insert(key, known);
         known
     }
@@ -262,6 +287,25 @@ impl Open<'_> {
 }
 
 impl Board {
+    /// How much the round's chance has it like going from `leg` into `next` (up to 1), a hunter
+    /// `behind` it (s) there.
+    fn likes_turn(&self, leg: Leg, next: Leg, behind: f32) -> f32 {
+        let least = PICKS + (NEARLY - PICKS) * hurried(behind);
+        let turn = (order(leg) as u64) << 32 | order(next) as u64;
+        least + (1.0 - least) * super::luck(self.seed, turn)
+    }
+
+    /// How much it likes the part of the map `leg` is in (up to 1), a hunter `behind` it (s) there.
+    fn likes_part(&self, leg: Leg, behind: f32) -> f32 {
+        let stretch = &self.ground.net.graph.stretches[leg.stretch as usize];
+        let part = (stretch.points[stretch.points.len() / 2] / PART)
+            .floor()
+            .as_ivec2();
+        let part = u64::from(part.x as u32) << 32 | u64::from(part.y as u32);
+        let least = LIKED + (NEARLY - LIKED) * hurried(behind);
+        least + (1.0 - least) * super::luck(self.seed, !part)
+    }
+
     /// The way the hunted AI car takes, `since` the head start's end (s), from hunters who're
     /// everywhere as soon as `hunters` says (`tag`: a touch is enough).
     pub(super) fn escape(
@@ -316,7 +360,7 @@ impl Board {
                 KEPT * worth
             } else {
                 worth
-            };
+            } * self.likes_turn(leg, leg, near);
             if best.is_none_or(|(most, ..)| worth > most) {
                 best = Some((worth, leg, end));
             }
@@ -346,6 +390,11 @@ impl Board {
         let calm = near > if was { CALM.1 } else { CALM.0 };
         Some(Plan::Escape { legs: way, calm })
     }
+}
+
+/// Whether a hunter `behind` it (s) leaves it no pick (1) or all of it (0; `UNHURRIED`).
+fn hurried(behind: f32) -> f32 {
+    ((UNHURRIED.1 - behind) / (UNHURRIED.1 - UNHURRIED.0)).clamp(0.0, 1.0)
 }
 
 fn order(leg: Leg) -> usize {

@@ -208,9 +208,10 @@ impl Lines {
         }
     }
 
-    /// A mind for the AI cars of a round of `rule` at `event`.
-    fn mind(&self, event: u16, rule: Rule) -> Option<chase::Shared> {
-        let mind = Mind::new(self.ground(event, rule)?.clone(), self.desk.clone()?, rule);
+    /// A mind for the AI cars of a round of `rule` at `event`, its chances drawn by `seed`.
+    fn mind(&self, event: u16, rule: Rule, seed: u64) -> Option<chase::Shared> {
+        let ground = self.ground(event, rule)?.clone();
+        let mind = Mind::new(ground, self.desk.clone()?, rule, seed);
         Some(Arc::new(Mutex::new(mind)))
     }
 
@@ -749,10 +750,10 @@ pub fn run_rounds(
                 // The AI cars of a hunt or Infected, players of their own after the others, in
                 // their trims' stock cars.
                 if let Some((drivers, rule)) = chasing(&live.round.game).filter(|_| ai > 0) {
-                    let Some(mind) = lines.mind(live.round.event, rule) else {
+                    let round = super::round::seed(live.round.event, now);
+                    let Some(mind) = lines.mind(live.round.event, rule, round) else {
                         continue;
                     };
-                    let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
                     let mut bots = Vec::new();
                     for (slot, driver) in drivers.iter().enumerate() {
                         let Some((spec, ..)) =
@@ -806,7 +807,7 @@ pub fn run_rounds(
                                 trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
                         {
                             let lane = live.round.players.len();
-                            let seed = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
+                            let seed = super::round::seed(live.round.event, now);
                             let bot =
                                 Bot::dragster(strip.clone(), lane, green, settings.ai_skill, seed);
                             let name = ai::name(0);
@@ -865,7 +866,7 @@ pub fn run_rounds(
                             });
                             let barriers = lines.barriers(live.round.event, settings.route);
                             let mut eased: HashMap<u16, Arc<Path>> = HashMap::default();
-                            let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
+                            let round = super::round::seed(live.round.event, now);
                             for (slot, driver) in settings.ai.iter().enumerate() {
                                 let Some((spec, .., turns)) =
                                     trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
@@ -1480,7 +1481,12 @@ pub fn run_rounds(
                     let spot = stage(&peer.shadow).or_else(|| {
                         let at = at(event)?;
                         let starts = starts_of(events, event);
-                        start_spot(&terrain, &live.round, course, starts, at, peer.id)
+                        let ground = (live.mind.as_ref())
+                            .and_then(|mind| Some(mind.lock().ok()?.ground().clone()));
+                        let leads = |at: Vec2, way: Vec2| {
+                            ground.as_ref().is_none_or(|ground| ground.leads(at, way))
+                        };
+                        start_spot(&terrain, &live.round, course, (starts, &leads), at, peer.id)
                     });
                     if let Some((at, yaw)) = spot {
                         // (An AI driver's car is put there a frame or two after the start.)

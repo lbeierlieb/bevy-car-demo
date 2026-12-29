@@ -3234,6 +3234,12 @@ pub fn skill(level: u8, round: u64, slot: usize) -> (f32, f32) {
     )
 }
 
+/// A number from 0 to 1 for `of` in a round drawing its chances by `seed`: the same as often as it's
+/// asked for, so what's chosen by it stays chosen.
+fn luck(seed: u64, of: u64) -> f32 {
+    (maths::splitmix(seed ^ maths::splitmix(of)) >> 40) as f32 / (1u64 << 24) as f32
+}
+
 /// An AI driver on the server.
 pub enum Bot {
     /// A race's: the round's path, how good it is, and its brain once its car is there

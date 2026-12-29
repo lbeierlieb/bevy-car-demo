@@ -1,6 +1,7 @@
 //! How AI cars play Infected, clean and infected (what it shares with the hunt: `chase`):
 //!
 //! - Nobody infected yet: each to a place far from the others with several ways out (`spread`).
+//!   Among places and ways nearly as good as the best the round's seed decides (`LIKED`).
 //! - Clean: a way (`flight`) is safe as far as the car is at each junction before any infected
 //!   car can be. It takes the safe way with the most time in hand that ends where there are several
 //!   ways on, never into a dead end if there's another; while nobody infected is within `CALM` of it,
@@ -67,7 +68,7 @@ impl Board {
                 .map(|(_, at)| *at)
                 .collect();
             let calm = soon > CALM;
-            let flight = self.flight(seen, pace, at, &danger, &others);
+            let flight = self.flight(seen, pace, at, &danger, &others, LIKED);
             let here = self.worth_here(at, soon, seen.car.at, &others);
             let plan = match flight {
                 Some(flight) if !calm => Plan::Flee(flight.legs),
@@ -136,9 +137,12 @@ impl Board {
             // (Where it can be by then, and a while after.)
             let best = (reach.ends())
                 .filter(|(_, time)| *time < left.max(5.0) + 5.0)
-                .map(|(leg, time)| (leg, worth(self.end(leg), self.ways_on(leg)) - 0.05 * time))
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            let Some((leg, best)) = best else {
+                .map(|(leg, time)| {
+                    let worth = worth(self.end(leg), self.ways_on(leg)) - 0.05 * time;
+                    (leg, worth, worth + LIKED * self.liking(leg))
+                })
+                .max_by(|a, b| a.2.total_cmp(&b.2));
+            let Some((leg, best, _)) = best else {
                 continue;
             };
             let to = match self.plans.get(&seen.id) {
@@ -169,7 +173,7 @@ impl Board {
                 return vec![at.on];
             }
             let after: Vec<&Reach> = after.iter().filter_map(|&k| reach[k].as_ref()).collect();
-            let flight = self.flight(seen, pace, at, &self.danger(&after), &[]);
+            let flight = self.flight(seen, pace, at, &self.danger(&after), &[], 0.0);
             flight.map_or(vec![at.on], |flight| self.points(pace, &flight))
         };
         // A player's infected car is after whoever it's soonest at.

@@ -117,7 +117,7 @@ impl Field {
         } else {
             Desk::here()
         };
-        let mind = Arc::new(Mutex::new(Mind::new(ground, desk, rule)));
+        let mind = Arc::new(Mutex::new(Mind::new(ground, desk, rule, seed)));
         let all = (trims.iter().enumerate())
             .map(|(i, trim)| {
                 let (at, yaw) = starts[i];
@@ -582,7 +582,7 @@ fn standing_in_the_way_it_goes_on() {
         tag: true,
         head_start: 0.0,
     };
-    let mind = Mind::new(Ground::of(net.clone()), Desk::here(), rule);
+    let mind = Mind::new(Ground::of(net.clone()), Desk::here(), rule, 1);
     let mut player = Player::new(0, Arc::new(Mutex::new(mind)), 1.0);
     let there = |speed: f32| Vehicle {
         car: Other {

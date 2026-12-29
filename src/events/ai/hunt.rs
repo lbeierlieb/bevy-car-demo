@@ -43,6 +43,10 @@ const TOO_LATE: f32 = 2.5;
 /// The place it goes to already (within so far, m) is worth so much more.
 const KEPT: f32 = 1.4;
 const SAME: f32 = 90.0;
+/// About each part of the map so big (m) a hunter likes its places so much more or less by the round's
+/// chance: of those nearly as good as the best (no less than this much of it) another in another round.
+const PART: f32 = 300.0;
+const NEARLY: f32 = 0.92;
 /// The one soonest at the hunted stays that unless another is so much sooner (s).
 const FOLLOWS: f32 = 2.5;
 /// Farther behind than this (s) the follower cuts it off too if that's worth at least this.
@@ -358,7 +362,7 @@ impl Board {
         #[cfg(test)]
         if seen.ai && self.simple {
             let hunters: Vec<&Reach> = reach.iter().flatten().collect();
-            let flight = self.flight(seen, pace, at, &self.danger(&hunters), &[]);
+            let flight = self.flight(seen, pace, at, &self.danger(&hunters), &[], 0.0);
             plans.extend(flight.map(|flight| (seen.id, Plan::Flee(flight.legs))));
         }
         let mut free: Vec<usize> = (0..self.cars.len())
@@ -578,7 +582,7 @@ impl Board {
             Some(Plan::Chase { by, .. } | Plan::Press { by, .. }) => Some(*by),
             _ => None,
         };
-        let mut best: Option<(f32, usize, f32)> = None;
+        let mut best: Option<(f32, usize, f32, f32)> = None;
         for (i, place) in places.iter().enumerate() {
             let mine = reach.at(net, pace, place.on);
             if !mine.is_finite() {
@@ -591,11 +595,15 @@ impl Board {
                 .sum();
             let kept = goes.is_some_and(|goes| goes.distance(place.at) < SAME);
             let worth = sum * if kept { KEPT } else { 1.0 };
-            if worth > 0.0 && best.is_none_or(|best| worth > best.0) {
-                best = Some((worth, i, mine));
+            let part = (place.at / PART).floor().as_ivec2();
+            let part = u64::from(part.x as u32) << 32 | u64::from(part.y as u32);
+            let luck = super::luck(self.seed ^ u64::from(car.id), part);
+            let liked = worth * (NEARLY + (1.0 - NEARLY) * luck);
+            if worth > 0.0 && best.is_none_or(|best| liked > best.0) {
+                best = Some((liked, i, mine, worth));
             }
         }
-        best.map(|(worth, i, mine)| Cut {
+        best.map(|(_, i, mine, worth)| Cut {
             at: places[i].at,
             by: (places[i].by.iter())
                 .map(|&(way, time)| (way, in_time(mine - time)))

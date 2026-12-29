@@ -138,7 +138,8 @@ builds. Shops aren't done this way yet (user's decision).
   either way round. Only AI cars left: over.
 - Who is hunted is `Round::hunted` and who hunts `Round::chases`, never `Round::host` (an AI car may be it).
 - **An AI hunted starts on a road out of the lot**, facing out, the hunters clear of it
-  (`list::hunted_starts`): it leaves in the head start, while they're held.
+  (`list::hunted_starts`), drawn anew each round among those that go on: it leaves in the head
+  start, while they're held.
 
 ### Infected
 
@@ -446,6 +447,12 @@ headers say how; everything goes through `Driver::want`, but the last metres).
 
 - The same physics as players, no rubber banding and nothing players don't see on the map (user's
   decision): what they know is in `Seen` (who'll be infected isn't).
+- **Rounds differ** (user's wish: from one lot the hunted took the same way every time): a round's
+  seed (`round::seed`, from the server's clock; tests give one, so a run repeats) decides which road
+  the hunted starts on, and among ways and places nearly as good as the best which one is taken
+  (`luck`: `Board::likes_turn`, `cut_off`, `Board::liking`), by hunters too. Something's luck is the
+  same all round, or they'd dither (the hunted takes its pick widely only with nobody near, `UNHURRIED`); and what chasers expect of a clean car goes without it: they
+  don't know its luck. `rounds_from_one_lot_go_different_ways` holds it.
 - One `Mind` a round, stepped by `server::think` with every car there; it thinks for all AI cars in
   one go at the desk (`Board::think`), taken up a fixed number of steps later. Nothing heavy may
   go into `Mind::see` or `Player::drive`: they run in the server's step.

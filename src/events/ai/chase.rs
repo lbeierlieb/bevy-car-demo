@@ -60,6 +60,9 @@ pub(super) const DEAD_END: f32 = -20.0;
 const CROWD: f32 = -4.0;
 const CROWDED: f32 = 150.0;
 const KEPT: f32 = 4.0;
+/// By the round's chance it's worth up to so much more (s): of places nearly as good as the best another is
+/// gone to in another round.
+pub(super) const LIKED: f32 = 4.0;
 /// It stands so far short of a junction (m).
 const SHORT_OF: f32 = 12.0;
 
@@ -123,6 +126,32 @@ impl Ground {
     /// All the roads of `terrain` (seconds of work: off the server's thread).
     pub fn whole(terrain: &Terrain) -> Self {
         Self::of(Arc::new(Net::new(terrain, Default::default(), None)))
+    }
+
+    /// Whether the road at `at` goes on the way `way`: not into a dead end, nor a pocket of the map
+    /// with one way in.
+    pub fn leads(&self, at: Vec2, way: Vec2) -> bool {
+        const NEAR: f32 = 4.0;
+        const ALONG: f32 = 0.7;
+        let net = &*self.net;
+        let along = |beside: &super::net::Beside| {
+            net.graph.stretches[beside.on.stretch as usize]
+                .way(beside.on.s)
+                .dot(way)
+        };
+        (net.near(at, NEAR).into_iter())
+            .filter(|beside| along(beside).abs() > ALONG)
+            .min_by(|a, b| a.off.total_cmp(&b.off))
+            .is_some_and(|beside| {
+                let leg = Leg {
+                    stretch: beside.on.stretch,
+                    forward: along(&beside) > 0.0,
+                };
+                net.core(leg.stretch)
+                    && !net.wrong_way(leg)
+                    && self.leads_on[leg.stretch as usize]
+                    && self.behind(leg) > super::hunted::COUNTRY
+            })
     }
 
     pub(super) fn of(net: Arc<Net>) -> Self {
@@ -194,6 +223,8 @@ pub struct Mind {
     desk: Desk,
     skill: f32,
     rule: Rule,
+    /// What the round's chances are drawn by (`luck`).
+    seed: u64,
     step: u64,
     pub(super) seen: Vec<Seen>,
     paces: HashMap<PlayerId, Known>,
@@ -215,13 +246,14 @@ pub struct Mind {
 pub type Shared = Arc<Mutex<Mind>>;
 
 impl Mind {
-    /// For a round on `ground`.
-    pub fn new(ground: Ground, desk: Desk, rule: Rule) -> Self {
+    /// For a round on `ground`, its chances drawn by `seed`: with another one the cars go other ways.
+    pub fn new(ground: Ground, desk: Desk, rule: Rule, seed: u64) -> Self {
         Self {
             ground,
             desk,
             skill: 1.0,
             rule,
+            seed,
             step: 0,
             seen: Vec::new(),
             paces: HashMap::default(),
@@ -233,6 +265,10 @@ impl Mind {
             #[cfg(test)]
             simple: false,
         }
+    }
+
+    pub fn ground(&self) -> &Ground {
+        &self.ground
     }
 
     /// Before each step: the cars as they are (`setup` and how wet the roads are for each, looked
@@ -289,6 +325,7 @@ impl Mind {
                 cars,
                 plans: self.plans.clone(),
                 rule: self.rule,
+                seed: self.seed,
                 time: self.step as f32 * STEP,
                 tight: self.tight.clone(),
                 on: self.on,
@@ -311,6 +348,7 @@ pub(super) struct Board {
     pub cars: Vec<(Seen, Arc<Pace>)>,
     pub plans: Plans,
     rule: Rule,
+    pub seed: u64,
     /// Since the round began (s).
     pub time: f32,
     pub tight: Vec<Turn>,
@@ -417,7 +455,13 @@ impl Board {
         CROWD * others.iter().filter(near).count() as f32
     }
 
-    /// The best way away from where the `danger` is, being elsewhere than the `others` go.
+    /// How much the round's chance has the end of `leg` liked (0 to 1).
+    pub(super) fn liking(&self, leg: Leg) -> f32 {
+        super::luck(self.seed, u64::from(self.ground.net.graph.end(leg)))
+    }
+
+    /// The best way away from where the `danger` is, being elsewhere than the `others` go, its end
+    /// worth up to `liked` more by chance (`LIKED`: its own way; 0: what others can expect of it).
     pub(super) fn flight(
         &self,
         seen: &Seen,
@@ -425,6 +469,7 @@ impl Board {
         at: &Placed,
         danger: &[f32],
         others: &[Vec2],
+        liked: f32,
     ) -> Option<Flight> {
         let net = &*self.ground.net;
         let graph = &net.graph;
@@ -436,7 +481,7 @@ impl Board {
         let ways = Reach::new(net, pace, at.begins.clone(), |leg, time| {
             time < AHEAD && hand(leg, time) > SAFE
         });
-        let mut best: Option<Flight> = None;
+        let mut best: Option<(f32, Flight)> = None;
         for (leg, time) in ways.ends() {
             let legs = ways.way(leg);
             let least = (legs.iter())
@@ -451,15 +496,13 @@ impl Board {
                 + self.crowd(self.end(leg), others)
                 + if kept { KEPT } else { 0.0 }
                 - 0.02 * time;
-            if best.as_ref().is_none_or(|best| worth > best.worth) {
-                best = Some(Flight {
-                    begin: begin_of(at, legs[0]),
-                    legs,
-                    worth,
-                });
+            let likes = worth + liked * self.liking(leg);
+            if best.as_ref().is_none_or(|best| likes > best.0) {
+                let begin = begin_of(at, legs[0]);
+                best = Some((likes, Flight { legs, begin, worth }));
             }
         }
-        best.or_else(|| {
+        best.map(|(_, flight)| flight).or_else(|| {
             // Nowhere's safe: where they're the least before it.
             (at.begins.iter())
                 .map(|&(leg, s, time)| {

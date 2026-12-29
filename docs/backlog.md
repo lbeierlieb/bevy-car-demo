@@ -898,8 +898,7 @@ Traffic, events, the rest:
 - AI cars of the hunt and Infected cutting across fields: later, if at all (user's decision).
 - Car hunt with an AI hunted: too easy for the user, who caught one in as good a car alone; between seven
   hunters it's caught more often than not; started inside a pocket of the map with one way in it
-  sometimes stays there going round until it's caught; the start looks only a little way down the roads
-  out of the lot (`list::hunted_starts`), so it may face one it'd rather not take.
+  sometimes stays there going round until it's caught.
 - AI hunters: one as quick that drives far without turning back isn't caught once it's out of reach
   (`HUNT_PREY=far` of `measure_hunts`); foreseeing it on the quickest ways to wherever it goes (less
   likely round about) caught a few more of those, but fewer of the ones that flee.
