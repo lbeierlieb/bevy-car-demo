@@ -41,6 +41,7 @@ use crate::car::{CarSetup, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::ai::chase::Seen;
+use crate::events::ai::traffic::{self as by_road, Vehicle};
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::events::view::Rgba;
@@ -1686,6 +1687,16 @@ fn tell_tunes(peer: &mut Peer) {
     peer.tell(&ToClient::Tunes(tunes));
 }
 
+/// The cars about the AI drivers, gathered anew each step (`think`): the players' and the traffic in
+/// their worlds, and those of each near one of them.
+#[derive(Default)]
+struct About {
+    cars: Vec<(Realm, PlayerId, Other)>,
+    driving: Vec<(Realm, Vehicle)>,
+    near: Vec<Other>,
+    by: Vec<Vehicle>,
+}
+
 /// The AI drivers think: each one's car gets its input for the coming step, from its
 /// state now (before `step_shadows` drives it) and the other racers' cars near it in its
 /// world, unless they're ghosts or cars don't collide. (A race with AI drivers has no
@@ -1695,10 +1706,16 @@ fn think(
     (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
     rounds: Res<Rounds>,
     mut peers: Query<(&mut Peer, Option<&Realm>)>,
-    mut cars: Local<Vec<(Realm, PlayerId, Other)>>,
-    mut near: Local<Vec<Other>>,
+    traffic: Query<(&crate::traffic::TrafficCar, Option<&Realm>)>,
+    mut about: Local<About>,
     mut load: ResMut<Load>,
 ) {
+    let About {
+        cars,
+        driving,
+        near,
+        by,
+    } = &mut *about;
     // The worlds AI drivers are in (few: one per race with them), and every car there.
     let mut realms: Vec<Realm> = Vec::new();
     for (peer, realm) in &peers {
@@ -1742,6 +1759,21 @@ fn think(
             cars.push((realm, peer.id, Other::of(&car.body, &car.setup.hull)));
         }
     }
+    // (The traffic there, once for all of them.)
+    driving.clear();
+    driving.extend(
+        (traffic.iter())
+            .map(|(car, realm)| (car, Realm::of(realm)))
+            .filter(|(_, realm)| realms.contains(realm))
+            .map(|(car, realm)| {
+                let vehicle = Vehicle {
+                    car: Other::of(&car.body, &car.hull),
+                    height: car.body.position.y,
+                    signals: car.signals(),
+                };
+                (realm, vehicle)
+            }),
+    );
     for (mut peer, realm) in &mut peers {
         let peer = &mut *peer;
         let Some(bot) = &mut peer.bot else {
@@ -1767,9 +1799,19 @@ fn think(
                     })
                     .map(|(.., other)| *other),
             );
+            by.clear();
+            by.extend(
+                (driving.iter())
+                    .filter(|(r, there)| {
+                        *r == realm
+                            && there.car.at.distance_squared(at) < by_road::NEAR * by_road::NEAR
+                    })
+                    .map(|(_, there)| *there),
+            );
             // (The coming step ends a step after this stamp: `step_shadows`.)
             let sense = Sense {
-                others: &near,
+                others: near,
+                traffic: by,
                 resets,
                 taken,
                 now: super::stamp(&time, &fixed),

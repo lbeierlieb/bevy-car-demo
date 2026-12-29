@@ -857,16 +857,7 @@ impl TrafficCar {
                     || self.work.as_ref().is_some_and(|w| w.braking),
                 reversing: (self.driver.as_ref())
                     .is_some_and(|d| d.overtake.is_some_and(|o| o.backing.is_some())),
-                indicators: match &self.driver {
-                    Some(driver) if driver.hazards.on() => Lamps::HAZARDS,
-                    Some(driver) => (driver.overtake.and_then(|o| o.indicators()))
-                        .or(driver.lanes.and_then(|l| l.indicators()))
-                        .or(driver.indicators)
-                        .unwrap_or_default(),
-                    None if self.crashed || self.broken => Lamps::HAZARDS,
-                    None if self.work.as_ref().is_some_and(|w| w.leaving()) => [true, false],
-                    None => [false; 2],
-                },
+                indicators: self.signals(),
                 horn: self.driver.as_ref().is_some_and(|d| d.honker.honking()),
             },
         }
@@ -911,6 +902,20 @@ impl TrafficCar {
     }
 
     /// The box where the car is now.
+    /// The left and the right indicators it has on (both: the hazard lights).
+    pub fn signals(&self) -> [bool; 2] {
+        match &self.driver {
+            Some(driver) if driver.hazards.on() => Lamps::HAZARDS,
+            Some(driver) => (driver.overtake.and_then(|o| o.indicators()))
+                .or(driver.lanes.and_then(|l| l.indicators()))
+                .or(driver.indicators)
+                .unwrap_or_default(),
+            None if self.crashed || self.broken => Lamps::HAZARDS,
+            None if self.work.as_ref().is_some_and(|w| w.leaving()) => [true, false],
+            None => [false; 2],
+        }
+    }
+
     fn placed_hull(&self) -> Obb {
         self.hull.placed(self.body.position, self.body.rotation)
     }
@@ -1261,5 +1266,7 @@ pub(crate) fn a_rig() -> Rig {
     lorry::a_rig()
 }
 
+#[cfg(test)]
+pub(crate) mod bench;
 #[cfg(test)]
 mod tests;

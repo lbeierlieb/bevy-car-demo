@@ -541,7 +541,9 @@ impl Player {
             Some(_) => done,
         };
         if wants && boxed.asked.is_none() {
-            let (net, others) = (self.roam.net().clone(), self.others.clone());
+            let mut others = self.others.clone();
+            others.extend(self.traffic.iter().map(|there| there.car));
+            let net = self.roam.net().clone();
             // (Blocked where it was going, that's not the way.)
             let now = boxed.out.filter(|_| boxed.stands <= STANDS_THERE);
             let to = self.roam.on().map(|(leg, s)| net.way(leg, s));

@@ -16,6 +16,8 @@
 //! - The last metres (`Player::ram`): straight at where the other car will be, a little faster than
 //!   it (`TAG`), so the touch doesn't wreck either; off the road too, but not farther than
 //!   `OFF_ROAD`.
+//! - Standing in traffic's way, it goes on to stand where there's a lane beside it
+//!   (`Player::out_of_the_way`).
 
 use std::sync::{Arc, Mutex};
 
@@ -27,6 +29,7 @@ use super::hunted::Boxed;
 use super::manoeuvre::{Pose, Shape, touches};
 use super::net::{Begin, Net, Pace, Reach, Turn, back};
 use super::roam::{self, Desk, Not, Want, Work, wet_of};
+use super::traffic::Vehicle;
 use super::verge::{drivable, laid};
 use super::{Other, SEE, STEP, Sense, Turns};
 use crate::car::{Car, CarSetup, DriverInput};
@@ -201,6 +204,8 @@ pub struct Mind {
     /// The leg it's on by its own way and how far along (in a junction the nearest road may be
     /// another).
     on: Option<(Leg, f32)>,
+    /// The legs traffic blocks for each AI car now, and how much longer they take (s).
+    shut: Vec<(PlayerId, Leg, f32)>,
     /// The hunted flees as Infected's clean cars do (`Board::flight`).
     #[cfg(test)]
     pub simple: bool,
@@ -224,6 +229,7 @@ impl Mind {
             work: None,
             tight: Vec::new(),
             on: None,
+            shut: Vec::new(),
             #[cfg(test)]
             simple: false,
         }
@@ -265,7 +271,16 @@ impl Mind {
         if self.work.is_none() && self.step.is_multiple_of(THINK) {
             let cars = (self.seen.iter())
                 .filter_map(|seen| match self.paces.get(&seen.id)? {
-                    Known::Made(pace) => Some((*seen, pace.clone())),
+                    Known::Made(pace) => {
+                        let shut = || (self.shut.iter()).filter(|(id, ..)| *id == seen.id);
+                        let pace = match shut().next() {
+                            Some(_) => {
+                                Arc::new(pace.without(shut().map(|(_, leg, more)| (*leg, *more))))
+                            }
+                            None => pace.clone(),
+                        };
+                        Some((*seen, pace))
+                    }
                     Known::Coming(_) => None,
                 })
                 .collect();
@@ -570,6 +585,19 @@ pub(super) fn begins_on(net: &Net, speed: f32, (leg, s): (Leg, f32)) -> Vec<Begi
     vec![(leg, s, away), (back(leg), stood.clamp(0.0, length), round)]
 }
 
+/// Traffic this near (m) is looked at for the last metres into another car, with so much room
+/// beside it (m).
+const CLOSE: f32 = 80.0;
+const BESIDE: f32 = 0.4;
+
+/// Standing with a traffic car this near (m) waiting for it for so long (s), it goes on to stand
+/// where there's a lane free beside it: on a road so wide (m), so far from its ends and from here
+/// (m), looked for so far round (m).
+const WAITED_FOR: (f32, f32) = (16.0, 6.0);
+const PASSABLE: f32 = 5.0;
+const ELSEWHERE: f32 = 25.0;
+const LOOKS_ROUND: f32 = 200.0;
+
 /// An AI car of a round of a game with chasers.
 pub struct Player {
     id: PlayerId,
@@ -589,6 +617,14 @@ pub struct Player {
     /// The hunted getting out from among the hunters (`hunted`).
     pub(super) boxed: Boxed,
     pub(super) others: Vec<Other>,
+    /// The traffic close by.
+    pub(super) traffic: Vec<Vehicle>,
+    /// The mind knows of legs traffic blocks for it.
+    blocked: bool,
+    /// For how long some of it has waited for it standing (s), and where it's to stand then, in
+    /// place of where it was to.
+    waited_for: f32,
+    aside: Option<(Vec2, Vec2)>,
 }
 
 impl Player {
@@ -611,6 +647,10 @@ impl Player {
             ramming: false,
             boxed: Boxed::default(),
             others: Vec::new(),
+            traffic: Vec::new(),
+            blocked: false,
+            waited_for: 0.0,
+            aside: None,
         }
     }
 
@@ -634,6 +674,13 @@ impl Player {
                 if mind.tight.len() != self.roam.tight().len() {
                     mind.tight = self.roam.tight().to_vec();
                 }
+            }
+            let blocked = self.roam.shut().next().is_some();
+            if blocked || self.blocked {
+                self.blocked = blocked;
+                mind.shut.retain(|(id, ..)| *id != self.id);
+                let shut = self.roam.shut().map(|(leg, more)| (self.id, leg, more));
+                mind.shut.extend(shut);
             }
             desk = mind.desk.clone();
             touch_counts = matches!(mind.rule, Rule::Hunt { tag: true, .. });
@@ -670,9 +717,18 @@ impl Player {
                     .copied();
             }
         }
+        self.traffic.clear();
+        self.traffic.extend(
+            (sense.traffic.iter())
+                .filter(|there| there.car.at.distance_squared(at) < CLOSE * CLOSE),
+        );
+        let stands = match self.plan {
+            Some(Plan::Stand(at)) => Some(self.out_of_the_way(car, at)),
+            _ => None,
+        };
         self.roam.want(self.plan.as_ref().map(|plan| match plan {
             Plan::Stand(at) => Want::To {
-                at: *at,
+                at: stands.unwrap_or(*at),
                 stop: true,
             },
             Plan::Flee(legs) | Plan::Escape { legs, .. } => Want::Along(legs.clone()),
@@ -702,6 +758,57 @@ impl Player {
             }
         }
         input
+    }
+
+    /// Where to stand that's to stand at `place`: there, till traffic waits for it.
+    fn out_of_the_way(&mut self, car: &Car, place: Vec2) -> Vec2 {
+        self.aside = self.aside.filter(|(of, _)| *of == place);
+        let at = car.body.position.xz();
+        let waits = |there: &Vehicle| {
+            let to = at - there.car.at;
+            there.car.velocity.length() < 0.5
+                && to.length() < WAITED_FOR.0
+                && to.dot(there.car.forward) > 0.7 * to.length()
+        };
+        let stands = car.body.velocity.length() < 0.5;
+        self.waited_for = if stands && self.traffic.iter().any(waits) {
+            self.waited_for + STEP
+        } else {
+            0.0
+        };
+        if self.waited_for > WAITED_FOR.1 {
+            self.waited_for = 0.0;
+            let net = self.roam.net();
+            let forward = Pose::of(car).forward;
+            // (With no wide road about, on along a narrow one: what waits gets on too.)
+            let nearer = |a: &(bool, f32, Vec2), b: &(bool, f32, Vec2)| {
+                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+            };
+            let free = (net.near(at, LOOKS_ROUND).into_iter())
+                .filter(|beside| net.core(beside.on.stretch))
+                .filter_map(|beside| {
+                    let stretch = &net.graph.stretches[beside.on.stretch as usize];
+                    let length = stretch.length();
+                    // (The nearest far enough along it either way.)
+                    [0.0, -ELSEWHERE, ELSEWHERE]
+                        .map(|on| beside.on.s + on)
+                        .into_iter()
+                        .filter(|s| (ELSEWHERE..=length - ELSEWHERE).contains(s))
+                        .map(|s| OnRoad { s, ..beside.on })
+                        .map(|on| {
+                            let narrow = net.width(on) < PASSABLE;
+                            let way = stretch.way(on.s) * stretch.way(on.s).dot(forward).signum();
+                            let right = Vec2::new(-way.y, way.x);
+                            let to = net.point(on) + right * net.width(on) / 2.0;
+                            (narrow, to.distance(at), to)
+                        })
+                        .filter(|(_, far, _)| *far >= ELSEWHERE - 5.0)
+                        .min_by(nearer)
+                })
+                .min_by(nearer);
+            self.aside = free.map(|(.., to)| (place, to)).or(self.aside);
+        }
+        self.aside.map_or(place, |(_, to)| to)
     }
 
     /// The last metres into `target`: `input` goes straight at it, if it can.
@@ -762,7 +869,10 @@ impl Player {
         let left = Vec2::new(pose.forward.y, -pose.forward.x);
         let bend = 2.0 * from_rear.dot(left) / from_rear.length_squared().max(1.0);
         let turns = Turns::of(&car.setup);
-        if bend.abs() > turns.tightest || !self.clear(shape, pose, aim) {
+        if bend.abs() > turns.tightest
+            || !self.clear(shape, pose, aim)
+            || self.runs_into(shape, pose, aim, speed)
+        {
             return false;
         }
         let wheelbase = shape.wheelbase;
@@ -782,6 +892,29 @@ impl Player {
             self.leaves = self.step + (LEAVES / STEP) as u64;
         }
         true
+    }
+
+    /// Whether traffic is in the way straight to `aim`, or will be by the time it gets there at
+    /// `speed` (m/s).
+    fn runs_into(&self, shape: &Shape, pose: &Pose, aim: Vec2, speed: f32) -> bool {
+        let front = pose.rear + pose.forward * shape.ahead;
+        let far = aim.distance(front);
+        let way = (aim - front) / far.max(1e-3);
+        self.traffic.iter().any(|there| {
+            let car = &there.car;
+            let (c, n) = (car.forward.dot(way).abs(), car.forward.perp_dot(way).abs());
+            let long = car.half_length * c + car.half_width * n + shape.half.x;
+            let wide = car.half_length * n + car.half_width * c + shape.half.y + BESIDE;
+            // (Where it is as the car comes by.)
+            (there.height - pose.height).abs() < 2.5
+                && [0.0, 0.5, 1.0].into_iter().any(|share| {
+                    let gets = far * share;
+                    let to = car.at + car.velocity * (gets / speed.max(4.0)) - front - way * gets;
+                    let along = to.dot(way);
+                    to.perp_dot(way).abs() < wide
+                        && (-long - gets..long + far - gets).contains(&along)
+                })
+        })
     }
 
     /// Whether the car gets straight to `aim`: nothing in the way, ground it can drive on, and no

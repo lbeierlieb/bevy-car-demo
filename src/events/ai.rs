@@ -42,6 +42,7 @@ mod infected;
 mod manoeuvre;
 pub mod net;
 pub mod roam;
+pub mod traffic;
 mod verge;
 
 /// The path's points are this far apart (m).
@@ -1859,6 +1860,8 @@ impl Other {
 #[derive(Clone, Copy, Default)]
 pub struct Sense<'a> {
     pub others: &'a [Other],
+    /// The traffic by it (none with AI drivers in a race).
+    pub traffic: &'a [traffic::Vehicle],
     pub resets: bool,
     pub taken: bool,
     pub now: f64,
@@ -2117,6 +2120,8 @@ pub struct Brain {
     /// racing's manners.
     evades: Option<bool>,
     gave_up: bool,
+    /// The traffic by its path, and what it does about it.
+    among: traffic::Among,
 }
 
 /// Whether the car's engine is off but would start: switched off by a crash, stalled.
@@ -2192,6 +2197,7 @@ impl Brain {
             roams: false,
             evades: None,
             gave_up: false,
+            among: traffic::Among::default(),
         }
     }
 
@@ -2310,7 +2316,8 @@ impl Brain {
             let to_go = path.left(s);
             let end = (to_go < PULLS_UP && !self.roams)
                 .then(|| (to_go, road_at(path, s + to_go, car.setup.hull.half.x, 0.0)));
-            self.plan(room, off_left, speed, (wanted_speed, end), &me)
+            let most = self.plan(room, off_left, speed, (wanted_speed, end), &me);
+            self.among(path, (s, off_left, speed), &me, most)
         } else {
             // (A car standing in its way still stands while it backs off.)
             self.short = 0.0;
@@ -2326,7 +2333,10 @@ impl Brain {
         }
         // Across the road smoothly: speeding up and slowing down sideways at
         // `SIDEWAYS_ACCEL`, so it comes to the wanted offset without overshooting it.
-        let most = (SIDEWAYS.0 + SIDEWAYS.1 * speed.abs()).min(SIDEWAYS.2);
+        let mut most = (SIDEWAYS.0 + SIDEWAYS.1 * speed.abs()).min(SIDEWAYS.2);
+        if self.among.minds {
+            most = most.min(traffic::sideways(speed.max(0.0)));
+        }
         let to_go = self.wanted - self.offset;
         let rate = (2.0 * SIDEWAYS_ACCEL * to_go.abs()).sqrt().min(most) * to_go.signum();
         let change = SIDEWAYS_ACCEL * dt;
@@ -2337,7 +2347,12 @@ impl Brain {
         if within != self.offset {
             (self.offset, self.offset_rate) = (within, 0.0);
         }
+        // (On a lane among traffic it's there already, and goes on across the road as that does.)
+        if let Some((_, rate)) = self.among.lane {
+            (self.offset, self.offset_rate) = (self.wanted, rate);
+        }
         let offset = self.offset;
+        let lane = self.among.lane.map(|(lane, _)| lane);
 
         // Steering: pure pursuit from the rear axle to a point ahead on the path (at the
         // offset).
@@ -2360,7 +2375,8 @@ impl Brain {
             // (Never at a point off the road there, nor too near what stands by it: the
             // road turns, the offset follows the room only so fast.)
             let (least, most) = road_at(path, s + look, car.setup.hull.half.x, self.verge);
-            let target = point + side * offset.clamp(least, most);
+            let aside = lane.map_or(offset, |lane| lane + path.middle(s + look));
+            let target = point + side * aside.clamp(least, most);
             let to = target - rear;
             let (x, y) = (to.dot(forward), to.dot(left));
             let curvature = 2.0 * y / (x * x + y * y).max(1.0);
@@ -2377,6 +2393,13 @@ impl Brain {
         let mut bend = 0.0;
         if detour == 0.0 && forward.dot(way) > FEED_FACING {
             let on = path.point(s) + side * offset - way * car.setup.rear_z;
+            // (What's left of the road's own swing across the line is steered as well.)
+            let target = if lane.is_some() {
+                let (point, _, side) = path.frame(s + look);
+                point + side * offset
+            } else {
+                target
+            };
             let to = target - on;
             let (x, y) = (to.dot(way), to.dot(side));
             let arc = 2.0 * y / (x * x + y * y).max(1.0);
@@ -2491,7 +2514,15 @@ impl Brain {
             // out, it backs off a little first (at opposite lock); a while without (a car
             // that waits for it to make way), it backs off straight.
             let by = (self.wanted - off_left).abs() > BLOCKED_ASIDE;
-            self.blocked = count(self.blocked, speed.abs() < STUCK_SPEED && follow < 1.0);
+            // (Behind traffic the driver looks for another way: `Among::waits`.)
+            let queues = self.among.waits > 0.0;
+            if queues {
+                (self.slow, self.no_progress) = (0.0, 0.0);
+            }
+            self.blocked = count(
+                self.blocked,
+                speed.abs() < STUCK_SPEED && follow < 1.0 && !queues,
+            );
             // Too near a car standing in its way to swing out round it: straight back as far
             // as it takes. (Not for ever: against something behind it, say.)
             let short = (self.short + SHORT_MORE).min(self.behind - BEHIND_GAP);
@@ -2754,7 +2785,12 @@ impl Brain {
         // well: open up to `CLEARANCE_SPEED`.)
         let shut = ((bend - BEND_SHUTS.0) / (BEND_SHUTS.1 - BEND_SHUTS.0)).clamp(0.0, 1.0);
         let slowly = (car.forward_speed().abs() / CLEARANCE_SPEED).min(1.0);
-        let open = 1.0 - shut * slowly;
+        // (Among traffic it needs all of the road.)
+        let open = if self.among.minds {
+            1.0
+        } else {
+            1.0 - shut * slowly
+        };
         Room {
             right: road_right.max(walls.0).min(0.0) * open,
             left: road_left.min(walls.1).max(0.0) * open,
@@ -4281,6 +4317,7 @@ mod tests {
                     .collect();
                 let sense = Sense {
                     others: &others,
+                    traffic: &[],
                     resets,
                     taken: racer.rescue.has_car(),
                     now: 0.0,
@@ -5241,6 +5278,7 @@ mod tests {
         let others: Vec<Other> = (0..15).map(|i| other(i, 60.0)).collect();
         let sense = Sense {
             others: &others,
+            traffic: &[],
             resets: true,
             taken: false,
             now: 0.0,

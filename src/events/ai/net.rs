@@ -640,10 +640,13 @@ fn cores(graph: &Graph, roads: &[crate::terrain::Road]) -> Vec<bool> {
 }
 
 /// What a car needs and does on the roads, and how long it takes along each of them.
+#[derive(Clone)]
 pub struct Pace {
     /// What its tires do on dry asphalt, at the driver's skill, on roads as wet as they are.
     pub grip: Grip,
     pub turns: Turns,
+    /// Its engine's power for its weight (W/kg).
+    pub power: f32,
     /// Its middle ahead of its rear axle (m).
     pub middle: f32,
     /// How long each stretch takes against its points and along them, at the speeds one comes to
@@ -666,6 +669,7 @@ impl Pace {
         let mut pace = Self {
             grip,
             turns,
+            power: pull.power,
             middle: setup.rear_z,
             times: vec![[0.0; 2]; n],
             ends: vec![[(0.0, 0.0); 2]; n],
@@ -705,6 +709,15 @@ impl Pace {
             if most < SETTLED {
                 break;
             }
+        }
+        pace
+    }
+
+    /// The same with each of `legs` taking so much longer (s): something blocks it.
+    pub fn without(&self, legs: impl Iterator<Item = (Leg, f32)>) -> Self {
+        let mut pace = self.clone();
+        for (leg, more) in legs {
+            pace.times[leg.stretch as usize][usize::from(leg.forward)] += more;
         }
         pace
     }

@@ -83,6 +83,8 @@ const INSIDE: f32 = 0.15;
 const MIDDLE: f32 = 0.5;
 /// It's on a road where it could go straight on for so far too (m, places looked at).
 const ON: [f32; 3] = [1.2, 2.4, 3.6];
+/// ... and nobody of a queue stands within so far (m).
+const JAMMED: f32 = 40.0;
 /// Turning round is done here rather than where the way on from the road comes to it: there it
 /// counts so much longer (s) within this far (m), and this near it's no way on.
 const LATER: f32 = 40.0;
@@ -746,6 +748,29 @@ pub fn plan(
     tight: &[Turn],
     held: Option<bool>,
 ) -> Option<Moves> {
+    plan_past(net, (pace, to), (pose, shape), (others, &[]), tight, held)
+}
+
+/// Whether one of the `jam` stands close ahead of a car there (its middle), going `way` along a
+/// road so wide (m).
+pub fn jammed((at, way): (Vec2, Vec2), width: f32, jam: &[Other]) -> bool {
+    jam.iter().any(|car| {
+        let to = car.at - at;
+        (0.0..JAMMED).contains(&to.dot(way))
+            && to.perp_dot(way).abs() < width / 2.0 + car.half_width
+    })
+}
+
+/// `plan`, not onto a road close behind one of the `jam`: the traffic among the `others` standing
+/// there in a queue.
+pub fn plan_past(
+    net: &Net,
+    (pace, to): (&Pace, &ToPlace),
+    (pose, shape): (&Pose, &Shape),
+    (others, jam): (&[Other], &[Other]),
+    tight: &[Turn],
+    held: Option<bool>,
+) -> Option<Moves> {
     let middle = pose.rear + pose.forward * shape.middle;
     let ground = Ground::new(
         net,
@@ -869,8 +894,12 @@ pub fn plan(
                     forward: way.dot(forward) > 0.0,
                 };
                 let off = (at - stretch.point(s)).perp_dot(way).abs();
-                let side = net.width(OnRoad { stretch: index, s }) / 2.0 - shape.half.y - INSIDE;
-                let aligned = way.dot(forward).abs() > ALIGNED && off <= side.max(MIDDLE);
+                let width = net.width(OnRoad { stretch: index, s });
+                let side = width / 2.0 - shape.half.y - INSIDE;
+                let on = way * way.dot(forward).signum();
+                let aligned = way.dot(forward).abs() > ALIGNED
+                    && off <= side.max(MIDDLE)
+                    && !jammed((at, on), width, jam);
                 aligned.then(|| (Some((leg, s)), on_from(net, (pace, to), tight, leg, s)))
             })
             .filter(|(_, time)| time.is_finite())

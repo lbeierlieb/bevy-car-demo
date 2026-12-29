@@ -2,9 +2,12 @@
 
 use std::time::{Duration, Instant};
 
+use super::super::roam::tests::{Dice, gerach, place};
+use super::super::traffic::{NEAR, Vehicle};
 use super::*;
 use crate::car::{Button, ResetRule};
 use crate::heli::rescue::{Rescue, fly};
+use crate::traffic::bench::{Bench, There};
 
 /// A car of a round.
 pub struct One {
@@ -29,6 +32,47 @@ pub struct One {
     /// Standing though it wants to go somewhere (s, in a row, and at most).
     pub stood: f32,
     pub longest: f32,
+    /// How often it hit traffic, and lost its engine by that; how long it has stood behind some,
+    /// and at most (s).
+    pub hits: u32,
+    pub wrecks: u32,
+    pub queued: f32,
+    pub queue: f32,
+    /// What it did lately, for `TAG_HITS`.
+    log: std::collections::VecDeque<String>,
+}
+
+/// The traffic of a round.
+pub struct Around {
+    pub bench: Bench,
+    pub cars: Vec<There>,
+    /// Which car it last touched each of them with, and when (s).
+    hits: HashMap<(usize, u32), f32>,
+    /// For how long each has stood by a standing AI car (s), and the most any has.
+    held: HashMap<u32, f32>,
+    pub longest: f32,
+}
+
+impl Around {
+    fn new(bench: Bench) -> Self {
+        Self {
+            bench,
+            cars: Vec::new(),
+            hits: default(),
+            held: default(),
+            longest: 0.0,
+        }
+    }
+
+    fn seen(&self) -> Vec<Vehicle> {
+        (self.cars.iter())
+            .map(|there| Vehicle {
+                car: Other::of(&there.body, &there.hull),
+                height: there.body.position.y,
+                signals: there.signals,
+            })
+            .collect()
+    }
 }
 
 /// What drives a car that's no AI car of the round's.
@@ -53,6 +97,7 @@ pub struct Field {
     /// How long chasers were close behind each other after the same car, and all chasing (s).
     pub in_line: f32,
     pub chasing: f32,
+    pub traffic: Option<Around>,
 }
 
 impl Field {
@@ -96,10 +141,19 @@ impl Field {
                     driven: None,
                     stood: 0.0,
                     longest: 0.0,
+                    hits: 0,
+                    wrecks: 0,
+                    queued: 0.0,
+                    queue: 0.0,
+                    log: default(),
                 }
             })
             .collect();
+        // (`TAG_TRAFFIC`: so many cars round each.)
+        let traffic = (std::env::var("TAG_TRAFFIC").ok())
+            .map(|cars| Around::new(Bench::new(&terrain, cars.parse().unwrap(), seed)));
         Self {
+            traffic,
             terrain,
             spot,
             mind,
@@ -112,6 +166,15 @@ impl Field {
             in_line: 0.0,
             chasing: 0.0,
         }
+    }
+
+    /// The traffic is only these cars (`Bench::only`).
+    pub fn only(&mut self, cars: &[(Vec2, Vec2)]) {
+        let mut bench = Bench::new(&self.terrain, 0, 0);
+        bench.only(cars);
+        let mut around = Around::new(bench);
+        around.cars = around.bench.cars();
+        self.traffic = Some(around);
     }
 
     /// The car `i` is a player's standing there.
@@ -158,6 +221,7 @@ impl Field {
             .unwrap()
             .see((seen.iter().zip(&self.all)).map(|(seen, one)| (*seen, &one.car.setup, 0.0)));
         self.minded.push(started.elapsed());
+        let there = self.traffic.as_ref().map(Around::seen).unwrap_or_default();
         let mut inputs = Vec::new();
         for one in &mut self.all {
             if one.still {
@@ -167,8 +231,14 @@ impl Field {
                 });
                 continue;
             }
+            let at = one.car.body.position.xz();
+            let near: Vec<Vehicle> = (there.iter())
+                .filter(|there| there.car.at.distance(at) < NEAR)
+                .copied()
+                .collect();
             let sense = Sense {
                 others: &[],
+                traffic: &near,
                 resets: self.resets,
                 taken: one.rescue.has_car(),
                 now: 0.0,
@@ -190,6 +260,16 @@ impl Field {
                 let rule = ResetRule::Spot(at, yaw);
                 one.rescue.press(rule, &one.car, &self.terrain, self.steps);
                 one.rescues += 1;
+                if std::env::var("TAG_HITS").is_ok() {
+                    println!(
+                        "RESCUE {:.1} s: {} at {:.0} stood {:.0} s {}",
+                        self.time,
+                        one.name,
+                        one.car.body.position.xz(),
+                        one.stood,
+                        one.player.roam.among_what(),
+                    );
+                }
             }
             let input = DriverInput {
                 away: one.rescue.has_car(),
@@ -212,6 +292,7 @@ impl Field {
                 }
             }
         }
+        self.among_traffic();
         for one in &mut self.all {
             fly(&mut one.rescue, &mut one.car, &self.terrain, STEP);
             assert!(one.car.body.position.is_finite(), "{} blew up", one.name);
@@ -219,6 +300,125 @@ impl Field {
         self.time += STEP;
         self.steps += 1;
         touched
+    }
+
+    /// The cars and the traffic touch as on the server, and the traffic drives on.
+    fn among_traffic(&mut self) {
+        let Some(around) = &mut self.traffic else {
+            return;
+        };
+        let time = self.time;
+        for (i, one) in self.all.iter_mut().enumerate() {
+            let taken = one.rescue.has_car();
+            let near: Vec<&There> = (around.cars.iter())
+                .filter(|there| {
+                    !taken && there.body.position.distance(one.car.body.position) < 25.0
+                })
+                .collect();
+            if std::env::var("TAG_HITS").is_ok() && self.steps.is_multiple_of(30) {
+                if one.log.len() > 12 {
+                    one.log.pop_front();
+                }
+                one.log.push_back(format!(
+                    "    {time:.1} {:.0} v {:.1} brake {:.1} steer {:.1}{} {}",
+                    one.car.body.position.xz(),
+                    one.car.forward_speed(),
+                    one.car.controls.brake,
+                    one.car.controls.steer,
+                    if one.player.ramming { " RAM" } else { "" },
+                    one.player.roam.among_what(),
+                ));
+            }
+            let ran = one.car.drivetrain.running;
+            let before = one.car.body.velocity.length();
+            let mut touched = Vec::new();
+            crate::sim::push_off(
+                &mut one.car,
+                near.iter().map(|there| (&there.body, &there.hull)),
+                STEP,
+                |_, k, _, _| touched.push(k),
+            );
+            for k in touched {
+                let there = near[k];
+                let last = around.hits.insert((i, there.id), time);
+                let new = last.is_none_or(|last| time - last > 2.0);
+                let new = new && before > 1.0;
+                one.hits += u32::from(new);
+                let cut = ran && !one.car.drivetrain.running;
+                one.wrecks += u32::from(cut);
+                if (new || cut) && std::env::var("TAG_HITS").is_ok() {
+                    let log: Vec<String> = one.log.drain(..).collect();
+                    let log = log.join("\n");
+                    let theirs = there.body.velocity;
+                    println!(
+                        "{log}\nHIT{} {time:.1} s {} at {:.0} going {before:.1} m/s, the other at {:.0} {} \
+                         {:.1} m/s ({:.1} along it){}",
+                        if cut { " CUT" } else { "" },
+                        one.name,
+                        one.car.body.position.xz(),
+                        there.body.position.xz(),
+                        if there.drives { "driving" } else { "wreck" },
+                        theirs.length(),
+                        theirs.dot(one.car.body.rotation * Vec3::NEG_Z),
+                        if one.player.roam.moves() {
+                            " by moves"
+                        } else {
+                            ""
+                        },
+                    );
+                }
+            }
+            // Behind some of it, standing though it wants on.
+            let forward = (one.car.body.rotation * Vec3::NEG_Z).xz();
+            let behind = near.iter().any(|there| {
+                let to = (there.body.position - one.car.body.position).xz();
+                to.length() < 16.0 && to.dot(forward) > 0.7 * to.length()
+            });
+            let stands = one.car.body.velocity.length() < 0.5 && one.stood > 0.0;
+            one.queued = if behind && stands {
+                one.queued + STEP
+            } else {
+                0.0
+            };
+            one.queue = one.queue.max(one.queued);
+        }
+        // Those driving held by a standing AI car.
+        for there in &around.cars {
+            let forward = (there.body.rotation * Vec3::NEG_Z).xz();
+            let by = self.all.iter().position(|one| {
+                let to = (one.car.body.position - there.body.position).xz();
+                one.car.body.velocity.length() < 0.5
+                    && to.length() < 16.0
+                    && to.dot(forward) > 0.7 * to.length()
+            });
+            let held = around.held.entry(there.id).or_default();
+            *held = match by {
+                Some(_) if there.drives && there.body.velocity.length() < 0.3 => *held + STEP,
+                _ => 0.0,
+            };
+            if let Some(one) = by.map(|by| &self.all[by])
+                && std::env::var("TAG_HITS").is_ok()
+                && *held > 1.0
+                && (*held / 10.0).floor() > ((*held - STEP) / 10.0).floor()
+            {
+                println!(
+                    "HELD {} for {held:.0} s at {:.0} by {} at {:.0}, engine {}, stood {:.0} s {}",
+                    there.id,
+                    there.body.position.xz(),
+                    one.car.setup.name,
+                    one.car.body.position.xz(),
+                    one.car.drivetrain.running,
+                    one.stood,
+                    one.player.roam.among_what(),
+                );
+            }
+            around.longest = around.longest.max(*held);
+        }
+        let players: Vec<_> = (self.all.iter())
+            .map(|one| (one.car.body.clone(), one.car.setup.hull))
+            .collect();
+        around.bench.step(&players);
+        around.cars = around.bench.cars();
     }
 
     /// What goes on, for the numbers.
@@ -322,8 +522,18 @@ pub fn summary(game: &Field) -> String {
     let longest = (game.all.iter())
         .max_by(|a, b| a.longest.total_cmp(&b.longest))
         .unwrap();
+    let traffic = game.traffic.as_ref().map_or(String::new(), |around| {
+        let queue = (game.all.iter()).map(|one| one.queue).fold(0.0, f32::max);
+        format!(
+            "hits {}, wrecks {}, queue {queue:.0} s, holding {:.0} s, traffic {}, ",
+            sum(|one| one.hits),
+            sum(|one| one.wrecks),
+            around.longest,
+            around.cars.len(),
+        )
+    });
     format!(
-        "stuck {}, rescues {}, cuts {}, touches {}, rams {}, stood {:.0} s ({}), \
+        "{traffic}stuck {}, rescues {}, cuts {}, touches {}, rams {}, stood {:.0} s ({}), \
          in line {:.0} of {:.0} s, thinking median {:?}, 99 % {:?}, the mind's most \
          {:?}",
         game.all
@@ -342,4 +552,61 @@ pub fn summary(game: &Field) -> String {
         thought[thought.len() * 99 / 100],
         game.minded.iter().max().unwrap(),
     )
+}
+
+/// Standing where a traffic car can't get past, it goes on to stand where one can; not at once, nor
+/// for one that doesn't wait for it.
+#[test]
+fn standing_in_the_way_it_goes_on() {
+    let (terrain, net) = gerach();
+    let narrow = place(&net, &mut Dice(3), |on, road| {
+        let wide = |beside: &super::super::net::Beside| {
+            let length = net.graph.stretches[beside.on.stretch as usize].length();
+            beside.width > 5.5 && net.core(beside.on.stretch) && length > 80.0
+        };
+        road.width < 4.0
+            && road.for_cars()
+            && net.core(on.stretch)
+            && net.near(net.point(on), 100.0).iter().any(wide)
+    });
+    let at = net.point(narrow);
+    let way = net.graph.stretches[narrow.stretch as usize].way(narrow.s);
+    let yaw = crate::maths::atan2(-way.x, -way.y);
+    let car = Car::spawn_at(CarSetup::named("vireo.2-0"), &terrain, at.x, at.y, yaw);
+    let rule = Rule::Hunt {
+        tag: true,
+        head_start: 0.0,
+    };
+    let mind = Mind::new(Ground::of(net.clone()), Desk::here(), rule);
+    let mut player = Player::new(0, Arc::new(Mutex::new(mind)), 1.0);
+    let there = |speed: f32| Vehicle {
+        car: Other {
+            at: at - way * 8.0,
+            velocity: way * speed,
+            forward: way,
+            half_length: 2.2,
+            half_width: 0.9,
+        },
+        height: car.body.position.y,
+        signals: [false; 2],
+    };
+    let mut stands = |traffic: Vec<Vehicle>, time: f32| {
+        player.traffic = traffic;
+        (0..(time / STEP) as u32)
+            .map(|_| player.out_of_the_way(&car, at))
+            .last()
+            .unwrap()
+    };
+    assert_eq!(stands(vec![], 20.0), at);
+    assert_eq!(stands(vec![there(5.0)], 20.0), at);
+    assert_eq!(stands(vec![there(0.0)], 4.0), at);
+    let to = stands(vec![there(0.0)], 4.0);
+    assert!(to.distance(at) > 15.0, "to {to:.0} from {at:.0}");
+    let beside = net.near(to, 10.0);
+    assert!(
+        beside.iter().any(|beside| beside.width >= 5.0),
+        "{beside:?}"
+    );
+    // (It stays with that.)
+    assert_eq!(stands(vec![], 20.0), to);
 }

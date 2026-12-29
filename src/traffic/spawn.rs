@@ -132,6 +132,12 @@ impl Spawner {
         }
     }
 
+    /// Other cars come as another `seed` has it.
+    #[cfg(test)]
+    pub(super) fn seeded(&mut self, seed: u64) {
+        self.rng.0 ^= seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+
     /// The spots within `reach` of `p`.
     fn near(&self, p: Vec2, reach: f32) -> impl Iterator<Item = usize> + '_ {
         let (low, high) = (cell(p - reach), cell(p + reach));

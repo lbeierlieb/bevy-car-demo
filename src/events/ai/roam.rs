@@ -27,7 +27,7 @@ use super::manoeuvre::{self, Moves, Pose, Shape};
 use super::net::{Net, Pace, ToPlace, Turn, back};
 use super::{
     BLEND, Bound, Brain, Line, Other, Path, Profile, SEARCH_BACK, SHIFT_AGAIN, SPACING, STEP,
-    Sense, can_start, curvatures, racing_line, start,
+    Sense, can_start, curvatures, racing_line, start, traffic,
 };
 use crate::car::{Button, Car, DriverInput};
 use crate::maths;
@@ -151,6 +151,24 @@ const OFF: f32 = 1.0;
 const HELD_UP: f32 = 3.0;
 /// Another car this near in its way (m) stops it.
 const GAP: f32 = 1.0;
+/// One standing nearer than this (m) to where its moves take it is in its way.
+const TOUCHES: f32 = 0.05;
+
+/// Behind traffic that stands with no room past it for so long (s) it looks for another way; the
+/// road there counts as shut for so long, taking so much longer (s); longer still each time it
+/// finds it shut again, up to so many times.
+const QUEUES: f32 = 4.0;
+const SHUT_FOR: f32 = 30.0;
+const SHUT_COSTS: f32 = 30.0;
+const SHUT_AGAIN: u32 = 5;
+/// Traffic slower than this (m/s) this near (m), no more than so much higher or lower (m), stands
+/// about it, and nearer than `LEANS` (m) against it; moving, it's looked for where it'll be so much
+/// later (s).
+const JAMS: f32 = 1.0;
+const JAM_NEAR: f32 = 60.0;
+const JAM_LEVEL: f32 = 2.5;
+const LEANS: f32 = 0.35;
+const COMES: [f32; 4] = [0.0, 0.5, 1.0, 1.5];
 
 /// Where a driver is to go.
 #[derive(Clone, Debug, PartialEq)]
@@ -383,6 +401,8 @@ struct Ask {
     tight: Vec<Turn>,
     /// It's getting away (`Driver::evades`).
     evades: bool,
+    /// Traffic blocks a road by it (`Driver::shut`).
+    shut: bool,
     shape: Shape,
     from: From,
 }
@@ -401,6 +421,8 @@ enum From {
     Stand {
         pose: Pose,
         others: Vec<Other>,
+        /// The traffic standing there.
+        jam: Vec<Other>,
         come: usize,
         held: Option<bool>,
     },
@@ -518,6 +540,18 @@ pub struct Driver {
     /// The other cars are after it, a touch counting or not: it gets past them, whatever it takes
     /// (`Brain::evades`).
     pub evades: Option<bool>,
+    /// The legs traffic blocks for it and until when (steps), and its pace without that.
+    shut: Vec<Shut>,
+    /// How often it has found each leg shut.
+    found_shut: Vec<(Leg, u32)>,
+    open: Option<Arc<Pace>>,
+}
+
+/// A leg traffic blocks: until which of its steps, and how much longer it takes (s).
+struct Shut {
+    leg: Leg,
+    until: u64,
+    costs: f32,
 }
 
 impl Driver {
@@ -558,6 +592,9 @@ impl Driver {
             nearest: (f32::INFINITY, 0.0),
             pressed: 0,
             evades: None,
+            shut: Vec::new(),
+            found_shut: Vec::new(),
+            open: None,
         }
     }
 
@@ -603,6 +640,59 @@ impl Driver {
         };
         let (leg, s, _) = trail.on(brain.along()?)?;
         (target.version == self.version).then(|| target.to.from(&self.net, pace, leg, s))
+    }
+
+    /// What it does about the traffic, for a trace.
+    #[cfg(test)]
+    pub(super) fn among_what(&self) -> String {
+        match &self.doing {
+            Doing::Drive(brain, _) => format!(
+                "offset {:.1} {}",
+                brain.offset,
+                brain.among.what(brain.s.unwrap_or(0.0))
+            ),
+            Doing::Stand => "stands".into(),
+            Doing::Move(_) => "moves".into(),
+        }
+    }
+
+    /// The legs traffic blocks for it now, and how much longer they take (s).
+    pub(super) fn shut(&self) -> impl Iterator<Item = (Leg, f32)> + '_ {
+        self.shut.iter().map(|shut| (shut.leg, shut.costs))
+    }
+
+    /// Traffic blocks `leg` for it.
+    fn finds_shut(&mut self, leg: Leg) {
+        let times = match self.found_shut.iter_mut().find(|(found, _)| *found == leg) {
+            Some((_, times)) => {
+                *times = (*times + 1).min(SHUT_AGAIN);
+                *times
+            }
+            None => {
+                self.found_shut.push((leg, 1));
+                1
+            }
+        } as f32;
+        self.shut.retain(|shut| shut.leg != leg);
+        self.shut.push(Shut {
+            leg,
+            until: self.step + (SHUT_FOR * times / STEP) as u64,
+            costs: SHUT_COSTS * times,
+        });
+        self.shuts();
+    }
+
+    /// Its ways as the legs blocked now have them.
+    fn shuts(&mut self) {
+        let Some(open) = &self.open else {
+            return;
+        };
+        self.pace = Some(if self.shut.is_empty() {
+            open.clone()
+        } else {
+            Arc::new(open.without(self.shut()))
+        });
+        (self.target, self.work) = (None, None);
     }
 
     /// Whether it's by slow moves (out of a place, or turning round): a new want is only taken up at
@@ -699,6 +789,11 @@ impl Driver {
         if !self.paced(car) {
             return self.stand(car);
         }
+        if self.shut.iter().any(|shut| shut.until <= self.step) {
+            let step = self.step;
+            self.shut.retain(|shut| shut.until > step);
+            self.shuts();
+        }
         self.take_up(car);
         match std::mem::replace(&mut self.doing, Doing::Stand) {
             Doing::Stand => {
@@ -708,14 +803,29 @@ impl Driver {
                 let ready = self.work.is_none() && self.wanting() && !held;
                 let waited = self.without == 0 || self.step >= self.asked + RETRY;
                 if ready && waited && car.body.velocity.length() < 0.4 {
-                    self.crowded = (sense.others.iter()).any(|other| {
+                    // (What of the traffic stands there. Against one it touches it finds no moves: once
+                    // it hasn't, it pushes off it.)
+                    let shape = Shape::of(&car.setup, wet_of(car));
+                    let pose = Pose::of(car);
+                    let leans = |there: &Other| {
+                        self.without > 0 && traffic::apart(&shape, &pose, there) < LEANS
+                    };
+                    let jam: Vec<Other> = (sense.traffic.iter())
+                        .filter(|there| there.car.velocity.length() < JAMS)
+                        .filter(|there| there.car.at.distance(at) < JAM_NEAR)
+                        .filter(|there| (there.height - car.body.position.y).abs() < JAM_LEVEL)
+                        .map(|there| there.car)
+                        .filter(|there| !leans(there))
+                        .collect();
+                    self.crowded = (sense.others.iter().chain(&jam)).any(|other| {
                         other.velocity.length() < 1.0 && other.at.distance(at) < WAITS_FOR
                     });
                     self.ask(
                         car,
                         From::Stand {
-                            pose: Pose::of(car),
+                            pose,
                             others: sense.others.to_vec(),
+                            jam,
                             come: self.come,
                             held: self.held,
                         },
@@ -744,7 +854,10 @@ impl Driver {
             self.desk.give(move || Pace::new(&net, &setup, skill, wet))
         });
         match pacing.take() {
-            Ok(pace) => self.pace = Some(Arc::new(*pace)),
+            Ok(pace) => {
+                self.pace = Some(Arc::new(*pace));
+                self.open = self.pace.clone();
+            }
             Err(Not::Yet) => {}
             Err(Not::Ever) => self.pacing = None,
         }
@@ -768,6 +881,7 @@ impl Driver {
             not_round: self.not_round,
             tight: self.tight.iter().chain(&self.hung).copied().collect(),
             evades: self.evades.is_some(),
+            shut: !self.shut.is_empty(),
             shape: Shape::of(&car.setup, wet_of(car)),
             from,
         };
@@ -851,6 +965,7 @@ impl Driver {
         let mut brain = Brain::new(line.path, &car.setup, self.skill, 0.0, wet);
         brain.profile = line.profile;
         brain.roams = true;
+        brain.among.power = self.pace.as_ref().map_or(0.0, |pace| pace.power);
         self.doing = Doing::Drive(Box::new(brain), line.trail);
         self.foot = None;
         self.asked = self.step;
@@ -883,6 +998,22 @@ impl Driver {
             ..*sense
         };
         brain.evades = self.evades;
+        let on = brain.along().filter(|_| !sense.traffic.is_empty());
+        match on {
+            Some(s) => {
+                let level = |at: f32, height: f32| {
+                    trail.on(at).is_none_or(|(stretch, s, _)| {
+                        let on = OnRoad {
+                            stretch: stretch.stretch,
+                            s,
+                        };
+                        self.net.is_at(on, height)
+                    })
+                };
+                traffic::near(&brain.path, s, sense.traffic, level, &mut brain.among.near);
+            }
+            None => brain.among.near.clear(),
+        }
         let mut input = brain.think(car, &sense);
         self.since_shift = brain.since_shift;
         let speed = car.body.velocity.length();
@@ -929,12 +1060,28 @@ impl Driver {
             0.0
         };
         if self.held_up > HURRY_WAITS
-            && sense.others.iter().any(|other| {
-                other.velocity.length() < 1.0
-                    && other.at.distance(car.body.position.xz()) < WAITS_FOR
-            })
+            && (sense.others.iter())
+                .chain(sense.traffic.iter().map(|there| &there.car))
+                .any(|other| {
+                    other.velocity.length() < 1.0
+                        && other.at.distance(car.body.position.xz()) < WAITS_FOR
+                })
         {
             self.held_up = 0.0;
+            self.work = None;
+            self.doing = Doing::Stand;
+            return self.stand(car);
+        }
+        // (Traffic stands in its way with no room past it: round it by moves, or another way.)
+        let patience = if self.evades.is_some() {
+            HURRY_WAITS
+        } else {
+            QUEUES
+        };
+        if brain.among.waits > patience && self.wanting() {
+            if let Some((leg, ..)) = trail.on(brain.among.behind) {
+                self.finds_shut(leg);
+            }
             self.work = None;
             self.doing = Doing::Stand;
             return self.stand(car);
@@ -1098,7 +1245,35 @@ impl Driver {
         }
         // Another car in its way: it waits, and plans round it once it's waited long enough.
         let middle = pose.rear + pose.forward * shape.ahead;
-        let blocked = sense.others.iter().any(|other| {
+        // (Traffic as it'll be there soon.)
+        let coming = (sense.traffic.iter())
+            .filter(|there| there.car.at.distance(middle) < JAM_NEAR)
+            .filter(|there| (there.height - pose.height).abs() < JAM_LEVEL)
+            .flat_map(|there| {
+                COMES.map(|t| Other {
+                    at: there.car.at + there.car.velocity * t,
+                    ..there.car
+                })
+            });
+        let stops = near + maths::powi(speed.max(0.0), 2) / (2.0 * BRAKES * hurry);
+        let blocked = (sense.others.iter().copied()).chain(coming).any(|other| {
+            // (One that stands is only in its way where the run touches it: its moves lead close by.)
+            if other.velocity.length() < 0.3 {
+                let points = &run.points[moving.at..];
+                let mut far = 0.0;
+                let steps = (points.windows(2)).take_while(|pair| {
+                    far += pair[0].0.distance(pair[1].0);
+                    far < stops
+                });
+                return steps.map(|pair| pair[1]).any(|(rear, forward)| {
+                    let there = Pose {
+                        rear,
+                        forward,
+                        ..pose
+                    };
+                    traffic::apart(&shape, &there, &other) < TOUCHES
+                });
+            }
             let between = other.at - middle;
             let (along, across) = (
                 between.dot(pose.forward) * sign,
@@ -1113,9 +1288,7 @@ impl Driver {
                 other.half_length * n + other.half_width * c,
             );
             let gap = along - shape.half.x - long;
-            along > 0.0
-                && gap < near + maths::powi(speed.max(0.0), 2) / (2.0 * BRAKES * hurry)
-                && across < shape.half.y + wide + 0.2
+            along > 0.0 && gap < stops && across < shape.half.y + wide + 0.2
         });
         let most = if run.back { BACK } else { FORWARD } * hurry.sqrt();
         let most = most.min((SIDEWAYS * hurry / curvature.abs().max(0.01)).sqrt());
@@ -1202,9 +1375,10 @@ impl Ask {
             From::Stand {
                 pose,
                 others,
+                jam,
                 come,
                 held,
-            } => self.out(pose, others, *come, *held),
+            } => self.out(pose, (others, jam), *come, *held),
         }
     }
 
@@ -1385,12 +1559,21 @@ impl Ask {
     }
 
     /// Out of where it stands.
-    fn out(&self, pose: &Pose, others: &[Other], come: usize, held: Option<bool>) -> Answer {
+    fn out(
+        &self,
+        pose: &Pose,
+        (others, jam): (&[Other], &[Other]),
+        come: usize,
+        held: Option<bool>,
+    ) -> Answer {
         let target = self.target(come);
         let shape = &self.shape;
         let (net, pace) = (&*self.net, &*self.pace);
+        // (Only one it has waited behind for long enough: it may only just stand there else.)
+        let queue = if self.shut { jam } else { &[] };
         let others: Vec<Other> = (others.iter())
             .filter(|other| other.velocity.length() < 1.0)
+            .chain(jam)
             .copied()
             .collect();
         // (Where the line from the moves' end has a turn it doesn't get round, again without
@@ -1398,11 +1581,11 @@ impl Ask {
         let mut tight = self.tight.clone();
         let mut first = None;
         for _ in 0..TURNS {
-            let Some(moves) = manoeuvre::plan(
+            let Some(moves) = manoeuvre::plan_past(
                 net,
                 (pace, &target.to),
                 (pose, shape),
-                &others,
+                (&others, queue),
                 &tight,
                 held,
             ) else {
@@ -1450,6 +1633,8 @@ impl Ask {
             })
             .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
             .filter(|(_, along)| along.abs() > 0.8);
+        // (Not into the queue it stands behind.)
+        let on = on.filter(|(on, _)| !manoeuvre::jammed((at, pose.forward), net.width(*on), queue));
         let line = on.and_then(|(on, along)| {
             let leg = Leg {
                 stretch: on.stretch,
