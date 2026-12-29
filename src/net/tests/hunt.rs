@@ -785,12 +785,11 @@ fn a_hunt_goes_on_with_only_ai_hunters() {
     assert!(bots(all[0]).is_empty(), "gone with the round");
 }
 
-/// The host says who is hunted: a player or an AI car, by their rows; the host stays the host (who
-/// sets things and starts), a hunter then. The one chosen gone, it's the host again.
+/// The host says who is hunted, by the rows: an AI car (the host stays it, a hunter then), or
+/// another player, who gets the lobby with it. The one chosen gone, it's the host again.
 #[test]
 fn the_host_chooses_who_is_hunted() {
     use super::infected::anna_in_lobby;
-    use crate::events::race::Entrant;
     use crate::events::round::Action;
     use crate::events::view::RowKind;
     let (mut server, mut anna, listener) = anna_in_lobby(crate::events::EventKind::Hunt, 24);
@@ -826,7 +825,7 @@ fn the_host_chooses_who_is_hunted() {
     assert!(row(all[1], "Start the hunt").is_some());
     press(all[1], "    Make them the hunted");
     run(&mut all, 5);
-    assert_eq!(hunt_settings(all[1]).hunted, Some(Entrant::Ai(0)));
+    assert_eq!(hunt_settings(all[1]).ai_hunted, Some(0));
     assert_eq!(
         parts(all[1]),
         [
@@ -846,14 +845,11 @@ fn the_host_chooses_who_is_hunted() {
     // (The only one left to ask is the second's.)
     press(all[1], "    Make them the hunted");
     run(&mut all, 5);
-    assert_eq!(hunt_settings(all[1]).hunted, Some(Entrant::Ai(1)));
+    assert_eq!(hunt_settings(all[1]).ai_hunted, Some(1));
     press(all[1], "    Remove");
     run(&mut all, 5);
     let settings = hunt_settings(all[1]);
-    assert_eq!(
-        (settings.ai.len(), settings.hunted),
-        (1, Some(Entrant::Ai(0)))
-    );
+    assert_eq!((settings.ai.len(), settings.ai_hunted), (1, Some(0)));
     press(all[1], "    Remove");
     run(&mut all, 5);
     assert_eq!(parts(all[1]), [part("Anna (you)", "hunted")]);
@@ -880,25 +876,39 @@ fn the_host_chooses_who_is_hunted() {
     assert!(text.contains("Anna sets these"), "{text}");
     act(all[2], Action::Host(ben_id));
     run(&mut all, 5);
-    assert_eq!(hunt_settings(all[1]).hunted, Some(Entrant::Ai(0)));
-    // A player: the host stays the host. Gone, it's the host again.
+    assert_eq!(hunt_settings(all[1]).ai_hunted, Some(0));
+    assert_eq!(round(all[1]).unwrap().host, anna_id, "not Ben's to take");
+    // Another player: they get the lobby too, the AI car hunts. Gone, both parts are the next's.
     press(all[1], "Ben: make them the hunted");
     run(&mut all, 5);
     let lobby = round(all[1]).unwrap();
-    assert_eq!((lobby.host, lobby.hunted()), (anna_id, Some(ben_id)));
-    assert!(row(all[1], "Start the hunt").is_some());
-    assert!(row(all[2], "Start the hunt").is_none());
+    assert_eq!((lobby.host, lobby.hunted()), (ben_id, Some(ben_id)));
+    let settings = hunt_settings(all[1]);
+    assert_eq!((settings.ai.len(), settings.ai_hunted), (1, None));
+    assert_eq!(
+        parts(all[2]),
+        [
+            part("Anna: make them the hunted", "hunter"),
+            part("Ben (you)", "hunted"),
+            ask.clone()
+        ]
+    );
+    assert!(row(all[1], "Start the hunt").is_none());
+    assert!(row(all[2], "Start the hunt").is_some());
     act(all[2], Action::Leave);
     run(&mut all, 5);
-    assert_eq!(round(all[1]).unwrap().hunted(), Some(anna_id));
-    // The host gone, the one hunted stays it.
+    let lobby = round(all[1]).unwrap();
+    assert_eq!((lobby.host, lobby.hunted()), (anna_id, Some(anna_id)));
+    // The host gone, the next player hosts and the AI car stays the hunted.
     press(all[1], "    Make them the hunted");
     act(all[2], Action::Lobby(0));
     run(&mut all, 5);
     act(all[1], Action::Leave);
     run(&mut all, 5);
     let lobby = round(all[2]).unwrap();
-    assert_eq!((lobby.host, lobby.quarry()), (ben_id, Some(Entrant::Ai(0))));
+    assert_eq!(lobby.host, ben_id);
+    assert_eq!(hunt_settings(all[2]).ai_hunted, Some(0));
+    assert!(row(all[2], "Start the hunt").is_some());
 }
 
 /// A hunt of Anna's after an AI car, running, with `hunters` AI cars hunting beside her: the server,
@@ -908,7 +918,7 @@ fn after_an_ai_car(
     hunters: usize,
 ) -> (App, App, LoopbackListener, protocol::PlayerId) {
     use crate::events::hunt::Settings;
-    use crate::events::race::{AiDriver, Entrant};
+    use crate::events::race::AiDriver;
     use crate::events::round::{Action, Game};
     let (mut server, mut anna, listener) =
         super::infected::anna_in_lobby(crate::events::EventKind::Hunt, 24);
@@ -919,7 +929,7 @@ fn after_an_ai_car(
             };
             1 + hunters
         ],
-        hunted: Some(Entrant::Ai(0)),
+        ai_hunted: Some(0),
         ..settings
     };
     act(&mut anna, Action::Game(Game::Hunt(settings)));
@@ -1001,7 +1011,6 @@ fn an_ai_car_gets_away() {
 #[test]
 fn an_ai_car_is_tagged_by_a_player() {
     use crate::events::hunt::{Ending, Settings};
-    use crate::events::race::Entrant;
     let settings = Settings {
         head_start: 6,
         ..Settings::default()
@@ -1038,7 +1047,7 @@ fn an_ai_car_is_tagged_by_a_player() {
     run(&mut all, 30);
     assert!(bots(all[0]).is_empty());
     let lobby = round(all[1]).unwrap();
-    assert_eq!(lobby.quarry(), Some(Entrant::Ai(0)));
+    assert_eq!(lobby.hunt().unwrap().ai_hunted, Some(0));
     assert!(row(all[1], "Start the hunt").is_some());
 }
 

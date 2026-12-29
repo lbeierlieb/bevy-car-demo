@@ -571,11 +571,10 @@ pub fn start_spot(
     player: crate::net::protocol::PlayerId,
 ) -> Option<(Vec2, f32)> {
     let slot = round.slot(player);
-    match round.game {
+    match &round.game {
         // (Found as the events were put on the map: always, on a server's.)
-        round::Game::Hunt(_) => {
-            let quarry = matches!(round.quarry(), Some(race::Entrant::Ai(_)));
-            if let Some(hunted) = round.hunted().filter(|_| quarry) {
+        round::Game::Hunt(settings) => {
+            if let Some(hunted) = round.hunted().filter(|_| settings.ai_hunted.is_some()) {
                 let starts = hunted_starts(terrain, starts, round.players.len().saturating_sub(1));
                 let own = round.slot(hunted);
                 let slot = match slot {

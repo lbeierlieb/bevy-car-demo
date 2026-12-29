@@ -2,7 +2,6 @@
 //! how it stands (a lobby at the marker, then under way in a realm of its own, then back
 //! in the lobby with how it ended), and what players ask of it.
 
-use super::race::Entrant;
 use super::{drag, hunt, infected, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
@@ -127,7 +126,7 @@ pub struct Round {
     /// A race's racers (its AI drivers too) in their grid's order while it runs, pole
     /// first (`race::Settings::grid_order` at the start).
     pub grid: Vec<PlayerId>,
-    /// Who sets the options and starts it.
+    /// Who sets the options and starts it: in a hunt the hunted, unless an AI car is.
     pub host: PlayerId,
     pub game: Game,
     pub phase: Phase,
@@ -165,25 +164,18 @@ impl Round {
         }
     }
 
-    /// Who is hunted, in a hunt, or is to be once it runs: whom the host chose, else the host.
-    pub fn quarry(&self) -> Option<Entrant> {
-        let settings = self.hunt()?;
-        Some(settings.hunted.unwrap_or(Entrant::Player(self.host)))
-    }
-
-    /// The hunted, in a hunt (none while an AI car is to be it: it's no player before the start).
+    /// The hunted, in a hunt: the host or an AI car (none while an AI car is to be it: it's no
+    /// player before the start).
     pub fn hunted(&self) -> Option<PlayerId> {
-        match self.quarry()? {
-            Entrant::Player(player) => Some(player),
-            // (The AI cars are the last of the players, in their order, and none ever leaves.)
-            Entrant::Ai(slot) => {
-                let ai = self.hunt()?.ai.len();
-                let first = (self.running())
-                    .then(|| self.players.len().checked_sub(ai))
-                    .flatten()?;
-                self.players.get(first + usize::from(slot)).copied()
-            }
-        }
+        let settings = self.hunt()?;
+        let Some(slot) = settings.ai_hunted else {
+            return Some(self.host);
+        };
+        // (The AI cars are the last of the players, in their order, and none ever leaves.)
+        let first = (self.running())
+            .then(|| self.players.len().checked_sub(settings.ai.len()))
+            .flatten()?;
+        self.players.get(first + usize::from(slot)).copied()
     }
 
     /// Whether `player`'s car is after others as the round runs: a hunter's in the hunt, an
@@ -333,8 +325,8 @@ pub enum Action {
     Leave,
     /// The host's settings.
     Game(Game),
-    /// The host hands their part to this player; in a hunt this player is to be the hunted (the
-    /// host stays).
+    /// The host hands their part to this player; in a hunt the hunted's with it (to themselves:
+    /// they're hunted again instead of an AI car).
     Host(PlayerId),
     /// The host puts a race's grid in a random order.
     Shuffle,

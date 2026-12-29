@@ -658,9 +658,7 @@ pub fn run_rounds(
                     let trims = catalogue.trims.len();
                     live.round.game = match game {
                         Game::Hunt(settings) => {
-                            let mut settings = settings.clamped(most, trims, start_trim);
-                            settings.tidy(&live.round.players);
-                            Game::Hunt(settings)
+                            Game::Hunt(settings.clamped(most, trims, start_trim))
                         }
                         Game::Infected(settings) => {
                             Game::Infected(settings.clamped(most, trims, start_trim))
@@ -700,11 +698,9 @@ pub fn run_rounds(
                     && !live.round.running()
                     && live.has(other)
                 {
-                    match &mut live.round.game {
-                        Game::Hunt(settings) => {
-                            settings.hunted = Some(race::Entrant::Player(other));
-                        }
-                        _ => live.round.host = other,
+                    live.round.host = other;
+                    if let Game::Hunt(settings) = &mut live.round.game {
+                        settings.ai_hunted = None;
                     }
                     live.changed = true;
                 }
@@ -779,13 +775,10 @@ pub fn run_rounds(
                     live.mind = Some(mind);
                 }
                 let play = match &live.round.game {
-                    Game::Hunt(_) => {
-                        live.hunted_name = match live.round.quarry() {
-                            Some(race::Entrant::Ai(slot)) => {
-                                marked(&ai::name(usize::from(slot)), true)
-                            }
-                            Some(race::Entrant::Player(player)) => name(player),
-                            None => String::new(),
+                    Game::Hunt(settings) => {
+                        live.hunted_name = match settings.ai_hunted {
+                            Some(slot) => marked(&ai::name(usize::from(slot)), true),
+                            None => name(live.round.host),
                         };
                         Play::Hunt { slow: None }
                     }
@@ -1246,11 +1239,9 @@ pub fn run_rounds(
             }
             Game::Hunt(settings) => {
                 if settings.ai.len() > most {
-                    settings.ai.truncate(most);
+                    settings.limit_ai(most);
                     live.changed = true;
                 }
-                // (The hunted gone, or no room for its AI car any more: the host's it.)
-                live.changed |= settings.tidy(&live.round.players);
                 settings.ai.iter().map(|driver| driver.trim).collect()
             }
             Game::Infected(infected::Settings { ai, .. }) => {

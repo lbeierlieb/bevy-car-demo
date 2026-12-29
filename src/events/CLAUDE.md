@@ -113,9 +113,11 @@ builds. Shops aren't done this way yet (user's decision).
 ### Car Hunt
 
 - The first one in the lobby hosts it: sets the options (`hunt::Settings`, whose defaults are the
-  game's), adds AI cars, starts, and says who is hunted (`Settings::hunted`: any player or AI car;
-  nobody named is the host), being a hunter then. The named one gone, it's the host again
-  (`Settings::tidy`). No late joining.
+  game's), adds AI cars and starts, and is the hunted. Making another player the hunted hands them
+  the lobby too (`Action::Host`); an AI car made the hunted
+  (`Settings::ai_hunted`) leaves the host the host, a hunter then, whose own row takes it back. So
+  the hunted is the host or an AI car, never another player. That car removed, it's the host again;
+  the host leaving, the next player hosts and it stays the hunted. No late joining.
 - Catching (`Catch`): "Tag them" is the default (the user: with one or two hunters
   stopping is near impossible). A tag is the server's own contact
   (`net::server::Contacts`) past the head start. Ghosts touch nothing, so cars that
@@ -134,7 +136,7 @@ builds. Shops aren't done this way yet (user's decision).
   code, `race::shown::menus::ai_cars`), no difficulty (user's decision). Adding one turns the
   traffic off (`race::clamp_ai`; on by default, and the host shouldn't have to find that out),
   whose row says so. One player and one of them are enough, either way round. Only AI cars left: over.
-- Who is hunted is `Round::hunted` and who hunts `Round::chases`, never the host.
+- Who is hunted is `Round::hunted` and who hunts `Round::chases`, never `Round::host` (an AI car may be it).
 - **An AI hunted starts on a road out of the lot**, facing out, the hunters clear of it
   (`list::hunted_starts`): it leaves in the head start, while they're held.
 
