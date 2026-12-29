@@ -1,0 +1,25 @@
+# Plan: the look of the game
+
+Deleted once built: what's worth knowing then goes into the `visuals` skill, what's left open
+into the backlog.
+
+## The user's decisions
+
+- The style stays: flat colours, calculated patterns, no photo textures. No pedestrians.
+- All but the sun are options that cost nothing when off: Lowest and Low as today, Medium new
+  trees and ground detail, High foliage too.
+- The CPU is the limit, the GPU has room: nothing per tree or tuft on the CPU, foliage placed
+  by the GPU in a patch round the eye, detailed trees only near, no foliage in mirrors.
+- The sun's path is a late spring day's at the map's latitude, all year (no seasons), fitted to
+  the game clock's sunrise, noon and sunset. Its glare is mild.
+- The user decides by pictures of the same places, before and after.
+
+## Steps
+
+1. **Moving sun**: the light, the shadows, the sky, the water and the wet roads follow one
+   direction worked out from the game clock; moonlight at night.
+2. **Nicer trees**: pictures of the same spot in two or three styles for the user to choose.
+3. **Ground detail** by land use: a subtle and a stronger version to choose from.
+4. **Foliage** near the eye.
+5. **Contact shading** (ambient occlusion).
+6. **Simple car reflections**: sky, horizon, rough surroundings; not live.
