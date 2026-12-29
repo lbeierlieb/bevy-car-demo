@@ -168,6 +168,11 @@ impl Field {
         }
     }
 
+    /// Traffic round it, at most `cars` (`Bench::new`).
+    pub fn among(&mut self, cars: usize, seed: u64) {
+        self.traffic = Some(Around::new(Bench::new(&self.terrain, cars, seed)));
+    }
+
     /// The traffic is only these cars (`Bench::only`).
     pub fn only(&mut self, cars: &[(Vec2, Vec2)]) {
         let mut bench = Bench::new(&self.terrain, 0, 0);

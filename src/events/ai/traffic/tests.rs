@@ -183,3 +183,219 @@ fn a_shut_road_is_got_round() {
     }
     panic!("at {:.0}", field.all[0].car.body.position.xz());
 }
+
+/// What a car does that's slower than without traffic.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Does {
+    /// No traffic matters to it.
+    Drives,
+    /// It keeps a lane for it (its bends gentler, `IN_BENDS`), nobody right ahead there.
+    Keeps,
+    Follows,
+    Passes,
+    Waits,
+    Moves,
+    Broken,
+}
+
+/// Where a car was each step, how fast and doing what.
+type Track = Vec<(Vec2, f32, Does)>;
+
+/// Whether what it does (`Among::what`) has some of the traffic close ahead where it drives, not
+/// coming at it.
+fn someone_ahead(what: &str) -> bool {
+    let numbers = |text: &str| -> Vec<f32> {
+        (text.split([' ', ',', ']', ':']))
+            .filter_map(|word| word.parse().ok())
+            .collect()
+    };
+    let mut parts = what.split(" [");
+    let here = parts.next().and_then(|text| numbers(text).last().copied());
+    parts.any(|met| {
+        let (Some(here), &[ahead, lane, speed, ..]) = (here, &numbers(met)[..]) else {
+            return false;
+        };
+        (0.0..50.0).contains(&ahead) && (lane - here).abs() < 2.0 && speed > -1.0
+    })
+}
+
+/// Its way from `start` to `to` by itself, with so much traffic about: where it was each step, how
+/// fast and doing what, and how often it hit some. None: it wasn't there after ten minutes.
+fn way_of(
+    net: &std::sync::Arc<Net>,
+    (start, to): ((Vec2, f32), Vec2),
+    trim: &str,
+    traffic: Option<(usize, u64)>,
+) -> Option<(Track, u32)> {
+    /// The traffic is there first (s).
+    const COMES: f32 = 15.0;
+    let (terrain, _) = gerach();
+    let rule = Rule::Hunt {
+        tag: true,
+        head_start: 0.0,
+    };
+    let ground = Ground::of(net.clone());
+    let mut field = Field::new(
+        terrain,
+        ground,
+        rule,
+        (&[trim], &[start]),
+        1,
+        Box::new(move |_| start),
+    );
+    field.resets = false;
+    if let Some((cars, seed)) = traffic {
+        field.among(cars, seed);
+    }
+    let mut driver = Driver::new(net.clone(), Desk::here(), 0.95);
+    driver.want(Some(Want::To {
+        at: to,
+        stop: false,
+    }));
+    let does = std::sync::Arc::new(std::sync::Mutex::new(Does::Drives));
+    let (said, mut steps) = (does.clone(), 0u32);
+    field.all[0].driven = Some(Box::new(move |car, sense| {
+        steps += 1;
+        if steps as f32 * STEP < COMES {
+            return crate::car::DriverInput {
+                brake: 1.0,
+                ..crate::car::DriverInput::for_car(car)
+            };
+        }
+        let input = driver.drive(car, sense);
+        let what = driver.among_what();
+        *said.lock().unwrap() = if !car.drivetrain.running {
+            Does::Broken
+        } else if what == "stands" || what == "moves" {
+            Does::Moves
+        } else if car.body.velocity.length() < 1.0 {
+            Does::Waits
+        } else if what.contains(" past") {
+            Does::Passes
+        } else if what.contains("free") {
+            Does::Drives
+        } else if someone_ahead(&what) {
+            Does::Follows
+        } else {
+            Does::Keeps
+        };
+        input
+    }));
+    let mut track = Vec::new();
+    while field.time < COMES + 600.0 {
+        field.step();
+        let body = &field.all[0].car.body;
+        let at = body.position.xz();
+        if at.distance(to) < 20.0 {
+            return Some((track, field.all[0].hits));
+        }
+        if field.time >= COMES {
+            track.push((at, body.velocity.length(), *does.lock().unwrap()));
+        }
+    }
+    let car = &field.all[0].car;
+    println!(
+        "still at {:.0} (to {to:.0}), doing {:?}, engine {}",
+        car.body.position.xz(),
+        does.lock().unwrap(),
+        car.drivetrain.running
+    );
+    None
+}
+
+/// Measuring: what the traffic costs a car on its way: the same ways with and without it. Where the
+/// time goes is reckoned against how fast it was at each place without. (`WAYS=n`, `CARS=n` round
+/// it.)
+#[test]
+#[ignore = "measures: minutes"]
+fn measure_time_among_traffic() {
+    let var = |name: &str, or: usize| std::env::var(name).map_or(or, |v| v.parse().unwrap());
+    let (ways, cars) = (var("WAYS", 32) as u64, var("CARS", 30));
+    let (_, net) = gerach();
+    let jobs: Vec<u64> = (0..ways).collect();
+    let all = super::super::roam::tests::in_parallel(&jobs, |&seed| {
+        let mut dice = Dice(100 + seed);
+        let from = place(&net, &mut dice, |_, road| {
+            road.for_cars() && road.oneway == 0
+        });
+        let at = net.point(from);
+        let to = place(&net, &mut dice, |on, road| {
+            road.for_cars() && (2000.0..5000.0).contains(&net.point(on).distance(at))
+        });
+        let leg = Leg {
+            stretch: from.stretch,
+            forward: seed % 2 == 0,
+        };
+        let way = net.way(leg, from.s);
+        let start = (at, maths::atan2(-way.x, -way.y));
+        let trim = ["vireo.2-0", "merrow.r80"][(seed / 2 % 2) as usize];
+        let go = |traffic| way_of(&net, (start, net.point(to)), trim, traffic);
+        Some((go(None)?, go(Some((cars, seed)))))
+    });
+    const DOES: [Does; 7] = [
+        Does::Drives,
+        Does::Keeps,
+        Does::Follows,
+        Does::Passes,
+        Does::Waits,
+        Does::Moves,
+        Does::Broken,
+    ];
+    let (mut free, mut among, mut more) = (0.0, 0.0, Vec::new());
+    let (mut lost, mut elsewhere, mut hits) = ([0.0f32; 7], 0.0, 0);
+    for (seed, done) in all.iter().enumerate() {
+        let Some(((alone, _), with)) = done else {
+            println!("way {seed}: not even without");
+            continue;
+        };
+        let Some((with, hit)) = with else {
+            println!(
+                "way {seed}: {:.0} s without, not there with",
+                alone.len() as f32 * STEP
+            );
+            continue;
+        };
+        let (a, b) = (alone.len() as f32 * STEP, with.len() as f32 * STEP);
+        let mut cells: std::collections::HashMap<IVec2, Vec<(Vec2, f32)>> = Default::default();
+        let cell = |p: Vec2| (p / 20.0).floor().as_ivec2();
+        for (at, speed, _) in alone.iter().step_by(6) {
+            cells.entry(cell(*at)).or_default().push((*at, *speed));
+        }
+        let mut here = [0.0f32; 7];
+        let mut away = 0.0;
+        for (at, speed, does) in with {
+            let c = cell(*at);
+            let near = (-1..=1)
+                .flat_map(|x| (-1..=1).map(move |y| c + IVec2::new(x, y)))
+                .filter_map(|c| cells.get(&c))
+                .flatten()
+                .min_by(|a, b| a.0.distance(*at).total_cmp(&b.0.distance(*at)))
+                .filter(|near| near.0.distance(*at) < 15.0);
+            match near {
+                Some((_, usual)) => {
+                    let k = DOES.iter().position(|d| d == does).unwrap();
+                    here[k] += STEP * (1.0 - speed / usual.max(1.0));
+                }
+                None => away += STEP,
+            }
+        }
+        println!(
+            "way {seed}: {a:.0} s without, {b:.0} s with ({:+.0} %), {hit} hits, lost {here:.0?}, {away:.0} s on other roads",
+            (b / a - 1.0) * 100.0
+        );
+        free += a;
+        among += b;
+        hits += hit;
+        elsewhere += away;
+        more.push(b / a - 1.0);
+        (lost.iter_mut().zip(here)).for_each(|(lost, here)| *lost += here);
+    }
+    more.sort_by(f32::total_cmp);
+    println!(
+        "== {} ways, {cars} cars: {free:.0} s without, {among:.0} s with, {:+.1} %, the median {:+.1} %, {hits} hits; lost {:?} {lost:.0?}, {elsewhere:.0} s on other roads",
+        more.len(),
+        (among / free - 1.0) * 100.0,
+        more[more.len() / 2] * 100.0,
+        DOES,
+    );
+}

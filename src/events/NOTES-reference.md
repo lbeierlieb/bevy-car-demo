@@ -64,6 +64,8 @@ workflow"). Everything else runs in the normal test run and is found by name.
   traffic, those that cut an engine (wrecks), the longest wait behind some (queue) and the longest a
   traffic car stood because of an AI car (holding); `TAG_HITS=1` prints each hit with what the car did in the seconds
   before, each traffic car held for long and each rescue.
+- `measure_time_among_traffic` (`ai/traffic/tests.rs`): the same ways with and without traffic
+  (`WAYS`, `CARS`): how much longer they take, and doing what the time goes.
 - `look_at_a_drive` (`ai/roam/tests.rs`): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
   `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full
