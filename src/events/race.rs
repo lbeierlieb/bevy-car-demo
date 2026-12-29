@@ -949,12 +949,14 @@ pub mod shown {
 
         /// The AI cars of a lobby of the hunt or Infected (players of the round like the others,
         /// started where they leave spots, no difficulty): each one's rows, and the one that adds
-        /// one (`add`: its id and its note's), not while there's `traffic`.
+        /// one (`add`: its id and its note's), not while there's `traffic`. `part`: a row more for the
+        /// one in a slot, under its car.
         pub fn ai_cars(
             viewer: &crate::events::views::Viewer,
             ai: &[AiDriver],
             traffic: bool,
             add: (u16, u16),
+            part: impl Fn(usize) -> Option<Row>,
         ) -> Vec<Row> {
             let (round, hosting) = (viewer.round, viewer.hosting());
             let starts = viewer.event().map_or(&[][..], |event| event.starts());
@@ -964,7 +966,8 @@ pub mod shown {
                 .or_else(|| why_no_more(ai, traffic, round));
             let theirs = ai.iter().enumerate().flat_map(|(slot, &driver)| {
                 let label = marked(&crate::events::ai::name(slot), true);
-                ai_rows(slot, driver, label, viewer.catalogue)
+                let [car, removal] = ai_rows(slot, driver, label, viewer.catalogue);
+                [Some(car), part(slot), Some(removal)].into_iter().flatten()
             });
             (theirs.chain(add_ai_rows(add, why_not)))
                 .map(|row| {

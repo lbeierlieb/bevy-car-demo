@@ -6,7 +6,9 @@
 use bevy::prelude::*;
 
 use super::{Listed, Look, drag, infected, race, round, routes, view};
+use crate::maths;
 use crate::terrain::Terrain;
+use crate::terrain::lots::{LOT_CLEAR, LOT_IN};
 use crate::traffic::network::Network;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,6 +107,87 @@ pub fn lot_starts(
     }
     Ok(starts)
 }
+
+/// Where the cars of a hunt start whose hunted is an AI car (`starts`: `lot_starts`, the first the
+/// nearest the marker): the hunted's spot, then those of its `hunters`. It leaves while they're
+/// held, so it starts on a road out of the lot, near its edge and facing out, with none of them
+/// near (`APART`).
+pub fn hunted_starts(
+    terrain: &Terrain,
+    starts: &[(Vec2, f32)],
+    hunters: usize,
+) -> Vec<(Vec2, f32)> {
+    let first = starts.first().map(|&(at, _)| at);
+    let Some((marker, lot)) = first.and_then(|at| Some((at, terrain.lot_at(at)?))) else {
+        return starts.to_vec();
+    };
+    let (lo, hi) = lot.bounds();
+    let near = |p: Vec2| p.cmpge(lo - 1.0).all() && p.cmple(hi + 1.0).all();
+    let clear = |p: Vec2| {
+        (terrain.obstacles.near(p, LOT_CLEAR + 1.0)).all(|b| {
+            let local = Vec2::from_angle(-b.angle).rotate(p - b.center);
+            (local.abs() - b.half).max(Vec2::ZERO).length() >= LOT_CLEAR - 1.0
+        })
+    };
+    let theirs = |own: Vec2| {
+        (starts.iter().copied())
+            .filter(move |(at, _)| at.distance(own) >= APART)
+            .take(hunters)
+    };
+    let mut best: Option<(f32, Vec2, f32)> = None;
+    let roads = (terrain.roads.iter()).filter(|r| r.for_cars() && !r.rail() && !r.bridge);
+    for road in roads.filter(|r| r.points.iter().any(|&p| near(p))) {
+        for out in [1i8, -1] {
+            if road.oneway * out < 0 {
+                continue;
+            }
+            let points: Vec<Vec2> = if out > 0 {
+                road.points.clone()
+            } else {
+                road.points.iter().rev().copied().collect()
+            };
+            for (i, w) in points.windows(2).enumerate() {
+                if !lot.contains(w[0]) || lot.contains(w[1]) {
+                    continue;
+                }
+                // Back along it from the edge, for a run at the turn out there.
+                let spot = (0..=i)
+                    .rev()
+                    .take_while(|&k| {
+                        lot.contains(points[k]) && points[k].distance(w[1]) < FROM_EDGE
+                    })
+                    .filter(|&k| {
+                        let p = points[k];
+                        let way = |at: Vec2| points[k..=i].iter().all(|q| q.distance(at) > LANE);
+                        lot.depth(p) >= LOT_IN / 2.0
+                            && clear(p)
+                            && terrain.set_down_inside(p)
+                            && theirs(p).count() == hunters
+                            && theirs(p).all(|(at, _)| way(at))
+                    })
+                    .last();
+                let Some(k) = spot else { continue };
+                let own = points[k];
+                let along = points[k + 1] - own;
+                let far = own.distance(marker) + if road.kind.paved() { 0.0 } else { UNPAVED };
+                if best.is_none_or(|(least, ..)| far < least) {
+                    best = Some((far, own, maths::atan2(-along.x, -along.y)));
+                }
+            }
+        }
+    }
+    // (No road onto the lot, or no room: as in any round.)
+    let Some((_, own, yaw)) = best else {
+        return starts.to_vec();
+    };
+    std::iter::once((own, yaw)).chain(theirs(own)).collect()
+}
+/// At most so far in from the lot's edge (m).
+const FROM_EDGE: f32 = 16.0;
+/// The hunters keep so far off its way there (m).
+const LANE: f32 = 3.0;
+/// Rather a paved road out so much farther from the marker (m).
+const UNPAVED: f32 = 40.0;
 
 /// The most players of a round starting at `starts` (any number before they're found on a map).
 pub fn places(starts: &[(Vec2, f32)]) -> usize {
@@ -480,6 +563,7 @@ pub fn marker_spot(
 /// yaw, `Event::marker`): on the marker's parking lot in a hunt and Infected (`starts`:
 /// `Event::starts`), on the grid in a race (`course`).
 pub fn start_spot(
+    terrain: &Terrain,
     round: &round::Round,
     course: Option<&race::Course>,
     starts: &[(Vec2, f32)],
@@ -490,6 +574,17 @@ pub fn start_spot(
     match round.game {
         // (Found as the events were put on the map: always, on a server's.)
         round::Game::Hunt(_) => {
+            let quarry = matches!(round.quarry(), Some(race::Entrant::Ai(_)));
+            if let Some(hunted) = round.hunted().filter(|_| quarry) {
+                let starts = hunted_starts(terrain, starts, round.players.len().saturating_sub(1));
+                let own = round.slot(hunted);
+                let slot = match slot {
+                    _ if hunted == player => 0,
+                    slot if slot < own => slot + 1,
+                    slot => slot,
+                };
+                return Some((starts.get(slot % starts.len().max(1)).copied()).unwrap_or(marker));
+            }
             Some((starts.get(slot % starts.len().max(1)).copied()).unwrap_or(marker))
         }
         round::Game::Infected(_) => starts.get(slot % starts.len().max(1)).copied(),

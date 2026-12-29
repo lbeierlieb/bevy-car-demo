@@ -112,8 +112,10 @@ builds. Shops aren't done this way yet (user's decision).
 
 ### Car Hunt
 
-- The first one in the lobby is the hunted, later ones hunters; the hunted sets the
-  options (`hunt::Settings`, whose defaults are the game's) and starts. No late joining.
+- The first one in the lobby hosts it: sets the options (`hunt::Settings`, whose defaults are the
+  game's), adds AI cars, starts, and says who is hunted (`Settings::hunted`: any player or AI car;
+  nobody named is the host), being a hunter then. The named one gone, it's the host again
+  (`Settings::tidy`). No late joining.
 - Catching (`Catch`): "Tag them" is the default (the user: with one or two hunters
   stopping is near impossible). A tag is the server's own contact
   (`net::server::Contacts`) past the head start. Ghosts touch nothing, so cars that
@@ -128,12 +130,13 @@ builds. Shops aren't done this way yet (user's decision).
 - **The start is on the marker's parking lot** (user's decision), as Infected's: `lot_starts`
   finds the spots as the events come on the map and refuses a marker on no lot, or on one without
   room. As many players as there are spots.
-- **AI hunters** (`hunt::Settings::ai`): added, removed and given their cars as in Infected (the same
+- **AI cars** (`hunt::Settings::ai`), hunters or the hunted: added, removed and given their cars as in Infected (the same
   code, `race::shown::menus::ai_cars`), no difficulty (user's decision). Adding one turns the
   traffic off (`race::clamp_ai`; on by default, and the host shouldn't have to find that out),
-  whose row says so. One player and one of them are enough. Only AI cars left: over.
-- Who is hunted is `Round::hunted` and who hunts `Round::chases`, never the host by name: an AI car
-  is to be hunted too (the plan).
+  whose row says so. One player and one of them are enough, either way round. Only AI cars left: over.
+- Who is hunted is `Round::hunted` and who hunts `Round::chases`, never the host.
+- **An AI hunted starts on a road out of the lot**, facing out, the hunters clear of it
+  (`list::hunted_starts`): it leaves in the head start, while they're held.
 
 ### Infected
 
@@ -395,7 +398,9 @@ any step. For the AI cars of Infected and the hunt (the plan: `docs/ai-chases.md
 
 - The interface: `Driver::want` (a place, to stop at or pass through, or a sequence of legs of the
   net's graph), `arrived`, `time_left`, `on` and `ahead` (where on the roads it is and what
-  it takes next), `stranded`. A `Driver` gives the car's input each step (`Driver::drive`), as a
+  it takes next), `stranded`. Told a new sequence of legs, it looks for its place in it from the
+  first (`Trail::version`): how far it had come in the old one says nothing about the new. A
+  `Driver` gives the car's input each step (`Driver::drive`), as a
   race's `Brain` does, and shares it: the same line, speeds, passing and recovery, on a
   line made for the next stretch of its way (`racing_line` with a `Bound`).
 - **Nothing heavy in a step**: ways, lines and moves are worked out at a `Desk` (threads for the
@@ -474,6 +479,25 @@ headers say how; everything goes through `Driver::want`, but the last metres).
 - The ignored `measure_hunts` plays whole hunts all over the map (the reference): compare it before
   and after a change here, to `ai::chase` or to `roam`, over enough rounds (single ones are
   decided by little).
+
+### How an AI car is hunted
+
+`ai::hunted` (`Board::escape`, `Player::break_out`), on top of `ai::chase`.
+
+- It goes by where the hunters are and how fast, never by a plan of theirs, AI hunters' neither.
+- `Board::escape` weighs every way over the roads for `AHEAD` seconds, each leg by how surely it's
+  at its end before a hunter (`Open::along`) and the ways on from there. What makes a way worth less is
+  measured, never a place's name: a narrow steep track or bridge (`Net::hardship`), a turn too tight, a
+  dead end, a pocket of the map with one way in (`Net::pockets`), a hunter coming on the leg itself.
+- The way must have no leg twice: `Want::Along` looks for the leg it's on in its legs.
+- Which road it's on is its driver's word (`Mind::on`), not the nearest: in a junction the nearest
+  may be another, and the way would jump.
+- `Driver::evades` is the hunted's alone: it passes others instead of following (`Brain::evade`), makes
+  its slow moves in a hurry, and keeps the line it has through a turn. Any other AI car drives as
+  without it.
+- It never stands: with nobody near it drives calmly (`CALM`), as standing for `CAUGHT_TIME` loses.
+- The hunters' measured hunts (`measure_hunts`) keep a hunted that flees the simple way (`Mind::simple`,
+  tests only), so their numbers stay comparable; `measure_hunted` plays this one.
 
 ### Drag races
 

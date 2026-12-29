@@ -891,8 +891,13 @@ Traffic, events, the rest:
 - AI chases: a car standing a few metres up a steep bank: the hunter turning off to it from the road
   spins its wheels, gives up and comes again from the other side, a long way round
   (`HUNT_PREY=stands HUNT_CARS=1 HUNT_PLACE=6` of `measure_hunts`; `ai/roam.rs`).
-- Infected: its AI cars all leave the lot at once and can jam in its exit; the hunt's leave one after
-  the other (`Board::queue`).
+- Infected: its AI cars all leave the lot at once and can jam in its exit; the hunt's queue
+  (`Board::queue`) made it worse there: fewer were out in the spread time.
+- Car hunt with an AI hunted: never played by people (how hard it is to catch); between seven
+  hunters it's caught more often than not; started inside a pocket of the map with one way in it
+  sometimes stays there going round until it's caught; near 2240, 4233 it ran into something on its
+  own line and stalled (`HUNT_BY=player HUNT_CARS=3 HUNT_RULE=tag HUNT_PLACE=4` of `measure_hunted`); the start looks only a little way down the roads
+  out of the lot (`list::hunted_starts`), so it may face one it'd rather not take.
 - AI drivers at will: out of the Baunach supermarket lot's exit onto the street they crawl round
   the corner far slower than a player would (`ai/roam.rs`).
 - AI drivers at will: on the forest tracks' tight, steep junctions and ditches two-wheel

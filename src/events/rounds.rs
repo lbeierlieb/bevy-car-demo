@@ -406,9 +406,8 @@ struct Live {
     round: Round,
     /// Its realm while it runs.
     realm: Realm,
-    /// What the host (in a hunt, the hunted) is called (kept for the outcome should they
-    /// leave).
-    host_name: String,
+    /// What a hunt's hunted is called while it runs (kept for the outcome should they leave).
+    hunted_name: String,
     /// It changed this frame (its best times are looked up again).
     changed: bool,
     /// The helicopter over the hunted while a hunt runs, and when it was last sent (s).
@@ -431,7 +430,7 @@ struct Live {
 }
 
 impl Live {
-    fn new(event: u16, player: PlayerId, game: Game, name: String) -> Self {
+    fn new(event: u16, player: PlayerId, game: Game) -> Self {
         Self {
             round: Round {
                 event,
@@ -445,7 +444,7 @@ impl Live {
                 preparing: false,
             },
             realm: Realm::NORMAL,
-            host_name: name,
+            hunted_name: String::new(),
             changed: true,
             heli: None,
             heli_sent: f64::NEG_INFINITY,
@@ -628,18 +627,14 @@ pub fn run_rounds(
                             EventKind::Drag => Game::Drag(default()),
                             EventKind::Infected => Game::Infected(default()),
                         };
-                        rounds
-                            .list
-                            .push(Live::new(event, player, game, name(player)));
+                        rounds.list.push(Live::new(event, player, game));
                     }
                 }
             }
             Action::Trial(event) => {
                 if mine.is_none() && near(event).is_some_and(|e| e.kind == EventKind::Race) {
                     let game = Game::Trial(default());
-                    rounds
-                        .list
-                        .push(Live::new(event, player, game, name(player)));
+                    rounds.list.push(Live::new(event, player, game));
                 }
             }
             Action::Leave => {
@@ -663,7 +658,9 @@ pub fn run_rounds(
                     let trims = catalogue.trims.len();
                     live.round.game = match game {
                         Game::Hunt(settings) => {
-                            Game::Hunt(settings.clamped(most, trims, start_trim))
+                            let mut settings = settings.clamped(most, trims, start_trim);
+                            settings.tidy(&live.round.players);
+                            Game::Hunt(settings)
                         }
                         Game::Infected(settings) => {
                             Game::Infected(settings.clamped(most, trims, start_trim))
@@ -703,8 +700,12 @@ pub fn run_rounds(
                     && !live.round.running()
                     && live.has(other)
                 {
-                    live.round.host = other;
-                    live.host_name = name(other);
+                    match &mut live.round.game {
+                        Game::Hunt(settings) => {
+                            settings.hunted = Some(race::Entrant::Player(other));
+                        }
+                        _ => live.round.host = other,
+                    }
                     live.changed = true;
                 }
             }
@@ -778,7 +779,16 @@ pub fn run_rounds(
                     live.mind = Some(mind);
                 }
                 let play = match &live.round.game {
-                    Game::Hunt(_) => Play::Hunt { slow: None },
+                    Game::Hunt(_) => {
+                        live.hunted_name = match live.round.quarry() {
+                            Some(race::Entrant::Ai(slot)) => {
+                                marked(&ai::name(usize::from(slot)), true)
+                            }
+                            Some(race::Entrant::Player(player)) => name(player),
+                            None => String::new(),
+                        };
+                        Play::Hunt { slow: None }
+                    }
                     // (Fenced in to its area: none, none to play.)
                     Game::Infected(_) => {
                         if event.and_then(|event| event.area.as_ref()).is_none() {
@@ -1234,8 +1244,16 @@ pub fn run_rounds(
                 }
                 settings.ai.iter().map(|driver| driver.trim).collect()
             }
-            Game::Hunt(hunt::Settings { ai, .. })
-            | Game::Infected(infected::Settings { ai, .. }) => {
+            Game::Hunt(settings) => {
+                if settings.ai.len() > most {
+                    settings.ai.truncate(most);
+                    live.changed = true;
+                }
+                // (The hunted gone, or no room for its AI car any more: the host's it.)
+                live.changed |= settings.tidy(&live.round.players);
+                settings.ai.iter().map(|driver| driver.trim).collect()
+            }
+            Game::Infected(infected::Settings { ai, .. }) => {
                 if ai.len() > most {
                     ai.truncate(most);
                     live.changed = true;
@@ -1471,7 +1489,7 @@ pub fn run_rounds(
                     let spot = stage(&peer.shadow).or_else(|| {
                         let at = at(event)?;
                         let starts = starts_of(events, event);
-                        start_spot(&live.round, course, starts, at, peer.id)
+                        start_spot(&terrain, &live.round, course, starts, at, peer.id)
                     });
                     if let Some((at, yaw)) = spot {
                         // (An AI driver's car is put there a frame or two after the start.)
@@ -1685,6 +1703,7 @@ fn standing(
 /// them (they're listed as having left), unless nobody's left racing; Infected goes on while
 /// there's an infected and a clean one. Any ends once only AI drivers are left.
 fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, events: &[Event]) {
+    let hunted = live.round.hunted() == Some(player);
     live.round.players.retain(|&p| p != player);
     live.seen.remove(&player);
     live.changed = true;
@@ -1742,7 +1761,7 @@ fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, 
             _ => {
                 let players = &live.round.players;
                 let only_ai = players.iter().all(|p| live.bots.contains(p));
-                if live.round.hunted() == Some(player) {
+                if hunted {
                     end_hunt(live, Ending::HuntedLeft);
                 } else if only_ai || players.len() < 2 {
                     end_hunt(live, Ending::NoHunters);
@@ -1754,14 +1773,13 @@ fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, 
     let next = (live.round.players.iter()).find(|p| !live.bots.contains(p));
     if was_host && let Some(&next) = next {
         live.round.host = next;
-        live.host_name = name(next);
     }
 }
 
 /// The hunt is over: back to its lobby with how it ended (its realm goes afterwards).
 fn end_hunt(live: &mut Live, ending: Ending) {
     let outcome = Outcome::Hunt(hunt::Outcome {
-        hunted: live.host_name.clone(),
+        hunted: live.hunted_name.clone(),
         ending,
     });
     info!("A car hunt ended: {}", outcome.text());

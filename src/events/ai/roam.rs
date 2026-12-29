@@ -109,6 +109,12 @@ const BACK: f32 = 2.6;
 const BRAKES: f32 = 2.0;
 /// Round their arcs so fast that they push it outwards no harder than this (m/s²).
 const SIDEWAYS: f32 = 1.4;
+/// In a hurry (`Driver::evades`) all of these are so much more, the speeds by its root.
+const HURRY: f32 = 2.2;
+/// Then it's stopped by another car only this near (m), and held up for this long (s) on its moves
+/// or its line it plans anew.
+const HURRY_GAP: f32 = 0.5;
+const HURRY_WAITS: f32 = 0.8;
 /// It feels for the gas its wheels take (`Foot`): from so much, more by this a second up to the
 /// most, and gently from hardly any on ground with less grip than `FIRM` (of dry asphalt's), where
 /// an engine near idle pulls hard on little gas. Once a wheel spins by more than this (m/s) it lets
@@ -375,6 +381,8 @@ struct Ask {
     /// No turning round this near (m on along the way).
     not_round: f32,
     tight: Vec<Turn>,
+    /// It's getting away (`Driver::evades`).
+    evades: bool,
     shape: Shape,
     from: From,
 }
@@ -491,6 +499,8 @@ pub struct Driver {
     /// say): not again, or the helicopter would put it back before the same one for ever.
     took: Option<(Turn, Vec2)>,
     hung: Vec<Turn>,
+    /// How long it's stood on its line, getting away (s).
+    held_up: f32,
     /// How long its wheels have spun without getting it away (s), and its foot since.
     dug_in: f32,
     foot: Option<Foot>,
@@ -505,6 +515,9 @@ pub struct Driver {
     nearest: (f32, f32),
     /// When it last pressed R (steps).
     pressed: u64,
+    /// The other cars are after it, a touch counting or not: it gets past them, whatever it takes
+    /// (`Brain::evades`).
+    pub evades: Option<bool>,
 }
 
 impl Driver {
@@ -535,6 +548,7 @@ impl Driver {
             tight: Vec::new(),
             took: None,
             hung: Vec::new(),
+            held_up: 0.0,
             dug_in: 0.0,
             foot: None,
             held: None,
@@ -543,7 +557,13 @@ impl Driver {
             here: (Vec2::ZERO, 0.0),
             nearest: (f32::INFINITY, 0.0),
             pressed: 0,
+            evades: None,
         }
+    }
+
+    /// The turns it's found its lock doesn't take.
+    pub(super) fn tight(&self) -> &[Turn] {
+        &self.tight
     }
 
     /// The roads it's on.
@@ -747,6 +767,7 @@ impl Driver {
             target: (self.target.clone()).filter(|target| target.version == self.version),
             not_round: self.not_round,
             tight: self.tight.iter().chain(&self.hung).copied().collect(),
+            evades: self.evades.is_some(),
             shape: Shape::of(&car.setup, wet_of(car)),
             from,
         };
@@ -861,6 +882,7 @@ impl Driver {
             resets: false,
             ..*sense
         };
+        brain.evades = self.evades;
         let mut input = brain.think(car, &sense);
         self.since_shift = brain.since_shift;
         let speed = car.body.velocity.length();
@@ -899,6 +921,23 @@ impl Driver {
             }
         {
             self.there = Some(self.version);
+        }
+        // (Somebody stands in its way, getting away: round them by moves.)
+        self.held_up = if self.evades.is_some() && speed < STANDS && self.wanting() {
+            self.held_up + STEP
+        } else {
+            0.0
+        };
+        if self.held_up > HURRY_WAITS
+            && sense.others.iter().any(|other| {
+                other.velocity.length() < 1.0
+                    && other.at.distance(car.body.position.xz()) < WAITS_FOR
+            })
+        {
+            self.held_up = 0.0;
+            self.work = None;
+            self.doing = Doing::Stand;
+            return self.stand(car);
         }
         if brain.gave_up {
             self.is_stuck();
@@ -962,6 +1001,11 @@ impl Driver {
         let run = &moving.moves.runs[moving.run];
         let last = moving.run + 1 == moving.moves.runs.len();
         let sign = if run.back { -1.0 } else { 1.0 };
+        let (hurry, near, waits) = if self.evades.is_some() {
+            (HURRY, HURRY_GAP, HURRY_WAITS)
+        } else {
+            (1.0, GAP, HELD_UP)
+        };
         let speed = car.forward_speed() * sign;
         // Where along the run it is.
         while moving.at + 1 < run.points.len()
@@ -1070,15 +1114,15 @@ impl Driver {
             );
             let gap = along - shape.half.x - long;
             along > 0.0
-                && gap < GAP + maths::powi(speed.max(0.0), 2) / (2.0 * BRAKES)
+                && gap < near + maths::powi(speed.max(0.0), 2) / (2.0 * BRAKES * hurry)
                 && across < shape.half.y + wide + 0.2
         });
-        let most = if run.back { BACK } else { FORWARD };
-        let most = most.min((SIDEWAYS / curvature.abs().max(0.01)).sqrt());
+        let most = if run.back { BACK } else { FORWARD } * hurry.sqrt();
+        let most = most.min((SIDEWAYS * hurry / curvature.abs().max(0.01)).sqrt());
         let aimed = if blocked {
             0.0
         } else {
-            most.min((2.0 * BRAKES * (left - DONE / 2.0).max(0.0)).sqrt() + 0.3)
+            most.min((2.0 * BRAKES * hurry * (left - DONE / 2.0).max(0.0)).sqrt() + 0.3)
         };
         let error = aimed - speed;
         moving.integral = (moving.integral + 0.5 * error * STEP).clamp(-0.3, 0.6);
@@ -1093,7 +1137,7 @@ impl Driver {
         } else {
             0.0
         };
-        if moving.held > HELD_UP {
+        if moving.held > waits {
             self.held = Some(run.back);
             self.is_stuck();
             self.doing = Doing::Stand;
@@ -1262,6 +1306,10 @@ impl Ask {
             let Some(way) = self.way(&target, &near, (&not, tight), round) else {
                 break;
             };
+            // (It ends where it turns round already: a new one would put that off for ever.)
+            if self.evades && trail.end == End::Round && way.end == End::Round {
+                break;
+            }
             // (As far as it's the same way as the line's, more of that is kept.)
             let same = (way.pieces.iter().zip(&trail.pieces[near.pieces_from..]))
                 .take_while(|((leg, ..), old)| *leg == old.leg)
@@ -1286,6 +1334,12 @@ impl Ask {
             let Some((line, too_tight)) = self.line(&target, begin, &way) else {
                 break;
             };
+            // (A turn the line it's on gets round is too tight, or it's too fast for it, only from
+            // beside that, past a car.)
+            let legs = trail.pieces.windows(2).map(|two| (two[0].leg, two[1].leg));
+            if self.evades && too_tight.is_some_and(|turn| legs.clone().any(|pair| pair == turn)) {
+                break;
+            }
             if let Some(turn) = too_tight.filter(|_| tight.is_none()) {
                 // (Once: round it by moves, or another way.)
                 tight = Some(turn);
@@ -1312,6 +1366,9 @@ impl Ask {
             let Some(&(from, to, _)) = too_near.or(way.turns.first()) else {
                 break;
             };
+            if self.evades && legs.clone().any(|pair| pair == (from, to)) {
+                break;
+            }
             not.push((from, to));
         }
         keep(target)

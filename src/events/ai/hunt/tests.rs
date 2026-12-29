@@ -10,24 +10,27 @@ use crate::events::hunt::{CAUGHT_SPEED, CAUGHT_TIME};
 use crate::events::list::lot_starts;
 
 /// A hunt from a parking lot, the first car the hunted.
-struct Hunt {
-    field: Field,
+pub struct Hunt {
+    pub field: Field,
     tag: bool,
     head_start: f32,
-    slow: f32,
+    pub slow: f32,
+    /// How far the nearest hunter was as it became slow, and how long it's been slow in all (s).
+    pub slow_from: f32,
+    pub slowly: f32,
     /// Every second: how far the nearest hunter is, how many are within 100 m.
-    far: Vec<(f32, usize)>,
+    pub far: Vec<(f32, usize)>,
 }
 
 /// The repo's hunt's marker.
-fn marker() -> Vec2 {
+pub fn marker() -> Vec2 {
     let events = crate::events::parse(crate::events::LIST).unwrap();
     let hunt = events.iter().find(|event| event.kind == EventKind::Hunt);
     hunt.unwrap().at
 }
 
 impl Hunt {
-    fn new(trims: &[&str], at: Vec2, tag: bool, head_start: f32, seed: u64) -> Self {
+    pub fn new(trims: &[&str], at: Vec2, tag: bool, head_start: f32, seed: u64) -> Self {
         let (terrain, net) = gerach();
         let starts = lot_starts(&terrain, at, |_| true).unwrap();
         let spots = starts.clone();
@@ -57,13 +60,15 @@ impl Hunt {
             tag,
             head_start,
             slow: 0.0,
+            slow_from: 0.0,
+            slowly: 0.0,
             far: Vec::new(),
         }
     }
 
     /// Plays until the hunted's caught or for `most` seconds after the head start; how long after
     /// that it was caught.
-    fn play(&mut self, most: f32) -> Option<f32> {
+    pub fn play(&mut self, most: f32) -> Option<f32> {
         while self.field.time < self.head_start + most {
             let touched = self.field.step();
             let on = self.field.time - self.head_start;
@@ -85,6 +90,12 @@ impl Hunt {
             }
             let speed = prey.car.body.velocity.length();
             self.slow = if speed < CAUGHT_SPEED && !prey.rescue.has_car() {
+                if self.slow == 0.0 {
+                    self.slow_from = (self.field.all[1..].iter())
+                        .map(|one| one.car.body.position.distance(at))
+                        .fold(f32::INFINITY, f32::min);
+                }
+                self.slowly += STEP;
                 self.slow + STEP
             } else {
                 0.0
@@ -98,7 +109,7 @@ impl Hunt {
 
     /// The nearest a hunter was, how far that was every half minute, and how often at least two
     /// were within 100 m.
-    fn summary(&self) -> String {
+    pub fn summary(&self) -> String {
         let least = self.far.iter().map(|f| f.0).fold(f32::INFINITY, f32::min);
         let over: Vec<f32> = self.far.iter().step_by(20).map(|f| f.0).collect();
         let two = self.far.iter().filter(|f| f.1 >= 2).count();
@@ -128,11 +139,11 @@ fn far_away(seed: u64) -> Driven {
     })
 }
 
-/// Parking lots all over the map with room for a full round.
-fn lots() -> Vec<Vec2> {
+/// `count` parking lots all over the map with room for a full round, the marker's first.
+pub fn lots(count: usize) -> Vec<Vec2> {
     let (terrain, net) = gerach();
     let mut found = vec![marker()];
-    while found.len() < 8 {
+    while found.len() < count {
         let next = (terrain.lots.iter())
             .map(|lot| lot.rings[0][0])
             .filter_map(|at| {
@@ -160,7 +171,8 @@ fn lots() -> Vec<Vec2> {
     found
 }
 
-/// Whole hunts: how they come out. (`HUNT_CARS=n` hunters, `HUNT_PREY=flees|far|stands`,
+/// Whole hunts: how they come out. (`HUNT_CARS=n` hunters, `HUNT_PREY=flees|far|stands`: flees as
+/// Infected's clean cars do,
 /// `HUNT_RULE=tag|stop`, `HUNT_PACE=equal|quicker|slower`, `HUNT_PLACE=k` only those,
 /// `HUNT_ROUNDS=n` of each,
 /// `HUNT_LINES=1` a line each, `TAG_TRACE=steps` what each does so often.)
@@ -168,7 +180,7 @@ fn lots() -> Vec<Vec2> {
 #[ignore = "measures whole hunts: many minutes"]
 fn measure_hunts() {
     let only = |name: &str, what: &str| std::env::var(name).is_ok_and(|v| v != what);
-    let lots = lots();
+    let lots = lots(8);
     println!("from {lots:.0?}");
     let (_, net) = gerach();
     let rounds = std::env::var("HUNT_ROUNDS").map_or(lots.len(), |v| v.parse().unwrap());
@@ -204,6 +216,7 @@ fn measure_hunts() {
         // (More rounds than lots: from the same with the hunted elsewhere.)
         let lot = lots[place % lots.len()];
         let mut hunt = Hunt::new(&trims, lot, tag, 10.0, place as u64);
+        hunt.field.mind.lock().unwrap().simple = true;
         match prey {
             "far" => hunt.field.all[0].driven = Some(far_away(place as u64)),
             "stands" => {
@@ -358,11 +371,12 @@ fn a_car_out_of_reach_is_waited_for() {
     }
 }
 
-/// A car that flees from beside the marker's lot, three hunters after it `head_start` seconds
+/// A car that flees the simple way (`Mind::simple`) from beside the marker's lot, three hunters after it `head_start` seconds
 /// later.
 fn fleeing(hunter: &str, head_start: f32) -> Hunt {
     let trims = ["vireo.2-0", hunter, hunter, hunter];
     let mut hunt = Hunt::new(&trims, marker(), false, head_start, 3);
+    hunt.field.mind.lock().unwrap().simple = true;
     let (_, net) = gerach();
     let on = place(&net, &mut Dice(3), |on, _| {
         net.core(on.stretch) && (60.0..250.0).contains(&net.point(on).distance(marker()))

@@ -319,10 +319,10 @@ fn trace_of(r: &Roamer, time: f32) {
     println!("{}", state_of(r, time));
 }
 
-fn state_of(r: &Roamer, time: f32) -> String {
-    let p = r.at();
-    let doing = match &r.driver.doing {
-        Doing::Stand => format!("stands, {} without", r.driver.without),
+/// What a driver with its car at `p` is at.
+pub(in super::super) fn doing_of(driver: &Driver, p: Vec2) -> String {
+    match &driver.doing {
+        Doing::Stand => format!("stands, {} without", driver.without),
         Doing::Drive(brain, trail) => {
             let s = brain.along().unwrap_or(0.0);
             format!(
@@ -348,7 +348,12 @@ fn state_of(r: &Roamer, time: f32) -> String {
                 "on"
             }
         ),
-    };
+    }
+}
+
+fn state_of(r: &Roamer, time: f32) -> String {
+    let p = r.at();
+    let doing = doing_of(&r.driver, p);
     let forward = Pose::of(&r.car).forward;
     format!(
         "TRACE {time:.2} s {} ({:.1}, {:.1}) facing ({:.2}, {:.2}) v {:.1}, gear {}, steer {:.2}, throttle {:.2}, brake {:.2}, {:.0} rpm, wheels {:.1?} m/s: {doing}",

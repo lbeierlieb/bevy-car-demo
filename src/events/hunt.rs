@@ -1,24 +1,25 @@
 //! The car hunt's rules, the hunted's settings and how a round of it ended (the round
 //! itself, who's in and how it stands, is `round`'s).
 //!
-//! A round starts as a lobby at the event's marker: the first one in is the hunted, the
-//! rest hunters; the hunted sets the options, may hand the part to another and starts it
-//! (with at least one hunter). Running, it's in a realm of its own: everyone starts on the
-//! marker's parking lot (`list::lot_starts`), the hunters held for the head start; they win once
-//! the hunted's car has been slower than `CAUGHT_SPEED` for `CAUGHT_TIME` (anywhere), or (with
-//! `Catch::Tag`) once a hunter's car touches it, the hunted when the time is up. If the hunted
-//! leaves, or every hunter, or every player, it ends. Then everyone is back at the marker, in its
-//! lobby.
+//! A round starts as a lobby at the event's marker: the first one in hosts it, sets the options,
+//! says who is hunted (`Settings::hunted`: themselves to begin with, another player or an AI car)
+//! and starts it (with at least one hunter); all the others hunt. Running, it's in a realm of
+//! its own: everyone starts on the marker's parking lot (`list::lot_starts`), the hunters held
+//! for the head start; they win once the hunted's car has been slower than `CAUGHT_SPEED` for
+//! `CAUGHT_TIME` (anywhere), or (with `Catch::Tag`) once a hunter's car touches it, the hunted
+//! when the time is up. If the hunted leaves, or every hunter, or every player, it ends. Then
+//! everyone is back at the marker, in its lobby.
 //!
-//! The hunted can add AI hunters (`Settings::ai`), players like the others once it runs: how they
-//! play is `ai::hunt`'s.
+//! The host can add AI cars (`Settings::ai`), players like the others once it runs: how they hunt
+//! is `ai::hunt`'s, how the hunted one gets away `ai::hunted`'s.
 
-use super::race::{AiDriver, clamp_ai};
+use super::race::{AiDriver, Entrant, clamp_ai};
+use crate::net::protocol::PlayerId;
 
 /// The hunted is caught slower than this for this long (m/s, s).
 pub const CAUGHT_SPEED: f32 = 10.0 / 3.6;
 pub const CAUGHT_TIME: f64 = 10.0;
-/// What the hunted can set the head start and the time to win to (s).
+/// What the host can set the head start and the time to win to (s).
 pub const HEAD_START: (u16, u16) = (0, 120);
 pub const DURATION: (u16, u16) = (60, 3600);
 
@@ -60,14 +61,14 @@ impl Catch {
     }
 }
 
-/// What the hunted sets.
+/// What the host sets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// How long the hunters are held at the start (s).
     pub head_start: u16,
     /// How long the hunted has to get away, from the end of the head start (s).
     pub duration: u16,
-    /// Whether there's traffic (a round's own). Not with AI hunters.
+    /// Whether there's traffic (a round's own). Not with AI cars.
     pub traffic: bool,
     /// Whether a hunter's R calls the rescue helicopter (the time it takes is their
     /// penalty for crashing); the hunted's never does.
@@ -76,8 +77,10 @@ pub struct Settings {
     pub catch: Catch,
     /// The round's weather: the world's as it comes, or a state held all through.
     pub weather: crate::weather::Source,
-    /// The AI hunters (a race's list: no difficulty here, user's decision).
+    /// The AI cars (a race's list: no difficulty here, user's decision).
     pub ai: Vec<AiDriver>,
+    /// Who is hunted, everyone else hunting (none: the host). `tidy` lets go of one that's gone.
+    pub hunted: Option<Entrant>,
 }
 
 impl Default for Settings {
@@ -91,12 +94,39 @@ impl Default for Settings {
             catch: Catch::Tag,
             weather: crate::weather::Source::World,
             ai: Vec::new(),
+            hunted: None,
         }
     }
 }
 
 impl Settings {
-    /// Within what can be set, at most `most` AI hunters, theirs and the lent car among the
+    /// The hunted back to being the host if it's an AI car that isn't there any more or none of the
+    /// `players`; whether that changed anything.
+    pub fn tidy(&mut self, players: &[PlayerId]) -> bool {
+        let there = match self.hunted {
+            None => return false,
+            Some(Entrant::Player(player)) => players.contains(&player),
+            Some(Entrant::Ai(slot)) => usize::from(slot) < self.ai.len(),
+        };
+        if !there {
+            self.hunted = None;
+        }
+        !there
+    }
+
+    /// The AI car at `slot` was taken out of `ai`: the hunted stays who it was, or is the host again if
+    /// it was that one.
+    fn removed_ai(&mut self, slot: usize) {
+        if let Some(Entrant::Ai(i)) = self.hunted {
+            self.hunted = match usize::from(i).cmp(&slot) {
+                std::cmp::Ordering::Less => self.hunted,
+                std::cmp::Ordering::Equal => None,
+                std::cmp::Ordering::Greater => Some(Entrant::Ai(i - 1)),
+            };
+        }
+    }
+
+    /// Within what can be set, at most `most` AI cars, theirs and the lent car among the
     /// catalogue's `trims` (`start`, the start car's, instead of one that isn't).
     pub fn clamped(mut self, most: usize, trims: usize, start: u16) -> Self {
         clamp_ai(&mut self.ai, &mut self.traffic, most);
@@ -154,6 +184,7 @@ impl Outcome {
 /// What a player in a car hunt is shown (the server's: see `views`), a part each; each
 /// builder's own helpers go beside it, its imports inside it.
 pub mod shown {
+    use crate::events::race::Entrant;
     use crate::events::race::shown::menus as race;
     use crate::events::round::{Action, Round};
     use crate::events::view::*;
@@ -188,6 +219,8 @@ pub mod shown {
             pub const ADD_AI: u16 = 20;
             pub const NO_AI: u16 = 21;
             pub const NO_TRAFFIC: u16 = 22;
+            /// Each AI car's part (its slot on from here): hunted or hunter.
+            pub const AI_PARTS: u16 = 0x100;
         }
 
         pub use crate::events::race::shown::menus::player_row;
@@ -303,7 +336,17 @@ pub mod shown {
         }
     }
 
-    /// The window: the lobby (with how the last round ended), the hunted's to set.
+    /// `player`'s or an AI car's part in the hunt, in its row `id` of the lobby, called `name` there:
+    /// for the host a button that makes a hunter the hunted (`ask`: what it says).
+    fn part(id: u16, (name, ask): (String, String), hunted: bool, hosting: bool) -> Row {
+        match (hunted, hosting) {
+            (true, _) => Row::info(id, name, "hunted"),
+            (false, true) => Row::button_with(id, ask, "hunter"),
+            (false, false) => Row::info(id, name, "hunter"),
+        }
+    }
+
+    /// The window: the lobby (with how the last round ended), the host's to set.
     pub fn menu(viewer: &Viewer) -> Option<Menu> {
         use super::{Cars, Catch, DURATION, HEAD_START};
         use crate::events::round::Phase;
@@ -315,18 +358,19 @@ pub mod shown {
         let settings = round.hunt()?;
         let event = viewer.event()?;
         let called = |player: PlayerId| crate::events::race::shown::menus::called(viewer, player);
-        let hunted = called(round.hunted()?);
+        let host = called(round.host);
+        let quarry = round.quarry()?;
         let hosting = viewer.hosting();
         let mut list = Vec::new();
         if let Some(last) = last {
             list.push(Row::section(rows::LAST, last.text()));
         }
         if !hosting {
-            let text = format!("Waiting for {hunted} to start the hunt.");
+            let text = format!("Waiting for {host} to start the hunt.");
             list.push(Row::note(rows::WAITING, text));
         } else if round.players.len() + settings.ai.len() < 2 {
-            let text = "Waiting for a hunter: anyone stopping on the marker joins, or add an AI \
-                        driver.";
+            let text = "Waiting for someone to play with: anyone stopping on the marker joins, or \
+                        add an AI driver.";
             list.push(Row::note(rows::WAITING, text));
         } else if let Some(why) = race::too_many(&settings.ai, round) {
             list.push(Row::warning(rows::WAITING, why));
@@ -339,22 +383,23 @@ pub mod shown {
         list.push(Row::note(rows::RULE, settings.catch.rule()));
         list.push(Row::section(rows::PLAYERS, "Players"));
         for &player in &round.players {
-            let role = if round.hunted() == Some(player) {
-                "hunted"
+            let name = called(player);
+            let ask = if player == viewer.player {
+                format!("{name}: be the hunted")
             } else {
-                "hunter"
+                format!("{name}: make them the hunted")
             };
-            let id = player_row(player);
-            list.push(if hosting && player != viewer.player {
-                let label = format!("{}: make them the hunted", called(player));
-                Row::button_with(id, label, role)
-            } else {
-                Row::info(id, called(player), role)
-            });
+            let hunted = quarry == Entrant::Player(player);
+            list.push(part(player_row(player), (name, ask), hunted, hosting));
         }
         // (Adding one turns the traffic off, `clamp_ai`: nothing to find out first.)
         let add = (rows::ADD_AI, rows::NO_AI);
-        list.extend(race::ai_cars(viewer, &settings.ai, false, add));
+        list.extend(race::ai_cars(viewer, &settings.ai, false, add, |slot| {
+            let (id, slot) = (rows::AI_PARTS + slot as u16, slot as u8);
+            let name = format!("    {}", crate::events::ai::name(usize::from(slot)));
+            let ask = "    Make them the hunted".to_string();
+            Some(part(id, (name, ask), quarry == Entrant::Ai(slot), hosting))
+        }));
         list.push(Row::section(rows::RULES, "Rules"));
         let with_ai = !settings.ai.is_empty();
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
@@ -426,7 +471,7 @@ pub mod shown {
             ));
         }
         if !hosting {
-            list.push(Row::note(rows::WHO_SETS, format!("{hunted} sets these.")));
+            list.push(Row::note(rows::WHO_SETS, format!("{host} sets these.")));
         }
         let title = format!("{} ({})", event.name, event.kind.title());
         Some(Menu::new(menus::LOBBY, title, menus::WIDTH, list))
@@ -443,8 +488,8 @@ pub mod shown {
         }
     }
 
-    /// What `player`'s act in the lobby asks: start, hand over the hunted's part, or the
-    /// settings changed (the server checks it's the hunted's to do).
+    /// What `player`'s act in the lobby asks: start, make someone the hunted, or the
+    /// settings changed (the server checks it's the host's to do).
     pub fn act(
         round: &Round,
         _player: PlayerId,
@@ -472,8 +517,16 @@ pub mod shown {
                 if let (Some(&other), Act::Press) = (other, act) {
                     return Some(Action::Host(other));
                 }
-                let cars = settings.cars;
-                race::ai_cars_act((row, act), rows::ADD_AI, &mut settings.ai, cars, catalogue)?;
+                let (cars, count) = (settings.cars, settings.ai.len());
+                let slot = usize::from(row.wrapping_sub(rows::AI_PARTS));
+                if slot < count && act == Act::Press {
+                    settings.hunted = Some(Entrant::Ai(slot as u8));
+                } else {
+                    race::ai_cars_act((row, act), rows::ADD_AI, &mut settings.ai, cars, catalogue)?;
+                    if let Some(race::AiAct::Remove(slot)) = race::ai_act(row, act, count) {
+                        settings.removed_ai(slot);
+                    }
+                }
             }
         }
         Some(Action::Game(Game::Hunt(settings)))

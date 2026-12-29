@@ -53,6 +53,12 @@ workflow"). Everything else runs in the normal test run and is found by name.
   nearest hunter was on average, how often hunters were stuck, called the helicopter, lost their engine
   or touched something, and what a step's thinking costs. `HUNT_CARS`, `HUNT_PREY`, `HUNT_RULE`, `HUNT_PACE`, `HUNT_PLACE` narrow
   it, `HUNT_ROUNDS` sets how many of each, `HUNT_LINES=1` prints a line each; `TAG_TRACE` as in `measure_infected`.
+- `measure_hunted` (`ai/hunted/tests.rs`, the whole matrix over half an hour): hunts after an AI car
+  that gets away as in the game, from the lot as the server starts them: how it was caught (tagged, boxed
+  in, slow by itself), how long it was slow, its cuts and touches. `HUNT_CARS`, `HUNT_RULE`, `HUNT_PACE`,
+  `HUNT_PLACE`, `HUNT_ROUNDS` and `HUNT_LINES` as above; `HUNT_BY=ai|player`: AI hunters or ones that just follow it, as a
+  person might; `HUNT_SIMPLE=1`: the simple way to flee, to compare; `HUNT_WHY=1` with `TAG_TRACE`
+  prints what it thinks of its ways.
 - `look_at_a_drive` (`ai/roam/tests.rs`): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
   `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full

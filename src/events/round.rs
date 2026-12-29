@@ -2,6 +2,7 @@
 //! how it stands (a lobby at the marker, then under way in a realm of its own, then back
 //! in the lobby with how it ended), and what players ask of it.
 
+use super::race::Entrant;
 use super::{drag, hunt, infected, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
@@ -126,7 +127,7 @@ pub struct Round {
     /// A race's racers (its AI drivers too) in their grid's order while it runs, pole
     /// first (`race::Settings::grid_order` at the start).
     pub grid: Vec<PlayerId>,
-    /// Who sets the options and starts it: in a hunt, the hunted.
+    /// Who sets the options and starts it.
     pub host: PlayerId,
     pub game: Game,
     pub phase: Phase,
@@ -164,9 +165,25 @@ impl Round {
         }
     }
 
-    /// The hunted, in a hunt: who sets the options (only a player, so far).
+    /// Who is hunted, in a hunt, or is to be once it runs: whom the host chose, else the host.
+    pub fn quarry(&self) -> Option<Entrant> {
+        let settings = self.hunt()?;
+        Some(settings.hunted.unwrap_or(Entrant::Player(self.host)))
+    }
+
+    /// The hunted, in a hunt (none while an AI car is to be it: it's no player before the start).
     pub fn hunted(&self) -> Option<PlayerId> {
-        self.hunt().map(|_| self.host)
+        match self.quarry()? {
+            Entrant::Player(player) => Some(player),
+            // (The AI cars are the last of the players, in their order, and none ever leaves.)
+            Entrant::Ai(slot) => {
+                let ai = self.hunt()?.ai.len();
+                let first = (self.running())
+                    .then(|| self.players.len().checked_sub(ai))
+                    .flatten()?;
+                self.players.get(first + usize::from(slot)).copied()
+            }
+        }
     }
 
     /// Whether `player`'s car is after others as the round runs: a hunter's in the hunt, an
@@ -207,7 +224,7 @@ impl Round {
     }
 
     /// What R does for `player` while the round runs (`course`: a race's): in a hunt, the
-    /// rescue helicopter takes hunters to the road if the hunted allows it, never the
+    /// rescue helicopter takes hunters to the road if the host allows it, never the
     /// hunted; in Infected to the road if allowed (the server keeps it inside the area);
     /// in a race that allows it, to the last gate passed (before any, the grid spot);
     /// never in a time trial.
@@ -316,7 +333,8 @@ pub enum Action {
     Leave,
     /// The host's settings.
     Game(Game),
-    /// The host hands their part (in a hunt, the hunted's) to this player.
+    /// The host hands their part to this player; in a hunt this player is to be the hunted (the
+    /// host stays).
     Host(PlayerId),
     /// The host puts a race's grid in a random order.
     Shuffle,

@@ -23,8 +23,9 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::hunt::Station;
+use super::hunted::Boxed;
 use super::manoeuvre::{Pose, Shape, touches};
-use super::net::{Begin, Net, Pace, Reach, back};
+use super::net::{Begin, Net, Pace, Reach, Turn, back};
 use super::roam::{self, Desk, Not, Want, Work, wet_of};
 use super::verge::{drivable, laid};
 use super::{Other, SEE, STEP, Sense, Turns};
@@ -98,6 +99,8 @@ pub struct Ground {
     pub net: Arc<Net>,
     /// The stretches that don't end in a dead end (`Net::leading_on`).
     pub(super) leads_on: Arc<Vec<bool>>,
+    /// How much road is behind each leg with no other way back (`Net::pockets`).
+    pockets: Arc<Vec<f32>>,
 }
 
 impl Ground {
@@ -120,10 +123,17 @@ impl Ground {
     }
 
     pub(super) fn of(net: Arc<Net>) -> Self {
+        let leads_on = net.leading_on();
         Self {
-            leads_on: Arc::new(net.leading_on()),
+            pockets: Arc::new(net.pockets(&leads_on)),
+            leads_on: Arc::new(leads_on),
             net,
         }
+    }
+
+    /// How much road is behind the end of `leg` with no other way back than along it (m).
+    pub(super) fn behind(&self, leg: Leg) -> f32 {
+        self.pockets[super::net::leg_index(leg)]
     }
 }
 
@@ -145,6 +155,8 @@ pub enum Plan {
     Stand(Vec2),
     /// Along these legs.
     Flee(Vec<Leg>),
+    /// The hunted along these legs, `calm` with nobody near.
+    Escape { legs: Vec<Leg>, calm: bool },
     /// After this car, by way of there (standing there, it's to be come to and touched).
     Chase { whom: PlayerId, by: Vec2 },
     /// The same, and once it's near it to its station about it, to stop it.
@@ -180,10 +192,18 @@ pub struct Mind {
     skill: f32,
     rule: Rule,
     step: u64,
-    seen: Vec<Seen>,
+    pub(super) seen: Vec<Seen>,
     paces: HashMap<PlayerId, Known>,
     plans: Plans,
     work: Option<(u64, Work<Plans>)>,
+    /// The turns the hunted AI car found too tight for it.
+    tight: Vec<Turn>,
+    /// The leg it's on by its own way and how far along (in a junction the nearest road may be
+    /// another).
+    on: Option<(Leg, f32)>,
+    /// The hunted flees as Infected's clean cars do (`Board::flight`).
+    #[cfg(test)]
+    pub simple: bool,
 }
 
 /// A round's mind, shared by its cars.
@@ -202,6 +222,10 @@ impl Mind {
             paces: HashMap::default(),
             plans: Plans::default(),
             work: None,
+            tight: Vec::new(),
+            on: None,
+            #[cfg(test)]
+            simple: false,
         }
     }
 
@@ -251,6 +275,10 @@ impl Mind {
                 plans: self.plans.clone(),
                 rule: self.rule,
                 time: self.step as f32 * STEP,
+                tight: self.tight.clone(),
+                on: self.on,
+                #[cfg(test)]
+                simple: self.simple,
             };
             self.work = Some((self.step + TAKES, self.desk.give(move || board.think())));
         }
@@ -270,6 +298,10 @@ pub(super) struct Board {
     rule: Rule,
     /// Since the round began (s).
     pub time: f32,
+    pub tight: Vec<Turn>,
+    pub on: Option<(Leg, f32)>,
+    #[cfg(test)]
+    pub simple: bool,
 }
 
 /// Where a car is, on the roads.
@@ -516,16 +548,7 @@ fn placed(net: &Net, seen: &Seen) -> Option<Placed> {
         let time = away + 2.0 + off / OPEN;
         vec![(leg, on.s, time), (back(leg), on.s, time)]
     } else {
-        // (It has to stop first to turn round.)
-        let length = net.graph.stretches[on.stretch as usize].length();
-        let stops = speed * speed / (2.0 * SLOWS);
-        let s = if leg.forward {
-            on.s + stops
-        } else {
-            on.s - stops
-        };
-        let round = away + speed / SLOWS + net.turning_round(leg);
-        vec![(leg, on.s, away), (back(leg), s.clamp(0.0, length), round)]
+        begins_on(net, speed, (leg, on.s))
     };
     let wrong = |&(leg, ..): &Begin| !net.wrong_way(leg);
     let right: Vec<Begin> = begins.iter().copied().filter(wrong).collect();
@@ -536,12 +559,23 @@ fn placed(net: &Net, seen: &Seen) -> Option<Placed> {
     })
 }
 
+/// How a car on `leg`, `s` along its stretch (m), goes on at `speed` (m/s): straight on, or back.
+pub(super) fn begins_on(net: &Net, speed: f32, (leg, s): (Leg, f32)) -> Vec<Begin> {
+    let away = PULLS_AWAY * (1.0 - speed / AT_SPEED).max(0.0);
+    // (It has to stop first to turn round.)
+    let length = net.graph.stretches[leg.stretch as usize].length();
+    let stops = speed * speed / (2.0 * SLOWS);
+    let stood = if leg.forward { s + stops } else { s - stops };
+    let round = away + speed / SLOWS + net.turning_round(leg);
+    vec![(leg, s, away), (back(leg), stood.clamp(0.0, length), round)]
+}
+
 /// An AI car of a round of a game with chasers.
 pub struct Player {
     id: PlayerId,
     mind: Shared,
     pub roam: roam::Driver,
-    step: u64,
+    pub(super) step: u64,
     plan: Option<Plan>,
     /// For how long it's got nowhere by going straight at a car (s), and
     /// until when it doesn't (steps).
@@ -552,6 +586,8 @@ pub struct Player {
     chases: bool,
     /// Going straight at the car it's after.
     pub ramming: bool,
+    /// The hunted getting out from among the hunters (`hunted`).
+    pub(super) boxed: Boxed,
     pub(super) others: Vec<Other>,
 }
 
@@ -573,6 +609,7 @@ impl Player {
             moving: 0.0,
             chases: false,
             ramming: false,
+            boxed: Boxed::default(),
             others: Vec::new(),
         }
     }
@@ -587,10 +624,20 @@ impl Player {
         self.step += 1;
         let at = car.body.position.xz();
         let mut target = None;
+        let (desk, touch_counts, held);
         {
-            let Ok(mind) = self.mind.lock() else {
+            let Ok(mut mind) = self.mind.lock() else {
                 return DriverInput::for_car(car);
             };
+            if matches!(self.plan, Some(Plan::Escape { .. })) {
+                mind.on = self.roam.on();
+                if mind.tight.len() != self.roam.tight().len() {
+                    mind.tight = self.roam.tight().to_vec();
+                }
+            }
+            desk = mind.desk.clone();
+            touch_counts = matches!(mind.rule, Rule::Hunt { tag: true, .. });
+            held = matches!(mind.rule, Rule::Hunt { head_start, .. } if mind.step as f32 * STEP < head_start);
             let chases = (mind.seen.iter()).any(|seen| seen.id == self.id && seen.chases);
             // (Moves begun are done, or it'd shunt to and fro as others drive about: they come out
             // on a road, wherever it goes then. Not once it's a chaser itself.)
@@ -628,7 +675,7 @@ impl Player {
                 at: *at,
                 stop: true,
             },
-            Plan::Flee(legs) => Want::Along(legs.clone()),
+            Plan::Flee(legs) | Plan::Escape { legs, .. } => Want::Along(legs.clone()),
             Plan::Chase { by, .. } | Plan::Press { by, .. } => Want::To {
                 at: *by,
                 stop: false,
@@ -638,10 +685,16 @@ impl Player {
             others: &self.others,
             ..*sense
         };
+        let escapes = matches!(self.plan, Some(Plan::Escape { .. }));
+        self.roam.evades = escapes.then_some(touch_counts);
         let mut input = self.roam.drive(car, &sense);
+        let taken = sense.taken;
+        if escapes && !taken {
+            self.gets_away(car, &desk, held, &mut input);
+        }
         self.ramming = false;
         // (Held at the start, it'd only stall.)
-        let free = !sense.taken && car.hold <= 0.0 && car.drivetrain.running;
+        let free = !taken && car.hold <= 0.0 && car.drivetrain.running;
         if let Some(target) = target.filter(|_| free) {
             match self.plan {
                 Some(Plan::Press { station, .. }) => self.press(car, &target, station, &mut input),

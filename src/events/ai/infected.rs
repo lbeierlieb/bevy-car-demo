@@ -81,7 +81,7 @@ impl Board {
             };
             let goal = match &plan {
                 Plan::Stand(at) => *at,
-                Plan::Flee(legs) => self.end(*legs.last().unwrap()),
+                Plan::Flee(legs) | Plan::Escape { legs, .. } => self.end(*legs.last().unwrap()),
                 Plan::Chase { by, .. } | Plan::Press { by, .. } => *by,
             };
             if let Some(mine) = goals.iter_mut().find(|(id, _)| *id == seen.id) {

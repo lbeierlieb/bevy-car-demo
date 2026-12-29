@@ -37,6 +37,7 @@ mod lock;
 pub use lock::Turns;
 pub mod chase;
 mod hunt;
+mod hunted;
 mod infected;
 mod manoeuvre;
 pub mod net;
@@ -2107,6 +2108,9 @@ pub struct Brain {
     /// (not abreast, as after a race), and where it's stuck or faces back it gives up
     /// (`gave_up`), for the driver to find it a way out.
     roams: bool,
+    /// The others are after it (a hunt's hunted), a touch counting or not: `evade` instead of
+    /// racing's manners.
+    evades: Option<bool>,
     gave_up: bool,
 }
 
@@ -2181,6 +2185,7 @@ impl Brain {
             facing: Vec2::X,
             starting: 0.0,
             roams: false,
+            evades: None,
             gave_up: false,
         }
     }
@@ -2808,6 +2813,9 @@ impl Brain {
     ) -> f32 {
         self.verge = 0.0;
         self.short = 0.0;
+        if let Some(touch_counts) = self.evades {
+            return self.evade(room, my_left, speed, me, touch_counts);
+        }
         if self.seen.is_empty() && end.is_none() {
             self.stood = 0.0;
             self.wanted = room.clamp_now(0.0);
@@ -2953,6 +2961,89 @@ impl Brain {
             most = most.min(closing.min(stopping).max(0.0));
         }
         self.stood = if stands { self.stood + STEP } else { 0.0 };
+        most
+    }
+}
+
+/// Getting past those after it (`Brain::evade`): what's met within this long (s) counts, it keeps so
+/// far from them (m), what each metre less costs, and going into them, where a touch counts and where not.
+const EVADES_FOR: f32 = 4.0;
+const EVADES_BY: (f32, f32) = (1.3, 0.4);
+const NEAR_COST: (f32, f32) = (12.0, 3.0);
+const INTO_COST: (f32, f32) = (200.0, 25.0);
+/// Where a touch doesn't count it pushes on at so much more than their speed (m/s).
+const PUSHES: f32 = 4.0;
+
+impl Brain {
+    /// `plan` for one the others are after: past them where the road has the most room, never
+    /// following or giving way; up to the one it can't get by.
+    fn evade(&mut self, room: Room, my_left: f32, speed: f32, me: &Other, counts: bool) -> f32 {
+        let of = |pair: (f32, f32)| if counts { pair.0 } else { pair.1 };
+        (self.verge, self.short, self.stood) = (0.0, 0.0, 0.0);
+        // (Those it meets soon, and how soon: on the road ahead, or beside it.)
+        let soon = |seen: &Seen| {
+            let gap = seen.ahead.abs() - me.half_length - seen.along;
+            let closing = if seen.ahead > 0.0 {
+                speed - seen.speed
+            } else {
+                seen.speed - speed
+            };
+            let time = if gap < 1.0 {
+                0.0
+            } else {
+                (gap - 1.0) / closing.max(0.01)
+            };
+            (seen.ahead > 0.0 || gap < 1.0) && time < EVADES_FOR
+        };
+        if !self.seen.iter().any(soon) {
+            self.wanted = room.clamp_now(0.0);
+            return f32::INFINITY;
+        }
+        self.verge = VERGE;
+        let wide = room.wide(VERGE);
+        let cost = |o: f32| {
+            let mut cost = LINE_COST * o.abs()
+                + KEEP_COST * (o - self.wanted).abs()
+                + VERGE_COST * (o - room.clamp_now(o)).abs();
+            for seen in self.seen.iter().filter(|seen| soon(seen)) {
+                let touch = me.half_width + seen.across;
+                let beside = seen.ahead.abs() < me.half_length + seen.along + 1.0;
+                // (Beside it, it can't be crossed.)
+                let nearest = if beside {
+                    seen.left.clamp(my_left.min(o), my_left.max(o))
+                } else {
+                    o
+                };
+                let far = (nearest - seen.left).abs();
+                if far < touch {
+                    cost += of(INTO_COST) * (1.0 + (touch - far) / touch);
+                }
+                cost += of(NEAR_COST) * (touch + of(EVADES_BY) - far).max(0.0);
+            }
+            cost
+        };
+        let spread = (0..OFFSETS)
+            .map(|i| wide.right + (wide.left - wide.right) * i as f32 / (OFFSETS - 1) as f32);
+        let best = (spread.chain([wide.clamp_now(self.wanted), room.clamp_now(0.0)]))
+            .map(|o| (o, cost(o)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        self.wanted = best.map_or(0.0, |(o, _)| o);
+        let mut most = f32::INFINITY;
+        for seen in self.seen.iter().filter(|seen| seen.ahead > 0.0) {
+            let gap = seen.ahead - me.half_length - seen.along;
+            let clear = me.half_width + seen.across + 0.1;
+            if gap <= 0.0 || (self.wanted - seen.left).abs() >= clear {
+                continue;
+            }
+            let theirs = seen.speed.max(0.0);
+            let (to, gap) = if counts {
+                (theirs, gap - FOLLOW_GAP)
+            } else {
+                (theirs + PUSHES, gap)
+            };
+            let braking = self.grip.braking * FOLLOW_BRAKING;
+            most = most.min((to * to + 2.0 * braking * gap.max(0.0)).sqrt());
+        }
         most
     }
 }

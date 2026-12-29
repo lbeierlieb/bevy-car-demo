@@ -57,6 +57,14 @@ const POWER_SHARE: f32 = 0.65;
 const CRAWLS: f32 = 3.0;
 /// The air (kg/m³), as the drag counts it.
 const AIR: f32 = 1.2;
+/// What makes a road hard for a car in a hurry (`Net::hardship`), and how much: narrow (m, the
+/// first not, the second all of it), loose, loose and steep (m a metre), bending as it can only just turn.
+const NARROW: (f32, f32) = (4.5, 3.0);
+const NARROW_COSTS: f32 = 0.2;
+const LOOSE_COSTS: f32 = 0.3;
+const STEEP: (f32, f32) = (0.06, 0.16);
+const STEEP_COSTS: f32 = 0.4;
+const TIGHT_COSTS: f32 = 0.2;
 /// The speeds along the stretches are carried on from one to the next until none changes by more
 /// than this (m/s), in so many rounds at most.
 const SETTLED: f32 = 0.5;
@@ -407,6 +415,76 @@ impl Net {
         }
     }
 
+    /// How much road there is behind each leg's end that one only comes back from along the leg
+    /// again (m), by `leg_index`: a pocket of the map with one way in. Infinite where there's another
+    /// way back. (Of the roads `open`: `Net::leading_on`.)
+    pub fn pockets(&self, open: &[bool]) -> Vec<f32> {
+        let stretches = &self.graph.stretches;
+        let mut behind = vec![f32::INFINITY; 2 * stretches.len()];
+        // Bridges by a search in depth: when each junction was found, the earliest found that its
+        // tree leads back to, and how much road its tree has.
+        let nodes = self.graph.nodes.len();
+        let (mut found, mut low) = (vec![u32::MAX; nodes], vec![u32::MAX; nodes]);
+        let mut road = vec![0.0f32; nodes];
+        let mut time = 0;
+        for root in 0..nodes {
+            if found[root] != u32::MAX {
+                continue;
+            }
+            // (A junction, the stretch it's come to by, and which of its stretches is next.)
+            let mut stack: Vec<(usize, u32, usize)> = vec![(root, u32::MAX, 0)];
+            let mut bridges: Vec<(u32, usize)> = Vec::new();
+            (found[root], low[root]) = (time, time);
+            time += 1;
+            while let Some(&mut (node, by, ref mut next)) = stack.last_mut() {
+                if let Some(&i) = self.graph.nodes[node].get(*next) {
+                    *next += 1;
+                    if i == by || !open[i as usize] {
+                        continue;
+                    }
+                    let ends = stretches[i as usize].ends.map(|end| end as usize);
+                    let to = if ends[0] == node { ends[1] } else { ends[0] };
+                    if found[to] == u32::MAX {
+                        (found[to], low[to]) = (time, time);
+                        time += 1;
+                        stack.push((to, i, 0));
+                    } else {
+                        low[node] = low[node].min(found[to]);
+                        // (Once for both its ends.)
+                        if found[to] < found[node] || to == node {
+                            road[node] += stretches[i as usize].length();
+                        }
+                    }
+                    continue;
+                }
+                stack.pop();
+                let Some(&(parent, ..)) = stack.last() else {
+                    continue;
+                };
+                low[parent] = low[parent].min(low[node]);
+                if low[node] > found[parent] {
+                    bridges.push((by, node));
+                }
+                road[parent] += road[node] + stretches[by as usize].length();
+            }
+            for (i, node) in bridges {
+                let stretch = &stretches[i as usize];
+                let forward = stretch.ends[1] as usize == node;
+                let into = leg_index(Leg {
+                    stretch: i,
+                    forward,
+                });
+                let back = leg_index(Leg {
+                    stretch: i,
+                    forward: !forward,
+                });
+                behind[into] = road[node];
+                behind[back] = road[root] - road[node] - stretch.length();
+            }
+        }
+        behind
+    }
+
     /// How long turning round at the end of `leg` is reckoned to take (s).
     pub fn turning_round(&self, leg: Leg) -> f32 {
         let lane = &self.lanes[leg.stretch as usize];
@@ -420,6 +498,23 @@ impl Net {
         } else {
             TURN_ROUND[usize::from(lane.widths[end] < TURN_WIDTH)]
         }
+    }
+
+    /// How often a car in a hurry comes to grief on `leg` (0 to 1): on narrow, loose and steep
+    /// roads, and where they bend about as tight as it turns at all (`tightest`, 1/m).
+    pub fn hardship(&self, leg: Leg, tightest: f32) -> f32 {
+        let lane = &self.lanes[leg.stretch as usize];
+        let share = |from: f32, to: f32, value: f32| ((value - from) / (to - from)).clamp(0.0, 1.0);
+        let least = lane.widths.iter().copied().fold(f32::INFINITY, f32::min);
+        let bend = (lane.bends.iter()).map(|b| b.abs()).fold(0.0, f32::max);
+        let steep = (lane.heights.windows(2))
+            .map(|pair| (pair[1] - pair[0]).abs() / lane.gap)
+            .fold(0.0, f32::max);
+        let loose = if lane.hold < LOOSE { 1.0 } else { 0.0 };
+        let narrow = NARROW_COSTS * share(NARROW.0, NARROW.1, least);
+        let ground = loose * (LOOSE_COSTS + STEEP_COSTS * share(STEEP.0, STEEP.1, steep));
+        let tight = TIGHT_COSTS * share(0.6, 1.0, bend / tightest);
+        (narrow + ground + tight).min(0.9)
     }
 
     /// How many bytes it holds, about (without the terrain it shares).
@@ -697,7 +792,7 @@ impl Pace {
     }
 
     /// How long `metres` of `leg` take, of what the whole of it does (s).
-    fn part(&self, net: &Net, leg: Leg, metres: f32) -> f32 {
+    pub(super) fn part(&self, net: &Net, leg: Leg, metres: f32) -> f32 {
         let whole = self.times[leg.stretch as usize][usize::from(leg.forward)];
         let time = whole * metres / net.graph.stretches[leg.stretch as usize].length();
         if net.wrong_way(leg) {
@@ -787,7 +882,7 @@ pub struct ToPlace {
     from_end: Vec<f32>,
 }
 
-fn leg_index(leg: Leg) -> usize {
+pub(super) fn leg_index(leg: Leg) -> usize {
     2 * leg.stretch as usize + usize::from(leg.forward)
 }
 

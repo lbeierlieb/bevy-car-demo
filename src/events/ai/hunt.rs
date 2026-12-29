@@ -1,4 +1,4 @@
-//! How AI hunters play the car hunt (what they share with Infected: `chase`). They know what's on
+//! How AI hunters play the car hunt (what they share with Infected: `chase`; the hunted: `hunted`). They know what's on
 //! the map: where the hunted and everyone else is.
 //!
 //! - The hunted's ways on are foreseen as a tree of legs (`Foreseen`), each as likely as its road is
@@ -335,7 +335,28 @@ impl Board {
             })
             .collect();
         // (An AI car that's hunted: away from them all.)
-        if seen.ai {
+        #[cfg(test)]
+        let ai = seen.ai && !self.simple;
+        #[cfg(not(test))]
+        let ai = seen.ai;
+        if ai {
+            let hunters: Vec<_> = (reach.iter().zip(&self.cars).zip(&placed))
+                .filter_map(|((reach, (seen, pace)), placed)| {
+                    let on = placed.as_ref()?.on;
+                    let along = Leg {
+                        stretch: on.stretch,
+                        forward: true,
+                    };
+                    let speed = seen.car.velocity.dot(net.way(along, on.s));
+                    Some((reach.as_ref()?, &**pace, (on, speed)))
+                })
+                .collect();
+            let escape = self.escape((seen, pace, at), &hunters, since, tag);
+            plans.extend(escape.map(|plan| (seen.id, plan)));
+        }
+        // (The way Infected's clean ones flee, to compare with.)
+        #[cfg(test)]
+        if seen.ai && self.simple {
             let hunters: Vec<&Reach> = reach.iter().flatten().collect();
             let flight = self.flight(seen, pace, at, &self.danger(&hunters), &[]);
             plans.extend(flight.map(|flight| (seen.id, Plan::Flee(flight.legs))));
@@ -661,7 +682,7 @@ struct Cut {
 }
 
 /// How far apart two cars are (m; below 0 they touch).
-fn between(pose: &Pose, shape: &Shape, other: &Other) -> f32 {
+pub(super) fn between(pose: &Pose, shape: &Shape, other: &Other) -> f32 {
     let to = other.at - (pose.rear + pose.forward * shape.ahead);
     let half = Vec2::new(other.half_length, other.half_width);
     [
@@ -822,4 +843,4 @@ impl Player {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

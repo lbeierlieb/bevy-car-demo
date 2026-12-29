@@ -47,7 +47,7 @@ impl Viewer<'_> {
         self.events.get(usize::from(self.round.event))
     }
 
-    /// Whether the view is for the round's host (in a hunt, the hunted).
+    /// Whether the view is for the round's host.
     pub fn hosting(&self) -> bool {
         self.round.host == self.player
     }

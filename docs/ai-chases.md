@@ -30,8 +30,7 @@ open into the backlog.
    The lobby's rows for them.
 3. **Car hunt, AI hunters** (built, "How AI cars hunt" in `src/events/CLAUDE.md`): one follows,
    the others cut the hunted off on other roads; with "Stop them" they box it in.
-4. **Car hunt, an AI hunted**: flees, prefers roads with several ways out, doubles back
-   before it's cut off.
+4. **Car hunt, an AI hunted** (built, "How an AI car is hunted" in `src/events/CLAUDE.md`).
 5. **Traffic with AI cars**, and the last tuning.
 
 ## What the next steps need to know
@@ -45,17 +44,9 @@ open into the backlog.
   `Pace::time_along` along legs, `ToPlace::new` once per goal and then `ToPlace::from` for any
   number of starts. A `ToPlace` is a whole search: at the `Desk`, not in the step. `Net::near` finds the
   roads at a point; at bridges check `Net::is_at`.
-- **Step 4, an AI hunted**. The round asks `Round::hunted` for who it is everywhere (the bar, the
-  catch, the hold, the reset, what the hunters are told by `Round::chases`), which is the host:
-  settings and start stay the host's, so it needs a field of its own (sent, so `PROTOCOL`), and
-  the "make them the hunted" rows an AI one. `Board::hunt` already has an AI car that's hunted flee
-  (`Board::flight`, what the measured hunts' hunted does), and `server::think` drives any
-  `Bot::Chase`. Missing: standing where nobody comes, doubling back, moving again before it has
-  been slow for too long (`CAUGHT_TIME`), getting out of a box, the lobby's rows and texts, and its
-  start (it leaves the lot during the head start: `Board::queue` is only the hunters').
-  `hunt::leave`'s case "the hunted left" can't be an AI car; "only AI cars left" ends it already.
-- **Step 5, traffic**. The hunters know nothing of traffic: `Player::drive` gives the `Driver` only
-  the round's cars, and `Player::straight_at` only looks for what stands on the map. The block is
+- **Step 5, traffic**. Neither side knows anything of traffic: `Player::drive` gives the `Driver` only
+  the round's cars (the hunted passes those by `Brain::evade`, breaks out from between them by
+  `Player::break_out`, both would have to mind traffic; its ways, `Board::escape`, don't weigh it), and `Player::straight_at` only looks for what stands on the map. The block is
   in three places: `race::clamp_ai` (turns traffic off), `why_no_more`, the hunt's disabled row
   with its note (`hunt::shown`).
 - The lobby's rows, their acts and limits are shared (`race::shown::menus`: `ai_cars`,

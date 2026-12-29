@@ -573,7 +573,13 @@ pub mod shown {
             list.push(Row::info(race::player_row(player), called(player), role));
         }
         let add = (rows::ADD_AI, rows::NO_AI);
-        list.extend(race::ai_cars(viewer, &settings.ai, settings.traffic, add));
+        list.extend(race::ai_cars(
+            viewer,
+            &settings.ai,
+            settings.traffic,
+            add,
+            |_| None,
+        ));
         list.push(Row::section(rows::RULES, "Rules"));
         let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
         let (lo, hi) = range(SPREAD, 1);

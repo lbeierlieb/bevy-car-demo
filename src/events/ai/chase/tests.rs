@@ -250,7 +250,7 @@ impl Field {
             {
                 println!(
                     "{time:.1} {}{} ({:.0}, {:.0}) v {:.1} {}{:?} left {:?}, on {:?}, throttle {:.2} brake \
-                     {:.2} steer {:.2} gear {} running {} wheels {:.1?}",
+                     {:.2} steer {:.2} gear {} running {} wheels {:.1?}, {}{}",
                     one.name,
                     if one.chases.is_some() { " AFTER" } else { "" },
                     p.x,
@@ -259,6 +259,16 @@ impl Field {
                     if one.player.ramming { "RAM " } else { "" },
                     one.player.plan().map(|plan| match plan {
                         Plan::Flee(legs) => format!("flee {} legs", legs.len()),
+                        Plan::Escape { legs, calm } => format!(
+                            "escape {} legs{}{}",
+                            legs.len(),
+                            if *calm { ", calm" } else { "" },
+                            if one.player.boxed.at_it() {
+                                ", OUT"
+                            } else {
+                                ""
+                            },
+                        ),
                         Plan::Stand(at) => format!("stand {at:.0}"),
                         Plan::Chase { whom, by } => format!("after #{whom} by {by:.0}"),
                         Plan::Press { by, station, .. } => format!("{station:?} by {by:.0}"),
@@ -271,6 +281,16 @@ impl Field {
                     one.car.drivetrain.selected_gear(),
                     one.car.drivetrain.running,
                     one.car.corners.iter().map(|c| c.omega).collect::<Vec<_>>(),
+                    super::super::roam::tests::doing_of(&one.player.roam, p.xz()),
+                    match one.player.plan() {
+                        Some(Plan::Escape { legs, .. }) =>
+                            (legs.iter().take(4)).fold(String::from(", by"), |all, leg| format!(
+                                "{all} {}{}",
+                                leg.stretch,
+                                if leg.forward { "+" } else { "-" }
+                            )),
+                        _ => String::new(),
+                    },
                 );
             }
         }
