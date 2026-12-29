@@ -120,6 +120,8 @@ const FRINGE_WIDTH: f32 = 0.07;
 const FRINGE_LEAN: f32 = 0.3;
 /// A stem's root is this far in the ground (m).
 const FRINGE_BELOW: f32 = 0.05;
+/// How far a tuft's blades' normals lean from the canopy's.
+const TUFT_TILT: f32 = 0.08;
 /// How far the colour of the canopy's squares varies (±).
 const JITTER: f32 = 0.025;
 
@@ -1316,6 +1318,12 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, outlines: &mut Outlines, mesh: &mut Cr
             };
             let crop = &CROPS[n];
             let ground = terrain.drawn_land(p.x, p.y);
+            // The canopy's slope there.
+            let slope = [Vec2::X, Vec2::Y].map(|d| {
+                let rise = terrain.drawn_land(p.x + d.x, p.y + d.y) - ground;
+                rise.clamp(-1.0, 1.0)
+            });
+            let up = Vec3::new(-slope[0], 1.0, -slope[1]).normalize();
             let foot = Vec3::new(p.x, ground + crop.height - TUFT_FOOT, p.y);
             let lift = crop.lift.0 + (crop.lift.1 - crop.lift.0) * roll(0x3d);
             let tall = TUFT_FOOT + lift;
@@ -1345,8 +1353,8 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, outlines: &mut Outlines, mesh: &mut Cr
                         normal: Vec3::ZERO,
                     },
                 ];
-                // Lit as the canopy is, mostly from above, from either side.
-                let normal = Vec3::new(across.y, 0.0, -across.x).normalize() * 0.35 + Vec3::Y;
+                // Lit as the canopy round it is, or a low sun makes specks of them all.
+                let normal = Vec3::new(across.y, 0.0, -across.x).normalize() * TUFT_TILT + up;
                 mesh.triangle(
                     Part::Tuft,
                     blade,
