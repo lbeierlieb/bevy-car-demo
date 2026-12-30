@@ -355,6 +355,15 @@
               }
             );
 
+          # Clippy with features `nativeDeps` isn't built with, on dependencies of its own:
+          # bevy and what stands on it would be checked again each time otherwise. Checked
+          # only, not built: clippy needs no more.
+          clippyApart =
+            flags:
+            clippy nativeArgs (craneLib.buildDepsOnly (
+              nativeArgs // { buildPhaseCargoCommand = "cargoWithProfile check --locked ${flags}"; }
+            )) flags;
+
           # Lint the Nix files with a tool that exits non-zero on problems.
           nixLint =
             name: tool: command:
@@ -492,10 +501,10 @@
             clippy-native = clippy nativeArgs nativeDeps "--all-targets";
             # The screenshot hook (`src/shot.rs`) and Tracy's spans, native only, so they
             # can't rot unseen.
-            clippy-shot-profile = clippy nativeArgs nativeDeps "--all-targets --features shot,profile";
+            clippy-shot-profile = clippyApart "--all-targets --features shot,profile";
             clippy-wasm = clippy wasmArgs wasmDeps "--all-targets";
             # The game as packaged: no server's side.
-            clippy-game = clippy nativeArgs nativeDeps "--no-default-features --bin car-sim";
+            clippy-game = clippyApart "--no-default-features --bin car-sim";
             inherit server;
             tests = craneLib.cargoTest (
               testArgs
