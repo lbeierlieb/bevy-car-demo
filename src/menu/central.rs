@@ -16,6 +16,8 @@ use super::nav::{MenuInput, MenuSet};
 use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES, SPEED_FOVS};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::graphics::Trees;
 use crate::graphics::{
     Antialiasing, Blur, Buildings, Crops, FRAME_CAPS, Graphics, MirrorResolution, Mirrors,
     Particles, Preset as GraphicsPreset, RESOLUTIONS, Shadows, ViewDistance,
@@ -1460,6 +1462,11 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     });
     kit::pick(ui, "Water", &mut new.water, &Buildings::ALL, |w| {
         w.name().into()
+    });
+    // (The browser has today's trees alone.)
+    #[cfg(not(target_arch = "wasm32"))]
+    kit::pick(ui, "Trees", &mut new.trees, &Trees::ALL, |t| {
+        t.name().into()
     });
     kit::toggle(ui, "Trees in the wind", &mut new.trees_sway);
     kit::pick(ui, "Crops", &mut new.crops, &Crops::ALL, |c| {

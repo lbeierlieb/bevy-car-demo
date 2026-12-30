@@ -50,13 +50,16 @@ use bevy::transform::TransformSystems;
 use crate::buildings::{Buildings, HouseLook, HouseMaterial, HouseMesh, HouseMeshes};
 use crate::delineators::Delineators;
 use crate::fences::Fences;
-use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
+use crate::graphics::{Buildings as Detail, Crops, Graphics, Trees, ViewDistance};
 use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
 use crate::things::{ThingMeshes, signs};
+use crate::trees::placed::{self, Placed, PlacedAssets};
 use crate::trees::{Forest, TreeMesh};
 
 mod arrays;
+#[cfg(test)]
+pub(crate) use arrays::pack;
 pub mod ground;
 pub mod worker;
 
@@ -122,6 +125,7 @@ impl Plugin for SceneryPlugin {
             MaterialPlugin::<signs::LettersMaterial>::default(),
         ));
         ground::plugin(app);
+        placed::plugin(app);
         app.add_plugins((
             crate::water::WaterPlugin,
             crate::wind::WindPlugin,
@@ -358,6 +362,8 @@ struct Scenery {
     crossfade: bool,
     /// Whether the loaded chunks have the crops' canopy (and the soil under it).
     canopy: bool,
+    /// The trees the loaded chunks were built with.
+    trees: Trees,
     /// The crops' outlines of chunks near the loaded ones, kept for the canopy and the
     /// ground of the chunks next to them (`crops::soil` looks into the neighbours'); a
     /// build takes those near its chunk along and brings back the ones it made.
@@ -377,7 +383,13 @@ struct Scenery {
 
 impl Scenery {
     /// Every chunk built again (despawned, the builds running dropped, the Worker's too).
-    fn clear(&mut self, commands: &mut Commands, builders: Option<&Builders>) {
+    fn clear(
+        &mut self,
+        commands: &mut Commands,
+        placed: &mut PlacedAssets,
+        builders: Option<&Builders>,
+    ) {
+        placed.clear();
         for entity in self.loaded.iter_mut().filter_map(Option::take).flatten() {
             commands.entity(entity).despawn();
         }
@@ -485,6 +497,7 @@ fn setup(
         detail: Detail::Detailed,
         crossfade: false,
         canopy: true,
+        trees: Trees::Simple,
         outlines: Default::default(),
         loaded: vec![None; terrain.chunk_count()],
         building: HashMap::default(),
@@ -535,11 +548,12 @@ fn reload(
     mut reloads: MessageReader<Reload>,
     terrain: Res<Terrain>,
     mut scenery: ResMut<Scenery>,
+    mut placed: PlacedAssets,
     builders: Option<Res<Builders>>,
 ) {
     let clone = || terrain.without_obstacles();
     if reloads.read().count() > 0 {
-        scenery.clear(&mut commands, builders.as_deref());
+        scenery.clear(&mut commands, &mut placed, builders.as_deref());
         // (A streamed map's layer and groups are told the builder as they come.)
         if let Some(builders) = builders.as_deref().filter(|_| scenery.remote)
             && !terrain.is_streamed()
@@ -568,6 +582,7 @@ fn reload(
             for entity in loaded.take().unwrap() {
                 commands.entity(entity).despawn();
             }
+            placed.unload(index);
         }
     }
     scenery
@@ -598,14 +613,16 @@ enum BuildState {
 /// frees them), and those that aren't.
 struct Landing {
     origin: Vec3,
+    placed: Option<Placed>,
     assets: Vec<(Layer, Handle<Mesh>)>,
     rest: std::vec::IntoIter<(Layer, Mesh)>,
 }
 
 impl Landing {
-    fn new(origin: Vec3, meshes: Vec<(Layer, Mesh)>) -> Self {
+    fn new(origin: Vec3, meshes: Vec<(Layer, Mesh)>, placed: Option<Placed>) -> Self {
         Self {
             origin,
+            placed,
             assets: Vec::with_capacity(meshes.len()),
             rest: meshes.into_iter(),
         }
@@ -685,7 +702,7 @@ fn stream(
     camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     graphics: Option<Res<Graphics>>,
     water: Option<Res<crate::water::Water>>,
-    trees: Option<Res<crate::wind::TreeMaterial>>,
+    (trees, mut placed): (Option<Res<crate::wind::TreeMaterial>>, PlacedAssets),
     crops: Option<Res<crate::crops::CropMaterialHandle>>,
     device: Option<Res<RenderDevice>>,
     builders: Option<Res<Builders>>,
@@ -698,14 +715,27 @@ fn stream(
     // houses are detailed).
     let (load, unload) = (graphics.as_ref().map_or(ViewDistance::Far, |g| g.view)).reach();
     let detail = graphics.as_ref().map_or(Detail::Detailed, |g| g.buildings);
+    let style = match &device {
+        Some(device) if placed::drawable(device) => {
+            graphics.as_ref().map_or(Trees::Leafy, |g| g.trees)
+        }
+        _ => Trees::Simple,
+    };
     let canopy = graphics.is_none_or(|g| g.crops != Crops::Off);
     let crossfade = device.is_some_and(|device| crossfades(&device));
-    if (scenery.detail, scenery.crossfade, scenery.canopy) != (detail, crossfade, canopy) {
-        // Every chunk again with the other houses or crops.
-        scenery.clear(&mut commands, builders.as_deref());
+    if (
+        scenery.detail,
+        scenery.crossfade,
+        scenery.canopy,
+        scenery.trees,
+    ) != (detail, crossfade, canopy, style)
+    {
+        // Every chunk again with the other houses, crops or trees.
+        scenery.clear(&mut commands, &mut placed, builders.as_deref());
         scenery.detail = detail;
         scenery.crossfade = crossfade;
         scenery.canopy = canopy;
+        scenery.trees = style;
     }
     let materials = Materials {
         water: water.as_ref().map(|w| &w.0),
@@ -715,6 +745,7 @@ fn stream(
     let options = Options {
         detailed: detail == Detail::Detailed,
         crops: materials.crops.is_some(),
+        trees: style,
     };
     let parts = scenery.parts.clone();
     // (Shared, not copied: `land` borrows the rest of `scenery`.)
@@ -741,6 +772,7 @@ fn stream(
                 index: index as u32,
                 detailed: options.detailed,
                 crops: options.crops,
+                trees: options.trees,
                 eye,
                 unload,
             });
@@ -761,6 +793,7 @@ fn stream(
             for entity in scenery.loaded[index].take().unwrap() {
                 commands.entity(entity).despawn();
             }
+            placed.unload(index);
         }
     }
     // Builds the camera has left behind are dropped.
@@ -825,7 +858,7 @@ fn stream(
             }
             BuildState::Done(built) => {
                 scenery.outlines.merge(built.outlines);
-                Landing::new(built.origin, built.meshes)
+                Landing::new(built.origin, built.meshes, built.placed)
             }
             BuildState::Landing(landing) => landing,
         };
@@ -841,7 +874,13 @@ fn stream(
             return;
         }
         let _span = crate::profile_span!("chunk spawned");
-        let entities = spawn_chunk(&mut commands, scenery, &materials, index, landing);
+        let trees = landing.placed.take();
+        let origin = landing.origin;
+        let mut entities = spawn_chunk(&mut commands, scenery, &materials, index, landing);
+        if let Some(trees) = trees {
+            let style = scenery.trees;
+            entities.extend(placed.spawn(&mut commands, &mut meshes, style, index, trees, origin));
+        }
         scenery.loaded[index] = Some(entities);
         spawned += 1;
     };
@@ -954,6 +993,8 @@ struct Materials<'a> {
 struct Options {
     detailed: bool,
     crops: bool,
+    /// Which trees (`Trees::Simple`: a mesh, `Layer::Trees`; the others: `Built::placed`).
+    trees: Trees,
 }
 
 /// What a chunk's mesh is, for its material, shadows and range (in shots a component on
@@ -1019,6 +1060,8 @@ impl Layer {
 struct Built {
     origin: Vec3,
     meshes: Vec<(Layer, Mesh)>,
+    /// Its trees and hedges where the GPU places them.
+    placed: Option<Placed>,
     /// The crops' outlines it looked into (those it was given and those it made).
     outlines: Outlines,
     /// Whether it needed a chunk that isn't here (a streamed map's): then it may differ
@@ -1089,7 +1132,9 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     parts
         .fences
         .mesh(terrain, index, &mut objects, &mut small, &mut fine);
-    parts.things.mesh(
+    // (The ready-made bushes: `placed` below.)
+    let bushes = (options.trees != Trees::Simple).then_some(crate::terrain::format::thing::BUSH);
+    parts.things.mesh_but(
         terrain,
         index,
         &mut ThingMeshes {
@@ -1100,6 +1145,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
             letters: &mut letters,
         },
         options.detailed,
+        bushes,
     );
     crate::things::sport::paint(terrain, index, &mut paint);
     parts.lanterns.mesh(terrain, index, &mut fine, &mut windows);
@@ -1107,7 +1153,9 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     drop(objects_span);
     let trees_span = crate::profile_span!("chunk trees, posts");
     let mut trees = TreeMesh::default();
-    parts.forest.mesh(terrain, index, &mut trees);
+    if options.trees == Trees::Simple {
+        parts.forest.mesh(terrain, index, &mut trees);
+    }
     let (mut posts, mut reflectors) = (FlatMesh::default(), FlatMesh::default());
     parts
         .delineators
@@ -1128,6 +1176,12 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let (lo, hi) = terrain.chunk_bounds(index);
     let middle = (lo + hi) / 2.0;
     let origin = Vec3::new(middle.x, terrain.sample(middle.x, middle.y).0, middle.y);
+    let placed = Placed::new(
+        options.trees,
+        || (parts.forest.trees(terrain, index)).chain(parts.things.bushes(terrain, index)),
+        || parts.fences.hedges(terrain, index),
+        origin,
+    );
     let mut meshes = Vec::new();
     for (layer, mesh) in [
         (Layer::Ground, ground),
@@ -1177,6 +1231,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     Built {
         origin,
         meshes,
+        placed,
         outlines,
         missed: false,
     }
@@ -1352,6 +1407,7 @@ mod tests {
         let options = Options {
             detailed: true,
             crops: true,
+            trees: Trees::Simple,
         };
         let mut checked = 0;
         for g in whole.groups().into_iter().step_by(40) {
@@ -1399,6 +1455,7 @@ mod tests {
         let options = Options {
             detailed: true,
             crops: true,
+            trees: Trees::Simple,
         };
         let (mut built, mut unsure, mut missed) = (0, 0, 0);
         for g in whole.groups().into_iter().step_by(50) {
@@ -1702,6 +1759,7 @@ mod tests {
             let options = Options {
                 detailed,
                 crops: true,
+                trees: Trees::Simple,
             };
             let whole_parts = Parts::new(whole);
             let world = app.world();
@@ -1745,6 +1803,7 @@ mod tests {
                             (*layer, mesh)
                         })
                         .collect(),
+                    placed: None,
                     outlines: Default::default(),
                     missed: false,
                 };
@@ -1818,6 +1877,7 @@ mod tests {
             index: chunk as u32,
             detailed: true,
             crops: true,
+            trees: Trees::Simple,
             eye: spawn,
             unload: 600.0,
         };
@@ -2394,6 +2454,7 @@ mod tests {
         let options = Options {
             detailed: true,
             crops: true,
+            trees: Trees::Simple,
         };
         for (name, at) in [
             ("motorway", Vec2::new(11000.0, -8900.0)),

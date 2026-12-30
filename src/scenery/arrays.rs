@@ -14,6 +14,8 @@ use bevy::prelude::*;
 
 use super::{Built, Layer};
 use crate::physics::collision::{TileParts, Upright};
+use crate::trees::made::Level;
+use crate::trees::placed::{Part, Placed};
 
 /// The attributes a chunk's meshes have, by their number in the bytes.
 const ATTRIBUTES: [MeshVertexAttribute; 9] = [
@@ -40,7 +42,7 @@ const PACKED_COLOR: MeshVertexAttribute =
 /// 0 to 1) into a byte each per channel: a vertex of 40 bytes is 20 (of 56 with the
 /// trees' two UVs, 36), what the GPU keeps and what is uploaded and handed over from the
 /// chunks' builder. Not for a mesh whose colours carry other numbers (the water's).
-pub(super) fn pack(mesh: &mut Mesh) {
+pub(crate) fn pack(mesh: &mut Mesh) {
     if let Some(VertexAttributeValues::Float32x3(normals)) =
         mesh.remove_attribute(Mesh::ATTRIBUTE_NORMAL)
     {
@@ -183,6 +185,60 @@ pub(super) fn write_built(out: &mut Writer, built: &Built) {
         out.u8(*layer as u8);
         write_mesh(out, mesh);
     }
+    out.u8(built.placed.is_some() as u8);
+    if let Some(placed) = &built.placed {
+        write_placed(out, placed);
+    }
+}
+
+fn write_placed(out: &mut Writer, placed: &Placed) {
+    for v in [placed.lo, placed.hi].iter().flat_map(|v| v.to_array()) {
+        out.f32(v);
+    }
+    out.u32(placed.parts.len() as u32);
+    for part in &placed.parts {
+        out.u8(part.level as u8);
+        out.u32(part.start);
+        out.u32(part.faces);
+    }
+    out.u32(placed.words.len() as u32);
+    out.0.reserve(4 * placed.words.len());
+    for word in &placed.words {
+        out.u32(*word);
+    }
+}
+
+fn read_placed(r: &mut Reader) -> Result<Placed, String> {
+    let mut corner = || Ok::<_, String>(Vec3::new(r.f32()?, r.f32()?, r.f32()?));
+    let (lo, hi) = (corner()?, corner()?);
+    let parts = (0..r.count(9)?)
+        .map(|_| {
+            let byte = r.u8()?;
+            let level = (Level::ALL.get(usize::from(byte)).copied())
+                .ok_or_else(|| format!("no trees' level {byte}"))?;
+            let (start, faces) = (r.u32()?, r.u32()?);
+            Ok(Part {
+                level,
+                start,
+                faces,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    let n = r.count(4)?;
+    let words = (r.take(4 * n)?.as_chunks::<4>().0.iter())
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    let placed = Placed {
+        words,
+        parts,
+        lo,
+        hi,
+    };
+    if placed.sound() {
+        Ok(placed)
+    } else {
+        Err("trees past their end".into())
+    }
 }
 
 /// A chunk's meshes as `write_built` wrote them.
@@ -197,9 +253,14 @@ pub(super) fn read_built(r: &mut Reader) -> Result<Built, String> {
             .ok_or_else(|| format!("no layer {byte}"))?;
         meshes.push((layer, read_mesh(r)?));
     }
+    let placed = match r.u8()? {
+        0 => None,
+        _ => Some(read_placed(r)?),
+    };
     Ok(Built {
         origin,
         meshes,
+        placed,
         outlines: Default::default(),
         missed,
     })
@@ -411,6 +472,39 @@ mod tests {
     use super::super::*;
     use super::*;
 
+    /// A chunk's placed trees come back as they were (and it has no mesh of trees beside
+    /// them); damaged ones are an error.
+    #[test]
+    fn placed_trees_written_read_back_the_same() {
+        let terrain = Terrain::baked();
+        let parts = Parts::new(&terrain);
+        let mut checked = 0;
+        for index in (0..terrain.chunk_count()).step_by(97) {
+            for trees in [Trees::Detailed, Trees::Leafy] {
+                let options = Options {
+                    detailed: false,
+                    crops: false,
+                    trees,
+                };
+                let built = build_chunk(&parts, index, options, Default::default());
+                assert!(built.meshes.iter().all(|(layer, _)| *layer != Layer::Trees));
+                let mut out = Writer::default();
+                write_built(&mut out, &built);
+                let back = read_built(&mut Reader(&out.0)).unwrap();
+                same(&built, &back, index);
+                assert_eq!(built.placed, back.placed);
+                let Some(placed) = built.placed else { continue };
+                checked += 1;
+                let mut out = Writer::default();
+                write_placed(&mut out, &placed);
+                for cut in [0, 5, 24, 30, out.0.len() / 2, out.0.len() - 1] {
+                    assert!(read_placed(&mut Reader(&out.0[..cut])).is_err());
+                }
+            }
+        }
+        assert!(checked > 10, "{checked}");
+    }
+
     /// A chunk built and written as the Worker sends it reads back the same, mesh for
     /// mesh, to the bit (all the chunks of every 40th group of Gerach's whole map: every
     /// layer), and how big and how quick that is; a damaged buffer is an error, never a
@@ -425,6 +519,7 @@ mod tests {
         let options = Options {
             detailed: true,
             crops: true,
+            trees: Trees::Simple,
         };
         for g in whole.groups().into_iter().step_by(40) {
             for index in whole.group_chunks(g) {
@@ -469,6 +564,7 @@ mod tests {
         let options = Options {
             detailed: true,
             crops: true,
+            trees: Trees::Simple,
         };
         let (mut bytes, mut writing, mut reading, mut chunks) = (0, 0.0, 0.0, 0);
         let mut vertex_bytes = 0;

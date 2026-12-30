@@ -107,8 +107,23 @@ impl Things {
     /// The things of one chunk into `out`; `detailed` as the houses (the objects' small
     /// pieces).
     pub fn mesh(&self, terrain: &Terrain, index: usize, out: &mut ThingMeshes, detailed: bool) {
+        self.mesh_but(terrain, index, out, detailed, None);
+    }
+
+    /// `mesh`, but for the things of the kind `without`.
+    pub fn mesh_but(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        out: &mut ThingMeshes,
+        detailed: bool,
+        without: Option<u8>,
+    ) {
         for &i in &self.by_chunk[index] {
             let thing = &terrain.things[i];
+            if Some(thing.kind) == without {
+                continue;
+            }
             if solar::is_solar(thing.kind) {
                 solar::draw(terrain, thing, out.panels, out.fine, detailed);
                 continue;
@@ -127,6 +142,24 @@ impl Things {
             let id = terrain.id(crate::terrain::List::Things, i);
             draw(terrain, thing, id as u32, mesh, detailed);
         }
+    }
+
+    /// The gardens' bushes of one chunk as `trees::placed` draws them.
+    pub fn bushes<'a>(
+        &'a self,
+        terrain: &'a Terrain,
+        index: usize,
+    ) -> impl Iterator<Item = crate::trees::Tree> + 'a {
+        (self.by_chunk[index].iter()).filter_map(|&i| {
+            let thing = &terrain.things[i];
+            (thing.kind == thing::BUSH).then(|| {
+                let ground = terrain.sample(thing.at.x, thing.at.y).0;
+                let seed = terrain.id(crate::terrain::List::Things, i) as u32;
+                let foot = Vec3::new(thing.at.x, ground, thing.at.y);
+                let (half, height) = thing.size();
+                crate::trees::Tree::bush(foot, half.x, height, seed)
+            })
+        })
     }
 }
 

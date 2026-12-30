@@ -306,6 +306,38 @@ impl Crops {
     }
 }
 
+/// How the trees are drawn (`trees`): today's few flat faces (the only ones in the browser),
+/// or ready-made ones the GPU places (`trees::placed`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Trees {
+    /// A cone or a round crown on a trunk.
+    Simple,
+    /// Clumpy crowns in flat faces near the camera.
+    Detailed,
+    /// Branches and leaves near the camera, soft crowns farther away.
+    Leafy,
+}
+
+impl Trees {
+    pub const ALL: [Self; 3] = [Self::Simple, Self::Detailed, Self::Leafy];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Simple => "Simple",
+            Self::Detailed => "Detailed",
+            Self::Leafy => "Leafy",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::Detailed => "detailed",
+            Self::Leafy => "leafy",
+        }
+    }
+}
+
 /// Which mirrors show the world (`mirrors`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mirrors {
@@ -375,7 +407,7 @@ impl MirrorResolution {
 
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
-/// in the wind, contact shading, car reflections, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
+/// and their swaying, contact shading, car reflections, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
 /// blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
@@ -454,6 +486,11 @@ impl Preset {
                 true,
             ),
         };
+        let trees = match self {
+            Self::Lowest | Self::Low => Trees::Simple,
+            Self::Medium => Trees::Detailed,
+            Self::High => Trees::Leafy,
+        };
         let contact = matches!(self, Self::Medium | Self::High);
         let car_reflections = matches!(self, Self::Medium | Self::High);
         let (mirrors, mirror_resolution) = match self {
@@ -476,6 +513,7 @@ impl Preset {
             buildings,
             water,
             crops,
+            trees,
             trees_sway,
             ..graphics
         }
@@ -547,6 +585,9 @@ pub struct Graphics {
     /// The water's surface (`water`), at the same two levels: detailed has every ripple
     /// layer and the sun's glint, simple fewer layers and no glint.
     pub water: Buildings,
+    /// Native only (WebGL 2 has no storage buffers: today's trees there): how the trees are
+    /// drawn.
+    pub trees: Trees,
     /// The trees sway in the wind (`wind`); off they stand still.
     pub trees_sway: bool,
     /// The crops in the fields (`crops`).
@@ -588,6 +629,7 @@ impl Graphics {
         particles: Particles::High,
         buildings: Buildings::Detailed,
         water: Buildings::Detailed,
+        trees: Trees::Leafy,
         trees_sway: true,
         crops: Crops::Tufts,
         motion_blur: Blur::Off,
@@ -649,6 +691,11 @@ impl Graphics {
                 ("crops", key) => {
                     if let Some(&c) = Crops::ALL.iter().find(|c| c.key() == key) {
                         graphics.crops = c;
+                    }
+                }
+                ("trees", key) => {
+                    if let Some(&t) = Trees::ALL.iter().find(|t| t.key() == key) {
+                        graphics.trees = t;
                     }
                 }
                 ("motion_blur", key) => {
@@ -719,6 +766,7 @@ impl Graphics {
         let buildings = self.buildings.key();
         let water = self.water.key();
         let sway = if self.trees_sway { "on" } else { "off" };
+        let trees = self.trees.key();
         let crops = self.crops.key();
         let blur = self.motion_blur.key();
         let mirrors = self.mirrors.key();
@@ -730,7 +778,7 @@ impl Graphics {
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
              contact {contact}\ncar_reflections {car_reflections}\nparticles {particles}\nbuildings {buildings}\n\
-             water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
+             water {water}\ntrees {trees}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
              mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n\
              mirror_limit {mirror_limit}\n"
         )
@@ -1279,6 +1327,7 @@ mod tests {
             particles: Particles::Low,
             buildings: Buildings::Simple,
             water: Buildings::Simple,
+            trees: Trees::Detailed,
             trees_sway: false,
             crops: Crops::Off,
             motion_blur: Blur::Low,
@@ -1319,6 +1368,15 @@ mod tests {
             let graphics = Graphics { crops, ..graphics };
             assert_eq!(Graphics::parse(&graphics.text()).crops, crops);
         }
+        // Every level of the trees reads back; a file from before them keeps the default's.
+        for trees in Trees::ALL {
+            let graphics = Graphics { trees, ..graphics };
+            assert_eq!(Graphics::parse(&graphics.text()), graphics);
+        }
+        assert_eq!(
+            Graphics::parse("trees_sway off\n").trees,
+            Graphics::default().trees
+        );
         // Every level of motion blur reads back; it's off by default (user's decision).
         assert_eq!(Graphics::default().motion_blur, Blur::Off);
         for motion_blur in Blur::ALL {
@@ -1458,6 +1516,12 @@ mod tests {
             (false, Particles::Off, Buildings::Simple, Buildings::Simple)
         );
         assert_eq!((lowest.crops, lowest.trees_sway), (Crops::Off, false));
+        // Today's trees on Lowest and Low (so in the browser by default), nicer ones above.
+        let trees = Preset::ALL.map(|preset| preset.applied(taste).trees);
+        assert_eq!(
+            trees,
+            [Trees::Simple, Trees::Simple, Trees::Detailed, Trees::Leafy]
+        );
         // Contact shading from Medium on.
         let contact = Preset::ALL.map(|preset| preset.applied(taste).contact);
         assert_eq!(contact, [false, false, true, true]);

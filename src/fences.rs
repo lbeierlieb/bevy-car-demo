@@ -440,7 +440,35 @@ impl Fences {
     }
 }
 
+/// A piece of a hedge on the ground from `a` to `b`: about `height` tall and `thickness`
+/// wide (m).
+#[derive(Clone, Copy, Debug)]
+pub struct HedgePiece {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub height: f32,
+    pub thickness: f32,
+}
+
 impl Fences {
+    /// The hedges of chunk `index`, in pieces (their bodies are in `mesh`).
+    pub fn hedges<'a>(
+        &'a self,
+        terrain: &'a Terrain,
+        index: usize,
+    ) -> impl Iterator<Item = HedgePiece> + 'a {
+        (self.pieces(terrain, index)).filter_map(move |piece| {
+            let fence = &terrain.fences[piece.fence];
+            let on = |p: Vec2| Vec3::new(p.x, ground(terrain, p), p.y);
+            (fence.kind == FenceKind::Hedge).then(|| HedgePiece {
+                a: on(piece.a),
+                b: on(piece.b),
+                height: fence.height,
+                thickness: fence.thickness(),
+            })
+        })
+    }
+
     /// What of chunk `index`'s fences is drawn with its houses (`FenceKind::owned`).
     pub fn yards(&self, terrain: &Terrain, index: usize, out: &mut crate::buildings::HouseMeshes) {
         for piece in self.pieces(terrain, index) {

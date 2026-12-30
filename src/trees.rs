@@ -18,6 +18,9 @@ use bevy::mesh::PrimitiveTopology;
 use crate::terrain::format::class::{FOREST, SCRUB};
 use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
 
+pub mod made;
+pub mod placed;
+
 /// A placed plant's crown is drawn this much narrower or wider than its kind's at most.
 const WIDE: (f32, f32) = (0.5, 2.0);
 /// Grid spacing for tree candidates (m); each is jittered within its grid cell.
@@ -86,7 +89,7 @@ impl Kind {
     /// How far (m) the top of a tree of size 1 sways in a full gust (`wind::Sway`), and
     /// how quickly (Hz): spruces are stiffer than broadleaves, bushes move a little and
     /// quicker.
-    fn sway(self) -> (f32, f32) {
+    pub(crate) fn sway(self) -> (f32, f32) {
         match self {
             Self::Bush => (0.05, 0.8),
             Self::Spruce => (0.15, 0.4),
@@ -98,7 +101,7 @@ impl Kind {
     }
 
     /// The top of a tree of size 1 (m over its foot).
-    fn top(self) -> f32 {
+    pub(crate) fn top(self) -> f32 {
         match self {
             Self::Bush => 2.0,
             Self::Spruce => 15.0,
@@ -110,7 +113,7 @@ impl Kind {
     }
 
     /// Its crown's radius at size 1 (m, the ring's).
-    fn crown(self) -> f32 {
+    pub(crate) fn crown(self) -> f32 {
         match self {
             Self::Bush => 1.0,
             Self::Spruce => 2.4,
@@ -146,9 +149,48 @@ pub struct Tree {
     /// Which colour, and how it's turned about its trunk.
     pick: usize,
     turn: f32,
+    /// Its own, for all else about it, the same whenever it's asked for.
+    seed: u32,
+    /// Whether `wide` is a measured crown's.
+    surveyed: bool,
+}
+
+/// How a tree sways (`wind::Sway`): its phase (0..1), how far its top does in a full gust
+/// (m) and how quickly (Hz).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TreeSway {
+    pub phase: f32,
+    pub reach: f32,
+    pub quick: f32,
 }
 
 impl Tree {
+    /// A bush in a garden: its radius and height (m).
+    pub fn bush(ground: Vec3, radius: f32, height: f32, seed: u32) -> Self {
+        let kind = Kind::Bush;
+        let size = height / kind.top();
+        Self {
+            ground,
+            kind,
+            size,
+            wide: radius / (kind.crown() * size),
+            pick: 0,
+            turn: hash(seed ^ 0x7e3f) * TAU,
+            seed,
+            surveyed: true,
+        }
+    }
+
+    pub fn sway(&self) -> TreeSway {
+        let (reach, quick) = self.kind.sway();
+        let seed = (self.ground.x * 7.31 + self.ground.z * 3.17).to_bits();
+        TreeSway {
+            phase: hash(seed ^ 0x51ed),
+            reach: reach * self.size,
+            quick: quick * (0.85 + 0.3 * hash(seed ^ 0x0b7a)),
+        }
+    }
+
     /// The trunk's radius and the tree's height (m); a bush has no trunk.
     pub fn trunk(&self) -> Option<(f32, f32)> {
         match self.kind {
@@ -227,6 +269,8 @@ impl Forest {
                 wide,
                 pick: (hash(seed) * 3.0) as usize % 3,
                 turn: hash(seed ^ 0x7e3f) * TAU,
+                seed,
+                surveyed: plant.crown > 0.0,
             }
         });
         let forest = self.positions(terrain, index).into_iter().map(|(p, i)| {
@@ -242,6 +286,8 @@ impl Forest {
                 wide: 1.0,
                 pick: (hash(i ^ 0x2c1b) * 3.0) as usize % 3,
                 turn: hash(i ^ 0x7e3f) * TAU,
+                seed: i,
+                surveyed: false,
             }
         });
         forest.chain(gardens.collect::<Vec<_>>())
@@ -363,14 +409,15 @@ impl TreeMesh {
     /// The sway of the vertices from `first` on, all `tree`'s.
     fn sway_from(&mut self, first: usize, tree: &Tree) {
         let top = tree.kind.top() * tree.size;
-        let (reach, quick) = tree.kind.sway();
-        let seed = (tree.ground.x * 7.31 + tree.ground.z * 3.17).to_bits();
-        let phase = hash(seed ^ 0x51ed);
-        let quick = quick * (0.85 + 0.3 * hash(seed ^ 0x0b7a));
+        let TreeSway {
+            phase,
+            reach,
+            quick,
+        } = tree.sway();
         for p in &self.mesh.positions[first..] {
             let height = ((p[1] - tree.ground.y) / top).clamp(0.0, 1.0);
             self.sway.push([height, phase]);
-            self.reach.push([reach * tree.size, quick]);
+            self.reach.push([reach, quick]);
         }
     }
 
@@ -772,6 +819,31 @@ mod tests {
                 "{p}"
             );
         }
+    }
+
+    /// `Trees::Simple`'s are the trees the game always had, to the bit: a sum over all of
+    /// Gerach's, recorded before there were others (a re-bake that moves trees or their
+    /// ground needs it recorded again).
+    #[test]
+    fn the_simple_trees_are_as_ever() {
+        let terrain = Terrain::baked();
+        let forest = Forest::new(&terrain);
+        let mut sum = 0xcbf2_9ce4_8422_2325u64;
+        for index in 0..terrain.chunk_count() {
+            let mut out = TreeMesh::default();
+            forest.mesh(&terrain, index, &mut out);
+            let FlatMesh {
+                positions,
+                normals,
+                colors,
+            } = &out.mesh;
+            let places = positions.iter().chain(normals).flatten();
+            let rest = out.sway.iter().chain(&out.reach).flatten();
+            for v in places.chain(colors.iter().flatten()).chain(rest) {
+                sum = (sum ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        assert_eq!(sum, 0xd992_0960_c65b_0bb4, "{sum:#x}");
     }
 
     /// Every tree and bush of a chunk is in its trees mesh, whole (triangles by kind), and

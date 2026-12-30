@@ -266,7 +266,8 @@ impl Glass {
 
 /// A mirror's projection: an off-axis frustum through a window `left` to `right`, `bottom`
 /// to `top` at the near plane (`near` in front of the camera), infinite reverse-Z as
-/// bevy's perspective; `far` only for culling.
+/// bevy's perspective; `far` only for culling. The trees' shader (`trees::placed`) tells a
+/// mirror by its lopsidedness.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MirrorProjection {
     pub left: f32,
