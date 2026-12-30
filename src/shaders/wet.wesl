@@ -11,9 +11,9 @@
 //!
 //! With `CAR_REFLECTIONS` (a body's material while `Graphics::car_reflections` is on) the glass
 //! mirrors `surroundings` instead, and so does the paint (alpha 1; what's matt has
-//! `body::MATT_ALPHA`), like a clear coat. They are calculated: the sky's gradient with the
-//! light's glow, a soft line of trees and the land lit as the land is, or a room. All they
-//! follow is in the view already (the fog's colour, the lights), so nothing is told for the
+//! `body::MATT_ALPHA`), like a clear coat. They are calculated: the sky's gradient, brightest
+//! over the horizon, with the light's glow, a dark line of trees and the land lit as the land
+//! is, or a room. All they follow is in the view already (the fog's colour, the lights), so nothing is told for the
 //! time of day.
 
 import bevy_pbr::render::{
@@ -34,11 +34,19 @@ const GLASS_MIRROR: f32 = 0.85;
 // The ground's share of the sky's colour where the glass mirrors what's below the horizon.
 const GLASS_GROUND: f32 = 0.3;
 
+// The glass's mirroring face on with the surroundings (without, glass's own 4 %).
+const GLASS_FACING: f32 = 0.16;
+
 // How much of the surroundings the paint mirrors: face on, what a grazing angle adds, and
-// what being wet adds to both (shares).
-const PAINT_FACING: f32 = 0.045;
-const PAINT_GRAZING: f32 = 0.3;
-const PAINT_WET: vec2<f32> = vec2(0.03, 0.15);
+// what being wet adds to both (shares); and how much of it in a room.
+const PAINT_FACING: f32 = 0.28;
+const PAINT_GRAZING: f32 = 0.45;
+const PAINT_WET: vec2<f32> = vec2(0.03, 0.1);
+const PAINT_ROOM: f32 = 0.35;
+// How much of the mirrored colours' hue the paint leaves out, so it keeps its own.
+const PAINT_GREYS: f32 = 0.7;
+// The share of the light's glow over the sky in it: all of a low sun's turned black white.
+const PAINT_GLOW: f32 = 0.2;
 // The paint of cars further off mirrors nothing (m, fading out from the first).
 const PAINT_FAR: vec2<f32> = vec2(90.0, 130.0);
 // The sky straight up against the haze's colour (`sky::ZENITH` over `sky::HAZE`, a third of
@@ -47,17 +55,26 @@ const PAINT_FAR: vec2<f32> = vec2(90.0, 130.0);
 const ZENITH: vec3<f32> = vec3(0.58, 0.57, 0.82);
 const HAZE: vec3<f32> = vec3(0.507, 0.658, 0.827);
 const THINS: f32 = 3.2;
+// A clear sky is mirrored brightest right over the trees (x, times its colour) and darker
+// upwards (y, how fast z), so the horizon stands out and a roof isn't grey all over.
+const BAND: vec3<f32> = vec3(3.0, 0.45, 4.5);
+// A grey sky likewise, much less (or black cars go grey in the rain).
+const BAND_GREY: vec2<f32> = vec2(0.85, 0.4);
 // The high sun's and the moon's glow over the sky, a share of their light.
 const GLOW: f32 = 0.03;
 // What the land, a road and the trees throw back of the light on them.
-const LAND: vec3<f32> = vec3(0.08, 0.09, 0.045);
-const ROAD: vec3<f32> = vec3(0.065, 0.065, 0.065);
-const TREES: vec3<f32> = vec3(0.03, 0.04, 0.02);
+const LAND: vec3<f32> = vec3(0.045, 0.05, 0.028);
+const ROAD: vec3<f32> = vec3(0.04, 0.04, 0.04);
+const TREES: vec3<f32> = vec3(0.015, 0.02, 0.01);
 // How far off the trees stand (m), how wide their crowns' waves are (m) and between which
 // heights their tops go (the ray's rise).
 const TREES_AWAY: f32 = 45.0;
-const TREES_WAVE: f32 = 13.0;
-const TREES_UP: vec2<f32> = vec2(0.01, 0.2);
+const TREES_WAVE: f32 = 10.0;
+const TREES_UP: vec2<f32> = vec2(0.05, 0.28);
+// How soft the horizon and the trees' tops are at least (the ray's rise either way), and
+// what a grey sky adds.
+const EDGE: f32 = 0.015;
+const EDGE_GREY: f32 = 0.03;
 // A shop's room: its floor, walls and ceiling, and its lamps.
 const FLOOR: vec3<f32> = vec3(0.10, 0.10, 0.10);
 const WALLS: vec3<f32> = vec3(0.30, 0.31, 0.32);
@@ -132,12 +149,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
+    var blur = 0.0;
+    @if(CAR_REFLECTIONS) {
+        // How far the mirrored ray rises from one pixel to the next: edges no sharper.
+        blur = fwidth(reflect(-pbr_input.V, pbr_input.N).y);
+    }
     if glass {
-        out.color = vec4(mirrored(pbr_input, out.color.rgb), out.color.a);
+        out.color = vec4(mirrored(pbr_input, out.color.rgb, blur), out.color.a);
     }
     @if(CAR_REFLECTIONS) {
         if paint {
-            out.color = vec4(out.color.rgb + coat(pbr_input, soaked), out.color.a);
+            out.color = vec4(coated(pbr_input, out.color.rgb, soaked, blur), out.color.a);
         }
     }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
@@ -146,14 +168,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
 // The glass's colour lit (`lit`) with the sky mirrored over it by Fresnel (Schlick's,
 // glass's 4 % face on).
-fn mirrored(pbr_input: PbrInput, lit: vec3<f32>) -> vec3<f32> {
+fn mirrored(pbr_input: PbrInput, lit: vec3<f32>, blur: f32) -> vec3<f32> {
     let r = reflect(-pbr_input.V, pbr_input.N);
-    let fresnel = 0.04 + 0.96 * grazing(pbr_input);
     @if(CAR_REFLECTIONS) {
-        let seen = surroundings(pbr_input.world_position.xyz, r);
+        let fresnel = GLASS_FACING + (1.0 - GLASS_FACING) * grazing(pbr_input);
+        let seen = surroundings(pbr_input.world_position.xyz, r, blur, 1.0);
         return mix(lit, seen, GLASS_MIRROR * fresnel);
     }
     @if(!CAR_REFLECTIONS) {
+        let fresnel = 0.04 + 0.96 * grazing(pbr_input);
         var sky = vec3(0.0);
         @if(DISTANCE_FOG) {
             sky = mesh_view_bindings::fog.base_color.rgb;
@@ -169,24 +192,29 @@ fn grazing(pbr_input: PbrInput) -> f32 {
     return k * k * k * k * k;
 }
 
-// What the paint's clear coat mirrors, over its colour lit: less the lighter the paint, so
-// white stays white.
+// The paint's colour lit (`lit`) with what its clear coat mirrors over it: the bright sky
+// shows on dark paint, the dark land on light paint.
 @if(CAR_REFLECTIONS)
-fn coat(pbr_input: PbrInput, soaked: f32) -> vec3<f32> {
+fn coated(pbr_input: PbrInput, lit: vec3<f32>, soaked: f32, blur: f32) -> vec3<f32> {
     let at = pbr_input.world_position.xyz;
     let near = 1.0 - smoothstep(PAINT_FAR.x, PAINT_FAR.y, distance(view.world_position, at));
     if near <= 0.0 {
-        return vec3(0.0);
+        return lit;
     }
     let shares = vec2(PAINT_FACING, PAINT_GRAZING) + PAINT_WET * soaked;
-    let light = dot(pbr_input.material.base_color.rgb, vec3(0.2126, 0.7152, 0.0722));
-    let share = (shares.x + shares.y * grazing(pbr_input)) * (1.0 - 0.7 * light) * near;
-    return surroundings(at, reflect(-pbr_input.V, pbr_input.N)) * share;
+    let k = 1.0 - clamp(dot(pbr_input.N, pbr_input.V), 0.0, 1.0);
+    let room = select(1.0, PAINT_ROOM, wet.look.w < 0.0);
+    // (Wider than Schlick's: a bonnet seen from behind the car is to mirror too.)
+    let share = (shares.x + shares.y * k * k * k) * near * room;
+    let seen = surroundings(at, reflect(-pbr_input.V, pbr_input.N), blur, PAINT_GLOW);
+    let grey = vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722)));
+    return mix(lit, mix(seen, grey, PAINT_GREYS), share);
 }
 
-// What's seen from `at` along `r` (one long).
+// What's seen from `at` along `r` (one long), its edges at least `blur` soft, with
+// this share of the light's glow.
 @if(CAR_REFLECTIONS)
-fn surroundings(at: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
+fn surroundings(at: vec3<f32>, r: vec3<f32>, blur: f32, glows: f32) -> vec3<f32> {
     if wet.look.w < 0.0 {
         let room = mix(WALLS, CEILING, smoothstep(0.35, 0.6, r.y));
         let lamps = smoothstep(0.62, 0.7, r.y) * (1.0 - smoothstep(0.8, 0.88, r.y));
@@ -196,10 +224,14 @@ fn surroundings(at: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
     @if(DISTANCE_FOG) {
         haze = mesh_view_bindings::fog.base_color.rgb;
     }
+    // The trees go past as the car drives: their tops' heights are places on the map.
+    let there = at.xz + normalize(r.xz + vec2(1e-4, 0.0)) * TREES_AWAY;
+    let tops = mix(TREES_UP.x, TREES_UP.y, noise(there / TREES_WAVE));
     let up = max(r.y, 0.0);
+    let band = exp(-BAND.z * max(up - tops, 0.0));
     var sky = mix(
-        haze * mix(ZENITH, vec3(1.0), exp(-THINS * up)),
-        haze * (1.0 + 0.12 * up),
+        haze * mix(ZENITH, vec3(1.0), exp(-THINS * up)) * mix(BAND.y, BAND.x, band),
+        haze * mix(BAND_GREY.y, BAND_GREY.x, band),
         wet.look.w,
     );
     // The light on the land, and its glow over the sky.
@@ -215,16 +247,14 @@ fn surroundings(at: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
         }
         let toward = max(dot(r, sun), 0.0);
         let toward2 = toward * toward;
-        sky += sunlight * glow * toward2 * toward2 * toward2;
+        sky += sunlight * glows * glow * toward2 * toward2 * toward2;
         light += sunlight * max(sun.y, 0.0) / 3.14159;
     }
     // Open land, the road the car's on right below, both into the haze far off.
     let land = light * mix(LAND, ROAD, smoothstep(0.25, 0.6, -r.y));
-    let below = mix(land, haze, 0.5 * exp(min(r.y, 0.0) * 14.0));
-    // The trees go past as the car drives: their tops' heights are places on the map.
-    let there = at.xz + normalize(r.xz + vec2(1e-4, 0.0)) * TREES_AWAY;
-    let tops = mix(TREES_UP.x, TREES_UP.y, noise(there / TREES_WAVE));
-    let trees = mix(light * TREES, haze, 0.25);
-    let above = mix(trees, sky, smoothstep(tops - 0.03, tops + 0.03, r.y));
-    return mix(below, above, smoothstep(-0.05, 0.0, r.y));
+    let below = mix(land, haze, 0.1 * exp(min(r.y, 0.0) * 14.0));
+    let edge = max(EDGE + EDGE_GREY * wet.look.w, blur);
+    let trees = mix(light * TREES, haze, 0.04);
+    let above = mix(trees, sky, smoothstep(tops - edge, tops + edge, r.y));
+    return mix(below, above, smoothstep(-2.0 * edge, 0.0, r.y));
 }

@@ -601,9 +601,19 @@ before a server has told its weather, there's none of it.
   - What's paint is told by the alpha alone, set when the mesh is made (`mesh_color`,
     `Builder::matt` for addons and what's under the car): a new tone, or anything else drawn
     into a body's mesh, is matt unless its alpha is 1. Rims and lamps mirror nothing.
-  - The coat is added over the lit paint, less on light colours (white hardly changes), and
-    capped low at grazing angles: no mirror finish (user's decision: calm, flat-coloured).
-    Wet, it mirrors a little more. It fades out with the distance (`PAINT_FAR`).
+  - The coat is mixed over the lit paint (`coated`): on dark paint the bright sky shows, on light
+    paint the dark trees and land. It's meant to be plain at a glance in the chase view (user's
+    decision), but no mirror finish: a car's colour stays, so most of the mirrored hue is left
+    out. What reads as gloss is the edge: the sky is brightest right over the trees' tops and
+    dark upwards (`BAND`), brighter than the dome is there. An even sky, however strong, only
+    makes a black car grey all over; under a grey sky the band is weak (`BAND_GREY`), and only
+    a share of a low sun's glow is in the paint (`PAINT_GLOW`).
+  - The trees' tops (`TREES_UP`) decide where the line runs: higher ones bring it onto bonnet and
+    roof in the chase view and up the doors. No edge is sharper than a pixel's change of the
+    mirrored ray (`blur`), so it doesn't flicker on small or strongly curved parts.
+  - Wet, it mirrors a little more; in a room much less (`PAINT_ROOM`). It fades out with the
+    distance (`PAINT_FAR`). The glass mirrors more face on than without the setting
+    (`GLASS_FACING`).
   - In shops' scenes (`InScene`) it's a plain lit room; the gas station's, in the open, and
     the catalogue viewer (no fog, no settings) take the sky.
 - A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
