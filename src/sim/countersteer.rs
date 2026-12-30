@@ -222,6 +222,8 @@ fn run_nudged(
 /// modes: the four-way choice was a switch before, and those two are to steer exactly as it
 /// did, off and on (user's decision). `run` holds every step of its scenes to this, as does
 /// `tail_out`. (For a stick at the default reach.)
+// (The filter's own functions, for the same bits: it's one of the modules `lib.rs` allows them.)
+#[allow(clippy::disallowed_methods)]
 pub(super) fn steered_by_the_switch(car: &Car, asked: &Asked, dt: f32) -> f32 {
     use filter::*;
     let on = match asked.countersteer_help {
