@@ -191,6 +191,18 @@ pub fn throttle_plate(pedal: f32) -> f32 {
     t0 + (t1 - t0) * (pedal - p0) / (p1 - p0)
 }
 
+/// How far the pedal is pressed (0..1) for the throttle plate open to `plate` (0..1), the
+/// inverse of `throttle_plate`.
+pub fn pedal_for(plate: f32) -> f32 {
+    let plate = plate.clamp(0.0, 1.0);
+    let next = LINKAGE.iter().position(|&(_, t)| t > plate);
+    let ((p0, t0), (p1, t1)) = match next {
+        Some(i) => (LINKAGE[i - 1], LINKAGE[i]),
+        None => (LINKAGE[LINKAGE.len() - 1], (1.0, 1.0)),
+    };
+    p0 + (p1 - p0) * (plate - t0) / (t1 - t0)
+}
+
 /// The wheels the engine drives.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Drive {

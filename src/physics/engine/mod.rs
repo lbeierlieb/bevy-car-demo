@@ -696,6 +696,67 @@ impl Engine {
         }
     }
 
+    /// The throttle plate's opening (0..1) at which the engine turning at `rpm`, as it is now,
+    /// makes `torque` (N·m) on the crank once its manifold has settled: 1 if it can't make that
+    /// much, 0 if a shut plate gives no less. Reckoned for a mixture and a spark about right,
+    /// so it's a few percent off; nothing of the engine changes.
+    pub fn opening_for(&self, build: &EngineBuild, rpm: f32, torque: f32) -> f32 {
+        const RIGHT: f32 = 0.97;
+        let (hardware, maps) = (&build.hardware, &build.maps);
+        let (rpm, profile) = (rpm.abs().max(1.0), self.actuators.cam_profile);
+        let blend = Blend::of(build.fuel.ethanol);
+        let displacement = hardware.displacement();
+        let cylinders = hardware.cylinders as usize;
+        let burns = blend.energy * blend.gains / blend.evaporating.stoichiometric
+            * RIGHT
+            * self.damage.efficiency(cylinders)
+            * self.damage.firing(cylinders);
+        let springs = hardware.spring_drag(self.cam(hardware).lift) - STOCK_SPRING_FORCE;
+        let friction = maps.friction(rpm, self.thermal.oil) + SPRING_FRICTION * springs;
+        let blower = self.blower_torque(hardware, rpm);
+        let makes = |p: f32| {
+            let air = self.ve(build, rpm, p) * p / (R_AIR * self.charge_temperature);
+            let load = air / ambient_density();
+            let indicated = air * burns * maps.efficiency(profile, rpm, load);
+            let losses = self.exhaust_pressure - p + friction;
+            (indicated - losses) * displacement / (4.0 * PI) - blower
+        };
+        // The pressure in the manifold for it: the torque is nearly linear in it.
+        let ahead = self.boost_pressure;
+        let (mut low, mut high) = (0.15 * AMBIENT_PRESSURE, ahead);
+        let (mut least, mut most) = (makes(low), makes(high));
+        if torque >= most {
+            return 1.0;
+        }
+        if torque <= least {
+            return 0.0;
+        }
+        for _ in 0..3 {
+            let p = low + (high - low) * (torque - least) / (most - least);
+            let made = makes(p);
+            if made < torque {
+                (low, least) = (p, made);
+            } else {
+                (high, most) = (p, made);
+            }
+        }
+        let p = low + (high - low) * (torque - least) / (most - least).max(1e-3);
+        // What lets the air for it past the plate.
+        let area = self.cylinder_flow(build, rpm, p)
+            / orifice_flow(1.0, ahead, p, self.charge_temperature).max(1e-6);
+        let intake = &hardware.intake;
+        let (mut shut, mut open) = (0.0, 1.0);
+        for _ in 0..12 {
+            let opening = (shut + open) / 2.0;
+            if intake_area(intake, opening, 0.0) < area {
+                shut = opening;
+            } else {
+                open = opening;
+            }
+        }
+        (shut + open) / 2.0
+    }
+
     /// The cam profile the valvetrain is on.
     fn cam(&self, hardware: &EngineHardware) -> hardware::CamProfile {
         hardware.cams[self.actuators.cam_profile.min(hardware.cams.len() - 1)]

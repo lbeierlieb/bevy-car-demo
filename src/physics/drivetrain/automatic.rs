@@ -288,6 +288,15 @@ impl Drivetrain {
         false
     }
 
+    /// The gear D kicks down to if the driver floors it now with the driven wheels at
+    /// `wheel_omega`, and the most gas that doesn't. `None` where it doesn't kick down.
+    pub fn kickdown(&self, engine: &EngineSetup, wheel_omega: f32) -> Option<(i8, f32)> {
+        let kicks = self.selector == Selector::Drive && !self.held && !self.kicked;
+        (1..self.gear)
+            .find(|&g| kicks && engine.rpm_in(g, wheel_omega) <= D_KICK)
+            .map(|gear| (gear, KICKDOWN))
+    }
+
     /// The lever into `selector`: P and N out of gear, R into reverse, D or S into the
     /// gear for the speed (keeping the one it's in, between them).
     pub(super) fn select(&mut self, engine: &EngineSetup, selector: Selector, wheel_omega: f32) {
