@@ -22,7 +22,7 @@ Left out (the backlog): snow and ice, aquaplaning, wipers.
 - **The same bits everywhere**: the physics reads it (temperature, wet roads), so
   only `+ - * /`, `floor`, `rem_euclid` and `maths` (libm) in `mod.rs` and
   `forecast.rs`; `the_weather_has_the_same_bits_everywhere` (run under node by
-  `check.sh`, as `sim::same_bits`) hashes a long sweep against `SWEEP`: a change to the
+  `check.sh web`, as `sim::same_bits`) hashes a long sweep against `SWEEP`: a change to the
   timeline updates the constant.
 - How it's made: one moisture value (value noise, octaves `MOIST`) sets the cover and
   the rain by bands (`M_CLEAR` … `M_HEAVY`); the rain's band lies above full cover, so

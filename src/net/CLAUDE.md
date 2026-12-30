@@ -29,7 +29,7 @@ sound, camera, smoke, lamps) stay local.
   and the rest), allowed only on the cosmetic modules `lib.rs` marks. The proof:
   `sim::same_bits` drives the default car over Gerach and checks a hash of every step's
   saved state against one constant, natively and built for `wasm32-unknown-unknown` under
-  node (`wasm-bindgen-test-runner`; `check.sh` runs both). A change to the physics that
+  node (`wasm-bindgen-test-runner`; `check.sh` runs the native one, `check.sh web` the other). A change to the physics that
   moves the hash updates the constant; one where the two platforms disagree is a bug.
 - **libm patched** (`vendor/libm`, `[patch.crates-io]`; changes marked "car-sim's
   patch"): upstream uses the wasm instructions for `sqrtf`, `floorf` and the other exact

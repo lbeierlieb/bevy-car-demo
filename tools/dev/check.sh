@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
-# usage: check.sh [full|host|quick|fix]
+# Every check a commit must pass, for the native game and server (CI's `nix flake check` on a pull
+# request covers the web build and the packages too).
+# usage: check.sh [full|host|web|quick|fix]
 #   full (default): quick, then clippy native (without features, with `shot` and
 #          `profile`, the game without default features as the Nix packages
-#          build it) and wasm (`-D warnings`), then all tests, and `sim::same_bits` built
-#          for the web under node (the physics must give the native bits).
+#          build it; `-D warnings`), then all tests.
 #   host:  the same checks as full, the clippies and tests as Nix builds (`checks` in
 #          `flake.nix`): in the host's memory instead of the sandbox's. Our crate is built
 #          whole each time; what passed before for the same files isn't run again.
+#   web:   the web build's checks, on the host too: quick, clippy for wasm, and
+#          `sim::same_bits` under node (the physics must give the native bits). Not in the
+#          regular check for now; run it before a new web version goes online.
 #   quick: rustfmt everywhere, Nix lints, notes-lint.sh, the stock engine maps if their
 #          sources changed, and a warning if messages changed but PROTOCOL didn't.
 #   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
@@ -16,9 +19,9 @@ set -uo pipefail
 
 MODE="${1:-full}"
 case "$MODE" in
-full | host | quick | fix) ;;
+full | host | web | quick | fix) ;;
 *)
-    echo "usage: $0 [full|host|quick|fix]" >&2
+    echo "usage: $0 [full|host|web|quick|fix]" >&2
     exit 2
     ;;
 esac
@@ -78,6 +81,8 @@ changed=$( (
 step "Stock engine maps"
 if [ "$MODE" = host ]; then
     echo "among the tests below"
+elif [ "$MODE" = web ]; then
+    echo "not for the web: skipped"
 elif grep -qxE 'src/physics/engine/(cycle|maps|maps/bake|ports)\.rs|src/catalogue/engines\.rs|catalogue/[a-z]+-series/.*\.ron' <<<"$changed"; then
     cargo test --profile release-dev --lib physics::engine::store::tests::stock_maps_are_current -- --exact ||
         fail "the baked stock engine maps are out of date" \
@@ -100,7 +105,7 @@ else
     echo "ok"
 fi
 
-if [ "$MODE" = host ]; then
+if [ "$MODE" = host ] || [ "$MODE" = web ]; then
     # One check at a time, over all worktrees too, and two of its builds side by side (the
     # tests beside the rest; three don't fit the host's memory). The first failure ends all.
     # Nix sees the files git knows, as they are now.
@@ -108,22 +113,23 @@ if [ "$MODE" = host ]; then
     [ -z "$new" ] || fail "files Nix wouldn't see" "git add them first:" $new
     exec 9>"$(git rev-parse --git-common-dir)/check-host.lock"
     flock 9
+    checks=(tests clippy-native clippy-shot-profile clippy-game)
+    [ "$MODE" = web ] && checks=(clippy-wasm same-bits-web)
     builds=()
-    for check in tests clippy-native clippy-wasm clippy-shot-profile clippy-game same-bits-web; do
+    for check in "${checks[@]}"; do
         builds+=(".#checks.$(uname -m)-linux.$check")
     done
-    step "clippies, tests, same-bits-web (in Nix, on the host)"
+    step "${checks[*]} (in Nix, on the host)"
     nix build -j2 --no-link -L "${builds[@]}" ||
-        fail "a build on the host" "its whole log: nix log on the .drv named above" "one test by hand, in the VM: cargo test --profile release-dev <name>"
+        fail "a build on the host" "its whole log: nix log on the .drv named above" "one test by hand, in the VM: cargo test --profile release-dev <name>" \
+            "same-bits-web: std's sines, exponentials or powers in a car's step? they go through" \
+            "crate::maths (see \"Server authority\" in src/net/CLAUDE.md)"
 fi
 
 if [ "$MODE" = full ]; then
     touch src/main.rs
     step "clippy (native)"
     cargo clippy --all-targets -- -D warnings || fail "clippy (native)" "fix the warnings above"
-    step "clippy (wasm)"
-    cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings ||
-        fail "clippy (wasm)" "fix the warnings above (code behind cfg(target_arch = \"wasm32\") counts)"
     step "clippy (native, the screenshot hook and Tracy's spans)"
     cargo clippy --all-targets --features shot,profile -- -D warnings ||
         fail "clippy (--features shot,profile)" "fix the warnings above (src/shot.rs, code behind" \
@@ -137,13 +143,6 @@ if [ "$MODE" = full ]; then
     # OOM-killed (8: ~9.5 GB, about as fast). An exported RUST_TEST_THREADS wins.
     RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}" cargo test --profile release-dev ||
         fail "tests" "run one: cargo test --profile release-dev <name>"
-    step "The physics' bits on the web (sim::same_bits under node)"
-    # The native run is in the tests above; this one must end in the same hash.
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
-        cargo test --profile release-dev --target wasm32-unknown-unknown --lib same_bits ||
-        fail "the web's physics differs from the native (or the test failed)" \
-            "std's sines, exponentials or powers in a car's step? they go through crate::maths" \
-            "(see \"Server authority\" in src/net/CLAUDE.md)"
 fi
 
 printf '\nAll %s checks passed in %d s.\n' "$MODE" $((SECONDS - START))

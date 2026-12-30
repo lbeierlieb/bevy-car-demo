@@ -5,7 +5,7 @@
 //! other tests; on the web:
 //! `cargo test --profile release-dev --target wasm32-unknown-unknown --lib same_bits`
 //! with `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner` and node on
-//! the path (`check.sh` runs both).
+//! the path (`check.sh` runs the native one, `check.sh web` this).
 
 use bevy::prelude::*;
 

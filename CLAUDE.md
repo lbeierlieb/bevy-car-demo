@@ -9,11 +9,15 @@ belongs here.
 - Atomic commits: one logical change each, committed as soon as it works. Don't leave
   uncommitted files around.
 - Run `bash tools/dev/check.sh` before every commit (formatters, lints, the notes' lint,
-  clippy native, wasm, with `--features shot` and `profile`, all tests; its header says
+  clippy native, with `--features shot` and `profile`, all tests; its header says
   what each mode does; `check.sh host` runs the same in Nix builds, in the host's memory, while
   something else builds here). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix` runs the
   formatters. On a failure it says which check and how to fix it. Git hooks can't be
   used in this sandbox, so the script is run by hand.
+- The regular check covers the native build only, for quicker development (user's decision, for as
+  long as mostly features are built; once it's more about fixes, the web's checks go back in).
+  The web build is still to work: `check.sh web` (its clippy, the physics' bits under node) runs
+  before a new web version goes online.
 - Look at `check.sh`'s own exit status: piping it through `tail` hides a failure.
 - `tools/dev/notes-lint.sh` (in quick mode): every backticked path or identifier in the
   notes must exist in the repo; on a miss fix the note, or put a span that isn't code
@@ -258,8 +262,8 @@ costs a little every frame and streams to whoever connects on Tracy's port. How 
 ## Sandbox workflow
 
 - Commands here are run from the repo's root. Build inside the dev shell with
-  `CARGO_TARGET_DIR=$PWD/target/sandbox`, the only target dir in use (never build into plain `target/`). Keep its `debug` and
-  `wasm32-unknown-unknown` (clippy's), or the next check rebuilds them. In a git
+  `CARGO_TARGET_DIR=$PWD/target/sandbox`, the only target dir in use (never build into plain `target/`). Keep its `debug`
+  (clippy's), or the next check rebuilds it. In a git
   worktree, `check.sh`, `notes-lint.sh` and `shot.sh` work on that worktree and build
   into its own `target/sandbox` (a full first build).
 - Tests run with `--profile release-dev` (the physics tests need the optimisation); one

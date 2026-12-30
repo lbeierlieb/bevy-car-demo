@@ -1040,6 +1040,8 @@ Performance:
   buffering).
 - Development speed: `check.sh`'s and the tests' durations, crates rebuilt needlessly,
   the slowest tests split.
+- `check.sh web`: its two builds make some 30 libraries again each time (what's built ahead for
+  them doesn't fit, `flake.nix`); to mend when the web's checks go back into the regular one.
 - Road waves (`relief.rs` `cos_turns`, `sin_cos_turns`) multiplied by reciprocals
   instead of divided: a good share of the web's car step, but other bits (`PROTOCOL`,
   `sim::same_bits`, the to-the-bit ground tests).
