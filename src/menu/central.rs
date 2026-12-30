@@ -22,10 +22,10 @@ use crate::graphics::{
     Antialiasing, Blur, Buildings, Crops, FRAME_CAPS, Graphics, MirrorResolution, Mirrors,
     Particles, Preset as GraphicsPreset, RESOLUTIONS, Shadows, ViewDistance,
 };
-use crate::input::filter::CountersteerHelp;
+use crate::input::filter::DrivingMode;
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
-    LEAST_THROTTLE_LIMIT, MenuPresses, Mode, Nav, Preset, Profile, Taken, WheelConfig,
+    LEAST_THROTTLE_LIMIT, MenuPresses, Mode, Nav, Preset, Profile, Taken, WheelConfig, WheelInput,
     action_value,
 };
 use crate::map::{Minimap, MinimapSize};
@@ -239,6 +239,7 @@ struct Driving<'w, 's> {
 #[derive(SystemParam)]
 struct Settings<'w> {
     aids: ResMut<'w, DriverAids>,
+    input: Res<'w, WheelInput>,
     sound: ResMut<'w, SoundSettings>,
     display: ResMut<'w, Display>,
     graphics: ResMut<'w, Graphics>,
@@ -688,6 +689,15 @@ fn aids(ui: &mut egui::Ui, settings: &mut Settings) {
         aids.abs = abs;
         aids.save();
     }
+    kit::scoped(ui, "safe", |ui| {
+        if settings.input.safe() {
+            kit::note(
+                ui,
+                "Both are on now whatever is chosen here: the driving mode is Safe. The \
+                 switches count in Drift and Manual, and with a wheel.",
+            );
+        }
+    });
 }
 
 /// A throttle limit as a slider shows it ("Off" at 100 %).
@@ -731,7 +741,8 @@ fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
         ui,
         "Keys only know full or nothing: this makes a full press give less in the low \
          gears, so the car pulls away without spinning its wheels. Reverse is limited as \
-         first. Holding full power gives all of it. A pedal or trigger is never limited.",
+         first. Holding full power gives all of it. A pedal or trigger is never limited. The \
+         driving mode Safe goes by the tires' grip instead.",
     );
 }
 
@@ -1121,7 +1132,7 @@ fn rows(
 }
 
 /// The profile's settings for steering and pedals: the throttle on keys by gear, the
-/// curves, the stick, the countersteer help, the pedals' dead zone and the wheel base.
+/// curves, the stick, the driving mode, the pedals' dead zone and the wheel base.
 fn pedals(ui: &mut egui::Ui, config: &mut WheelConfig, base: &WheelBase) -> Option<Screen> {
     let mut go = None;
     let shown = limits_shown(&config.profile().throttle_by_gear);
@@ -1149,25 +1160,16 @@ fn pedals(ui: &mut egui::Ui, config: &mut WheelConfig, base: &WheelBase) -> Opti
     if kit::submenu_with(ui, Screen::StickSteering.title(), &shown).clicked() {
         go = Some(Screen::StickSteering);
     }
-    let mut help = config.profile().countersteer_help;
-    if kit::pick(
-        ui,
-        "Countersteer help",
-        &mut help,
-        &CountersteerHelp::ALL,
-        |h| h.name().into(),
-    ) {
-        config.profile_mut().countersteer_help = help;
+    let mut mode = config.profile().driving_mode;
+    if kit::pick(ui, "Driving mode", &mut mode, &DrivingMode::ALL, |m| {
+        m.name().into()
+    }) {
+        config.profile_mut().driving_mode = mode;
     }
-    kit::note(
-        ui,
-        "What keys or a stick do in a slide; never for a wheel. Stable steadies the car \
-         whichever way you steer. Lively lets the tail out a little while you steer into \
-         the turn, Drift a lot; countersteer or let go and the car straightens. Drift \
-         wants a strong rear-drive car and traction control off: with it on the tail \
-         hardly comes out on a dry road, and with driven front wheels hardly anywhere on \
-         the gas.",
-    );
+    kit::note(ui, "For keys and a stick, never for a wheel.");
+    for mode in DrivingMode::ALL {
+        kit::note(ui, &format!("{}: {}", mode.name(), mode.about()));
+    }
     kit::section(ui, "Pedals and wheel");
     kit::slider(
         ui,

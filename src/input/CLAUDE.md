@@ -197,13 +197,13 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons).
   `WheelInput::throttle_keys`/`brake_keys` tell the filter. Steering is on keys whenever
   `WheelInput::steer` is `None`.
-- Pedal ramps (`filter::ramp`) start from the predicted car's `Controls`. Since the
+- Pedal ramps (`filter::pedal`) start from the predicted car's `Controls`. Since the
   throttle sent is the ramped one, "any gas releases the parking brake" holds while the
   ramp falls too.
 - **Throttle on keys by gear** (user's wish): `Profile::throttle_by_gear`
   (`GEAR_LIMITS` gears, the last for any higher; reverse takes first's; defaults
   `DEFAULT_THROTTLE_BY_GEAR`). Only for a throttle on keys, and not while
-  `Action::FullThrottle` is held: `read_wheel` puts the limits in
+  `Action::FullThrottle` is held, nor in Safe: `read_wheel` puts the limits in
   `WheelInput::throttle_limits`, and `car::take_input` applies them
   (`input::throttle_limit`) by the driven car's gear at that step (an automatic's gear,
   not its lever). The input sent carries the limited throttle, so the server trusts it
@@ -215,11 +215,37 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   `peak_angle` times `KEY_SLIP` with a key held and `KEY_FREE_SLIP` with none, so let
   go, the wheels countersteer by themselves. It opens under `KEY_WINDOW_SPEED`, so full
   lock works when slow.
-- **Countersteer help** (`Profile::countersteer_help`, a `filter::CountersteerHelp`:
-  Off, Stable (the default), Lively or Drift; saved as `countersteer_help` in
-  `wheel.cfg`, where an older file's `true` is Stable and `false` Off; a choice on the
-  bindings screen under the stick's row; user's decision): for keys and a stick, never a
-  wheel or a `plain_wheel`. It only steers: gas, brake and traction control are the
+- **Driving mode** (`Profile::driving_mode`, a `filter::DrivingMode`; user's decision): Safe
+  (the default), Drift or Manual, for keys and a stick, never a wheel or a `plain_wheel`
+  (`WheelInput::safe`). Saved as `driving_mode` in `wheel.cfg`; an older file's
+  `countersteer_help` is read too (`DrivingMode::from_key`). Chosen on the "Steering and
+  pedals" screen. Traction control and ABS are asked for in Safe whatever the driver's
+  switches say; in the others, and on a wheel, the switches count.
+  - **Manual** gives the driver's own steering, gas and brake
+    (`manual_drives_as_the_help_off_did`), **Drift** is the countersteer help's Drift.
+  - The modes work the inputs alone, on the game's side: nothing in the physics, the server
+    or the protocol knows of them.
+- **Safe** (`src/input/filter/safe.rs`, its header says how it works; user's decisions):
+  steering and gas or brake share the grip the tires have now; it never brakes by itself and
+  never lifts to make a bend (too fast, the car runs wide and about keeps its speed); the
+  gas is cut for grip only, so little steering at speed cuts none.
+  - It goes by the tires' `total_grip`, forces and slip of the last step and turns the engine
+    model round for the pedal (`Engine::opening_for`, `drivetrain::pedal_for`): no table a car,
+    and no state but `Controls`. Something new that takes torque between the engine and the
+    tires belongs in `most_gas`, or Safe's cars turn slow.
+  - What the rears hold sideways swings with the car's yaw, and gas following it keeps the
+    swing going: `grips` takes it mostly at what the steady turn needs. An automatic's
+    kickdown is a pedal threshold the gas would hunt across (`Drivetrain::kickdown`).
+  - The help's Stable is under it, for a stick let go too (in a slide its wheels aren't held
+    straight, as elsewhere), and the wheels turn quicker while it steadies
+    (`STEADY_QUICKER`): let go after a fast lane change on a wet road, cars spun without
+    either.
+  - The handbrake stands it aside, as the help.
+  - Check a change with `safe_runs` (`src/sim/safe.rs`, ignored: `ONLY=…`, `LINES=0`,
+    `TRACE=12`) and `safe_on_the_road` (`src/sim/spins.rs`, ignored); what they gave is in
+    `NOTES-reference.md`.
+- **Countersteer help** (`filter::CountersteerHelp`: Off, Stable or Drift, by the mode:
+  `DrivingMode::countersteer_help`) only steers: gas, brake and traction control are the
   driver's. **Stable**: while
   the rear axle slides past its grip (`filter::HELP_SLIP`, shares of the rear tires'
   `peak_angle`) or the car turns the way steered faster than its path does
@@ -233,16 +259,15 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   step; user's wish: handbrake turns), so it catches the car once it's let off. No
   state; the rate limits still apply, so the change from the help's angle to the
   window's edge is smooth. `Asked::countersteer_help` defaults to off:
-  `car::take_input` sets it from the profile; tests that measure without it say so.
-- **Lively and Drift** (user's decision) are Stable's rule and one thing more: steered
+  `car::take_input` sets it from the mode; tests that measure without it say so.
+- The help's **Drift** (user's decision) is Stable's rule and one thing more: steered
   into the turn, the tail out the other way, the target gets a slip angle into the turn
   on top (`HOLD` times what the rear axle's angle is short of the one wanted, at most
   `HOLD_MOST` of the front's peak), so the tail comes out that far, is held there and the
-  car goes on turning. Wanted: `TAIL_LIVELY` or `TAIL_DRIFT`, less at speed
-  (`TAIL_SPEED`; from about 100 km/h the two are the same), and the stick's push of it
+  car goes on turning. Wanted: `TAIL_DRIFT`, less at speed (`TAIL_SPEED`), and the stick's push of it
   (`CountersteerHelp::tail`). Further out than wanted (the handbrake let off) it only
-  steadies. Countersteered it's Stable's rule; let go too, on keys and stick (only in
-  these two: the stick's own let-go stays straight in Off and Stable, user's decision).
+  steadies. Countersteered it's Stable's rule; let go too, on keys and stick (the
+  stick's own let-go stays straight in Off and Stable, user's decision; not in Safe).
   `HOLD_FROM` keeps a countersteer held on through straight ahead from snapping into the
   other slide; the stronger damping (`HOLD_YAW`) keeps wheelspin on wet roads and grass
   from spinning the car.
@@ -250,15 +275,15 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   (`src/sim/countersteer.rs`) is their rule written out apart, and every step of those
   scenes is held to it. Changing Stable on purpose changes both.
 - Tests and the printer `key_runs` (ignored) are in `src/sim/keys.rs`; the countersteer
-  help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored), Lively's
-  and Drift's in `src/sim/tail_out.rs` (the printer `tail_runs`, ignored).
+  help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored), Drift's in
+  `src/sim/tail_out.rs` (the printer `tail_runs`, ignored), Safe's in `src/sim/safe.rs`.
 
 ### Stick steering
 
 A steering axis that isn't the force feedback wheel's (`WheelInput::stick`) goes through
 the filter by the profile's `filter::StickSteering` (`Profile::stick`).
 
-- **One way a stick steers** (user's decision; `filter::stick_target`): no push, the
+- **One way a stick steers** (user's decision; `filter::stick_target`; in Safe full push is less, see "Keys and buttons"): no push, the
   front wheels straight ahead (not where the front axle goes: let go in a slide, they
   don't countersteer); full push, where the front tires sit at their peak slip angle
   right now, from the predicted car (the slip window's edge that way, `key_window`'s
@@ -266,7 +291,7 @@ the filter by the profile's `filter::StickSteering` (`Profile::stick`).
   as the keys'), so in a slide full push either way is measured from where the axle
   goes; linear in the push between; never past full lock.
 - With the countersteer help (see "Keys and buttons"), a push in a slide is blended
-  towards that share of the steadying angle instead; in Lively and Drift the push sets how
+  towards that share of the steadying angle instead; in Drift the push sets how
   far the tail comes out, and none at all steadies the car.
 - `reach` (the menu's "Full push turns to", `STICK_REACHES`, default 1) is the only
   setting of the mode besides the rate and the dead zones (user's decision).

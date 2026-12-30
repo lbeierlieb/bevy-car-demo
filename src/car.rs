@@ -1986,12 +1986,14 @@ impl DriverInput {
     pub fn take(wheel: &WheelInput, presses: &mut Presses, car: Option<&Car>) -> Self {
         let gear = car.map_or(0, |car| car.drivetrain.gear);
         let most = (wheel.throttle_limits.as_ref())
+            .filter(|_| !wheel.safe())
             .map_or(1.0, |limits| crate::input::throttle_limit(limits, gear));
         let asked = crate::input::filter::Asked {
             steer: wheel.steer,
             stick: wheel.stick,
             steer_keys: wheel.steer_keys,
-            countersteer_help: wheel.countersteer_help,
+            countersteer_help: wheel.driving_mode.countersteer_help(),
+            safe: wheel.safe(),
             throttle: wheel.throttle.unwrap_or(0.0) * most,
             brake: wheel.brake.unwrap_or(0.0),
             throttle_keys: wheel.throttle_keys,
@@ -2171,8 +2173,9 @@ pub fn take_input(
 ) {
     let mut taken = DriverInput::take(&wheel, &mut presses, cars.single().ok());
     taken.away = away.0;
-    taken.traction_control = aids.traction_control;
-    taken.abs = aids.abs;
+    // (In Safe they're on whatever the switches say.)
+    taken.traction_control = aids.traction_control || wheel.safe();
+    taken.abs = aids.abs || wheel.safe();
     input.step = input.step.wrapping_add(1);
     input.input = taken;
 }

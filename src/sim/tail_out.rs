@@ -1,4 +1,4 @@
-//! The countersteer help's modes (`filter::CountersteerHelp`) on the gas: turned into a
+//! What the countersteer help (`filter::CountersteerHelp`) does on the gas: turned into a
 //! bend in a low gear with the gas on, on keys or a stick, and then the driver holds on,
 //! lets go, countersteers, steers the other way for good or pulls the handbrake. What
 //! each mode does: how far the tail comes out and is held, how far the car turns, and how
@@ -245,12 +245,12 @@ impl std::fmt::Display for Came {
 
 /// Prints the runs, a line a mode: `cargo test --profile release-dev tail_runs --
 /// --ignored --nocapture`. `ONLY=a,b` only the scenes whose line holds each of those (all take some minutes),
-/// `HELP=Lively,Drift` only those modes, `TRACE=1` each run every 100 ms.
+/// `HELP=Stable,Drift` only those, `TRACE=1` each run every 100 ms.
 #[test]
 #[ignore]
 fn tail_runs() {
     let only = std::env::var("ONLY").unwrap_or_default();
-    let modes = std::env::var("HELP").unwrap_or("Off,Stable,Lively,Drift".into());
+    let modes = std::env::var("HELP").unwrap_or("Off,Stable,Drift".into());
     let trace = std::env::var("TRACE").is_ok();
     let trims = [
         "harlow.5-0",
@@ -288,7 +288,8 @@ fn tail_runs() {
                         continue;
                     }
                     for help in CountersteerHelp::ALL {
-                        if !modes.contains(help.name()) {
+                        let word = format!("{help:?}");
+                        if !modes.contains(&word) {
                             continue;
                         }
                         let samples = run_on(scene, help, &setup, &grounds[at(108, 3)].1);
@@ -298,7 +299,7 @@ fn tail_runs() {
                                 s.t, s.tail, s.body, s.yaw, s.steer, s.speed
                             );
                         }
-                        out += &format!("{name:52}{:7}{}\n", help.name(), came(scene, &samples));
+                        out += &format!("{name:52}{word:7}{}\n", came(scene, &samples));
                     }
                 }
                 out
@@ -338,32 +339,25 @@ fn came_of<const N: usize>(scene: Scene, helps: [CountersteerHelp; N]) -> [Came;
 }
 
 /// Turned into a bend with wheelspin at 30 and 50 km/h, on keys and a stick: Stable keeps the
-/// tail in; Lively lets it out some 10° and Drift some 20°, held there steadily without a
-/// spin, and the further out, the further the car turns the way steered.
+/// tail in; Drift lets it out some 20°, held there steadily without a spin, and the car turns
+/// further the way steered.
 #[test]
-fn lively_and_drift_hold_the_tail_out_and_turn_further() {
-    use CountersteerHelp::{Drift, Lively, Stable};
+fn drift_holds_the_tail_out_and_turns_further() {
+    use CountersteerHelp::{Drift, Stable};
     for (kmh, stick) in [(30.0, None), (50.0, None), (30.0, Some(1.0))] {
         for trim in REAR_DRIVE {
             let scene = in_the_wet(trim, kmh, stick, Act::LetGo);
-            let [lively, drift] = came_of(scene, [Lively, Drift]);
+            let [drift] = came_of(scene, [Drift]);
             // (Held on: a stick let go in Stable doesn't catch the car, user's decision.)
             let held = in_the_wet(trim, kmh, stick, Act::Hold);
             let [stable] = came_of(held, [Stable]);
-            assert!(!stable.spun && !lively.spun && !drift.spun);
-            assert!(lively.turned > stable.turned + 5.0, "{lively} {stable}");
-            assert!(drift.turned > lively.turned + 3.0, "{drift} {lively}");
-            assert!((8.0..17.0).contains(&lively.held), "{lively}");
+            assert!(!stable.spun && !drift.spun);
+            assert!(drift.turned > stable.turned + 8.0, "{drift} {stable}");
             assert!((14.0..27.0).contains(&drift.held), "{drift}");
-            assert!(
-                lively.deepest < 24.0 && drift.deepest < 32.0,
-                "{lively} {drift}"
-            );
+            assert!(drift.deepest < 32.0, "{drift}");
             // Let go, the gas still on: straight again, without swinging over.
-            for came in [lively, drift] {
-                assert!(came.snap < 3.0, "{came}");
-                assert!(came.settled.is_some_and(|t| t < 3.5), "{came}");
-            }
+            assert!(drift.snap < 3.0, "{drift}");
+            assert!(drift.settled.is_some_and(|t| t < 3.5), "{drift}");
         }
     }
 }
@@ -373,15 +367,13 @@ fn lively_and_drift_hold_the_tail_out_and_turn_further() {
 /// first time.
 #[test]
 fn a_countersteer_ends_the_slide_or_leads_calmly_into_the_other() {
-    use CountersteerHelp::{Drift, Lively};
+    use CountersteerHelp::Drift;
     for trim in REAR_DRIVE {
-        for (help, most) in [(Lively, 17.0), (Drift, 27.0)] {
-            let [came] = came_of(in_the_wet(trim, 50.0, None, Act::Counter), [help]);
-            assert!(!came.spun && came.snap < 5.0, "{came}");
-            assert!(came.settled.is_some_and(|t| t < 2.5), "{came}");
-            let [came] = came_of(in_the_wet(trim, 50.0, None, Act::Change), [help]);
-            assert!(!came.spun && came.snap < most, "{came}");
-        }
+        let [came] = came_of(in_the_wet(trim, 50.0, None, Act::Counter), [Drift]);
+        assert!(!came.spun && came.snap < 5.0, "{came}");
+        assert!(came.settled.is_some_and(|t| t < 2.5), "{came}");
+        let [came] = came_of(in_the_wet(trim, 50.0, None, Act::Change), [Drift]);
+        assert!(!came.spun && came.snap < 27.0, "{came}");
     }
 }
 
@@ -399,20 +391,18 @@ fn the_sticks_push_sets_the_tails_angle() {
 }
 
 /// How far the tail is let out shrinks with speed: about 25° in town, half of that from 100
-/// km/h, never that far at 150, and Drift no more than Lively there.
+/// km/h, never that far at 150.
 #[test]
 fn the_tail_is_let_out_less_at_speed() {
     use CountersteerHelp::*;
     let tail = |help: CountersteerHelp, kmh: f32| help.tail(kmh / 3.6).map(f32::to_degrees);
     assert_eq!((tail(Off, 50.0), tail(Stable, 50.0)), (None, None));
     assert!((24.0..29.0).contains(&tail(Drift, 40.0).unwrap()));
-    assert!((12.0..15.0).contains(&tail(Lively, 40.0).unwrap()));
     assert!(tail(Drift, 100.0).unwrap() < 14.0);
     assert!(tail(Drift, 150.0).unwrap() < 10.0);
-    assert_eq!(tail(Drift, 150.0), tail(Lively, 150.0));
 }
 
-/// In a slide none of the modes touches a wheel's steering (one the game can't tell from
+/// In a slide none of them touches a wheel's steering (one the game can't tell from
 /// the device either, `Profile::plain_wheel`: both ask for it without a stick), and with
 /// the handbrake on keys and a stick steer as with the help off.
 #[test]

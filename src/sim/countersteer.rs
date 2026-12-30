@@ -3,8 +3,8 @@
 //! its right-hand wheels on the grass beside the road and steers back onto it off the gas;
 //! the driver notices the tail coming out, reacts after a while, steers the other way (the
 //! key, or the stick fully over) and lets go once the car points where it goes, or holds
-//! on. The printer is `countersteer_runs` (ignored). The help here is `Stable`; the modes
-//! that let the tail out are in `tail_out`.
+//! on. The printer is `countersteer_runs` (ignored). The help here is `Stable` alone;
+//! `Drift`, which lets the tail out, is in `tail_out`, the driving mode Safe with it in `safe`.
 
 use bevy::prelude::*;
 
@@ -218,9 +218,9 @@ fn run_nudged(
     samples
 }
 
-/// Where the filter steers with the help off or Stable, written out apart from the other
-/// modes: the four-way choice was a switch before, and those two are to steer exactly as it
-/// did, off and on (user's decision). `run` holds every step of its scenes to this, as does
+/// Where the filter steers with the help off or Stable, written out apart from Drift: the
+/// choice was a switch before, and those two are to steer exactly as it did, off and on
+/// (user's decision). `run` holds every step of its scenes to this, as does
 /// `tail_out`. (For a stick at the default reach.)
 // (The filter's own functions, for the same bits: it's one of the modules `lib.rs` allows them.)
 #[allow(clippy::disallowed_methods)]

@@ -670,9 +670,9 @@ pub struct Profile {
     /// range by its curve (linear for a wheel); elsewhere any wheel whose name doesn't say so,
     /// over its base's range (`wheel_base`'s `is_wheel`).
     pub plain_wheel: bool,
-    /// Countersteer help for keys and a stick (`filter::Asked::countersteer_help`): Stable
-    /// unless chosen otherwise (user's decision). Never for a wheel.
-    pub countersteer_help: filter::CountersteerHelp,
+    /// How the game helps on keys and a stick: Safe unless chosen otherwise (user's
+    /// decision). Never for a wheel.
+    pub driving_mode: filter::DrivingMode,
 }
 
 /// The gears with a throttle limit of their own: first to sixth, the sixth's also for
@@ -703,7 +703,7 @@ impl Default for Profile {
             throttle_by_gear: DEFAULT_THROTTLE_BY_GEAR,
             stick: default(),
             plain_wheel: false,
-            countersteer_help: filter::CountersteerHelp::Stable,
+            driving_mode: filter::DrivingMode::Safe,
         }
     }
 }
@@ -1000,7 +1000,7 @@ impl WheelConfig {
                 stick.rate, stick.reach, stick.deadzone, stick.outer
             );
             text += &format!("plain_wheel {}\n", profile.plain_wheel);
-            text += &format!("countersteer_help {}\n", profile.countersteer_help.key());
+            text += &format!("driving_mode {}\n", profile.driving_mode.key());
             for (action, b) in &profile.bindings {
                 text += &format!(
                     "bind {} {} {} {} {}\n",
@@ -1096,10 +1096,11 @@ impl WheelConfig {
                         list[current].plain_wheel = plain;
                     }
                 }
-                "countersteer_help" => {
-                    let help = filter::CountersteerHelp::from_key(value);
-                    if let (Some(list), Some(help)) = (&mut profiles, help) {
-                        list[current].countersteer_help = help;
+                // (An older file has the countersteer help's choice in its place.)
+                "driving_mode" | "countersteer_help" => {
+                    let mode = filter::DrivingMode::from_key(value);
+                    if let (Some(list), Some(mode)) = (&mut profiles, mode) {
+                        list[current].driving_mode = mode;
                     }
                 }
                 "curve" => {
@@ -1382,9 +1383,9 @@ pub struct WheelInput {
     pub stick: Option<filter::StickSteering>,
     /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
     pub steer_keys: f32,
-    /// The profile's countersteer help (`Profile::countersteer_help`), for keys and a
-    /// stick (the filter never applies it to a wheel).
-    pub countersteer_help: filter::CountersteerHelp,
+    /// The profile's driving mode (`Profile::driving_mode`), for keys and a stick (never
+    /// applied to a wheel, `WheelInput::safe`).
+    pub driving_mode: filter::DrivingMode,
     /// Steering wheel angle from the centre (degrees, positive left). Past half the
     /// rotation range when the base turns farther than that.
     pub angle: Option<f32>,
@@ -1829,7 +1830,7 @@ pub(crate) fn read_wheel(
         steer: angle.map(|angle| (angle / (base.wheel / 2.0)).clamp(-1.0, 1.0)),
         stick,
         steer_keys,
-        countersteer_help: config.profile().countersteer_help,
+        driving_mode: config.profile().driving_mode,
         angle,
         throttle: value(Action::Throttle),
         brake: value(Action::Brake),
@@ -1903,6 +1904,12 @@ fn press_from_menus(mut presses: ResMut<MenuPresses>, mut wheel: ResMut<WheelInp
 }
 
 impl WheelInput {
+    /// The driving mode Safe counts: chosen, and no wheel steers.
+    pub fn safe(&self) -> bool {
+        let wheel = self.steer.is_some() && self.stick.is_none();
+        self.driving_mode == filter::DrivingMode::Safe && !wheel
+    }
+
     /// Whether the button bound to this menu action (of the Menus mode) is held and
     /// counts now (see `read_wheel`).
     pub fn nav_down(&self, nav: Nav) -> bool {
@@ -2787,40 +2794,40 @@ mod tests {
         assert_eq!(taken, Some((Action::Horn, "M".into(), vec![Action::Map])));
     }
 
-    /// Each profile keeps its choice of countersteer help in `wheel.cfg`; an older file's
-    /// switch reads as Stable or Off, and no line or a word it doesn't know is Stable.
+    /// Each profile keeps its driving mode in `wheel.cfg`; an older file's countersteer help
+    /// (or the switch before that) reads as the mode nearest to it, and no line or a word it
+    /// doesn't know is Safe.
     #[test]
-    fn the_countersteer_help_is_saved_and_an_older_switch_read() {
-        use filter::CountersteerHelp::{self, *};
+    fn the_driving_mode_is_saved_and_an_older_countersteer_help_read() {
+        use filter::DrivingMode::{self, *};
         let mut config = WheelConfig::default();
-        assert!(
-            config
-                .profiles
-                .iter()
-                .all(|p| p.countersteer_help == Stable)
-        );
-        for (profile, help) in config.profiles.iter_mut().zip(CountersteerHelp::ALL) {
-            profile.countersteer_help = help;
+        assert!(config.profiles.iter().all(|p| p.driving_mode == Safe));
+        for (profile, mode) in config.profiles.iter_mut().zip(DrivingMode::ALL) {
+            profile.driving_mode = mode;
         }
         let text = config.to_text();
-        let helps = |text: &str| -> Vec<CountersteerHelp> {
+        let modes = |text: &str| -> Vec<DrivingMode> {
             let read = WheelConfig::from_text(text);
-            read.profiles.iter().map(|p| p.countersteer_help).collect()
+            read.profiles.iter().map(|p| p.driving_mode).collect()
         };
-        assert_eq!(helps(&text), CountersteerHelp::ALL);
-        let old = |on: &str| {
-            text.replace(
-                "countersteer_help drift",
-                &format!("countersteer_help {on}"),
-            )
+        assert_eq!(modes(&text)[..3], DrivingMode::ALL);
+        let old = |word: &str| {
+            let old = text.replace("driving_mode manual", &format!("countersteer_help {word}"));
+            assert_ne!(old, text);
+            modes(&old)[2]
         };
-        assert_eq!(helps(&old("true"))[3], Stable);
-        assert_eq!(helps(&old("false"))[3], Off);
-        assert_eq!(helps(&old("sideways"))[3], Stable);
-        assert_eq!(
-            helps(&text.replace("countersteer_help drift\n", ""))[3],
-            Stable
-        );
+        for (word, mode) in [
+            ("true", Safe),
+            ("stable", Safe),
+            ("lively", Safe),
+            ("drift", Drift),
+            ("false", Manual),
+            ("off", Manual),
+            ("sideways", Safe),
+        ] {
+            assert_eq!(old(word), mode, "{word}");
+        }
+        assert_eq!(modes(&text.replace("driving_mode manual\n", ""))[2], Safe);
     }
 
     /// Each profile keeps its stick steering and whether its axis is a plain wheel in
@@ -2828,7 +2835,7 @@ mod tests {
     /// leaves the defaults.
     #[test]
     fn stick_steering_is_saved_per_profile() {
-        use filter::{CountersteerHelp, StickSteering};
+        use filter::{DrivingMode, StickSteering};
         let mut config = WheelConfig::default();
         config.profiles[1].stick = StickSteering {
             rate: 2.5,
@@ -2837,7 +2844,7 @@ mod tests {
             outer: 0.02,
         };
         config.profiles[2].plain_wheel = true;
-        config.profiles[1].countersteer_help = CountersteerHelp::Off;
+        config.profiles[1].driving_mode = DrivingMode::Manual;
         let line = "stick 2.5 0.9 0.1 0.02";
         let text = config.to_text();
         assert!(text.contains(&format!("{line}\n")), "{text}");
@@ -2845,14 +2852,14 @@ mod tests {
         assert_eq!(read.profiles[1].stick, config.profiles[1].stick);
         assert_eq!(read.profiles[0].stick, StickSteering::default());
         assert!(read.profiles[2].plain_wheel && !read.profiles[1].plain_wheel);
-        let help = |config: &WheelConfig, i: usize| config.profiles[i].countersteer_help;
-        assert_eq!(help(&read, 1), CountersteerHelp::Off);
-        assert_eq!(help(&read, 2), CountersteerHelp::Stable);
-        // An older file without the line: the help is on.
-        let old = text.replace("countersteer_help off\n", "");
+        let mode = |config: &WheelConfig, i: usize| config.profiles[i].driving_mode;
+        assert_eq!(mode(&read, 1), DrivingMode::Manual);
+        assert_eq!(mode(&read, 2), DrivingMode::Safe);
+        // An older file without the line: Safe.
+        let old = text.replace("driving_mode manual\n", "");
         assert_ne!(old, text);
         let old = WheelConfig::from_text(&old);
-        assert_eq!(help(&old, 1), CountersteerHelp::Stable);
+        assert_eq!(mode(&old, 1), DrivingMode::Safe);
         let wild = WheelConfig::from_text(&text.replace(line, "stick 99 3 2 2"));
         let stick = wild.profiles[1].stick;
         assert_eq!(
@@ -3054,7 +3061,7 @@ mod tests {
         assert_eq!(xbox.curves, Curves::default());
         assert_eq!(xbox.stick, pad.stick);
         assert_eq!(xbox.throttle_by_gear, pad.throttle_by_gear);
-        assert_eq!(xbox.countersteer_help, filter::CountersteerHelp::Stable);
+        assert_eq!(xbox.driving_mode, filter::DrivingMode::Safe);
         assert!(!xbox.plain_wheel);
     }
 
