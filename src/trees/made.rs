@@ -1180,8 +1180,8 @@ impl Drawing {
                     let under = Vec3::Y * (y + 0.1 * up);
                     let n =
                         Vec3::new(r0.x + r1.x, -2.0 * wide, r0.z + r1.z).normalize_or(Vec3::NEG_Y);
-                    let c = Vec3::new(0.34, 0.38, 0.48);
-                    self.tri([r0, r1, under], [n; 3], [c, c, c * 0.6], FACET);
+                    let c = Vec3::new(0.52, 0.58, 0.64);
+                    self.tri([r0, r1, under], [n; 3], [c, c, c * 0.75], FACET);
                 }
             }
             if !self.faceted && near {
