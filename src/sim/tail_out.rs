@@ -1,4 +1,5 @@
-//! What the countersteer help (`filter::CountersteerHelp`) does on the gas: turned into a
+//! What the countersteer help (`filter::CountersteerHelp`) and the driving mode Drift do on the
+//! gas: turned into a
 //! bend in a low gear with the gas on, on keys or a stick, and then the driver holds on,
 //! lets go, countersteers, steers the other way for good or pulls the handbrake. What
 //! each mode does: how far the tail comes out and is held, how far the car turns, and how
@@ -11,10 +12,29 @@ use super::handling::slip_and_yaw;
 use super::weather::held;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
-use crate::input::filter::{self, Asked, CountersteerHelp};
+use crate::input::filter::{self, Asked, CountersteerHelp, Drifting};
 use crate::input::{DEFAULT_THROTTLE_BY_GEAR, throttle_limit};
 use crate::terrain::Terrain;
 use crate::weather::Kind;
+
+/// What helps the driver: the countersteer help, or the driving mode Drift.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Help {
+    Off,
+    Stable,
+    Drift,
+}
+
+impl Help {
+    const ALL: [Self; 3] = [Self::Off, Self::Stable, Self::Drift];
+
+    fn countersteer(self) -> CountersteerHelp {
+        match self {
+            Self::Stable => CountersteerHelp::Stable,
+            Self::Off | Self::Drift => CountersteerHelp::Off,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Ground {
@@ -115,12 +135,7 @@ fn terrain(ground: Ground) -> Terrain {
 }
 
 /// `scene` driven step by step by `setup` (its trim's) on `terrain` (its ground's).
-fn run_on(
-    scene: Scene,
-    help: CountersteerHelp,
-    setup: &CarSetup,
-    terrain: &Terrain,
-) -> Vec<Sample> {
+fn run_on(scene: Scene, help: Help, setup: &CarSetup, terrain: &Terrain) -> Vec<Sample> {
     let mut car = Car::spawn_at(setup.clone(), terrain, 0.0, 0.0, 0.0);
     if scene.ground == Ground::Wet {
         car.into_climate(held(Kind::HeavyRain, false), true);
@@ -135,6 +150,7 @@ fn run_on(
     car.drivetrain.shift_to(&engine, gear);
     let mut samples = Vec::new();
     let (mut caught, mut t) = (false, 0.0);
+    let mut drifting = Drifting::default();
     while t < LONG {
         let now = sample(&car, t);
         caught |= t >= ACT && now.tail < 1.0;
@@ -151,16 +167,21 @@ fn run_on(
             Gas::Gear => throttle_limit(&DEFAULT_THROTTLE_BY_GEAR, car.drivetrain.gear),
             Gas::Half => 0.5,
         };
-        let asked = Asked {
+        let mut asked = Asked {
             steer: scene.stick.map(|push| push * towards),
             stick: scene.stick.map(|_| default()),
             steer_keys: towards,
             throttle,
-            throttle_keys: true,
+            // (In Drift a trigger says how deep; else they were measured on the gas key.)
+            throttle_keys: scene.stick.is_none() || help != Help::Drift,
             brake_keys: true,
-            countersteer_help: help,
+            countersteer_help: help.countersteer(),
             ..default()
         };
+        if help == Help::Drift {
+            drifting = drifting.next(&asked, &car, STEP);
+            asked.drift = Some(drifting);
+        }
         let input = DriverInput {
             traction_control: scene.traction_control,
             abs: true,
@@ -168,7 +189,7 @@ fn run_on(
             ..default()
         };
         let input = filter::filtered(input, &asked, Some(&car), STEP);
-        if matches!(help, CountersteerHelp::Off | CountersteerHelp::Stable) {
+        if help != Help::Drift {
             assert_eq!(input.steer, steered_by_the_switch(&car, &asked, STEP));
         }
         car.drive(&input, STEP);
@@ -287,7 +308,7 @@ fn tail_runs() {
                     if !only.split(',').all(|part| name.contains(part)) {
                         continue;
                     }
-                    for help in CountersteerHelp::ALL {
+                    for help in Help::ALL {
                         let word = format!("{help:?}");
                         if !modes.contains(&word) {
                             continue;
@@ -329,7 +350,7 @@ fn in_the_wet(trim: &'static str, kmh: f32, stick: Option<f32>, act: Act) -> Sce
 }
 
 /// `scene` with each of `helps`.
-fn came_of<const N: usize>(scene: Scene, helps: [CountersteerHelp; N]) -> [Came; N] {
+fn came_of<const N: usize>(scene: Scene, helps: [Help; N]) -> [Came; N] {
     let (setup, terrain) = (setup(scene.trim), terrain(scene.ground));
     helps.map(|help| {
         let came = came(scene, &run_on(scene, help, &setup, &terrain));
@@ -339,11 +360,11 @@ fn came_of<const N: usize>(scene: Scene, helps: [CountersteerHelp; N]) -> [Came;
 }
 
 /// Turned into a bend with wheelspin at 30 and 50 km/h, on keys and a stick: Stable keeps the
-/// tail in; Drift lets it out some 20°, held there steadily without a spin, and the car turns
+/// tail in; Drift lets it out up to some 30° as the gas is held, held there steadily without a spin, and the car turns
 /// further the way steered.
 #[test]
 fn drift_holds_the_tail_out_and_turns_further() {
-    use CountersteerHelp::{Drift, Stable};
+    use Help::{Drift, Stable};
     for (kmh, stick) in [(30.0, None), (50.0, None), (30.0, Some(1.0))] {
         for trim in REAR_DRIVE {
             let scene = in_the_wet(trim, kmh, stick, Act::LetGo);
@@ -353,7 +374,7 @@ fn drift_holds_the_tail_out_and_turns_further() {
             let [stable] = came_of(held, [Stable]);
             assert!(!stable.spun && !drift.spun);
             assert!(drift.turned > stable.turned + 8.0, "{drift} {stable}");
-            assert!((14.0..27.0).contains(&drift.held), "{drift}");
+            assert!((14.0..32.0).contains(&drift.held), "{drift}");
             assert!(drift.deepest < 32.0, "{drift}");
             // Let go, the gas still on: straight again, without swinging over.
             assert!(drift.snap < 3.0, "{drift}");
@@ -367,39 +388,47 @@ fn drift_holds_the_tail_out_and_turns_further() {
 /// first time.
 #[test]
 fn a_countersteer_ends_the_slide_or_leads_calmly_into_the_other() {
-    use CountersteerHelp::Drift;
+    use Help::Drift;
     for trim in REAR_DRIVE {
         let [came] = came_of(in_the_wet(trim, 50.0, None, Act::Counter), [Drift]);
         assert!(!came.spun && came.snap < 5.0, "{came}");
         assert!(came.settled.is_some_and(|t| t < 2.5), "{came}");
         let [came] = came_of(in_the_wet(trim, 50.0, None, Act::Change), [Drift]);
-        assert!(!came.spun && came.snap < 27.0, "{came}");
+        assert!(!came.spun && came.snap < 38.0, "{came}");
     }
 }
 
-/// Half a push of the stick lets the tail out less than all of it.
+/// Half the trigger lets the tail out less than all of it.
 #[test]
-fn the_sticks_push_sets_the_tails_angle() {
+fn the_trigger_sets_the_tails_angle() {
     for trim in REAR_DRIVE {
-        let [half, full] = [0.5, 1.0].map(|push| {
-            let scene = in_the_wet(trim, 30.0, Some(push), Act::LetGo);
-            came_of(scene, [CountersteerHelp::Drift])[0]
+        let [half, full] = [Gas::Half, Gas::Full].map(|gas| {
+            let scene = Scene {
+                gas,
+                ..in_the_wet(trim, 50.0, Some(1.0), Act::Hold)
+            };
+            came_of(scene, [Help::Drift])[0]
         });
-        assert!(!half.spun && half.held > 3.0, "{half}");
+        assert!(!half.spun && !full.spun && half.held > 3.0, "{half}");
         assert!(half.held < 0.75 * full.held, "{half} {full}");
     }
 }
 
-/// How far the tail is let out shrinks with speed: about 25° in town, half of that from 100
-/// km/h, never that far at 150.
+/// How far the tail is let out shrinks with speed: some 25° and more in town, less than that
+/// at 80 km/h, and less again at 105.
 #[test]
 fn the_tail_is_let_out_less_at_speed() {
-    use CountersteerHelp::*;
-    let tail = |help: CountersteerHelp, kmh: f32| help.tail(kmh / 3.6).map(f32::to_degrees);
-    assert_eq!((tail(Off, 50.0), tail(Stable, 50.0)), (None, None));
-    assert!((24.0..29.0).contains(&tail(Drift, 40.0).unwrap()));
-    assert!(tail(Drift, 100.0).unwrap() < 14.0);
-    assert!(tail(Drift, 150.0).unwrap() < 10.0);
+    for trim in REAR_DRIVE {
+        let [town, road, fast] = [40.0, 80.0, 105.0].map(|kmh| {
+            let scene = Scene {
+                gas: Gas::Full,
+                ..in_the_wet(trim, kmh, Some(1.0), Act::Hold)
+            };
+            came_of(scene, [Help::Drift])[0].held
+        });
+        assert!((24.0..32.0).contains(&town), "{town}");
+        assert!(road < town - 2.0 && fast < road - 2.0, "{road} {fast}");
+    }
 }
 
 /// In a slide none of them touches a wheel's steering (one the game can't tell from
@@ -412,9 +441,10 @@ fn a_wheel_and_the_handbrake_keep_the_help_out() {
     let rotation = car.body.rotation;
     car.body.velocity = rotation * Vec3::new(5.0, 0.0, -14.0);
     car.body.angular_velocity = rotation * Vec3::new(0.0, 0.8, 0.0);
-    let steer = |car: &Car, asked: Asked, help: CountersteerHelp| {
+    let steer = |car: &Car, asked: Asked, help: Help| {
         let asked = Asked {
-            countersteer_help: help,
+            countersteer_help: help.countersteer(),
+            drift: (help == Help::Drift).then(Drifting::default),
             ..asked
         };
         filter::filtered(DriverInput::default(), &asked, Some(car), STEP).steer
@@ -433,14 +463,14 @@ fn a_wheel_and_the_handbrake_keep_the_help_out() {
         stick: Some(quick),
         ..default()
     };
-    let off = CountersteerHelp::Off;
+    let off = Help::Off;
     let without = steer(&car, stick, off);
-    for help in CountersteerHelp::ALL {
+    for help in Help::ALL {
         assert_eq!(steer(&car, wheel, help), 0.3);
         assert_eq!(steer(&car, stick, help) == without, help == off, "{help:?}");
     }
     car.controls.handbrake = 1.0;
-    for help in CountersteerHelp::ALL {
+    for help in Help::ALL {
         assert_eq!(steer(&car, stick, help), without, "{help:?}");
     }
 }

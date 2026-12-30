@@ -7,9 +7,9 @@
 //! Keys and buttons: gas and brake ramp in (`KEY_GAS_RISE`), steering turns gradually,
 //! slower the faster the car goes, and the front wheels stay within the slip window
 //! (`key_window`). A pad's stick steers by the profile's `StickSteering`, within the
-//! grip. Both, in the profile's driving mode (`DrivingMode`), steady a slide (`HELP_SLIP`),
-//! hold its angle (`CountersteerHelp`) or share the tires' grip between steering, gas and
-//! brake (`safe`). A wheel goes through as it is, as do analogue pedals but in Safe.
+//! grip. Both, in the profile's driving mode (`DrivingMode`), share the tires' grip between
+//! steering, gas and brake (`safe`) or hold a drift with them (`drift`). A wheel goes through as
+//! it is, as do analogue pedals in Manual.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -18,7 +18,10 @@ use bevy::prelude::*;
 use crate::car::{Car, CarSetup, DriverInput};
 use crate::physics::rigid_body::RigidBody;
 
+mod drift;
 mod safe;
+
+pub use drift::Drifting;
 
 /// How fast the keys turn the front wheels towards full lock, in full locks per second,
 /// standing; falling with the speed, to half at `KEY_STEER_HALF` (m/s): a tap at speed
@@ -70,27 +73,6 @@ pub const HELP_YAW: f32 = 0.15;
 /// the car swinging back is steadied, not thrown.
 pub const HELP_SWING: (f32, f32) = (0.25, 0.5);
 
-/// How far the tail is let out in `CountersteerHelp::Drift`, with a key or the whole stick
-/// held into the turn (rad, the rear axle's slip angle, so the way a slow,
-/// tight turn points the body doesn't count). It's held a few degrees short of that, where
-/// what holds it there (`HOLD`) is what the car needs.
-pub const TAIL_DRIFT: f32 = 0.47;
-/// The speed (m/s) from which `TAIL_DRIFT` shrinks, as one over the speed: the faster, the slower the car's path turns after its nose,
-/// and the longer a slide takes to catch.
-pub const TAIL_SPEED: f32 = 14.0;
-/// What lets it out and holds it: the front tires' slip angle into the turn asked for on
-/// top of what steadies the car, per radian the tail is short of the angle wanted, and the
-/// most of it (a share of their peak slip angle): how quickly the tail comes out.
-pub const HOLD: f32 = 3.0;
-pub const HOLD_MOST: f32 = 1.2;
-/// The tail's angles (rad) from which that comes in and is there in full: a slide is only
-/// led on once the tail is out that way, so a countersteer held on through straight ahead
-/// doesn't throw the car over.
-pub const HOLD_FROM: (f32, f32) = (0.03, 0.1);
-/// `HELP_YAW` in Drift (s): a tail held out swings on with less of it, and spins
-/// with wheelspin on a wet road or grass.
-pub const HOLD_YAW: f32 = 0.45;
-
 /// How the game helps a driver on keys or a stick, never on a wheel
 /// (`Profile::driving_mode`, a player's choice; user's decision). By the inputs alone: the
 /// same car and the same grip in each.
@@ -99,7 +81,8 @@ pub enum DrivingMode {
     /// Steering, gas and brake share the tires' grip (`safe`), a slide is steadied
     /// (`CountersteerHelp::Stable`), traction control and ABS are on. Every new profile's.
     Safe,
-    /// The tail is held out in a turn (`CountersteerHelp::Drift`).
+    /// Steering, gas and brake start, hold and end drifts (`drift`), and drive as Safe
+    /// otherwise; traction control is off, ABS on.
     Drift,
     /// No help: the driver's own traction control and ABS.
     #[default]
@@ -126,9 +109,11 @@ impl DrivingMode {
                  runs wide. Traction control and ABS are on."
             }
             Self::Drift => {
-                "Steer into a turn on the gas and the tail comes out and stays out; \
-                 countersteer or let go and the car straightens. Wants a strong rear-drive \
-                 car and traction control off."
+                "Steer hard over on the gas, up to 110 km/h, and the car drifts: the gas sets how \
+                 deep, the stick how tight; on keys the angle grows while the gas is held. Let \
+                 go of the steering and it straightens, steer the other way and it changes \
+                 sides. Else it drives as Safe. Traction control is off, ABS on. Wants a \
+                 rear-drive car."
             }
             Self::Manual => {
                 "No help: slides are yours to catch, with traction control and ABS as you \
@@ -160,8 +145,8 @@ impl DrivingMode {
     pub fn countersteer_help(self) -> CountersteerHelp {
         match self {
             Self::Safe => CountersteerHelp::Stable,
-            Self::Drift => CountersteerHelp::Drift,
-            Self::Manual => CountersteerHelp::Off,
+            // (Drift works the wheels itself, and stands aside for the handbrake.)
+            Self::Drift | Self::Manual => CountersteerHelp::Off,
         }
     }
 }
@@ -175,23 +160,6 @@ pub enum CountersteerHelp {
     Off,
     /// They steady the car whichever way they steer.
     Stable,
-    /// Steered into the turn they hold the tail out (`TAIL_DRIFT`); steered against the
-    /// slide or let go they steady the car.
-    Drift,
-}
-
-impl CountersteerHelp {
-    #[cfg(test)]
-    pub const ALL: [Self; 3] = [Self::Off, Self::Stable, Self::Drift];
-
-    /// The most it holds the tail out at `speed` (m/s), steered into the turn (rad):
-    /// `None` where it only ever steadies.
-    pub fn tail(self, speed: f32) -> Option<f32> {
-        match self {
-            Self::Off | Self::Stable => None,
-            Self::Drift => Some(TAIL_DRIFT.min(TAIL_DRIFT * TAIL_SPEED / speed.max(1.0))),
-        }
-    }
 }
 
 /// A profile's stick steering (any steering axis but a wheel's): a push turns the front
@@ -262,13 +230,15 @@ pub struct Asked {
     /// Gas and brake come from keys or buttons: they ramp.
     pub throttle_keys: bool,
     pub brake_keys: bool,
-    /// Keys or a stick steer a sliding car where it steadies (`HELP_SLIP`) or where the
-    /// tail stays out as far as wanted, not to the slip window's edge, unless the
-    /// handbrake is on. Never for a wheel.
+    /// Keys or a stick steer a sliding car where it steadies (`HELP_SLIP`), not to the slip
+    /// window's edge, unless the handbrake is on. Never for a wheel.
     pub countersteer_help: CountersteerHelp,
     /// Steering, gas and brake share the tires' grip (`DrivingMode::Safe`, see `safe`),
     /// likewise unless the handbrake is on, and never for a wheel.
     pub safe: bool,
+    /// Steering, gas and brake hold a drift (`DrivingMode::Drift`, see `drift`), as far as it's
+    /// come. Never for a wheel.
+    pub drift: Option<Drifting>,
 }
 
 /// `input` with the steering and pedals `asked` for, filtered for a step of `dt` from
@@ -291,6 +261,12 @@ pub fn filtered(input: DriverInput, asked: &Asked, car: Option<&Car>, dt: f32) -
         CountersteerHelp::Off
     };
     let wheel = asked.steer.is_some() && asked.stick.is_none();
+    if let Some(drifting) = asked.drift.filter(|_| !wheel)
+        && (drifting.on()
+            || !input.handbrake_held && input.handbrake.unwrap_or(0.0) == 0.0 && c.handbrake == 0.0)
+    {
+        return drift::driven(input, asked, &drifting, car, dt);
+    }
     if asked.safe && !wheel && c.handbrake == 0.0 {
         return safe::driven(input, asked, car, dt);
     }
@@ -340,16 +316,14 @@ fn pedal(now: f32, to: f32, keys: bool, rise: f32, fall: f32, dt: f32) -> f32 {
 /// bury the fronts, and let go, the wheels follow where the axle goes, into a slide too.
 /// Moving towards the window's middle (catching a slide) is as quick as coming back.
 ///
-/// With `help`, in a slide a key turns them where they steady the car or hold its tail out
-/// (`steadying`), blended in as the slide deepens, never outside the window; in the modes
-/// that hold it out no key steadies the car too.
+/// With `help`, in a slide a key turns them where they steady the car (`steadying`), blended in
+/// as the slide deepens, never outside the window.
 fn key_steer(car: &Car, keys: f32, help: CountersteerHelp, dt: f32) -> f32 {
     let (middle, half) = key_window(&car.setup, &car.body, keys != 0.0);
     let lock = car.setup.max_steer.max(1e-3);
     let (low, high) = ((middle - half) / lock, (middle + half) / lock);
     let mut target = keys.clamp(low, high);
     if let Some((share, steady)) = steadying(car, keys, help, false) {
-        // (Let go, the whole window is there to steady the car, as with a key held.)
         let (middle, half) = key_window(&car.setup, &car.body, true);
         target += share * (steady.clamp(middle - half, middle + half) / lock - target);
     }
@@ -377,8 +351,7 @@ fn turned_by_keys(car: &Car, target: f32, middle: f32, dt: f32) -> f32 {
 /// Where a stick pushed `push` (-1 right to 1 left, after its curve) turns `car`'s front
 /// wheels in a step of `dt`: towards `stick_target`, rate-limited as keys are.
 /// With `help`, in a slide a push turns them that share of the way to where they steady
-/// the car, or to where they hold the tail out by that share, no push steadying it
-/// (`steadying`), blended in as the slide deepens.
+/// the car (`steadying`), blended in as the slide deepens.
 fn stick_steer(
     car: &Car,
     push: f32,
@@ -390,13 +363,7 @@ fn stick_steer(
     let mut target = stick_target(&car.setup, &car.body, push, stick.reach);
     if let Some((share, steady)) = steadying(car, push, help, false) {
         let (middle, half) = slip_window(&car.setup, &car.body, stick.reach.max(0.0));
-        // Where the help holds the tail out the push sets how far, and none at all
-        // straightens the car; else the push is how much of the steadying it gets.
-        let gets = match help {
-            CountersteerHelp::Drift => 1.0,
-            CountersteerHelp::Off | CountersteerHelp::Stable => push.abs(),
-        };
-        let steady = gets * steady.clamp(middle - half, middle + half) / lock;
+        let steady = push.abs() * steady.clamp(middle - half, middle + half) / lock;
         target += share * (steady.clamp(-1.0, 1.0) - target);
     }
     turned_by_stick(car, target, stick, dt)
@@ -442,14 +409,12 @@ pub fn stick_target(setup: &CarSetup, body: &RigidBody, push: f32, reach: f32) -
 /// the car turns the way steered faster than its path, `HELP_SWING`; let go, either way),
 /// and the front wheels' angle (rad, positive left) that steadies it: the way the front
 /// axle goes, less `HELP_YAW` times the yaw rate beyond the path's (the velocity's turning,
-/// from the tires' forces of the last step and gravity). Where `help` lets the tail out,
-/// steered into the turn, the angle that holds it there (`HOLD`). `None` when no help is
-/// due (let go neither, where it only steadies, unless `let_go`), or too slow to tell.
+/// from the tires' forces of the last step and gravity). `None` when no help is due (let go
+/// neither, unless `let_go`), or too slow to tell.
 fn steadying(car: &Car, towards: f32, help: CountersteerHelp, let_go: bool) -> Option<(f32, f32)> {
     let motion = Motion::of(car);
     let Motion { forward, rear, .. } = motion;
-    let tail = help.tail(motion.speed);
-    let idle = towards == 0.0 && tail.is_none() && !let_go;
+    let idle = towards == 0.0 && !let_go;
     if help == CountersteerHelp::Off || idle || forward < 2.0 * KEY_WINDOW_SPEED {
         return None;
     }
@@ -463,17 +428,7 @@ fn steadying(car: &Car, towards: f32, help: CountersteerHelp, let_go: bool) -> O
     };
     let share = ramp(rear_slip, HELP_SLIP).max(ramp(swing, HELP_SWING));
     let (middle, _) = slip_window(&car.setup, &car.body, 0.0);
-    let damping = if tail.is_some() { HOLD_YAW } else { HELP_YAW };
-    let mut steady = middle - damping * excess;
-    // Steered into the turn, the tail out the other way: held out as far as wanted. Further
-    // out (as the handbrake left it, say) it's only steadied, until it's back there.
-    if let Some(tail) = tail
-        && towards * rear < 0.0
-    {
-        let short = (towards.abs().min(1.0) * tail - rear_angle).max(0.0);
-        let hold = (HOLD * short).min(HOLD_MOST * car.setup.front.tire.peak_angle());
-        steady += towards.signum() * ramp(rear_angle, HOLD_FROM) * hold;
-    }
+    let steady = middle - HELP_YAW * excess;
     (share > 0.0 && steady.is_finite()).then_some((share, steady))
 }
 

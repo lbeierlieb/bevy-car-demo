@@ -218,7 +218,7 @@ fn run_nudged(
     samples
 }
 
-/// Where the filter steers with the help off or Stable, written out apart from Drift: the
+/// Where the filter steers with the help off or Stable, written out apart: the
 /// choice was a switch before, and those two are to steer exactly as it did, off and on
 /// (user's decision). `run` holds every step of its scenes to this, as does
 /// `tail_out`. (For a stick at the default reach.)
@@ -229,7 +229,6 @@ pub(super) fn steered_by_the_switch(car: &Car, asked: &Asked, dt: f32) -> f32 {
     let on = match asked.countersteer_help {
         CountersteerHelp::Off => false,
         CountersteerHelp::Stable => car.controls.handbrake == 0.0,
-        other => panic!("{other:?} was no switch"),
     };
     let (setup, body, now) = (&car.setup, &car.body, car.controls.steer);
     let lock = setup.max_steer.max(1e-3);

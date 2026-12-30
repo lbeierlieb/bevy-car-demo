@@ -1373,6 +1373,8 @@ mod crashes;
 #[cfg(test)]
 mod direct;
 #[cfg(test)]
+mod drift;
+#[cfg(test)]
 mod dual_clutch;
 #[cfg(test)]
 mod fuel;

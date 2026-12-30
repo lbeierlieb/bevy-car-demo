@@ -1782,6 +1782,16 @@ impl Default for DriverAids {
 }
 
 impl DriverAids {
+    /// Traction control and ABS as they count with `wheel`'s driving mode: both on in Safe
+    /// whatever the switches say; in Drift traction control is off, as it stops one, and ABS on.
+    pub fn with(&self, wheel: &WheelInput) -> (bool, bool) {
+        let (safe, drifts) = (wheel.safe(), wheel.drifts());
+        (
+            (self.traction_control || safe) && !drifts,
+            self.abs || safe || drifts,
+        )
+    }
+
     /// The saved choice, or the defaults.
     pub fn load() -> Self {
         SETTINGS
@@ -1986,9 +1996,9 @@ impl DriverInput {
     pub fn take(wheel: &WheelInput, presses: &mut Presses, car: Option<&Car>) -> Self {
         let gear = car.map_or(0, |car| car.drivetrain.gear);
         let most = (wheel.throttle_limits.as_ref())
-            .filter(|_| !wheel.safe())
+            .filter(|_| !wheel.safe() && !wheel.drifts())
             .map_or(1.0, |limits| crate::input::throttle_limit(limits, gear));
-        let asked = crate::input::filter::Asked {
+        let mut asked = crate::input::filter::Asked {
             steer: wheel.steer,
             stick: wheel.stick,
             steer_keys: wheel.steer_keys,
@@ -1998,7 +2008,13 @@ impl DriverInput {
             brake: wheel.brake.unwrap_or(0.0),
             throttle_keys: wheel.throttle_keys,
             brake_keys: wheel.brake_keys,
+            drift: None,
         };
+        presses.drifting = match car {
+            Some(car) if wheel.drifts() => presses.drifting.next(&asked, car, crate::sim::STEP),
+            _ => default(),
+        };
+        asked.drift = wheel.drifts().then_some(presses.drifting);
         let input = Self {
             clutch: wheel.clutch,
             handbrake: wheel.handbrake,
@@ -2133,6 +2149,8 @@ impl Wire for DriverInput {
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Presses {
     pub counters: Counters,
+    /// How far the driving mode Drift's drift has come (`input::filter::Drifting`).
+    pub drifting: crate::input::filter::Drifting,
 }
 
 /// The simulation step under way (or the last), numbered from the start, and the driver's
@@ -2173,9 +2191,7 @@ pub fn take_input(
 ) {
     let mut taken = DriverInput::take(&wheel, &mut presses, cars.single().ok());
     taken.away = away.0;
-    // (In Safe they're on whatever the switches say.)
-    taken.traction_control = aids.traction_control || wheel.safe();
-    taken.abs = aids.abs || wheel.safe();
+    (taken.traction_control, taken.abs) = aids.with(&wheel);
     input.step = input.step.wrapping_add(1);
     input.input = taken;
 }

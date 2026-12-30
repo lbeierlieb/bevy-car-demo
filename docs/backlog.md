@@ -52,8 +52,11 @@ settled with the user.
   how slowly the gas comes back (`GRIP_LAG`) and eases off (`LIFT_FALL`), a brake in a bend a
   little gentler than ABS alone; a stick let go in it follows a slide. The gas still swings
   slowly with some automatics ("Safe: measured" in `src/input/NOTES-reference.md`).
-- Drift's angle (`TAIL_DRIFT`, `TAIL_SPEED`) was chosen by measuring, not by driving; step 2 of
-  `docs/driving-modes.md` replaces it.
+- Driving mode Drift: tuned by measuring (`drift_runs`), not driven yet: how deep (`ANGLES`), how
+  fast a gas key grows it (`GROWS`), where the stick starts one (`OVER`), the speed up to which
+  it starts one (`STARTS_BELOW`). On keys any arrow held on the gas in a bend below that is a
+  drift; all-wheel drive hardly drifts on dry roads.
+- The user is still to drive Safe and Drift and settle which mode is the default (Safe for now).
 - Bindings by mode (Claude's choices): a Menus binding works outside a menu only where
   its input does nothing else; the open map's arrows stay fixed keys like the menus';
   back (Esc) still closes the map; an old `wheel.cfg`'s menu button also gets Close menu

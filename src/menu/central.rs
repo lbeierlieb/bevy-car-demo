@@ -690,13 +690,18 @@ fn aids(ui: &mut egui::Ui, settings: &mut Settings) {
         aids.save();
     }
     kit::scoped(ui, "safe", |ui| {
-        if settings.input.safe() {
-            kit::note(
-                ui,
-                "Both are on now whatever is chosen here: the driving mode is Safe. The \
-                 switches count in Drift and Manual, and with a wheel.",
-            );
-        }
+        let now = if settings.input.safe() {
+            "Both are on now whatever is chosen here: the driving mode is Safe."
+        } else if settings.input.drifts() {
+            "Traction control is off now and ABS on whatever is chosen here: the driving mode \
+             is Drift."
+        } else {
+            return;
+        };
+        kit::note(
+            ui,
+            &format!("{now} The switches count in Manual, and with a wheel."),
+        );
     });
 }
 

@@ -349,6 +349,9 @@ enum Driver {
     /// On keys with traction control and ABS, and those in the driving mode Safe.
     Aided,
     Safe,
+    /// On keys and on a stick in the driving mode Drift.
+    DriftKeys,
+    DriftStick,
 }
 
 const DRIVERS: [Driver; 3] = [Driver::Keys, Driver::Stick, Driver::Wheel];
@@ -386,7 +389,10 @@ fn follow(
     let wheelbase = car.setup.rear_z - car.setup.front_z;
     let lock = car.setup.max_steer;
     let peak = car.setup.front.tire.peak_angle();
-    let keys = !matches!(driver, Driver::Stick | Driver::Wheel);
+    let stick = matches!(driver, Driver::Stick | Driver::DriftStick);
+    let keys = !stick && driver != Driver::Wheel;
+    let drifts = matches!(driver, Driver::DriftKeys | Driver::DriftStick);
+    let mut drifting = filter::Drifting::default();
     let aided = matches!(driver, Driver::Aided | Driver::Safe);
     let total: f32 = road.iter().map(|s| s.length).sum();
     let delay = (REACTION / STEP).round() as usize;
@@ -428,7 +434,7 @@ fn follow(
             safe: driver == Driver::Safe,
             ..default()
         };
-        if driver == Driver::Stick {
+        if stick {
             let per = wheelbase / speed / peak;
             push = (push + 3.0 * short * per * STEP).clamp(-1.0, 1.0);
             asked.steer = Some((wanted * per + push + 0.1 * short * per).clamp(-1.0, 1.0));
@@ -465,13 +471,17 @@ fn follow(
             Pedal::Gas(x) if keys => asked.throttle = if x >= 0.5 { 1.0 } else { 0.0 },
             Pedal::Gas(x) => asked.throttle = x,
         }
-        if keys && driver != Driver::Safe {
+        if keys && driver != Driver::Safe && !drifts {
             let limits = crate::input::DEFAULT_THROTTLE_BY_GEAR;
             asked.throttle *= crate::input::throttle_limit(&limits, car.drivetrain.gear);
         }
+        if drifts {
+            drifting = drifting.next(&asked, &car, STEP);
+            asked.drift = Some(drifting);
+        }
         let switches = DriverInput {
             traction_control: aided,
-            abs: aided || input().abs,
+            abs: aided || drifts || input().abs,
             ..input()
         };
         one_with(&mut car, &terrain, &asked, switches);
@@ -622,6 +632,47 @@ fn safe_on_the_road() {
             line
         },
     );
+}
+
+/// Prints a country road's bends of 60 and 100 m and the motorway at 130 km/h, driven normally
+/// in Drift on a stick and on keys, and in Safe (`TRIMS=…`): the time (s) and the deepest slide,
+/// `!` spun; a short time is a run a drift slowed until it coasted to a halt before a bend.
+/// `cargo test --profile release-dev drift_on_the_road -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn drift_on_the_road() {
+    print_trims("stick, keys: bends of 60, 100 m; the motorway", |trim| {
+        let setup = factory(trim);
+        let roads = [
+            (80.0, country(80.0, 60.0)),
+            (100.0, country(100.0, 100.0)),
+            (130.0, motorway(130.0)),
+        ];
+        let mut line = String::new();
+        for (kmh, road) in &roads {
+            for driver in [Driver::DriftStick, Driver::DriftKeys, Driver::Safe] {
+                let o = follow(setup.clone(), *kmh, true, driver, road, 1);
+                line += &format!(" {:5.1}{o}", o.time);
+            }
+            line += " |";
+        }
+        line
+    });
+}
+
+/// `bends` as one drives them on a country road: well within the grip, with a little gas
+/// through them and all of it down the straights.
+fn country(kmh: f32, radius: f32) -> Vec<Stretch> {
+    let entry = (0.6f32 * 9.81 * radius).sqrt() * 3.6;
+    let arc = std::f32::consts::FRAC_PI_2 * radius;
+    let mut road = vec![stretch(150.0, 0.0, Pedal::Hold(kmh))];
+    for side in [1.0, -1.0, 1.0, -1.0] {
+        let k = side / radius;
+        road.push(stretch(100.0, 0.0, Pedal::BrakeTo(entry, 0.5)));
+        road.push(stretch(arc, k, Pedal::Hold(entry)));
+        road.push(stretch(100.0, 0.0, Pedal::Gas(1.0)));
+    }
+    road
 }
 
 /// The wide Shrikes (the 4.0 R and the 3.7 TT, factory, no traction control, the

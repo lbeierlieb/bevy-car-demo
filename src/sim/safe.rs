@@ -187,6 +187,7 @@ fn drive(run: Run, setup: &CarSetup, ground: &[Terrain; 2]) -> Vec<Sample> {
             brake_keys: keys,
             countersteer_help: CountersteerHelp::Stable,
             safe: run.safe,
+            ..default()
         };
         let input = DriverInput {
             traction_control: true,

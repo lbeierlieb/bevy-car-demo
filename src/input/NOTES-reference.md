@@ -135,36 +135,42 @@ the driver lifting, braking or not at 2.5 s; both means of the runs that didn't 
 - The gas still swings slowly (over 2 s, a third of the pedal and more) at full steering in
   the 2.3T at 180 km/h in the wet, and with that automatic's shifts in slow bends.
 
-## The help's Drift: measured
+## Drift: measured
 
-From `tail_runs` (`src/sim/tail_out.rs`, ignored; `ONLY=…`, `HELP=…`, `TRACE=1`): the left key
-held with the gas on in a low gear, 3.5 s, then let go, countersteered or held on; the Harlow
-5.0 and 5.0 Drift, Merrow and Shrike 4.0 R, traction control off. The tail's angle (the rear
-axle's) while held, Stable / Drift, and how far the car turned in 3.5 s:
+`drift_runs` (`src/sim/drift.rs`, ignored): on flat ground, warm tires, traction control off,
+in a low gear that isn't changed; 4 s with the steering over and the gas on, then the driver acts
+for 4 s. The rear axle's angle held, medians of the Harlow 5.0 and 5.0 Drift, Merrow R80 and
+Shrike 4.0 R. "Help" is steering alone holding the tail out at full gas, the gas the driver's own
+(what a mode without the gas can do).
 
-| | tail | turned |
-|---|---|---|
-| dry, 30 km/h, full gas | 3 / 18° | 82 / 108° |
-| dry, 50 km/h, full gas | 3 / 16° | 85 / 103° |
-| wet, 30 km/h, gear's limit | 4 / 20° | 57 / 88° |
-| wet, 50 km/h, gear's limit | 4 / 16° | 60 / 79° |
-| wet, 80 km/h, gear's limit | 6 / 9° | 30 / 38° |
-| grass, 30 km/h, half gas | 6 / 26° | 38 / 68° |
-| grass, 80 km/h, half gas | 6 / 14° | 36 / 44° |
+| full stick | help | trigger 0.3 / 0.6 / 1 | keys | out within |
+|---|---|---|---|---|
+| dry, 30 km/h | 21° | 13 / 20 / 28° | 28° | 1.1 s |
+| dry, 50 km/h | 16° | 13 / 22 / 28° | 29° | 1.0 s |
+| dry, 80 km/h | 12° | 11 / 16 / 21° | 21° | 0.9 s |
+| dry, 105 km/h | 9° | 10 / 12 / 16° | 16° | 0.8 s |
+| wet, 30 km/h | 25° | 13 / 21 / 29° | 29° | 1.1 s |
+| wet, 50 km/h | 20° | 14 / 22 / 29° | 29° | 1.0 s |
+| wet, 80 km/h | 13° | 12 / 15 / 21° | 22° | 0.8 s |
+| wet, 105 km/h | 10° | 11 / 13 / 15° | 15° | 0.7 s |
+| grass, 50 km/h | 23° | 14 / 22 / 29° | 29° | 1.1 s |
 
-- With the help off nearly all of these spin. On a dry road the slide ends by itself once the
-  car is faster than its power can spin the wheels.
-- Let go with the gas still on, the tail is in within 1 s on a dry road (2 s at 80 km/h), about
-  2 s on a wet one, 2–4 s or more on grass, with under 1° the other way; countersteered it goes
-  1–5° the other way.
-- Spins: Drift with the Merrow on grass at 30 km/h with more than half gas; full gas at 120
-  km/h and more on grass, and on a wet road when countersteered there (Stable too).
-- The handbrake pulled 0.3 s with the key held: mostly caught at 30 and 50 km/h (not on
-  grass at 30), at 80 the rear-drive cars spin in Stable too.
-- Traction control on: on a dry road the tail stays at 3–8° in both; on wet roads and
-  grass Drift holds 12–22°.
-- The Vireo 2.0 (front drive) and the Bothy 2.4 (all-wheel drive) don't slide on the gas on
-  any ground: both steer the same.
-- Without `HOLD_YAW` (0.15 s, as Stable's) Drift spun in a third of the runs on grass; with
-  `HOLD_MOST` at 2 and more it spins on dry roads too, at 1 the Harlow doesn't get into a
-  drift at 50 km/h on a dry road.
+- Held, the angle swings by 0.1–1.3° (the help's by 1–2.5°, its steering ten times as busy).
+  Keys take 0.1–0.2 s longer.
+- Spins, of 3276 runs (these cars, the Vireo 2.0, Pipit 1.6 R4 and Shrike 3.7 TT, 30–200 km/h,
+  dry, wet, grass): none. With the help the handbrake pulled at the start span 154 of 252 runs.
+- Let go, countersteered or braking: straight in 0.4–0.5 s, at most 4.3° over the other way.
+  The gas let go: in within 0.4 s (trigger) or 1.5 s (key), up to 3 s in slow bends.
+- The arc at 50 km/h, stick full and at 0.4: the Harlow 21 and 34 m dry, 26 and 43 m wet; the
+  Merrow 22 and 42 m, 27 and 49 m; the Shrike 4.0 R speeds up in it, 45 and 72 m.
+- Lane changes at full gas at 130, 160 and 200 km/h: never a drift, under 0.5° afterwards.
+- A slide thrown out at 1.4 rad/s, steered into on the gas: held at 10–13° at 130 and 8–9° at
+  160 on a wet road by all four, on a dry one by the Harlows (the Merrow and at times the Shrike
+  haven't the power in that gear: it dies away); at 200 it dies away in a second. Let go it's
+  straight within 0.4 s.
+- Front-wheel drive (the Vireo) drives as in Safe. The Pipit (all-wheel drive, mostly to the
+  front) makes one short slide with the handbrake, then grips. The Shrike TT drifts to 50 km/h
+  on wet roads and grass (24–28°), on dry ones only from about 30 km/h.
+- `drift_on_the_road`: bends of 100 m on a stick and the motorway at 130 km/h slide as little as
+  in Safe. On keys an arrow held on the gas in a bend is a drift, and in bends of 60 m the
+  stick's bot, which steers past `OVER` leaving the bend at full gas, starts some.

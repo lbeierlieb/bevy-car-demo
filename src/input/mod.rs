@@ -1384,7 +1384,7 @@ pub struct WheelInput {
     /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
     pub steer_keys: f32,
     /// The profile's driving mode (`Profile::driving_mode`), for keys and a stick (never
-    /// applied to a wheel, `WheelInput::safe`).
+    /// applied to a wheel, `WheelInput::safe`, `WheelInput::drifts`).
     pub driving_mode: filter::DrivingMode,
     /// Steering wheel angle from the centre (degrees, positive left). Past half the
     /// rotation range when the base turns farther than that.
@@ -1906,8 +1906,17 @@ fn press_from_menus(mut presses: ResMut<MenuPresses>, mut wheel: ResMut<WheelInp
 impl WheelInput {
     /// The driving mode Safe counts: chosen, and no wheel steers.
     pub fn safe(&self) -> bool {
+        self.mode_is(filter::DrivingMode::Safe)
+    }
+
+    /// The driving mode Drift counts, likewise.
+    pub fn drifts(&self) -> bool {
+        self.mode_is(filter::DrivingMode::Drift)
+    }
+
+    fn mode_is(&self, mode: filter::DrivingMode) -> bool {
         let wheel = self.steer.is_some() && self.stick.is_none();
-        self.driving_mode == filter::DrivingMode::Safe && !wheel
+        self.driving_mode == mode && !wheel
     }
 
     /// Whether the button bound to this menu action (of the Menus mode) is held and
