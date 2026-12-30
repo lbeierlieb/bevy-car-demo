@@ -48,15 +48,10 @@ settled with the user.
   second gear by S's pedal rules; the Shrike's 0-100 target is timed in S (D took the
   3.6 7.7 s, the R 6.5, the TT 4.1); "Automatic gearboxes" in "Cars".
 
-- Driving mode Safe: tuned by measuring (`safe_runs`), not driven yet: the shares of the grip,
-  how slowly the gas comes back (`GRIP_LAG`) and eases off (`LIFT_FALL`), a brake in a bend a
-  little gentler than ABS alone; a stick let go in it follows a slide. The gas still swings
-  slowly with some automatics ("Safe: measured" in `src/input/NOTES-reference.md`).
-- Driving mode Drift: tuned by measuring (`drift_runs`), not driven yet: how deep (`ANGLES`), how
-  fast a gas key grows it (`GROWS`), where the stick starts one (`OVER`), the speed up to which
-  it starts one (`STARTS_BELOW`). On keys any arrow held on the gas in a bend below that is a
-  drift; all-wheel drive hardly drifts on dry roads.
-- The user is still to drive Safe and Drift and settle which mode is the default (Safe for now).
+- Driving mode Drift: tuned by measuring (`drift_runs`), the user is still to drive it: how deep
+  (`ANGLES`), how fast a gas key grows it (`GROWS`), where the stick starts one (`OVER`), the
+  speed up to which it starts one (`STARTS_BELOW`). On keys any arrow held on the gas in a bend
+  below that is a drift; all-wheel drive hardly drifts on dry roads.
 - Bindings by mode (Claude's choices): a Menus binding works outside a menu only where
   its input does nothing else; the open map's arrows stay fixed keys like the menus';
   back (Esc) still closes the map; an old `wheel.cfg`'s menu button also gets Close menu
@@ -695,6 +690,11 @@ Engines and parts:
 - Parts, never built: parts inserted into a pipe at the fabrication shop (a cat or
   a resonator between two cut ends), drive and prop shafts made to measure there, models made in Blender for single parts
   (wheels, seats, superchargers: all are drawn by code), the sound of gaps in the exhaust and intake where they are.
+- ABS and traction control as components of the car, which has them from the factory or not, instead
+  of the menu's switches (the user's wish, with the tuning parts: `docs/parts.md`, "ABS and traction
+  control").
+- Driving mode Safe: the gas swings slowly with some automatics ("Safe: measured" in
+  `src/input/NOTES-reference.md`); its feel is liked and isn't to be retuned (user's decision).
 - Parts nobody has made yet, for step 6 (`docs/parts.md`) or later: wheel spacers and bolt-pattern adapters, wheels
   from other makers; adjustable anti-roll bars, camber and toe arms; an oil cooler; a steering wheel (only
   a look), a roll cage (weight), lighter windows.

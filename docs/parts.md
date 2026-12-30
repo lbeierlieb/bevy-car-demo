@@ -49,6 +49,18 @@ Left out on purpose: wiring looms (an ECU connects by itself to what it supports
 accessories (alternator, air conditioning, steering pump), bearings, hub rings and studs, brake
 fluid that boils, scripts for the shops.
 
+## ABS and traction control
+
+The user's wish, to come with the tuning parts: both become components of the car.
+- Which car has them from the factory follows its age and kind, and is the catalogue's.
+- **Traction control has a button in the car**; the driving mode Drift switches it off.
+- **ABS has no button**, but the workshop can take it out or retrofit it.
+- Better or adjustable units are tuning parts.
+- The menu's switches (`car::DriverAids`) then go for steering wheels too.
+
+To check then: the driving mode Safe must still not spin a car without them, AI drivers must cope
+without them, and the server and the players' games are updated together.
+
 ## What a step may change
 
 - **The factory cars stay as they are**: their fingerprints (`src/catalogue/fixtures.rs`), the agreed

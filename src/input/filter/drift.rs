@@ -33,9 +33,10 @@ const GAS_FROM: f32 = 0.1;
 const OVER: (f32, f32) = (0.75, 0.15);
 /// How long (s) a stick and a key are held over with the gas on before one starts.
 const HELD: (f32, f32) = (0.2, 0.3);
-/// The speed (m/s: 110 km/h) up to which the mode starts a drift by itself (user's decision).
-/// Faster it drives as in Safe, a key held or the stick fully over too, and only takes up a slide
-/// that's there: the player's handbrake's, or one the road gave.
+/// The speed (m/s: 110 km/h) up to which the mode starts a drift by itself: that it
+/// starts none from somewhere between 100 and 130 km/h on is agreed with the user, 110 is Claude's
+/// choice. Faster it drives as in Safe, a key held or the stick fully over too, and only takes up a
+/// slide that's there: the player's handbrake's, or one the road gave.
 const STARTS_BELOW: f32 = 110.0 / 3.6;
 /// How far out (rad) the tail is at most on the other side.
 const STRAIGHT: f32 = 0.02;
