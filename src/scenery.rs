@@ -858,7 +858,7 @@ fn stream(
             }
             BuildState::Done(built) => {
                 scenery.outlines.merge(built.outlines);
-                Landing::new(built.origin, built.meshes, built.placed)
+                Landing::new(built.origin, built.meshes, built.placed.map(|p| *p))
             }
             BuildState::Landing(landing) => landing,
         };
@@ -1061,7 +1061,7 @@ struct Built {
     origin: Vec3,
     meshes: Vec<(Layer, Mesh)>,
     /// Its trees and hedges where the GPU places them.
-    placed: Option<Placed>,
+    placed: Option<Box<Placed>>,
     /// The crops' outlines it looked into (those it was given and those it made).
     outlines: Outlines,
     /// Whether it needed a chunk that isn't here (a streamed map's): then it may differ
@@ -1231,7 +1231,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     Built {
         origin,
         meshes,
-        placed,
+        placed: placed.map(Box::new),
         outlines,
         missed: false,
     }

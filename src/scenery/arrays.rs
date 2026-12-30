@@ -255,7 +255,7 @@ pub(super) fn read_built(r: &mut Reader) -> Result<Built, String> {
     }
     let placed = match r.u8()? {
         0 => None,
-        _ => Some(read_placed(r)?),
+        _ => Some(Box::new(read_placed(r)?)),
     };
     Ok(Built {
         origin,

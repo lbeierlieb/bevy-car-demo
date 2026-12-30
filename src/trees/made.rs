@@ -596,9 +596,11 @@ impl Plan {
     }
 }
 
+type Ball = (Vec<Vec3>, Vec<[usize; 3]>);
+
 /// A unit ball of triangles: the icosahedron, and split once.
-fn ball(finer: bool) -> &'static (Vec<Vec3>, Vec<[usize; 3]>) {
-    static BALLS: OnceLock<[(Vec<Vec3>, Vec<[usize; 3]>); 2]> = OnceLock::new();
+fn ball(finer: bool) -> &'static Ball {
+    static BALLS: OnceLock<[Ball; 2]> = OnceLock::new();
     let balls = BALLS.get_or_init(|| {
         let g = (1.0 + 5f32.sqrt()) / 2.0;
         let points: Vec<Vec3> = [
