@@ -693,6 +693,8 @@ Engines and parts:
 - ABS and traction control as components of the car, which has them from the factory or not, instead
   of the menu's switches (the user's wish, with the tuning parts: `docs/parts.md`, "ABS and traction
   control").
+- Shots of tire smoke, tire marks and donuts have no working recipe: on keys nothing spins the wheels on
+  purpose any more (`recipes.md` of the `screenshots` skill, the burnout).
 - Driving mode Safe: the gas swings slowly with some automatics ("Safe: measured" in
   `src/input/NOTES-reference.md`); its feel is liked and isn't to be retuned (user's decision).
 - Parts nobody has made yet, for step 6 (`docs/parts.md`) or later: wheel spacers and bolt-pattern adapters, wheels

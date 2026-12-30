@@ -111,6 +111,10 @@ must bake maps for a few seconds later).
   PLACE="-2502,-1763,150" TAPS="Enter@200;ArrowDown*16@220;Enter@265;ArrowDown*3@275;Enter@290"`,
   360 frames; refused because it hits the well at full lock (205/55 R15 on all four): then
   `;ArrowDown*3@300;ArrowRight*3@312;ArrowDown*3@324;Enter@336`, 420 frames.
+- **Burnouts, tire marks and donuts on the keys argument no longer work as written** (the next two
+  and "Measuring tire smoke"): `settings/aids.cfg` counts for a steering wheel only, and Safe spins no
+  wheels. In the mode Drift (`driving_mode drift` in the shot's `wheel.cfg`) the Merrow drove off the
+  lot instead, into a tree or on to the brook. The fake wheel (the `fake-wheel` skill) wasn't tried.
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
   TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
@@ -466,7 +470,8 @@ through). Afterwards build the server again with plain features (a shot leaves a
 
 ## Measuring tire smoke
 
-Donuts on REWE Baunach's lot (the tire marks' recipe, chase camera): a fresh config dir
+(Needs a new way to drive, see the burnout's recipe in "Cars".) Donuts on REWE Baunach's lot (the
+tire marks' recipe, chase camera): a fresh config dir
 with `settings/aids.cfg` saying `traction_control false`, `PRESET=high TRIM=1,0 STEP=0.03
 TRAFFIC=0 PLACE_EXACT=1 PLACE="-102,2272,150,0" TAPS="KeyE@240" KEYSHELD="200,460"
 SMOKE=300,450`, keys `wa`, 460 frames: thick smoke from about frame 300 until the car
