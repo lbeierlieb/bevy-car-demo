@@ -6,8 +6,9 @@
 //! and glossier up to the water's line on the body and under it, all over the wheels and
 //! suspension; `shaders/wet.wesl`), or all over in the rain (`rained`, from the shown
 //! weather and the roads' wetness). The materials are shared: one set per `Finish` (a
-//! ghost's, or how wet up to where, in a few steps), made once when first needed, and a
-//! car's meshes take another set when its finish changes, so cars still batch.
+//! ghost's, or how wet up to where, in a few steps, and what the body mirrors, `Around`),
+//! made once when first needed, and a car's meshes take another set when its finish changes,
+//! so cars still batch.
 
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
@@ -15,9 +16,14 @@ use std::f32::consts::FRAC_PI_2;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 use crate::chassis::BarRun;
@@ -27,6 +33,7 @@ use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::Lenses;
 use crate::physics::springs::{Damper, Spring};
 use crate::physics::suspension::{CornerPose, Linkage};
+use crate::scene::InScene;
 use crate::wading::Wade;
 use crate::wheels::{Rim, TireSize};
 
@@ -59,6 +66,8 @@ const LINE_STEPS: f32 = 10.0;
 const ALL_WET: f32 = 100.0;
 /// A finish's line when the rain wets all of the car.
 const RAINED: u8 = u8::MAX;
+/// How grey the sky mirrored in the cars has gone, in steps.
+const GREY_STEPS: f32 = 4.0;
 /// How wet the rain makes a car, and the roads still wet after it.
 const RAIN_WET: f32 = 0.55;
 const DRYING_WET: f32 = 0.25;
@@ -67,16 +76,43 @@ const DRYING_WET: f32 = 0.25;
 pub type CarMaterial = ExtendedMaterial<StandardMaterial, WetLook>;
 
 /// How wet a car mesh looks: wetness (x, 0..1), up to where (y, m in its own frame) and
-/// how wet over that (z).
+/// how wet over that (z); what its paint and glass mirror (w, `Around::look`).
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[bind_group_data(Mirrors)]
 pub struct WetLook {
     #[uniform(100)]
     pub look: Vec4,
+    /// Whether they mirror the calculated surroundings at all (the shader is another).
+    pub mirrors: bool,
+}
+
+/// `WetLook::mirrors`, by which the cars' pipelines differ.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Mirrors(bool);
+
+impl From<&WetLook> for Mirrors {
+    fn from(look: &WetLook) -> Self {
+        Self(look.mirrors)
+    }
 }
 
 impl MaterialExtension for WetLook {
     fn fragment_shader() -> ShaderRef {
         "embedded://car_sim/shaders/wet.wesl".into()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.0
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("CAR_REFLECTIONS".into());
+        }
+        Ok(())
     }
 }
 
@@ -238,7 +274,7 @@ pub(crate) fn wheel_alone(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<CarMaterial>,
 ) -> Vec<(Handle<Mesh>, Handle<CarMaterial>, Transform)> {
-    let of = Materials::new(materials, Finish::default());
+    let of = Materials::parts(materials, Finish::default());
     let radius = tire.map_or(rim.radius() + 0.012, |tire| tire.radius());
     // (Its outside to the camera.)
     let place = Transform::from_translation(Vec3::Y * radius)
@@ -256,7 +292,8 @@ pub(crate) fn wheel_alone(
 /// The material of a car's body, dry: its colours are in its mesh.
 #[cfg(editors)]
 pub(crate) fn body_material(materials: &mut Assets<CarMaterial>) -> Handle<CarMaterial> {
-    Materials::new(materials, Finish::default()).paint
+    let finish = Finish::default().among(Around::Sky(0));
+    Materials::body(materials, finish)
 }
 
 /// Every rig's tire's and rim's mesh: a cylinder about y, scaled to each one's size.
@@ -370,23 +407,70 @@ fn redraw_when_models_come(
 
 impl Shared {
     fn materials(&mut self, assets: &mut Assets<CarMaterial>, finish: Finish) -> &Materials {
+        // (Only the body mirrors: the other parts keep theirs whatever's around.)
+        let bare = finish.among(Around::Nothing);
         (self.materials)
-            .entry(finish)
-            .or_insert_with(|| Materials::new(assets, finish))
+            .entry(bare)
+            .or_insert_with(|| Materials::parts(assets, bare));
+        if finish != bare && !self.materials.contains_key(&finish) {
+            let made = Materials {
+                paint: Materials::body(assets, finish),
+                ..self.materials[&bare].clone()
+            };
+            self.materials.insert(finish, made);
+        }
+        &self.materials[&finish]
+    }
+}
+
+/// What a car's paint and glass mirror (`Graphics::car_reflections`): nothing calculated
+/// (the glass one colour of the sky), the open land under a sky that has gone grey this far
+/// (of `GREY_STEPS`; the rest of the sky the shader takes from the view's fog and light),
+/// or a lit room (the shops' scenes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Around {
+    #[default]
+    Nothing,
+    Sky(u8),
+    Room,
+}
+
+impl Around {
+    /// As the weather `shown` makes the sky.
+    fn sky(shown: &crate::weather::Conditions) -> Self {
+        let grey = crate::weather::look::sky_look(shown).1;
+        Self::Sky((grey.clamp(0.0, 1.0) * GREY_STEPS).round() as u8)
+    }
+
+    /// The shader's: how grey the sky is (0..1), below zero in a room.
+    fn look(self) -> f32 {
+        match self {
+            Self::Nothing => 0.0,
+            Self::Sky(grey) => f32::from(grey) / GREY_STEPS,
+            Self::Room => -1.0,
+        }
     }
 }
 
 /// How a car's meshes look: a ghost's (see-through, never wet), or solid and how wet up
-/// to where, in steps (see `WET_STEPS`, `LINE_STEP`), and how wet over that line.
+/// to where, in steps (see `WET_STEPS`, `LINE_STEP`), and how wet over that line; and what's
+/// mirrored in it (nothing in a ghost).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Finish {
     ghost: bool,
     wet: u8,
     line: u8,
     over: u8,
+    around: Around,
 }
 
 impl Finish {
+    /// The same with `around` mirrored in it.
+    fn among(self, around: Around) -> Self {
+        let around = if self.ghost { Around::Nothing } else { around };
+        Self { around, ..self }
+    }
+
     /// A car's: a ghost's, or as wet as the rain makes all of it (`rained`, 0..1), and up
     /// to the water's line as `wade` says where that's wetter.
     fn of(ghost: bool, wade: Option<&Wade>, rained: f32) -> Self {
@@ -401,12 +485,14 @@ impl Finish {
                 wet: steps(wade.wet),
                 line: (wade.line / LINE_STEP).ceil().clamp(1.0, LINE_STEPS) as u8,
                 over: rained,
+                ..default()
             },
             _ if rained > 0 => Self {
                 ghost,
                 wet: rained,
                 line: RAINED,
                 over: rained,
+                ..default()
             },
             _ => Self::default(),
         }
@@ -422,7 +508,12 @@ impl Finish {
             f32::from(self.line) * LINE_STEP
         };
         (
-            Vec4::new(wet, line, f32::from(self.over) / WET_STEPS, 0.0),
+            Vec4::new(
+                wet,
+                line,
+                f32::from(self.over) / WET_STEPS,
+                self.around.look(),
+            ),
             Vec4::new(wet, ALL_WET, 0.0, 0.0),
         )
     }
@@ -434,6 +525,7 @@ pub fn rained(rain: f32, roads: f32) -> f32 {
     (RAIN_WET * crate::maths::smoothstep((0.0, 0.1), rain)).max(DRYING_WET * roads)
 }
 
+#[derive(Clone)]
 struct Materials {
     paint: Handle<CarMaterial>,
     rubber: Handle<CarMaterial>,
@@ -445,32 +537,46 @@ struct Materials {
 }
 
 impl Materials {
-    fn new(assets: &mut Assets<CarMaterial>, finish: Finish) -> Self {
-        let ghost = finish.ghost;
-        let (body, parts) = finish.looks();
-        let mut material = |color: Color, roughness: f32, look: Vec4| {
-            assets.add(ExtendedMaterial {
-                base: StandardMaterial {
-                    base_color: if ghost {
-                        color.with_alpha(GHOST_ALPHA)
-                    } else {
-                        color
-                    },
-                    perceptual_roughness: roughness,
-                    alpha_mode: if ghost {
-                        AlphaMode::Blend
-                    } else {
-                        AlphaMode::Opaque
-                    },
-                    ..default()
+    fn material(ghost: bool, color: Color, roughness: f32, extension: WetLook) -> CarMaterial {
+        ExtendedMaterial {
+            base: StandardMaterial {
+                base_color: if ghost {
+                    color.with_alpha(GHOST_ALPHA)
+                } else {
+                    color
                 },
-                extension: WetLook { look },
-            })
+                perceptual_roughness: roughness,
+                alpha_mode: if ghost {
+                    AlphaMode::Blend
+                } else {
+                    AlphaMode::Opaque
+                },
+                ..default()
+            },
+            extension,
+        }
+    }
+
+    /// The body's (its colours are in its vertices).
+    fn body(assets: &mut Assets<CarMaterial>, finish: Finish) -> Handle<CarMaterial> {
+        let look = WetLook {
+            look: finish.looks().0,
+            mirrors: finish.around != Around::Nothing,
         };
-        let paint = material(Color::WHITE, 0.45, body);
-        let mut flat = |color: Color, roughness: f32| material(color, roughness, parts);
+        assets.add(Self::material(finish.ghost, Color::WHITE, 0.45, look))
+    }
+
+    /// All of a finish's.
+    fn parts(assets: &mut Assets<CarMaterial>, finish: Finish) -> Self {
+        let paint = Self::body(assets, finish);
+        let look = WetLook {
+            look: finish.looks().1,
+            mirrors: false,
+        };
+        let mut flat = |color: Color, roughness: f32| {
+            assets.add(Self::material(finish.ghost, color, roughness, look.clone()))
+        };
         Self {
-            // The body's colours are in its vertices.
             paint,
             rubber: flat(Color::srgb(0.06, 0.06, 0.06), 0.9),
             rim: flat(Color::WHITE, 0.35),
@@ -964,7 +1070,7 @@ fn near_parts(
 }
 
 /// A car whose finish changes (it becomes a ghost or stops being one, gets wetter or
-/// dries a step) gets that finish's materials, and so does one whose meshes are new; a rig
+/// dries a step, the sky goes a step greyer) gets that finish's materials, and so does one whose meshes are new; a rig
 /// likewise (as wet as the rain makes it: it never wades).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn refinish(
@@ -975,6 +1081,7 @@ fn refinish(
             Has<Ghost>,
             Option<&Wade>,
             Option<&Finish>,
+            Option<&InScene>,
             &Children,
         ),
         With<Looks>,
@@ -989,26 +1096,38 @@ fn refinish(
     mut materials: ResMut<Assets<CarMaterial>>,
     weather: Option<Res<crate::weather::look::Shown>>,
     roads: Option<Res<crate::weather::look::Wet>>,
+    graphics: Option<Res<Graphics>>,
 ) {
-    // (Every car alike: the rain where the camera is.)
-    let rained = rained(
-        weather.map_or(0.0, |w| w.0.rain),
-        roads.map_or(0.0, |r| r.0),
-    );
-    for (entity, ghost, wade, had, children) in &cars {
-        let finish = Finish::of(ghost, wade, rained);
+    // (Every car alike: the weather where the camera is.)
+    let shown = weather.map(|weather| *weather).unwrap_or_default().0;
+    let rained = rained(shown.rain, roads.map_or(0.0, |r| r.0));
+    // (The catalogue viewer has no settings: all of it.)
+    let on = graphics.is_none_or(|graphics| graphics.car_reflections);
+    let outside = if on {
+        Around::sky(&shown)
+    } else {
+        Around::Nothing
+    };
+    for (entity, ghost, wade, had, scene, children) in &cars {
+        // (The gas station's scene is out in the open.)
+        let around = match scene {
+            Some(scene) if on && *scene != InScene::Gas => Around::Room,
+            _ => outside,
+        };
+        let finish = Finish::of(ghost, wade, rained).among(around);
         if had == Some(&finish) {
             continue;
         }
         let m = shared.materials(&mut materials, finish);
         for &child in children {
             if let Ok((mut material, part)) = meshes.get_mut(child) {
-                material.0 = m.of(part.map(|part| part.kind)).clone();
+                let of = m.of(part.map(|part| part.kind));
+                material.set_if_neq(MeshMaterial3d(of.clone()));
             }
         }
         commands.entity(entity).insert(finish);
     }
-    let finish = Finish::of(false, None, rained);
+    let finish = Finish::of(false, None, rained).among(outside);
     for (entity, had, children) in &rigs {
         if had == Some(&finish) {
             continue;
@@ -1016,7 +1135,8 @@ fn refinish(
         let m = shared.materials(&mut materials, finish);
         for &child in children {
             if let Ok((mut material, wheel)) = rig_meshes.get_mut(child) {
-                material.0 = m.of(wheel.map(|wheel| wheel.kind)).clone();
+                let of = m.of(wheel.map(|wheel| wheel.kind));
+                material.set_if_neq(MeshMaterial3d(of.clone()));
             }
         }
         commands.entity(entity).insert(finish);
@@ -1544,6 +1664,60 @@ mod tests {
             let tag = lamp_tag(lamps, false, lit);
             assert_eq!(shown(&mut world), vec![(true, tag)], "{trim}");
         }
+    }
+
+    /// What a car mirrors: with the setting on the sky (greyer in steps as it clouds over), a
+    /// room in a shop's scene, nothing in a ghost or with it off. Only the body's material
+    /// goes with it: the wheels and what else a car has isn't written.
+    #[test]
+    fn only_the_body_changes_with_what_it_mirrors() {
+        use crate::weather::look::Shown;
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<CarMaterial>>();
+        world.init_resource::<Shown>();
+        world.insert_resource(Graphics {
+            car_reflections: false,
+            ..Graphics::NICEST
+        });
+        let car = (world.spawn((Looks::of(&setup), Motion::default()))).id();
+        let mut frame = Schedule::default();
+        frame.add_systems((add_car_meshes, near_parts, refinish).chain());
+        // What the body mirrors, and how many of the car's other parts were written.
+        let mut look = |world: &mut World| {
+            let before = world.change_tick();
+            world.increment_change_tick();
+            frame.run(world);
+            let now = world.change_tick();
+            let mut others =
+                world.query_filtered::<Ref<MeshMaterial3d<CarMaterial>>, Without<Body>>();
+            let written = (others.iter(world))
+                .filter(|m| m.last_changed().is_newer_than(before, now))
+                .count();
+            let mut bodies = world.query_filtered::<&MeshMaterial3d<CarMaterial>, With<Body>>();
+            let body = bodies.single(world).unwrap().0.clone();
+            let materials = world.resource::<Assets<CarMaterial>>();
+            let look = &materials.get(&body).unwrap().extension;
+            (look.mirrors.then_some(look.look.w), written)
+        };
+        look(&mut world);
+        assert_eq!(look(&mut world), (None, 0));
+        world.resource_mut::<Graphics>().car_reflections = true;
+        assert_eq!(look(&mut world), (Some(0.0), 0));
+        let sets = world.resource::<Assets<CarMaterial>>().len();
+        world.resource_mut::<Shown>().0.cover = 1.0;
+        assert_eq!(look(&mut world), (Some(1.0), 0));
+        // (One more, the body's.)
+        assert_eq!(world.resource::<Assets<CarMaterial>>().len(), sets + 1);
+        world.entity_mut(car).insert(InScene::Workshop);
+        assert_eq!(look(&mut world), (Some(-1.0), 0));
+        world.entity_mut(car).insert(InScene::Gas);
+        assert_eq!(look(&mut world), (Some(1.0), 0));
+        world.entity_mut(car).insert(Ghost);
+        assert_eq!(look(&mut world).0, None);
     }
 
     /// Cars coming all at once get their meshes `CARS_A_FRAME` a frame, the nearest the

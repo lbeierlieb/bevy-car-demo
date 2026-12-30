@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -168,7 +168,8 @@ a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
 (`Graphics::NICEST`). `Graphics` (`graphics.cfg`) holds the settings, all applied live:
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
-`graphics::by_display`), post-processing, contact shading (`contact`), tire smoke, dirt, spray, the rain's drops and
+`graphics::by_display`), post-processing, contact shading (`contact`), the cars' reflections
+(`car_reflections`), tire smoke, dirt, spray, the rain's drops and
 tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, the
 mirrors, their resolution and their limit (`mirrors`, `mirror_resolution`,
 `mirror_limit`: "Mirrors"), motion blur,
@@ -542,17 +543,38 @@ before a server has told its weather, there's none of it.
   meshes have no index list (every vertex its triangle's own). What a shell and an
   underside cost: the ignored `car_shell_costs`. Spans: "car meshes: …".
 - **Glass** (every model's `Glass` tone): the body is one mesh with one material, so
-  the glass is marked by its vertex colour's alpha (`body::model`'s `GLASS_ALPHA`;
-  every other tone's 1, which opaque meshes ignore) and `shaders/wet.wesl` draws those
+  the glass is marked by its vertex colour's alpha (`body::model`'s `GLASS_ALPHA`; the
+  paint's 1, all else `body::MATT_ALPHA`; opaque materials ignore it) and `shaders/wet.wesl` draws those
   faces as glass: much smoother than the paint (a small, sharp highlight of the sun and
   the lamps, where the paint's is broad and soft) and mirroring the sky by Fresnel
   (faint face on, strong at a grazing angle, capped short of white), the sky being the
   fog's colour (the haze at the horizon, so it follows the time of day and the weather
   with no material written; darker below the horizon). The shader puts the material's
-  own alpha back, so a ghost's glass is as see-through as the rest. No environment map
-  (there is none in the game). From the cabin the glass is culled (single-sided), so
+  own alpha back, so a ghost's glass is as see-through as the rest. That one sky colour is
+  what it mirrors with "Car reflections" off (and a ghost's always). From the cabin the glass is culled (single-sided), so
   the driver's view is clear and shows no reflection. Shots: "Car glass" in the
   `screenshots` skill's `recipes.md`.
+- **Car reflections** (`Graphics::car_reflections`; presets: off on Lowest and Low, on from
+  Medium on; the web can switch it on): paint and glass mirror a calculated surroundings
+  (`surroundings` in `wet.wesl`): the dome's gradient with the light's glow, the horizon, a soft
+  jagged line of trees whose heights are places on the map (so it goes past as the car
+  drives), the land in the light the land has, the road right below. No environment map (there
+  is none in the game), no pass, no texture; the cost is the car's own pixels.
+  - All that goes with the time of day is read from the view (the fog's colour and glow,
+    the lights): nothing is told for it. Only how grey the sky has gone isn't there: it's
+    in the body's shared material in `GREY_STEPS` steps (`visuals::Around` in the `Finish`), so a
+    change of weather swaps every body's handle a few times, as the rain does; the
+    wheels' and other parts' materials stay.
+  - Off, the body's material has another key (`WetLook::mirrors`) and its shader no
+    `CAR_REFLECTIONS`: none of it is compiled in.
+  - What's paint is told by the alpha alone, set when the mesh is made (`mesh_color`,
+    `Builder::matt` for addons and what's under the car): a new tone, or anything else drawn
+    into a body's mesh, is matt unless its alpha is 1. Rims and lamps mirror nothing.
+  - The coat is added over the lit paint, less on light colours (white hardly changes), and
+    capped low at grazing angles: no mirror finish (user's decision: calm, flat-coloured).
+    Wet, it mirrors a little more. It fades out with the distance (`PAINT_FAR`).
+  - In shops' scenes (`InScene`) it's a plain lit room; the gas station's, in the open, and
+    the catalogue viewer (no fog, no settings) take the sky.
 - A car's parts are posed only when its `Motion` changed (`pose_parts`): a still car
   writes nothing a frame.
 - Every mesh of a car (a rig's too) and of the traffic lights is drawn only to a little

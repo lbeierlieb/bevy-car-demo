@@ -375,7 +375,7 @@ impl MirrorResolution {
 
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
-/// in the wind, contact shading, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
+/// in the wind, contact shading, car reflections, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
 /// blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
@@ -455,6 +455,7 @@ impl Preset {
             ),
         };
         let contact = matches!(self, Self::Medium | Self::High);
+        let car_reflections = matches!(self, Self::Medium | Self::High);
         let (mirrors, mirror_resolution) = match self {
             Self::Lowest | Self::Low => (Mirrors::Off, MirrorResolution::Low),
             Self::Medium => (Mirrors::All, MirrorResolution::Low),
@@ -467,6 +468,7 @@ impl Preset {
             resolution,
             post,
             contact,
+            car_reflections,
             mirrors,
             mirror_resolution,
             mirror_limit: true,
@@ -536,6 +538,8 @@ pub struct Graphics {
     /// Native only (WebGL 2 can't read a multisampled depth): a soft darkening where things meet
     /// (`contact`).
     pub contact: bool,
+    /// The cars' paint and glass mirror a calculated sky and land (`shaders/wet.wesl`).
+    pub car_reflections: bool,
     /// Tire smoke, dust and mud, spray, and the rain's drops (`weather::rain`).
     pub particles: Particles,
     /// Houses simple or detailed near the camera.
@@ -580,6 +584,7 @@ impl Graphics {
         show_fps: false,
         post: true,
         contact: true,
+        car_reflections: true,
         particles: Particles::High,
         buildings: Buildings::Detailed,
         water: Buildings::Detailed,
@@ -624,6 +629,8 @@ impl Graphics {
                 ("post", "off") => graphics.post = false,
                 ("contact", "on") => graphics.contact = true,
                 ("contact", "off") => graphics.contact = false,
+                ("car_reflections", "on") => graphics.car_reflections = true,
+                ("car_reflections", "off") => graphics.car_reflections = false,
                 ("particles", key) => {
                     if let Some(&p) = Particles::ALL.iter().find(|p| p.key() == key) {
                         graphics.particles = p;
@@ -707,6 +714,7 @@ impl Graphics {
         let fps = if self.show_fps { "on" } else { "off" };
         let post = if self.post { "on" } else { "off" };
         let contact = if self.contact { "on" } else { "off" };
+        let car_reflections = if self.car_reflections { "on" } else { "off" };
         let particles = self.particles.key();
         let buildings = self.buildings.key();
         let water = self.water.key();
@@ -721,7 +729,7 @@ impl Graphics {
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
-             contact {contact}\nparticles {particles}\nbuildings {buildings}\n\
+             contact {contact}\ncar_reflections {car_reflections}\nparticles {particles}\nbuildings {buildings}\n\
              water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
              mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n\
              mirror_limit {mirror_limit}\n"
@@ -1267,6 +1275,7 @@ mod tests {
             show_fps: true,
             post: false,
             contact: false,
+            car_reflections: false,
             particles: Particles::Low,
             buildings: Buildings::Simple,
             water: Buildings::Simple,
@@ -1293,6 +1302,13 @@ mod tests {
         for contact in [false, true] {
             let graphics = Graphics {
                 contact,
+                ..graphics
+            };
+            assert_eq!(Graphics::parse(&graphics.text()), graphics);
+        }
+        for car_reflections in [false, true] {
+            let graphics = Graphics {
+                car_reflections,
                 ..graphics
             };
             assert_eq!(Graphics::parse(&graphics.text()), graphics);
@@ -1445,6 +1461,9 @@ mod tests {
         // Contact shading from Medium on.
         let contact = Preset::ALL.map(|preset| preset.applied(taste).contact);
         assert_eq!(contact, [false, false, true, true]);
+        // The cars' reflections likewise.
+        let reflections = Preset::ALL.map(|preset| preset.applied(taste).car_reflections);
+        assert_eq!(reflections, [false, false, true, true]);
         // The mirrors: off on Lowest and Low (so on the web by default), all of them from
         // Medium on, sharper on High.
         let mirrors = |preset: Preset| {

@@ -83,7 +83,7 @@ const REVERSE_WHITE: [f32; 3] = [0.92, 0.92, 0.9];
 /// then the fixed colours.
 fn color(tone: u8, paint: [f32; 3]) -> [f32; 3] {
     match tone {
-        0 => paint,
+        PAINT_TONE => paint,
         1 => paint.map(|c| c * BAY),
         2 => DARK,
         3 => GLASS,
@@ -100,19 +100,23 @@ fn color(tone: u8, paint: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// The glass's tone.
+/// The paint's tone and the glass's.
+const PAINT_TONE: u8 = 0;
 const GLASS_TONE: u8 = 3;
-/// The glass's alpha in the mesh's colours, every other tone's 1: it tells the cars'
-/// material which faces are glass (`shaders/wet.wesl` takes those under 0.75 for glass and
+/// The glass's alpha in the mesh's colours, the paint's 1 and every other tone's
+/// `body::MATT_ALPHA`: it tells the cars' material which faces are glass and which are paint
+/// (`shaders/wet.wesl` takes those under 0.75 for glass, those over 0.95 for paint, and
 /// puts the material's own alpha back, so a ghost's glass is as see-through as the rest).
 const GLASS_ALPHA: f32 = 0.5;
 
-/// A tone's colour in the mesh (linear, the glass marked by its alpha).
+/// A tone's colour in the mesh (linear, the glass and what's matt marked by their alpha).
 fn mesh_color(tone: u8, paint: [f32; 3]) -> [f32; 4] {
     let mut linear = super::linear(color(tone, paint));
-    if tone == GLASS_TONE {
-        linear[3] = GLASS_ALPHA;
-    }
+    linear[3] = match tone {
+        PAINT_TONE => 1.0,
+        GLASS_TONE => GLASS_ALPHA,
+        _ => super::MATT_ALPHA,
+    };
     linear
 }
 
@@ -1083,6 +1087,41 @@ mod tests {
                     }
                 }
                 same_meshes(&model.mesh(&dress), &builder.build(), name);
+            }
+        }
+    }
+
+    /// The cars' material tells every model's paint from its glass and from what's matt (the
+    /// cabin, trim, cladding, lamps), whatever it's painted, also in a colour of the matt
+    /// parts' own.
+    #[test]
+    fn every_models_paint_is_told_from_its_matt_parts() {
+        use bevy::mesh::VertexAttributeValues::Float32x4;
+        for (name, text) in crate::catalogue::models::all().chain(crate::catalogue::models::rigs())
+        {
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for dress in every_piece().into_iter().chain([Dress::stock(DARK)]) {
+                let tones: Vec<u8> = (model.dressed(&dress))
+                    .flat_map(|(piece, _)| &piece.triangles)
+                    .filter(|([a, b, c], _)| face_normal(*a, *b, *c).is_some())
+                    .map(|&(_, tone)| tone)
+                    .collect();
+                let mesh = model.mesh(&dress);
+                let Some(Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
+                    panic!("{name}: no colours");
+                };
+                assert_eq!(colors.len(), 3 * tones.len(), "{name}");
+                let mut seen = [0; 3];
+                for (corners, tone) in colors.as_chunks::<3>().0.iter().zip(tones) {
+                    let (kind, alpha) = match tone {
+                        PAINT_TONE => (0, 1.0),
+                        GLASS_TONE => (1, GLASS_ALPHA),
+                        _ => (2, super::super::MATT_ALPHA),
+                    };
+                    seen[kind] += 1;
+                    assert!(corners.iter().all(|c| c[3] == alpha), "{name}: tone {tone}");
+                }
+                assert!(seen[0] > 0 && seen[2] > 0, "{name}: {seen:?}");
             }
         }
     }

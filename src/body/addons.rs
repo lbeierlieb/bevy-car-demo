@@ -343,8 +343,14 @@ impl Fitted {
         builder.build()
     }
 
-    /// Draws it.
+    /// Draws it, all but its paint marked matt.
     pub(crate) fn fill(&self, builder: &mut Builder) {
+        let from = builder.triangles();
+        self.draw(builder);
+        builder.matt(from, Some(self.color));
+    }
+
+    fn draw(&self, builder: &mut Builder) {
         let color = self.color;
         // A plate of four corners, seen from both sides, its edge between the first two dark.
         let mut sheet = |corners: [Vec3; 4], color: [f32; 3]| {

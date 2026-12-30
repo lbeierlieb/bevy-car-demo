@@ -23,4 +23,5 @@ into the backlog.
 4. **Foliage** near the eye.
 5. **Contact shading** (ambient occlusion): built, see "Contact shading" in the `visuals` skill.
    To be judged on the user's machine: its strength, the GPU's time at 4K.
-6. **Simple car reflections**: sky, horizon, rough surroundings; not live.
+6. **Simple car reflections**: built, see "Car reflections" in the `visuals` skill. To be
+   judged on the user's machine: how strong they are, driving.

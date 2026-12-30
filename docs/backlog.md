@@ -18,6 +18,8 @@ settled with the user.
   too, shops' and editors' doesn't.
 - Contact shading (Claude's choices, `src/contact.rs`): its strength and reach, on in Medium and
   High, none in the cabin, over sunlit surfaces as over shaded ones.
+- Car reflections (Claude's choices, `src/shaders/wet.wesl`): how strong on paint and glass, the
+  trees' line, rims, chrome and lamps without, a shop's room the same in every shop.
 - AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash
   cut its engine; those who finished a sprint pull up abreast at its run-out's end.
 - Autobahn Lang's finish is some 16 m before the map's edge barricade, where a full grid
@@ -572,8 +574,9 @@ Map, water, scenery:
   night (visuals skill, "Water").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
   the boot's floor through the gap); other players' cars show the glass's flat tone.
-- Car glass mirrors one colour of sky (the fog's): no houses, trees, other cars or the
-  blue overhead, and the sky also inside tunnels or under bridges (visuals skill, "Cars' meshes").
+- Cars mirror calculated surroundings (`surroundings` in `wet.wesl`): the same trees in a
+  village as in open country (no houses), no other cars or clouds, and the sky also inside
+  tunnels or under bridges; with the setting off the glass one colour of sky.
 - Water: the wading drag pushes the body only, nothing brakes the wheels' own turning
   (physics notes, "Wading").
 - Wading: the wake lies flat where it was left, isn't cut at the shore nor carried by a
@@ -961,6 +964,8 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
+- Car reflections: the GPU's time on a real card; in a browser (only WebGL 2's limits on
+  lavapipe).
 - Contact shading: the GPU's time on a real card, above all at 4K with MSAA (only the CPU's is
   measured); on the web without MSAA (not offered there).
 - Directions on the web: the graph and the searches in steps a frame (`map::directions`) are only

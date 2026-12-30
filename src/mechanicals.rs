@@ -126,6 +126,7 @@ impl Frame<'_> {
 pub(crate) fn underside(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Builder {
     let mut b = Builder::default();
     everything(&mut b, catalogue, chassis, car);
+    b.matt(0, None);
     b
 }
 

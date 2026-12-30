@@ -263,6 +263,10 @@ pub(crate) struct Builder {
     colors: Vec<[f32; 4]>,
 }
 
+/// The alpha in a body's mesh of what's neither paint (1) nor glass (`model`'s
+/// `GLASS_ALPHA`): the cars' material mirrors nothing in it.
+pub(crate) const MATT_ALPHA: f32 = 0.875;
+
 /// A colour (sRGB) as a vertex takes it: linear, opaque.
 pub(crate) fn linear(color: [f32; 3]) -> [f32; 4] {
     Color::srgb(color[0], color[1], color[2])
@@ -438,6 +442,17 @@ impl Builder {
     /// Its triangles' corners.
     pub(crate) fn corners(&self) -> impl Iterator<Item = [Vec3; 3]> {
         (self.positions.as_chunks::<3>().0.iter()).map(|corners| corners.map(Vec3::from))
+    }
+
+    /// Everything from the triangle `from` on marked matt (`MATT_ALPHA`), but for what's in
+    /// `paint` (sRGB).
+    pub(crate) fn matt(&mut self, from: usize, paint: Option<[f32; 3]>) {
+        let paint = paint.map(linear);
+        for color in &mut self.colors[3 * from..] {
+            if Some(*color) != paint {
+                color[3] = MATT_ALPHA;
+            }
+        }
     }
 
     /// `other`'s triangles after these.

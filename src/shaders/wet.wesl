@@ -8,6 +8,13 @@
 //! sky by Fresnel (the fog's colour, the haze at the horizon: faint face on, strong at a
 //! grazing angle; the ground's darker below the horizon), where the paint keeps its
 //! broad sheen.
+//!
+//! With `CAR_REFLECTIONS` (a body's material while `Graphics::car_reflections` is on) the glass
+//! mirrors `surroundings` instead, and so does the paint (alpha 1; what's matt has
+//! `body::MATT_ALPHA`), like a clear coat. They are calculated: the sky's gradient with the
+//! light's glow, a soft line of trees and the land lit as the land is, or a room. All they
+//! follow is in the view already (the fog's colour, the lights), so nothing is told for the
+//! time of day.
 
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
@@ -15,6 +22,7 @@ import bevy_pbr::render::{
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     mesh_functions::get_local_from_world,
     mesh_view_bindings,
+    mesh_view_bindings::view,
     pbr_types::PbrInput,
 };
 
@@ -26,9 +34,40 @@ const GLASS_MIRROR: f32 = 0.85;
 // The ground's share of the sky's colour where the glass mirrors what's below the horizon.
 const GLASS_GROUND: f32 = 0.3;
 
+// How much of the surroundings the paint mirrors: face on, what a grazing angle adds, and
+// what being wet adds to both (shares).
+const PAINT_FACING: f32 = 0.045;
+const PAINT_GRAZING: f32 = 0.3;
+const PAINT_WET: vec2<f32> = vec2(0.03, 0.15);
+// The paint of cars further off mirrors nothing (m, fading out from the first).
+const PAINT_FAR: vec2<f32> = vec2(90.0, 130.0);
+// The sky straight up against the haze's colour (`sky::ZENITH` over `sky::HAZE`, a third of
+// it fair weather's clouds: the bare blue made black cars navy), the haze where there's no
+// fog, and how fast the one goes into the other (as `sky::sky`).
+const ZENITH: vec3<f32> = vec3(0.58, 0.57, 0.82);
+const HAZE: vec3<f32> = vec3(0.507, 0.658, 0.827);
+const THINS: f32 = 3.2;
+// The high sun's and the moon's glow over the sky, a share of their light.
+const GLOW: f32 = 0.03;
+// What the land, a road and the trees throw back of the light on them.
+const LAND: vec3<f32> = vec3(0.08, 0.09, 0.045);
+const ROAD: vec3<f32> = vec3(0.065, 0.065, 0.065);
+const TREES: vec3<f32> = vec3(0.03, 0.04, 0.02);
+// How far off the trees stand (m), how wide their crowns' waves are (m) and between which
+// heights their tops go (the ray's rise).
+const TREES_AWAY: f32 = 45.0;
+const TREES_WAVE: f32 = 13.0;
+const TREES_UP: vec2<f32> = vec2(0.01, 0.2);
+// A shop's room: its floor, walls and ceiling, and its lamps.
+const FLOOR: vec3<f32> = vec3(0.10, 0.10, 0.10);
+const WALLS: vec3<f32> = vec3(0.30, 0.31, 0.32);
+const CEILING: vec3<f32> = vec3(0.50, 0.51, 0.52);
+const LAMPS: vec3<f32> = vec3(1.1, 1.1, 1.05);
+
 struct Wet {
     // How wet (x, 0..1), up to where (y, m in the mesh's frame; very high: all of it), how
-    // wet over that (z, by the rain).
+    // wet over that (z, by the rain). What's mirrored: how grey the sky is (w, 0..1), a
+    // room (below 0).
     look: vec4<f32>,
 }
 
@@ -55,14 +94,15 @@ fn noise(p: vec2<f32>) -> f32 {
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     var glass = false;
+    var paint = false;
     @if(VERTEX_COLORS) {
-        if in.color.a < 0.75 {
-            glass = true;
-            // The marker's alpha out again: the material's own (a ghost's) is left.
-            let base = pbr_input.material.base_color;
-            pbr_input.material.base_color = vec4(base.rgb, base.a / in.color.a);
-        }
+        glass = in.color.a < 0.75;
+        paint = in.color.a > 0.95;
+        // The marker's alpha out again: the material's own (a ghost's) is left.
+        let base = pbr_input.material.base_color;
+        pbr_input.material.base_color = vec4(base.rgb, base.a / in.color.a);
     }
+    var soaked = 0.0;
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,
         pbr_input.material.alpha_cutoff,
@@ -78,6 +118,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             * (1.0 - smoothstep(line, line + 0.12, local.y));
         let below = 1.0 - smoothstep(line - 0.04, line + 0.01, local.y);
         let w = max(wetness * max(below, 0.7 * drops), wet.look.z);
+        soaked = w;
         let base = pbr_input.material.base_color;
         pbr_input.material.base_color = vec4(base.rgb * (1.0 - 0.4 * w), base.a);
         pbr_input.material.perceptual_roughness = mix(
@@ -94,6 +135,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if glass {
         out.color = vec4(mirrored(pbr_input, out.color.rgb), out.color.a);
     }
+    @if(CAR_REFLECTIONS) {
+        if paint {
+            out.color = vec4(out.color.rgb + coat(pbr_input, soaked), out.color.a);
+        }
+    }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }
@@ -101,16 +147,84 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 // The glass's colour lit (`lit`) with the sky mirrored over it by Fresnel (Schlick's,
 // glass's 4 % face on).
 fn mirrored(pbr_input: PbrInput, lit: vec3<f32>) -> vec3<f32> {
-    var sky = vec3(0.0);
-    @if(DISTANCE_FOG) {
-        sky = mesh_view_bindings::fog.base_color.rgb;
+    let r = reflect(-pbr_input.V, pbr_input.N);
+    let fresnel = 0.04 + 0.96 * grazing(pbr_input);
+    @if(CAR_REFLECTIONS) {
+        let seen = surroundings(pbr_input.world_position.xyz, r);
+        return mix(lit, seen, GLASS_MIRROR * fresnel);
     }
-    let n = pbr_input.N;
-    let v = pbr_input.V;
-    let facing = clamp(dot(n, v), 0.0, 1.0);
-    let k = 1.0 - facing;
-    let fresnel = 0.04 + 0.96 * k * k * k * k * k;
-    let r = reflect(-v, n);
-    let seen = sky * mix(GLASS_GROUND, 1.0, smoothstep(-0.15, 0.05, r.y));
-    return mix(lit, seen, GLASS_MIRROR * fresnel);
+    @if(!CAR_REFLECTIONS) {
+        var sky = vec3(0.0);
+        @if(DISTANCE_FOG) {
+            sky = mesh_view_bindings::fog.base_color.rgb;
+        }
+        let seen = sky * mix(GLASS_GROUND, 1.0, smoothstep(-0.15, 0.05, r.y));
+        return mix(lit, seen, GLASS_MIRROR * fresnel);
+    }
+}
+
+// Schlick's: 0 face on, 1 at a grazing angle.
+fn grazing(pbr_input: PbrInput) -> f32 {
+    let k = 1.0 - clamp(dot(pbr_input.N, pbr_input.V), 0.0, 1.0);
+    return k * k * k * k * k;
+}
+
+// What the paint's clear coat mirrors, over its colour lit: less the lighter the paint, so
+// white stays white.
+@if(CAR_REFLECTIONS)
+fn coat(pbr_input: PbrInput, soaked: f32) -> vec3<f32> {
+    let at = pbr_input.world_position.xyz;
+    let near = 1.0 - smoothstep(PAINT_FAR.x, PAINT_FAR.y, distance(view.world_position, at));
+    if near <= 0.0 {
+        return vec3(0.0);
+    }
+    let shares = vec2(PAINT_FACING, PAINT_GRAZING) + PAINT_WET * soaked;
+    let light = dot(pbr_input.material.base_color.rgb, vec3(0.2126, 0.7152, 0.0722));
+    let share = (shares.x + shares.y * grazing(pbr_input)) * (1.0 - 0.7 * light) * near;
+    return surroundings(at, reflect(-pbr_input.V, pbr_input.N)) * share;
+}
+
+// What's seen from `at` along `r` (one long).
+@if(CAR_REFLECTIONS)
+fn surroundings(at: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
+    if wet.look.w < 0.0 {
+        let room = mix(WALLS, CEILING, smoothstep(0.35, 0.6, r.y));
+        let lamps = smoothstep(0.62, 0.7, r.y) * (1.0 - smoothstep(0.8, 0.88, r.y));
+        return mix(FLOOR, mix(room, LAMPS, 0.6 * lamps), smoothstep(-0.2, -0.05, r.y));
+    }
+    var haze = HAZE;
+    @if(DISTANCE_FOG) {
+        haze = mesh_view_bindings::fog.base_color.rgb;
+    }
+    let up = max(r.y, 0.0);
+    var sky = mix(
+        haze * mix(ZENITH, vec3(1.0), exp(-THINS * up)),
+        haze * (1.0 + 0.12 * up),
+        wet.look.w,
+    );
+    // The light on the land, and its glow over the sky.
+    var light = mesh_view_bindings::lights.ambient_color.rgb * view.exposure;
+    if mesh_view_bindings::lights.n_directional_lights > 0u {
+        let sun = mesh_view_bindings::lights.directional_lights[0].direction_to_light;
+        let sunlight = mesh_view_bindings::lights.directional_lights[0].color.rgb * view.exposure;
+        var glow = vec3(GLOW);
+        @if(DISTANCE_FOG) {
+            // (A low sun's, as the fog's: `grade::apply`.)
+            let low = mesh_view_bindings::fog.directional_light_color;
+            glow += low.rgb * low.a;
+        }
+        let toward = max(dot(r, sun), 0.0);
+        let toward2 = toward * toward;
+        sky += sunlight * glow * toward2 * toward2 * toward2;
+        light += sunlight * max(sun.y, 0.0) / 3.14159;
+    }
+    // Open land, the road the car's on right below, both into the haze far off.
+    let land = light * mix(LAND, ROAD, smoothstep(0.25, 0.6, -r.y));
+    let below = mix(land, haze, 0.5 * exp(min(r.y, 0.0) * 14.0));
+    // The trees go past as the car drives: their tops' heights are places on the map.
+    let there = at.xz + normalize(r.xz + vec2(1e-4, 0.0)) * TREES_AWAY;
+    let tops = mix(TREES_UP.x, TREES_UP.y, noise(there / TREES_WAVE));
+    let trees = mix(light * TREES, haze, 0.25);
+    let above = mix(trees, sky, smoothstep(tops - 0.03, tops + 0.03, r.y));
+    return mix(below, above, smoothstep(-0.05, 0.0, r.y));
 }
