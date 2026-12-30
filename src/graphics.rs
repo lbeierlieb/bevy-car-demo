@@ -53,9 +53,12 @@ pub struct GraphicsPlugin;
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_plugins(crate::backdrop::BackdropPlugin)
-            .add_systems(Startup, setup)
-            .add_systems(Update, size_view);
+        app.add_plugins((
+            crate::backdrop::BackdropPlugin,
+            crate::contact::ContactPlugin,
+        ))
+        .add_systems(Startup, setup)
+        .add_systems(Update, size_view);
         #[cfg(target_arch = "wasm32")]
         app.add_observer(egui_on_view)
             .add_systems(Update, size_canvas);
@@ -372,7 +375,7 @@ impl MirrorResolution {
 
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
-/// in the wind, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
+/// in the wind, contact shading, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
 /// blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
@@ -451,6 +454,7 @@ impl Preset {
                 true,
             ),
         };
+        let contact = matches!(self, Self::Medium | Self::High);
         let (mirrors, mirror_resolution) = match self {
             Self::Lowest | Self::Low => (Mirrors::Off, MirrorResolution::Low),
             Self::Medium => (Mirrors::All, MirrorResolution::Low),
@@ -462,6 +466,7 @@ impl Preset {
             view,
             resolution,
             post,
+            contact,
             mirrors,
             mirror_resolution,
             mirror_limit: true,
@@ -528,6 +533,9 @@ pub struct Graphics {
     pub show_fps: bool,
     /// The colour grade pass (`grade`).
     pub post: bool,
+    /// Native only (WebGL 2 can't read a multisampled depth): a soft darkening where things meet
+    /// (`contact`).
+    pub contact: bool,
     /// Tire smoke, dust and mud, spray, and the rain's drops (`weather::rain`).
     pub particles: Particles,
     /// Houses simple or detailed near the camera.
@@ -571,6 +579,7 @@ impl Graphics {
         frame_cap: None,
         show_fps: false,
         post: true,
+        contact: true,
         particles: Particles::High,
         buildings: Buildings::Detailed,
         water: Buildings::Detailed,
@@ -613,6 +622,8 @@ impl Graphics {
                 }
                 ("post", "on") => graphics.post = true,
                 ("post", "off") => graphics.post = false,
+                ("contact", "on") => graphics.contact = true,
+                ("contact", "off") => graphics.contact = false,
                 ("particles", key) => {
                     if let Some(&p) = Particles::ALL.iter().find(|p| p.key() == key) {
                         graphics.particles = p;
@@ -695,6 +706,7 @@ impl Graphics {
         let vsync = if self.vsync { "on" } else { "off" };
         let fps = if self.show_fps { "on" } else { "off" };
         let post = if self.post { "on" } else { "off" };
+        let contact = if self.contact { "on" } else { "off" };
         let particles = self.particles.key();
         let buildings = self.buildings.key();
         let water = self.water.key();
@@ -709,7 +721,7 @@ impl Graphics {
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
-             particles {particles}\nbuildings {buildings}\n\
+             contact {contact}\nparticles {particles}\nbuildings {buildings}\n\
              water {water}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
              mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n\
              mirror_limit {mirror_limit}\n"
@@ -1254,6 +1266,7 @@ mod tests {
             frame_cap: Some(60),
             show_fps: true,
             post: false,
+            contact: false,
             particles: Particles::Low,
             buildings: Buildings::Simple,
             water: Buildings::Simple,
@@ -1277,6 +1290,13 @@ mod tests {
             }
         }
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);
+        for contact in [false, true] {
+            let graphics = Graphics {
+                contact,
+                ..graphics
+            };
+            assert_eq!(Graphics::parse(&graphics.text()), graphics);
+        }
         // Every level of the crops reads back; natively the default is all of it.
         assert_eq!(Graphics::NICEST.crops, Crops::Tufts);
         for crops in Crops::ALL {
@@ -1422,6 +1442,9 @@ mod tests {
             (false, Particles::Off, Buildings::Simple, Buildings::Simple)
         );
         assert_eq!((lowest.crops, lowest.trees_sway), (Crops::Off, false));
+        // Contact shading from Medium on.
+        let contact = Preset::ALL.map(|preset| preset.applied(taste).contact);
+        assert_eq!(contact, [false, false, true, true]);
         // The mirrors: off on Lowest and Low (so on the web by default), all of them from
         // Medium on, sharper on High.
         let mirrors = |preset: Preset| {

@@ -53,6 +53,8 @@ pub mod chassis;
 pub mod chat;
 pub mod cluster;
 pub mod cockpit;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod contact;
 #[allow(clippy::disallowed_methods)]
 pub mod crops;
 #[cfg(server)]

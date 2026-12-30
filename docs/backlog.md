@@ -16,6 +16,8 @@ settled with the user.
   a high one (`Look::bounced`);
   the moon always full, high in the south and there every night; the start menu's sun moves
   too, shops' and editors' doesn't.
+- Contact shading (Claude's choices, `src/contact.rs`): its strength and reach, on in Medium and
+  High, none in the cabin, over sunlit surfaces as over shaded ones.
 - AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash
   cut its engine; those who finished a sprint pull up abreast at its run-out's end.
 - Autobahn Lang's finish is some 16 m before the map's edge barricade, where a full grid
@@ -959,6 +961,8 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
+- Contact shading: the GPU's time on a real card, above all at 4K with MSAA (only the CPU's is
+  measured); on the web without MSAA (not offered there).
 - Directions on the web: the graph and the searches in steps a frame (`map::directions`) are only
   timed natively (`directions_cost`), never run in a browser.
 - The central menu in a round on the user's wheel (Nav buttons) and a real screen size:

@@ -362,7 +362,7 @@ Every setting off and on again while the game draws: a rendering error quits the
 ("Quitting on a … rendering error", see "Graphics settings" in the `visuals` skill), so
 a toggle that can't be drawn shows in the log and the shot is never saved. With a fresh
 config dir (the High preset), `PARKED=1 STEP=0.05`, 480 frames, `GRAPHICS` 8 frames apart
-from 100: `post off`, `post on` (twice), `shadows off|low|medium|high`, `antialiasing
+from 100: `post off`, `post on` (twice), `contact off`, `contact on`, `shadows off|low|medium|high`, `antialiasing
 off|fxaa|msaa`, `view near|far`, `resolution 50|display|100`, `particles off|low|high`,
 `buildings simple|detailed`, `water simple|detailed`, `trees_sway off|on`, `crops
 off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medium`, `mirror_limit off|on`
@@ -370,6 +370,14 @@ off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medi
 `motion_blur low|off`, `antialiasing msaa`, `fps on|off`, `vsync off|on`, `frame_cap
 30|off`; beside it `TIME="night@…;server@…"`. Lavapipe is Vulkan:
 WebGL 2's limits aren't tried.
+
+## Contact shading
+
+Off and on in one shot with time held still, then the two pictures' difference (ImageMagick:
+`-compose difference -composite -evaluate multiply 4`) shows what it does and nothing else:
+`PARKED=1 TIME=12:00 SKY=clear STEP="0.05,0@120" GRAPHICS="contact off@126" ALSO=125`, 131
+frames, a config dir of its own. The cabin: `TRIM=6,0 KEYSHELD=80,121`, keys `c`, time held from
+135 on. Streets with parked cars: `EYE` of "Villages", held once their chunks are here (200).
 
 ## Profiling (Tracy)
 

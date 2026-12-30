@@ -21,5 +21,6 @@ into the backlog.
 2. **Nicer trees**: pictures of the same spot in two or three styles for the user to choose.
 3. **Ground detail** by land use: a subtle and a stronger version to choose from.
 4. **Foliage** near the eye.
-5. **Contact shading** (ambient occlusion).
+5. **Contact shading** (ambient occlusion): built, see "Contact shading" in the `visuals` skill.
+   To be judged on the user's machine: its strength, the GPU's time at 4K.
 6. **Simple car reflections**: sky, horizon, rough surroundings; not live.
