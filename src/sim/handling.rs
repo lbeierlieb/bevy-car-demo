@@ -1949,7 +1949,7 @@ fn lane_change(setup: CarSetup, steer: impl Fn(f32) -> (f32, Option<f32>)) -> La
 /// Prints how keys and a pad's stick do with standard and modified knuckles at 90 km/h
 /// (the Harlow 5.0): a lane change on the keys (left 0.4 s, right 0.4 s), the left key
 /// held 1 s, and on the stick a quarter and half a push either way for 0.5 s each, and a
-/// flick to full lock for 0.2 s. Drifting is for steering wheels (user's decision): this
+/// flick to full lock for 0.2 s, the countersteer help off (its modes: `tail_out`): this
 /// only says what happens, nothing is tuned for it.
 /// `cargo test --profile release-dev keys_and_pads_with_knuckles -- --ignored --nocapture`.
 #[test]

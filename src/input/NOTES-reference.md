@@ -103,3 +103,37 @@ the help on only from the countersteer, "on" all along (as the game has it).
   the Vireo don't slide past 4°.
 - On grass at 40 km/h the Merrow spins before the driver reacts; with the help all
   along the held key into the bend keeps the tail in (2°).
+
+## Lively and Drift: measured
+
+From `tail_runs` (`src/sim/tail_out.rs`, ignored; `ONLY=…`, `HELP=…`, `TRACE=1`): the left key
+held with the gas on in a low gear, 3.5 s, then let go, countersteered or held on; the Harlow
+5.0 and 5.0 Drift, Merrow and Shrike 4.0 R, traction control off. The tail's angle (the rear
+axle's) while held, Stable / Lively / Drift, and how far the car turned in 3.5 s:
+
+| | tail | turned |
+|---|---|---|
+| dry, 30 km/h, full gas | 3 / 7 / 18° | 82 / 96 / 108° |
+| dry, 50 km/h, full gas | 3 / 5 / 16° | 85 / 98 / 103° |
+| wet, 30 km/h, gear's limit | 4 / 11 / 20° | 57 / 67 / 88° |
+| wet, 50 km/h, gear's limit | 4 / 10 / 16° | 60 / 71 / 79° |
+| wet, 80 km/h, gear's limit | 6 / 9 / 9° | 30 / 37 / 38° |
+| grass, 30 km/h, half gas | 6 / 13 / 26° | 38 / 48 / 68° |
+| grass, 80 km/h, half gas | 6 / 13 / 14° | 36 / 42 / 44° |
+
+- With the help off nearly all of these spin. On a dry road the slide ends by itself once the
+  car is faster than its power can spin the wheels.
+- Let go with the gas still on, the tail is in within 1 s on a dry road (2 s at 80 km/h), about
+  2 s on a wet one, 2–4 s or more on grass, with under 1° the other way; countersteered it goes
+  1–5° the other way.
+- Spins: Drift with the Merrow on grass at 30 km/h with more than half gas; full gas at 120
+  km/h and more on grass, and on a wet road when countersteered there (Stable too).
+- The handbrake pulled 0.3 s with the key held: mostly caught at 30 and 50 km/h (not on
+  grass at 30), at 80 the rear-drive cars spin in every mode, Stable too.
+- Traction control on: on a dry road the tail stays at 3–8° in every mode; on wet roads and
+  grass Drift holds 12–22°.
+- The Vireo 2.0 (front drive) and the Bothy 2.4 (all-wheel drive) don't slide on the gas on
+  any ground: every mode steers the same.
+- Without `HOLD_YAW` (0.15 s, as Stable's) Drift spun in a third of the runs on grass; with
+  `HOLD_MOST` at 2 and more it spins on dry roads too, at 1 the Harlow doesn't get into a
+  drift at 50 km/h on a dry road.

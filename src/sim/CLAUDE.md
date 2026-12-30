@@ -72,8 +72,8 @@ bot that floors it in a circle and catches the slide.
   deeper. The power slide's catching bot isn't the tool for comparing locks or
   setups (it spins them all). In that circle the lock limits the depth, not the front's
   grip, so camber and toe barely show; the tires do.
-- Keys and pads with modified knuckles are not tuned for (user's decision: drifting is
-  for wheels); the ignored `keys_and_pads_with_knuckles` only prints what happens. How
+- Keys and pads with modified knuckles are not tuned for (user's decision; drifting on
+  keys and sticks is the countersteer help's Drift, measured on the Harlow 5.0 Drift too); the ignored `keys_and_pads_with_knuckles` only prints what happens. How
   keys steer: "Keys and buttons" (`src/input/CLAUDE.md`).
 - **Tires** (`tire.rs`; user's decisions: grip from the surface, a spin must not cook the
   tire, temperatures across the width, pressure, adjustable camber, no permanent

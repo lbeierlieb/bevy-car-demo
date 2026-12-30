@@ -48,6 +48,9 @@ settled with the user.
   second gear by S's pedal rules; the Shrike's 0-100 target is timed in S (D took the
   3.6 7.7 s, the R 6.5, the TT 4.1); "Automatic gearboxes" in "Cars".
 
+- Countersteer help: the user picks the default (Stable now) after trying Lively and Drift; how far
+  they let the tail out (`TAIL_LIVELY`, `TAIL_DRIFT`, `TAIL_SPEED`) was chosen by measuring, not by driving
+  ("Keys and buttons" in `src/input/CLAUDE.md`).
 - Bindings by mode (Claude's choices): a Menus binding works outside a menu only where
   its input does nothing else; the open map's arrows stay fixed keys like the menus';
   back (Esc) still closes the map; an old `wheel.cfg`'s menu button also gets Close menu

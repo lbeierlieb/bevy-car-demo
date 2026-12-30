@@ -1398,6 +1398,8 @@ mod shifting;
 #[cfg(test)]
 mod spins;
 #[cfg(test)]
+mod tail_out;
+#[cfg(test)]
 mod turbos;
 #[cfg(test)]
 mod weather;

@@ -215,9 +215,12 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   `peak_angle` times `KEY_SLIP` with a key held and `KEY_FREE_SLIP` with none, so let
   go, the wheels countersteer by themselves. It opens under `KEY_WINDOW_SPEED`, so full
   lock works when slow.
-- **Countersteer help** (`Profile::countersteer_help`, saved as `countersteer_help`
-  in `wheel.cfg`, on by default, a switch on the bindings screen under the stick's
-  row; user's decision): for keys and a stick, never a wheel or a `plain_wheel`. While
+- **Countersteer help** (`Profile::countersteer_help`, a `filter::CountersteerHelp`:
+  Off, Stable (the default), Lively or Drift; saved as `countersteer_help` in
+  `wheel.cfg`, where an older file's `true` is Stable and `false` Off; a choice on the
+  bindings screen under the stick's row; user's decision): for keys and a stick, never a
+  wheel or a `plain_wheel`. It only steers: gas, brake and traction control are the
+  driver's. **Stable**: while
   the rear axle slides past its grip (`filter::HELP_SLIP`, shares of the rear tires'
   `peak_angle`) or the car turns the way steered faster than its path does
   (`HELP_SWING`), the target blends from the window's edge to where the wheels steady
@@ -231,9 +234,24 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   state; the rate limits still apply, so the change from the help's angle to the
   window's edge is smooth. `Asked::countersteer_help` defaults to off:
   `car::take_input` sets it from the profile; tests that measure without it say so.
-- Drifting on keys isn't a goal (drifting is for wheels, see "Handling").
+- **Lively and Drift** (user's decision) are Stable's rule and one thing more: steered
+  into the turn, the tail out the other way, the target gets a slip angle into the turn
+  on top (`HOLD` times what the rear axle's angle is short of the one wanted, at most
+  `HOLD_MOST` of the front's peak), so the tail comes out that far, is held there and the
+  car goes on turning. Wanted: `TAIL_LIVELY` or `TAIL_DRIFT`, less at speed
+  (`TAIL_SPEED`; from about 100 km/h the two are the same), and the stick's push of it
+  (`CountersteerHelp::tail`). Further out than wanted (the handbrake let off) it only
+  steadies. Countersteered it's Stable's rule; let go too, on keys and stick (only in
+  these two: the stick's own let-go stays straight in Off and Stable, user's decision).
+  `HOLD_FROM` keeps a countersteer held on through straight ahead from snapping into the
+  other slide; the stronger damping (`HOLD_YAW`) keeps wheelspin on wet roads and grass
+  from spinning the car.
+- Off and Stable steer exactly as the switch did, off and on: `steered_by_the_switch`
+  (`src/sim/countersteer.rs`) is their rule written out apart, and every step of those
+  scenes is held to it. Changing Stable on purpose changes both.
 - Tests and the printer `key_runs` (ignored) are in `src/sim/keys.rs`; the countersteer
-  help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored).
+  help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored), Lively's
+  and Drift's in `src/sim/tail_out.rs` (the printer `tail_runs`, ignored).
 
 ### Stick steering
 
@@ -248,7 +266,8 @@ the filter by the profile's `filter::StickSteering` (`Profile::stick`).
   as the keys'), so in a slide full push either way is measured from where the axle
   goes; linear in the push between; never past full lock.
 - With the countersteer help (see "Keys and buttons"), a push in a slide is blended
-  towards that share of the steadying angle instead.
+  towards that share of the steadying angle instead; in Lively and Drift the push sets how
+  far the tail comes out, and none at all steadies the car.
 - `reach` (the menu's "Full push turns to", `STICK_REACHES`, default 1) is the only
   setting of the mode besides the rate and the dead zones (user's decision).
 - Rate-limited the keys' way, scaled by the profile's `rate` (the menu's turning

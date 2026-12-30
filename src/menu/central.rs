@@ -22,6 +22,7 @@ use crate::graphics::{
     Antialiasing, Blur, Buildings, Crops, FRAME_CAPS, Graphics, MirrorResolution, Mirrors,
     Particles, Preset as GraphicsPreset, RESOLUTIONS, Shadows, ViewDistance,
 };
+use crate::input::filter::CountersteerHelp;
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
     LEAST_THROTTLE_LIMIT, MenuPresses, Mode, Nav, Preset, Profile, Taken, WheelConfig,
@@ -1148,16 +1149,24 @@ fn pedals(ui: &mut egui::Ui, config: &mut WheelConfig, base: &WheelBase) -> Opti
     if kit::submenu_with(ui, Screen::StickSteering.title(), &shown).clicked() {
         go = Some(Screen::StickSteering);
     }
-    kit::toggle(
+    let mut help = config.profile().countersteer_help;
+    if kit::pick(
         ui,
         "Countersteer help",
-        &mut config.profile_mut().countersteer_help,
-    );
+        &mut help,
+        &CountersteerHelp::ALL,
+        |h| h.name().into(),
+    ) {
+        config.profile_mut().countersteer_help = help;
+    }
     kit::note(
         ui,
-        "Keys or a stick steered against a slide turn the wheels just far enough to \
-         steady the car, so it doesn't swing the other way. Hold on and it turns that \
-         way as usual. Never for a wheel.",
+        "What keys or a stick do in a slide; never for a wheel. Stable steadies the car \
+         whichever way you steer. Lively lets the tail out a little while you steer into \
+         the turn, Drift a lot; countersteer or let go and the car straightens. Drift \
+         wants a strong rear-drive car and traction control off: with it on the tail \
+         hardly comes out on a dry road, and with driven front wheels hardly anywhere on \
+         the gas.",
     );
     kit::section(ui, "Pedals and wheel");
     kit::slider(

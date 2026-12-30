@@ -3,14 +3,15 @@
 //! its right-hand wheels on the grass beside the road and steers back onto it off the gas;
 //! the driver notices the tail coming out, reacts after a while, steers the other way (the
 //! key, or the stick fully over) and lets go once the car points where it goes, or holds
-//! on. The printer is `countersteer_runs` (ignored).
+//! on. The printer is `countersteer_runs` (ignored). The help here is `Stable`; the modes
+//! that let the tail out are in `tail_out`.
 
 use bevy::prelude::*;
 
 use super::handling::slip_and_yaw;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
-use crate::input::filter::{self, Asked};
+use crate::input::filter::{self, Asked, CountersteerHelp};
 use crate::terrain::Terrain;
 
 fn factory(trim: &str) -> CarSetup {
@@ -167,9 +168,9 @@ fn run_nudged(
             1.0
         };
         let countersteer_help = match help {
-            Help::Off => false,
-            Help::Catch => countering || done,
-            Help::On => true,
+            Help::Catch if countering || done => CountersteerHelp::Stable,
+            Help::Off | Help::Catch => CountersteerHelp::Off,
+            Help::On => CountersteerHelp::Stable,
         };
         let mut asked = match hands {
             Hands::Keys => Asked {
@@ -200,6 +201,7 @@ fn run_nudged(
             car.controls.steer = steer;
         }
         let mut input = filter::filtered(input, &asked, Some(&car), STEP);
+        assert_eq!(input.steer, steered_by_the_switch(&car, &asked, STEP));
         steer = input.steer;
         input.steer *= nudge.steer;
         car.drive(&input, STEP);
@@ -214,6 +216,77 @@ fn run_nudged(
         });
     }
     samples
+}
+
+/// Where the filter steers with the help off or Stable, written out apart from the other
+/// modes: the four-way choice was a switch before, and those two are to steer exactly as it
+/// did, off and on (user's decision). `run` holds every step of its scenes to this, as does
+/// `tail_out`. (For a stick at the default reach.)
+pub(super) fn steered_by_the_switch(car: &Car, asked: &Asked, dt: f32) -> f32 {
+    use filter::*;
+    let on = match asked.countersteer_help {
+        CountersteerHelp::Off => false,
+        CountersteerHelp::Stable => car.controls.handbrake == 0.0,
+        other => panic!("{other:?} was no switch"),
+    };
+    let (setup, body, now) = (&car.setup, &car.body, car.controls.steer);
+    let lock = setup.max_steer.max(1e-3);
+    let steadying = |towards: f32| {
+        let along = |axis: Vec3| body.velocity.dot(body.rotation * axis);
+        let (forward, left) = (along(Vec3::NEG_Z), along(Vec3::NEG_X));
+        if !on || towards == 0.0 || forward < 2.0 * KEY_WINDOW_SPEED {
+            return None;
+        }
+        let up = body.rotation * Vec3::Y;
+        let yaw = body.angular_velocity.dot(up);
+        let unsprung: f32 = setup.corners.iter().map(|c| c.unsprung_mass).sum();
+        let force: Vec3 = (car.corners.iter())
+            .filter_map(|corner| corner.contact.as_ref().map(|contact| contact.force))
+            .sum();
+        let acceleration = force / (body.mass + unsprung).max(1.0) + Vec3::NEG_Y * 9.81;
+        let speed = forward.hypot(left);
+        let excess = yaw - body.velocity.cross(acceleration).dot(up) / (speed * speed);
+        let rear = (left - setup.rear_z * yaw).abs().atan2(forward);
+        let ramp = |x: f32, (from, full): (f32, f32)| ((x - from) / (full - from)).clamp(0.0, 1.0);
+        let share = ramp(rear / setup.rear.tire.peak_angle(), HELP_SLIP)
+            .max(ramp(towards.signum() * excess, HELP_SWING));
+        let (middle, half) = key_window(setup, body, true);
+        let steady = (middle - HELP_YAW * excess).clamp(middle - half, middle + half);
+        (share > 0.0).then_some((share, steady))
+    };
+    let speed = car.forward_speed().abs();
+    let (middle, half) = key_window(
+        setup,
+        body,
+        asked.steer.is_some() || asked.steer_keys != 0.0,
+    );
+    let (target, rate) = match (asked.steer, asked.stick) {
+        (Some(push), Some(stick)) => {
+            assert_eq!(stick.reach, 1.0);
+            let mut target = stick_target(setup, body, push, 1.0);
+            if let Some((share, steady)) = steadying(push) {
+                target += share * ((push.abs() * steady / lock).clamp(-1.0, 1.0) - target);
+            }
+            (target, stick.rate)
+        }
+        (Some(steer), None) => return steer,
+        (None, _) => {
+            let keys = asked.steer_keys;
+            let mut target = keys.clamp((middle - half) / lock, (middle + half) / lock);
+            if let Some((share, steady)) = steadying(keys) {
+                target += share * (steady / lock - target);
+            }
+            (target.clamp(-1.0, 1.0), KEY_STEER_RATE)
+        }
+    };
+    let back = (target - now) * now < 0.0 || (target - now) * (middle / lock - now) > 0.0;
+    let most = dt
+        * if back {
+            rate * KEY_STEER_RETURN_RATE / KEY_STEER_RATE / (1.0 + speed / KEY_RETURN_HALF)
+        } else {
+            rate / (1.0 + speed / KEY_STEER_HALF)
+        };
+    (now + (target - now).clamp(-most, most)).clamp(-1.0, 1.0)
 }
 
 /// What a slide came to, from the lift: the deepest slip with the tail out (°), whether

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use super::handling::with_knuckles;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
-use crate::input::filter::{self, Asked};
+use crate::input::filter::{self, Asked, CountersteerHelp};
 use crate::terrain::Terrain;
 
 /// Gas and brake on keys (or analogue, `keys` false).
@@ -256,7 +256,7 @@ fn pulling(
 fn steering(left: f32) -> Asked {
     Asked {
         steer_keys: left,
-        countersteer_help: true,
+        countersteer_help: CountersteerHelp::Stable,
         ..default()
     }
 }
@@ -576,7 +576,7 @@ fn stick_with(push: f32, settings: filter::StickSteering) -> Asked {
     Asked {
         steer: Some(push),
         stick: Some(settings),
-        countersteer_help: true,
+        countersteer_help: CountersteerHelp::Stable,
         ..default()
     }
 }
@@ -686,7 +686,7 @@ fn a_stick_steers_from_straight_to_the_grips_peak() {
     let input = DriverInput::default();
     let steer = |car: &Car, push| {
         let asked = Asked {
-            countersteer_help: false,
+            countersteer_help: CountersteerHelp::Off,
             ..stick_with(push, quick)
         };
         filter::filtered(input, &asked, Some(car), STEP).steer
@@ -772,7 +772,7 @@ fn a_full_stick_lane_change_doesnt_spin() {
 /// A handbrake turn on keys: `trim` at 40 km/h, the left key held from the start and the
 /// handbrake for a second from 0.3 s, with the countersteer help or not: how far the car
 /// turned in 2.5 s (°) and its deepest body slip (°, the rear out of the turn).
-fn handbrake_turn(trim: &str, help: bool) -> (f32, f32) {
+fn handbrake_turn(trim: &str, help: CountersteerHelp) -> (f32, f32) {
     let setup = with_knuckles(trim, "knuckle.standard");
     let samples = pulling(setup, 11.1, 2.5, |t, _| {
         let asked = Asked {
@@ -791,8 +791,8 @@ fn handbrake_turn(trim: &str, help: bool) -> (f32, f32) {
 #[test]
 fn a_handbrake_turn_on_keys_isnt_held_back_by_the_help() {
     for trim in ["harlow.5-0", "merrow.r80", "vireo.2-0"] {
-        let (off, off_slip) = handbrake_turn(trim, false);
-        let (on, on_slip) = handbrake_turn(trim, true);
+        let (off, off_slip) = handbrake_turn(trim, CountersteerHelp::Off);
+        let (on, on_slip) = handbrake_turn(trim, CountersteerHelp::Stable);
         println!("{trim}: off {off:.0}° (slip {off_slip:.0}°), on {on:.0}° (slip {on_slip:.0}°)");
         assert!(
             on > 0.9 * off,
