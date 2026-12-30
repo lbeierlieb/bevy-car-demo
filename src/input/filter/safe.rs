@@ -63,7 +63,7 @@ const BRAKE_FROM: f32 = 3.0;
 
 /// The share of its peak slip angle (or ratio) at which a tire whose curve has the shape `c`
 /// gives `force` of its grip.
-fn slip_for(force: f32, c: f32) -> f32 {
+pub(super) fn slip_for(force: f32, c: f32) -> f32 {
     let at = |force: f32| maths::tan(maths::asin(force) / c);
     at(force.clamp(0.0, 1.0)) / at(1.0)
 }
@@ -297,8 +297,6 @@ fn gains(car: &Car, torque: f32) -> f32 {
 fn most_gas(car: &Car, grips: &[Grip; 4], share: f32) -> f32 {
     let (setup, drivetrain) = (&car.setup, &car.drivetrain);
     let engine = &setup.engine;
-    let shares = engine.drive.shares();
-    let turns: f32 = (0..4).map(|i| shares[i] * car.corners[i].omega).sum();
     let ratio = engine.ratio(drivetrain.gear).abs();
     let Some(drive) = drivetrain.drive(engine).filter(|_| ratio > 0.0) else {
         return if share > 0.0 { 1.0 } else { 0.0 };
@@ -330,6 +328,19 @@ fn most_gas(car: &Car, grips: &[Grip; 4], share: f32) -> f32 {
         }
     };
     let gains = if share > 0.0 { gains(car, takes) } else { 0.0 };
+    // (Speeding up, the engine's own inertia takes some of what it makes.)
+    pedal_giving(car, takes, |ratio| {
+        engine.build.hardware.inertia * ratio * gains
+    })
+}
+
+/// The gas pedal at which the engine, in its gear and with its clutch closed, turns the driven
+/// wheels with `takes` (N·m, all together) and has `own` left over for itself (N·m at the
+/// crank, by the ratio it turns them through).
+pub(super) fn pedal_giving(car: &Car, takes: f32, own: impl Fn(f32) -> f32) -> f32 {
+    let (engine, drivetrain) = (&car.setup.engine, &car.drivetrain);
+    let turns = driven_turn(car);
+    let ratio = engine.ratio(drivetrain.gear).abs();
     // (The converter's multiplication, by how far its turbine is behind.)
     let mut multiplied = 1.0;
     if let Some(converter) = engine.automatic
@@ -340,9 +351,7 @@ fn most_gas(car: &Car, grips: &[Grip; 4], share: f32) -> f32 {
         multiplied = converter.stall_ratio + (1.0 - converter.stall_ratio) * caught;
     }
     let pedal = |ratio: f32, rpm: f32| {
-        // (Speeding up, the engine's own inertia takes some of what it makes.)
-        let own = engine.build.hardware.inertia * ratio * gains;
-        let torque = takes / (ratio * multiplied) + own;
+        let torque = takes / (ratio * multiplied) + own(ratio);
         pedal_for((drivetrain.engine).opening_for(&engine.build, rpm, torque))
     };
     let gas = pedal(ratio, drivetrain.rpm);
@@ -354,6 +363,12 @@ fn most_gas(car: &Car, grips: &[Grip; 4], share: f32) -> f32 {
         }
         _ => gas,
     }
+}
+
+/// How fast the driven wheels turn (rad/s), as the engine's side sees them.
+pub(super) fn driven_turn(car: &Car) -> f32 {
+    let shares = car.setup.engine.drive.shares();
+    (0..4).map(|i| shares[i] * car.corners[i].omega).sum()
 }
 
 /// The brake pedal at which neither axle brakes harder than its tires have grip for, with
