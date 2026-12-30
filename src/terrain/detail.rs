@@ -445,11 +445,8 @@ impl Terrain {
                     level = own.1;
                 }
                 // Steep beside a road's cut the triangles as they are.
-                let mut normal = if at_corner {
-                    normal
-                } else {
-                    normal.normalize()
-                };
+                // (Between two corners of a coarser side a corner's isn't a unit either.)
+                let mut normal = normal.normalize();
                 let apart = ((0.93 - normal.dot(geometric)) / 0.1).clamp(0.0, 1.0);
                 if apart > 0.0 {
                     normal = normal.lerp(geometric, apart).normalize();
