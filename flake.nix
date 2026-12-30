@@ -490,10 +490,10 @@
             inherit native wasm;
             fmt = craneLib.cargoFmt { inherit pname version src; };
             clippy-native = clippy nativeArgs nativeDeps "--all-targets";
-            # The screenshot hook (`src/shot.rs`), native only, so it can't rot unseen.
-            clippy-shot = clippy nativeArgs nativeDeps "--all-targets --features shot";
+            # The screenshot hook (`src/shot.rs`) and Tracy's spans, native only, so they
+            # can't rot unseen.
+            clippy-shot-profile = clippy nativeArgs nativeDeps "--all-targets --features shot,profile";
             clippy-wasm = clippy wasmArgs wasmDeps "--all-targets";
-            clippy-profile = clippy nativeArgs nativeDeps "--lib --features profile";
             # The game as packaged: no server's side.
             clippy-game = clippy nativeArgs nativeDeps "--no-default-features --bin car-sim";
             inherit server;

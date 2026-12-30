@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
 # usage: check.sh [full|host|quick|fix]
-#   full (default): quick, then clippy native (with and without the `shot` feature, the
-#          library with `profile`, the game without default features as the Nix packages
+#   full (default): quick, then clippy native (without features, with `shot` and
+#          `profile`, the game without default features as the Nix packages
 #          build it) and wasm (`-D warnings`), then all tests, and `sim::same_bits` built
 #          for the web under node (the physics must give the native bits).
 #   host:  the same checks as full, the clippies and tests as Nix builds (`checks` in
@@ -101,16 +101,20 @@ else
 fi
 
 if [ "$MODE" = host ]; then
-    # One at a time, over all worktrees too, for the host's memory. Nix sees the files git knows, as they are now.
+    # One check at a time, over all worktrees too, and two of its builds side by side (the
+    # tests beside the rest; three don't fit the host's memory). The first failure ends all.
+    # Nix sees the files git knows, as they are now.
     new=$(git ls-files --others --exclude-standard)
     [ -z "$new" ] || fail "files Nix wouldn't see" "git add them first:" $new
     exec 9>"$(git rev-parse --git-common-dir)/check-host.lock"
     flock 9
-    for check in clippy-native clippy-wasm clippy-shot clippy-profile clippy-game tests same-bits-web; do
-        step "$check (in Nix, on the host)"
-        nix build -j1 --no-link -L ".#checks.$(uname -m)-linux.$check" ||
-            fail "$check" "its whole log: nix log on the .drv named above" "one test by hand, in the VM: cargo test --profile release-dev <name>"
+    builds=()
+    for check in tests clippy-native clippy-wasm clippy-shot-profile clippy-game same-bits-web; do
+        builds+=(".#checks.$(uname -m)-linux.$check")
     done
+    step "clippies, tests, same-bits-web (in Nix, on the host)"
+    nix build -j2 --no-link -L "${builds[@]}" ||
+        fail "a build on the host" "its whole log: nix log on the .drv named above" "one test by hand, in the VM: cargo test --profile release-dev <name>"
 fi
 
 if [ "$MODE" = full ]; then
@@ -120,12 +124,10 @@ if [ "$MODE" = full ]; then
     step "clippy (wasm)"
     cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings ||
         fail "clippy (wasm)" "fix the warnings above (code behind cfg(target_arch = \"wasm32\") counts)"
-    step "clippy (native, the screenshot hook)"
-    cargo clippy --all-targets --features shot -- -D warnings ||
-        fail "clippy (--features shot)" "fix the warnings above (src/shot.rs, or code behind cfg(feature = \"shot\"))"
-    step "clippy (native, the library with Tracy's spans)"
-    cargo clippy --lib --features profile -- -D warnings ||
-        fail "clippy (--features profile)" "fix the warnings above (the fields of a profile_span!)"
+    step "clippy (native, the screenshot hook and Tracy's spans)"
+    cargo clippy --all-targets --features shot,profile -- -D warnings ||
+        fail "clippy (--features shot,profile)" "fix the warnings above (src/shot.rs, code behind" \
+            "cfg(feature = \"shot\"), or the fields of a profile_span!)"
     step "clippy (native, the game as packaged: no server's side)"
     cargo clippy --no-default-features --bin car-sim -- -D warnings ||
         fail "clippy (--no-default-features)" "fix the warnings or errors above (code behind" \
