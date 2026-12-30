@@ -372,8 +372,8 @@ impl Noise {
 /// `setup` driven along `road` from `kmh` by `driver`, who sees the car `REACTION` late
 /// and steers for the yaw rate the road's bend and heading want: the wheel's angle for
 /// it, made up for what the car doesn't give; on keys tapped towards that; a stick pushed
-/// for it as a share of the front tires' peak. A little unsteady (`seed`). On keys the gas
-/// is limited by the gear as the default profile has it.
+/// for it as a share of the front tires' peak. A little unsteady (`seed`). On keys
+/// without a mode the gas goes by the gear (`keys::careful_gas`).
 fn follow(
     setup: CarSetup,
     kmh: f32,
@@ -472,8 +472,7 @@ fn follow(
             Pedal::Gas(x) => asked.throttle = x,
         }
         if keys && driver != Driver::Safe && !drifts {
-            let limits = crate::input::DEFAULT_THROTTLE_BY_GEAR;
-            asked.throttle *= crate::input::throttle_limit(&limits, car.drivetrain.gear);
+            asked.throttle *= super::keys::careful_gas(car.drivetrain.gear);
         }
         if drifts {
             drifting = drifting.next(&asked, &car, STEP);

@@ -224,8 +224,6 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   ahead (`Car::traction_brake`, state); limited-slip and locked diffs are left alone. ABS
   works per wheel. Constants: `TRACTION_*` and `ABS_*` in `sim/mod.rs`. Raising
   `TRACTION_WINDOW` or the brake's strength loads the drive shafts (see Shafts).
-- **Throttle on keys by gear**: limited in `car::take_input`; see "Keys and buttons"
-  (`src/input/CLAUDE.md`).
 - **Clutches**: a clutch slips when the engine makes more torque than it passes, so a
   swapped or supercharged engine may need a stronger one. A gearbox never slips or cuts
   torque: `Gearbox::torque` is a rating above which its gears wear.

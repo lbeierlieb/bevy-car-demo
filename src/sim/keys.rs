@@ -22,6 +22,17 @@ fn pedals(throttle: f32, brake: f32, keys: bool) -> Asked {
     }
 }
 
+/// What a gas key gives in `gear` for the printers' and tests' plain drivers, to compare the driving
+/// modes with: a beginner's care not to spin the wheels, 60 % in first and reverse, 80 % in second,
+/// all of it from third and in neutral.
+pub(super) fn careful_gas(gear: i8) -> f32 {
+    match gear {
+        -1 | 1 => 0.6,
+        2 => 0.8,
+        _ => 1.0,
+    }
+}
+
 /// The aids on, as for a keyboard.
 fn aids() -> DriverInput {
     DriverInput {
@@ -49,7 +60,7 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 /// A press rises at its rate, a release falls at its (faster) one; an analogue pedal is
-/// where it's pushed at once; the full power button lifts the limit and the gas rises on.
+/// where it's pushed at once; asked for more, the gas rises on.
 #[test]
 fn pedals_on_keys_ramp_and_analogue_ones_dont() {
     let terrain = Terrain::flat();
@@ -78,8 +89,8 @@ fn pedals_on_keys_ramp_and_analogue_ones_dont() {
     assert_eq!(c(&car), (0.7, 0.3));
     drive(&mut car, pedals(0.0, 0.0, false), 1);
     assert_eq!(c(&car), (0.0, 0.0));
-    // The profile's limit (0.6) is reached sooner; the full power button lifts it and the
-    // gas rises on at the same rate.
+    // Asked for a part of it (0.6), the gas is there sooner; then asked for all, it rises on at
+    // the same rate.
     drive(&mut car, pedals(0.6, 0.0, true), 36);
     assert!(near(c(&car).0, 0.6), "{:?}", c(&car));
     drive(&mut car, pedals(1.0, 0.0, true), 12);

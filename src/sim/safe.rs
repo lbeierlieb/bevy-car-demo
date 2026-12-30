@@ -8,11 +8,12 @@
 use bevy::prelude::*;
 
 use super::handling::slip_and_yaw;
+use super::keys::careful_gas;
 use super::weather::held;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput, Presses};
+use crate::input::WheelInput;
 use crate::input::filter::{self, Asked, CountersteerHelp, DrivingMode};
-use crate::input::{DEFAULT_THROTTLE_BY_GEAR, WheelInput, throttle_limit};
 use crate::terrain::Terrain;
 use crate::weather::Kind;
 
@@ -173,7 +174,7 @@ fn drive(run: Run, setup: &CarSetup, ground: &[Terrain; 2]) -> Vec<Sample> {
         let keys = run.hands == Hands::Keys;
         let slowly = run.scene == Scene::LiftSlowly;
         let limit = if keys && !run.safe {
-            throttle_limit(&DEFAULT_THROTTLE_BY_GEAR, car.drivetrain.gear)
+            careful_gas(car.drivetrain.gear)
         } else {
             1.0
         };
@@ -587,7 +588,7 @@ fn without_a_mode_the_filter_drives_as_the_help_off_did() {
             let limit = if stick {
                 1.0
             } else {
-                throttle_limit(&DEFAULT_THROTTLE_BY_GEAR, car.drivetrain.gear)
+                careful_gas(car.drivetrain.gear)
             };
             let (gas, brake) = (wheel.throttle.unwrap() * limit, wheel.brake.unwrap());
             let asked = Asked {

@@ -200,14 +200,6 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
 - Pedal ramps (`filter::pedal`) start from the predicted car's `Controls`. Since the
   throttle sent is the ramped one, "any gas releases the parking brake" holds while the
   ramp falls too.
-- **Throttle on keys by gear** (user's wish): `Profile::throttle_by_gear`
-  (`GEAR_LIMITS` gears, the last for any higher; reverse takes first's; defaults
-  `DEFAULT_THROTTLE_BY_GEAR`). Only for a throttle on keys, and not while
-  `Action::FullThrottle` is held, nor in Safe and Drift, which work the gas: `read_wheel` puts the limits in
-  `WheelInput::throttle_limits`, and `car::take_input` applies them
-  (`input::throttle_limit`) by the driven car's gear at that step (an automatic's gear,
-  not its lever). The input sent carries the limited throttle, so the server trusts it
-  and nothing in the protocol knows.
 - Steering turns in slower with speed and returns quicker (`KEY_STEER_RATE`,
   `KEY_STEER_RETURN_RATE`).
 - **Slip window** (`filter::key_window`, agreed with the user): the front wheels stay
@@ -274,8 +266,7 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
     `drift_on_the_road` (`src/sim/spins.rs`, ignored); what they gave is in
     `NOTES-reference.md`.
 - **Countersteer help** (`filter::CountersteerHelp`: Off or Stable, by the mode:
-  `DrivingMode::countersteer_help`) only steers: gas, brake and traction control are the
-  driver's. **Stable**: while
+  `DrivingMode::countersteer_help`) only steers. **Stable**: while
   the rear axle slides past its grip (`filter::HELP_SLIP`, shares of the rear tires'
   `peak_angle`) or the car turns the way steered faster than its path does
   (`HELP_SWING`), the target blends from the window's edge to where the wheels steady
@@ -292,6 +283,9 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
 - Off and Stable steer exactly as the switch did, off and on: `steered_by_the_switch`
   (`src/sim/countersteer.rs`) is their rule written out apart, and every step of those
   scenes is held to it. Changing Stable on purpose changes both.
+- No limit of the gas by gear and no button for full power (user's decision): Safe and Drift work
+  the gas. The tests' plain drivers on keys still go easy in the low gears (`careful_gas` in
+  `src/sim/keys.rs`).
 - Tests and the printer `key_runs` (ignored) are in `src/sim/keys.rs`; the countersteer
   help's in `src/sim/countersteer.rs` (the printer `countersteer_runs`, ignored), Safe's in
   `src/sim/safe.rs`, Drift's in `src/sim/drift.rs`; `src/sim/tail_out.rs` (the printer

@@ -1992,21 +1992,16 @@ impl DriverInput {
     /// frame runs none, and a step driven again counts none again). As precise as it
     /// goes over the network: the car is driven by exactly what the server is sent. A
     /// steering and pedals are filtered for `car`, the driven car before the step
-    /// (`input::filter`): a throttle on keys limited by the profile's limit for the gear
-    /// it's in (`input::throttle_limit`), keys and buttons ramped, so the server sees
-    /// the same.
+    /// (`input::filter`): keys and buttons ramped, the driving mode's work done, so the
+    /// server sees the same.
     pub fn take(wheel: &WheelInput, presses: &mut Presses, car: Option<&Car>) -> Self {
-        let gear = car.map_or(0, |car| car.drivetrain.gear);
-        let most = (wheel.throttle_limits.as_ref())
-            .filter(|_| !wheel.safe() && !wheel.drifts())
-            .map_or(1.0, |limits| crate::input::throttle_limit(limits, gear));
         let mut asked = crate::input::filter::Asked {
             steer: wheel.steer,
             stick: wheel.stick,
             steer_keys: wheel.steer_keys,
             countersteer_help: wheel.driving_mode.countersteer_help(),
             safe: wheel.safe(),
-            throttle: wheel.throttle.unwrap_or(0.0) * most,
+            throttle: wheel.throttle.unwrap_or(0.0),
             brake: wheel.brake.unwrap_or(0.0),
             throttle_keys: wheel.throttle_keys,
             brake_keys: wheel.brake_keys,
@@ -2854,38 +2849,6 @@ mod tests {
             DriverInput::default(),
             "nothing pressed"
         );
-    }
-
-    /// A throttle on keys is limited by the gear the car is in when the step's input is
-    /// taken; without limits (an analogue pedal, full power held) it isn't.
-    #[test]
-    fn the_input_taken_limits_the_throttle_by_gear() {
-        let mut wheel = WheelInput::default();
-        wheel.throttle = Some(1.0);
-        // (A wheel steers: the modes work the gas themselves. Not ramped, to see the limit at once.)
-        wheel.steer = Some(0.0);
-        wheel.throttle_keys = false;
-        wheel.throttle_limits = Some(crate::input::DEFAULT_THROTTLE_BY_GEAR);
-        let mut presses = Presses::default();
-        let mut car = Car::spawn_at(
-            CarSetup::named("vireo.1-6"),
-            &Terrain::flat(),
-            0.0,
-            0.0,
-            0.0,
-        );
-        let mut taken = |wheel: &WheelInput, gear| {
-            car.drivetrain.gear = gear;
-            DriverInput::take(wheel, &mut presses, Some(&car))
-        };
-        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
-        assert!(near(taken(&wheel, 1).throttle, 0.6));
-        assert!(near(taken(&wheel, 2).throttle, 0.8));
-        assert!(near(taken(&wheel, 3).throttle, 1.0));
-        assert!(near(taken(&wheel, -1).throttle, 0.6));
-        assert!(near(taken(&wheel, 0).throttle, 1.0));
-        wheel.throttle_limits = None;
-        assert!(near(taken(&wheel, 1).throttle, 1.0));
     }
 
     #[test]

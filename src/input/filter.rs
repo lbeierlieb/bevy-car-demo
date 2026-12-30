@@ -34,8 +34,7 @@ pub const KEY_STEER_HALF: f32 = 15.0;
 pub const KEY_STEER_RETURN_RATE: f32 = 2.5;
 pub const KEY_RETURN_HALF: f32 = 30.0;
 /// Gas on a key or button comes in gradually, as key steering turns the wheels: rising at
-/// this rate (pedal travel per second: full in 0.4 s; the gear's limit from the profile's
-/// `throttle_by_gear` sooner, see `DriverInput::take`) and falling at `KEY_GAS_FALL` (off
+/// this rate (pedal travel per second: full in 0.4 s) and falling at `KEY_GAS_FALL` (off
 /// in 0.12 s). An analogue pedal works directly.
 pub const KEY_GAS_RISE: f32 = 2.5;
 pub const KEY_GAS_FALL: f32 = 8.0;
@@ -214,7 +213,7 @@ pub struct Asked {
     pub stick: Option<StickSteering>,
     /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
     pub steer_keys: f32,
-    /// The pedals (a throttle on keys already limited for the gear).
+    /// The pedals.
     pub throttle: f32,
     pub brake: f32,
     /// Gas and brake come from keys or buttons: they ramp.

@@ -217,8 +217,7 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   mode (`Screen::Mode`; its rows by `sections`, Driving's in five: driving, brake and
   gears, camera, car, other; the Menus screen ends with the guide, "Set up the menu
   buttons, one by one", `Nav::GUIDE`), "Steering and pedals" (`Screen::Pedals`: the
-  throttle by gear, the curves, the stick's screen, the driving mode, the
-  pedals' dead zone and the wheel base; see "Keys and buttons" in `src/input/CLAUDE.md`),
+  curves, the stick's screen, the driving mode, the pedals' dead zone and the wheel base; see "Keys and buttons" in `src/input/CLAUDE.md`),
   and the whole profile's rows (the keyboard's defaults, the Xbox controller's, clearing). What a binding took is
   said under its row (scoped) until the mode's screen is left.
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.

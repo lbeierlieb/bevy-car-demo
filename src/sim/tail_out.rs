@@ -9,11 +9,11 @@ use bevy::prelude::*;
 
 use super::countersteer::steered_by_the_switch;
 use super::handling::slip_and_yaw;
+use super::keys::careful_gas;
 use super::weather::held;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
 use crate::input::filter::{self, Asked, CountersteerHelp, Drifting};
-use crate::input::{DEFAULT_THROTTLE_BY_GEAR, throttle_limit};
 use crate::terrain::Terrain;
 use crate::weather::Kind;
 
@@ -43,8 +43,8 @@ enum Ground {
     Grass,
 }
 
-/// How the gas key is held, from the turn in: all of it (the full power button), by the
-/// gear's limit, or half.
+/// How the gas key is held, from the turn in: all of it, by the gear (`careful_gas`), or
+/// half.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Gas {
     Full,
@@ -164,7 +164,7 @@ fn run_on(scene: Scene, help: Help, setup: &CarSetup, terrain: &Terrain) -> Vec<
         let throttle = match scene.gas {
             _ if t >= ACT && scene.act == Act::AllOff => 0.0,
             Gas::Full => 1.0,
-            Gas::Gear => throttle_limit(&DEFAULT_THROTTLE_BY_GEAR, car.drivetrain.gear),
+            Gas::Gear => careful_gas(car.drivetrain.gear),
             Gas::Half => 0.5,
         };
         let mut asked = Asked {
@@ -336,7 +336,7 @@ fn tail_runs() {
 /// The cars the tests slide: front-, mid- and rear-engined, all rear-drive.
 const REAR_DRIVE: [&str; 3] = ["harlow.5-0", "merrow.r80", "shrike.4-0-r"];
 
-/// `trim` on a wet road at `kmh`, traction control off, the gas key held by the gear's limit.
+/// `trim` on a wet road at `kmh`, traction control off, the gas key held by the gear.
 fn in_the_wet(trim: &'static str, kmh: f32, stick: Option<f32>, act: Act) -> Scene {
     Scene {
         trim,

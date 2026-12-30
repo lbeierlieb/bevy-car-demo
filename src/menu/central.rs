@@ -24,9 +24,8 @@ use crate::graphics::{
 };
 use crate::input::filter::DrivingMode;
 use crate::input::{
-    self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
-    LEAST_THROTTLE_LIMIT, MenuPresses, Mode, Nav, Preset, Profile, Taken, WheelConfig, WheelInput,
-    action_value,
+    self, Action, Capture, Capturing, CurveKind, Gamepads, MenuPresses, Mode, Nav, Preset, Profile,
+    Taken, WheelConfig, WheelInput, action_value,
 };
 use crate::map::{Minimap, MinimapSize};
 use crate::net::{Connection, Status};
@@ -69,7 +68,6 @@ enum Screen {
     Online,
     Trunk,
     Curve(CurveKind),
-    ThrottleByGear,
     StickSteering,
     Weather,
 }
@@ -94,7 +92,6 @@ impl Screen {
             Screen::Curve(CurveKind::Steer) => "Steering curve",
             Screen::Curve(CurveKind::Throttle) => "Gas curve",
             Screen::Curve(CurveKind::Brake) => "Brake curve",
-            Screen::ThrottleByGear => "Throttle on keys by gear",
             Screen::StickSteering => "Stick steering",
             Screen::Weather => "Weather",
         }
@@ -339,7 +336,6 @@ fn show(
                 }
             }
             Screen::Curve(kind) => curve_screen(ui, &mut menu, &mut wheel, kind),
-            Screen::ThrottleByGear => throttle_by_gear(ui, &mut wheel.config),
             Screen::StickSteering => stick_steering(ui, &mut wheel.config),
             Screen::Weather => super::forecast::screen(
                 ui,
@@ -700,52 +696,6 @@ fn aids(ui: &mut egui::Ui, settings: &mut Settings) {
     }
 }
 
-/// A throttle limit as a slider shows it ("Off" at 100 %).
-fn limit_shown(most: f32) -> String {
-    if most >= 1.0 {
-        "Off".to_string()
-    } else {
-        format!("{:.0} %", most * 100.0)
-    }
-}
-
-/// The profile's throttle limits in a row: first, second and the rest when the rest are
-/// alike ("60 / 80 / 100 %"), otherwise all six.
-fn limits_shown(limits: &[f32; GEAR_LIMITS]) -> String {
-    let shown = if limits[2..].iter().all(|&most| most == limits[2]) {
-        &limits[..3]
-    } else {
-        &limits[..]
-    };
-    let percents: Vec<String> = (shown.iter())
-        .map(|most| format!("{:.0}", most * 100.0))
-        .collect();
-    format!("{} %", percents.join(" / "))
-}
-
-/// The profile's throttle limit in each gear, for a throttle on keys.
-fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
-    let names = ["1st gear", "2nd gear", "3rd gear", "4th gear", "5th gear"];
-    for gear in 0..GEAR_LIMITS {
-        let name = names.get(gear).copied().unwrap_or("6th gear and up");
-        let mut most = config.profile().throttle_by_gear[gear];
-        let range = LEAST_THROTTLE_LIMIT..=1.0;
-        if kit::slider(ui, name, &mut most, range, 0.05, limit_shown).changed() {
-            config.profile_mut().throttle_by_gear[gear] = most;
-        }
-    }
-    if kit::button(ui, "Back to the defaults").clicked() {
-        config.profile_mut().throttle_by_gear = DEFAULT_THROTTLE_BY_GEAR;
-    }
-    kit::note(
-        ui,
-        "Keys only know full or nothing: this makes a full press give less in the low \
-         gears, so the car pulls away without spinning its wheels. Reverse is limited as \
-         first. Holding full power gives all of it. A pedal or trigger is never limited. The \
-         driving mode Safe goes by the tires' grip instead.",
-    );
-}
-
 /// What the switch for a wheel the game can't tell is called (`Profile::plain_wheel`), and what it
 /// does: off Linux nothing says what kind of device one is.
 const PLAIN_WHEEL: (&str, &str) = if cfg!(target_os = "linux") {
@@ -945,15 +895,7 @@ fn sections(mode: Mode) -> &'static [(&'static str, &'static [Action])] {
         Mode::Driving => &[
             (
                 "Driving",
-                &[
-                    Steer,
-                    SteerLeft,
-                    SteerRight,
-                    Throttle,
-                    FullThrottle,
-                    Brake,
-                    Clutch,
-                ],
+                &[Steer, SteerLeft, SteerRight, Throttle, Brake, Clutch],
             ),
             (
                 "Brake and gears",
@@ -1131,14 +1073,9 @@ fn rows(
     picked
 }
 
-/// The profile's settings for steering and pedals: the throttle on keys by gear, the
-/// curves, the stick, the driving mode, the pedals' dead zone and the wheel base.
+/// The profile's settings for steering and pedals: the curves, the stick, the driving mode, the pedals' dead zone and the wheel base.
 fn pedals(ui: &mut egui::Ui, config: &mut WheelConfig, base: &WheelBase) -> Option<Screen> {
     let mut go = None;
-    let shown = limits_shown(&config.profile().throttle_by_gear);
-    if kit::submenu_with(ui, Screen::ThrottleByGear.title(), &shown).clicked() {
-        go = Some(Screen::ThrottleByGear);
-    }
     kit::section(ui, "Curves");
     for kind in CurveKind::ALL {
         let shown = Preset::of(config.profile().curves.get(kind)).map_or("Your own", Preset::name);
@@ -1872,7 +1809,7 @@ mod tests {
         for _ in 0..3 {
             pass(&ctx, &[], &draw);
         }
-        for _ in 0..4 {
+        for _ in 0..3 {
             pass(&ctx, &[egui::Key::ArrowDown], &draw);
             pass(&ctx, &[], &draw);
         }
