@@ -116,6 +116,9 @@ pub(super) struct Streamed {
     /// The layer's obstacles on the chunks here (parapets, piers, barricades), and the
     /// revision they were made at.
     layer_tile: Option<(u64, Arc<Tile>)>,
+    /// On a map read whole, every chunk's ways (as `Terrain::chunks`), once asked for
+    /// (`Terrain::ways`).
+    ways: Arc<std::sync::OnceLock<Vec<Vec<u8>>>>,
     /// A map read whole (`into_groups`): every group here for good, the things only in
     /// the terrain's lists (the groups carry none), so no group comes or goes.
     whole: bool,

@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 13;
+pub(super) const VERSION: u32 = 14;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -139,6 +139,7 @@ impl Terrain {
         self.write_layer(&mut out, reach)?;
         let layer = out.compressed();
         // The groups.
+        let ways = self.find_ways();
         let mut groups = Vec::new();
         for (g, lists) in carried.iter().enumerate() {
             let at = UVec2::new((g % groups_x) as u32, (g / groups_x) as u32);
@@ -151,7 +152,7 @@ impl Terrain {
             out.u32(VERSION);
             out.u64(self.fingerprint);
             out.u32(g as u32);
-            self.write_group(&mut out, &chunks, lists)?;
+            self.write_group(&mut out, &chunks, lists, &ways)?;
             groups.push((at, out.compressed()));
         }
         Ok(Split {
@@ -567,12 +568,14 @@ impl Terrain {
     }
 
     /// A group's content after its head: its chunks, the roads and corners reaching into
-    /// their blocks of the road grid, then the things it carries, list by list.
+    /// their blocks of the road grid, then the things it carries, list by list; `ways`, every
+    /// chunk's (`find_ways`).
     fn write_group(
         &self,
         out: &mut Out,
         chunks: &[usize],
         lists: &[BTreeSet<u32>; LISTS],
+        ways: &[Vec<u8>],
     ) -> Result<(), String> {
         let n = self.chunk_cells;
         out.len(chunks.len());
@@ -607,6 +610,9 @@ impl Terrain {
             out.u8(u8::from(!chunk.tint.is_empty()));
             out.0.extend(chunk.tint.iter().map(|t| t[0] as u8));
             out.0.extend(chunk.tint.iter().map(|t| t[1] as u8));
+            let ways = &ways[self.layout.table[index] as usize];
+            out.u8(u8::from(!ways.is_empty()));
+            out.0.extend_from_slice(ways);
             out.u8(u8::from(!chunk.village.is_empty()));
             out.0.extend_from_slice(&chunk.village);
             out.len(chunk.borders.len());

@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), the trees (src/trees.rs, src/trees/, src/shaders/placed_trees.wesl) and the wind in them (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), the trees (src/trees.rs, src/trees/, src/shaders/placed_trees.wesl) and the wind in them (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl) and the land's detail by its use (src/terrain/detail.rs, src/terrain/ways.rs), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -120,6 +120,37 @@ steep natural slopes bare earth), as `Chunk::cell_color` gives it (the cut chunk
   on the stubble.
 - `CAR_SIM_TINT=off` draws the ground without it (natively; read once), to compare.
 
+### The ground's detail (`src/terrain/detail.rs`, `src/terrain/ways.rs`, `src/shaders/ground.wesl`)
+
+The setting "Ground detail" (`Graphics::ground`): the land drawn by its use: furrows and rows,
+wild and mown grass, a wood's litter, worn verges, bare slopes. The strong look is the user's
+decision; don't tone it down.
+- **Off is the plain ground, at its cost**: the same meshes (no UV), and everything in the shader
+  is under `@if(VERTEX_UVS_A)`, which bevy sets only for a mesh with UVs
+  (`without_the_grounds_detail_the_ground_is_as_ever`). Keep new code of it there. The
+  setting makes all chunks again, as the trees' does.
+- On, a vertex has four bytes more (`detail.rs`'s header says what's in the UV, the colour
+  and the normal); nothing is done a frame. What isn't land (drives, soil under the crops, the
+  map's edge) has `detail::PLAIN` and is drawn as ever. The editors draw it, the browser has the
+  setting too (off by default, as its preset is Low).
+- The shader's numbers and colours are copies of the code's
+  (`the_shaders_numbers_are_the_codes`): change both.
+- **Noise**: four lookups shared by all uses, one more for each look mixed at a pixel (at most
+  four more), each skipped once a pixel is too large for it (`turned`, `fine`). A new pattern
+  fades by `fine`, lines by the pixel's size across them (`foot_across`), and takes from
+  the shared noises before it looks up its own.
+- A corner is the same from every chunk round it, a coarser neighbour's side runs as its
+  triangles do (`a_corner_is_the_same_from_every_chunk_round_it`); paved cells have paved
+  corners only, so crooked borders never put grass on asphalt.
+- The relief only turns the normal, and by less the lower the sun stands (`lit`): a slope past
+  the sun's own would be black, and the noise in it blotches.
+- Near the eye the villages' layer decides how much relief shows (`relief_of`), farther the
+  2 m cell's class: a lawn drawn over wild grass isn't as rough as it.
+- What it costs a chunk's build: the ignored `ground_detail_costs`. What's asked of roads and
+  water is asked once a vertex, from lists made for the chunk (`Terrain::verges`,
+  `Terrain::wet_box`); asking the road grid for every triangle costs several times as much.
+- Ways (which way a field is ploughed, a lawn mown): see "Streaming" in `src/editor/CLAUDE.md`.
+
 ### The villages' ground (`src/scenery/ground.rs`, `src/shaders/ground.wesl`)
 
 Every chunk's ground shares one material (`ground::GroundMaterial`, the standard material
@@ -169,7 +200,7 @@ a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
 `graphics::by_display`), post-processing, contact shading (`contact`), the cars' reflections
-(`car_reflections`), tire smoke, dirt, spray, the rain's drops and
+(`car_reflections`), the ground's detail (`ground`: "The ground's detail"), tire smoke, dirt, spray, the rain's drops and
 tire marks (`particles`), buildings, water, the trees (`trees`: "Trees") and their swaying (`trees_sway`), crops, the
 mirrors, their resolution and their limit (`mirrors`, `mirror_resolution`,
 `mirror_limit`: "Mirrors"), motion blur,
@@ -506,7 +537,7 @@ before a server has told its weather, there's none of it.
   puddles where a slow noise of the place is high (only on a soaked road; a noise, not
   the ground's low spots) and the dome's haze by Fresnel in their sheen. The ground
   (`ground.wesl`, `GroundGrid::wet`) darkens a little everywhere, paved 2 m cells more,
-  with the sheen. `scenery`'s `wet` writes the materials (the houses' too) when `Told` changes: the
+  with the sheen (the land in detail by its use, with some sheen). `scenery`'s `wet` writes the materials (the houses' too) when `Told` changes: the
   wetness a step, or while wet the haze now and then (`HAZE_EVERY`); every chunk's
   ground and roads are prepared again then (as the trees for the wind, rarely).
 - **Wet houses** (`surface::HouseLook`, `shaders/house.wesl`): told as the roads are; roofs, and

@@ -37,7 +37,7 @@ use bevy::asset::AssetEventSystems;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
 use bevy::light::NotShadowCaster;
-use bevy::mesh::MeshTag;
+use bevy::mesh::{MeshTag, VertexAttributeValues};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::platform::collections::HashMap;
 use bevy::platform::time::Instant;
@@ -364,6 +364,8 @@ struct Scenery {
     canopy: bool,
     /// The trees the loaded chunks were built with.
     trees: Trees,
+    /// Whether the loaded chunks' ground is made for the detail (`Terrain::detail_ground`).
+    ground_detail: bool,
     /// The crops' outlines of chunks near the loaded ones, kept for the canopy and the
     /// ground of the chunks next to them (`crops::soil` looks into the neighbours'); a
     /// build takes those near its chunk along and brings back the ones it made.
@@ -498,6 +500,7 @@ fn setup(
         crossfade: false,
         canopy: true,
         trees: Trees::Simple,
+        ground_detail: false,
         outlines: Default::default(),
         loaded: vec![None; terrain.chunk_count()],
         building: HashMap::default(),
@@ -721,6 +724,7 @@ fn stream(
         }
         _ => Trees::Simple,
     };
+    let ground = graphics.as_ref().is_none_or(|g| g.ground);
     let canopy = graphics.is_none_or(|g| g.crops != Crops::Off);
     let crossfade = device.is_some_and(|device| crossfades(&device));
     if (
@@ -728,14 +732,16 @@ fn stream(
         scenery.crossfade,
         scenery.canopy,
         scenery.trees,
-    ) != (detail, crossfade, canopy, style)
+        scenery.ground_detail,
+    ) != (detail, crossfade, canopy, style, ground)
     {
-        // Every chunk again with the other houses, crops or trees.
+        // Every chunk again with the other houses, crops, trees or ground.
         scenery.clear(&mut commands, &mut placed, builders.as_deref());
         scenery.detail = detail;
         scenery.crossfade = crossfade;
         scenery.canopy = canopy;
         scenery.trees = style;
+        scenery.ground_detail = ground;
     }
     let materials = Materials {
         water: water.as_ref().map(|w| &w.0),
@@ -746,6 +752,7 @@ fn stream(
         detailed: detail == Detail::Detailed,
         crops: materials.crops.is_some(),
         trees: style,
+        ground,
     };
     let parts = scenery.parts.clone();
     // (Shared, not copied: `land` borrows the rest of `scenery`.)
@@ -773,6 +780,7 @@ fn stream(
                 detailed: options.detailed,
                 crops: options.crops,
                 trees: options.trees,
+                ground: options.ground,
                 eye,
                 unload,
             });
@@ -995,6 +1003,8 @@ struct Options {
     crops: bool,
     /// Which trees (`Trees::Simple`: a mesh, `Layer::Trees`; the others: `Built::placed`).
     trees: Trees,
+    /// The ground in detail (`Terrain::detail_ground`).
+    ground: bool,
 }
 
 /// What a chunk's mesh is, for its material, shadows and range (in shots a component on
@@ -1088,8 +1098,9 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let _span = crate::profile_span!("chunk", index);
     let terrain = &parts.terrain;
     let ground_span = crate::profile_span!("chunk ground");
-    let (mut ground, mut roads, mut objects, mut windows) = Default::default();
+    let (mut ground, mut roads, mut objects, mut windows): (FlatMesh, _, _, _) = Default::default();
     let (mut paint, mut small, mut fine, mut panels) = Default::default();
+    ground.marks_land = options.ground;
     let mut letters = FlatMesh::default();
     let (mut simple, mut detailed, mut casters): (HouseMesh, HouseMesh, HouseMesh) =
         Default::default();
@@ -1105,6 +1116,8 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     terrain.wet_ground(&mut ground);
     terrain.edge_skirt(index, &mut ground);
     ground.take_paved(&mut roads);
+    let mut detail =
+        (options.ground).then(|| terrain.detail_ground(index, options.crops, &mut ground));
     drop(ground_span);
     let roads_span = crate::profile_span!("chunk roads");
     parts.roads.mesh_parts(
@@ -1208,6 +1221,13 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
             mesh.build_around(origin)
         } else {
             mesh.build()
+        };
+        let mesh = match detail.take_if(|_| layer == Layer::Ground) {
+            Some(uvs) => mesh.with_inserted_attribute(
+                crate::buildings::PACKED_UV_0,
+                VertexAttributeValues::Snorm16x2(uvs),
+            ),
+            None => mesh,
         };
         meshes.push((layer, mesh));
     }
@@ -1408,6 +1428,7 @@ mod tests {
             detailed: true,
             crops: true,
             trees: Trees::Simple,
+            ground: false,
         };
         let mut checked = 0;
         for g in whole.groups().into_iter().step_by(40) {
@@ -1442,6 +1463,102 @@ mod tests {
         }
     }
 
+    /// Without the ground's detail a chunk's ground is made as it is without the setting at all
+    /// (no UV: `ground.wesl` compiles nothing of the detail in), byte for byte what the ground
+    /// is made of; with it only the ground's mesh changes: four bytes a vertex more.
+    #[test]
+    fn without_the_grounds_detail_the_ground_is_as_ever() {
+        use crate::buildings::PACKED_UV_0;
+        let (whole, _) = crate::terrain::stream::tests::gerach();
+        let parts = Parts::new(whole);
+        let options = Options {
+            detailed: false,
+            crops: true,
+            trees: Trees::Simple,
+            ground: false,
+        };
+        let on = Options {
+            ground: true,
+            ..options
+        };
+        let mut checked = 0;
+        for index in (0..whole.chunk_count()).step_by(97) {
+            if !whole.has_chunk(index) {
+                continue;
+            }
+            let mut ground = FlatMesh::default();
+            (parts.roads).ground_mesh(whole, index, true, &mut ground);
+            crate::crops::soil(whole, index, &mut Outlines::default(), &mut ground);
+            whole.wet_ground(&mut ground);
+            whole.edge_skirt(index, &mut ground);
+            ground.take_paved(&mut FlatMesh::default());
+            let mut ever = ground.build();
+            arrays::pack(&mut ever);
+            let off = build_chunk(&parts, index, options, Default::default());
+            let on = build_chunk(&parts, index, on, Default::default());
+            assert_eq!(off.meshes.len(), on.meshes.len());
+            let bytes_of = |m: &Mesh| {
+                (m.attributes())
+                    .map(|(id, values)| (id.id, values.get_bytes().to_vec()))
+                    .collect::<Vec<_>>()
+            };
+            for ((layer, a), (_, b)) in off.meshes.iter().zip(&on.meshes) {
+                if *layer != Layer::Ground {
+                    assert!(bytes_of(a) == bytes_of(b), "chunk {index}'s {layer:?}");
+                    continue;
+                }
+                assert!(bytes_of(a) == bytes_of(&ever), "chunk {index}'s ground");
+                assert!(b.attribute(PACKED_UV_0).is_some());
+                assert_eq!(b.count_vertices(), a.count_vertices());
+                assert_eq!(b.get_vertex_size(), a.get_vertex_size() + 4);
+                checked += 1;
+            }
+        }
+        assert!(checked > 100, "{checked}");
+    }
+
+    /// What the ground's detail costs a chunk's build: the whole build without and with it, of
+    /// the 40 chunks that take longest and of the average. Run alone:
+    /// `cargo test --profile release-dev ground_detail_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn ground_detail_costs() {
+        let (terrain, _) = crate::terrain::stream::tests::gerach();
+        let parts = Parts::new(terrain);
+        let mut times: Vec<[f32; 2]> = Vec::new();
+        for index in (0..terrain.chunk_count())
+            .filter(|&i| terrain.has_chunk(i))
+            .step_by(6)
+        {
+            let mut best = [f32::MAX; 2];
+            for _ in 0..3 {
+                for (k, best) in best.iter_mut().enumerate() {
+                    let options = Options {
+                        detailed: true,
+                        crops: true,
+                        trees: Trees::Leafy,
+                        ground: k == 1,
+                    };
+                    let start = std::time::Instant::now();
+                    std::hint::black_box(build_chunk(&parts, index, options, Default::default()));
+                    *best = best.min(start.elapsed().as_secs_f32() * 1000.0);
+                }
+            }
+            times.push(best);
+        }
+        // (By both, or the chunks a hiccup slowed without it would be among the fullest.)
+        times.sort_by(|a, b| (b[0] + b[1]).total_cmp(&(a[0] + a[1])));
+        for (name, times) in [("the 40 fullest", &times[..40]), ("all", &times[..])] {
+            let mean = |k: usize| times.iter().map(|t| t[k]).sum::<f32>() / times.len() as f32;
+            let (off, on) = (mean(0), mean(1));
+            println!(
+                "{name} of {} chunks: {off:.3} ms without, {on:.3} ms with ({:+.1} %)",
+                times.len(),
+                (on / off - 1.0) * 100.0
+            );
+        }
+    }
+
     /// With only its own group here (none round it), a chunk is built only if all it's
     /// built with is here: one the scenery takes (`Parts::ready`, and its build not
     /// `missed`) is the whole map's to the bit; the others (all but a group's middle
@@ -1456,6 +1573,7 @@ mod tests {
             detailed: true,
             crops: true,
             trees: Trees::Simple,
+            ground: true,
         };
         let (mut built, mut unsure, mut missed) = (0, 0, 0);
         for g in whole.groups().into_iter().step_by(50) {
@@ -1760,6 +1878,7 @@ mod tests {
                 detailed,
                 crops: true,
                 trees: Trees::Simple,
+                ground: true,
             };
             let whole_parts = Parts::new(whole);
             let world = app.world();
@@ -1878,6 +1997,7 @@ mod tests {
             detailed: true,
             crops: true,
             trees: Trees::Simple,
+            ground: false,
             eye: spawn,
             unload: 600.0,
         };
@@ -2455,6 +2575,7 @@ mod tests {
             detailed: true,
             crops: true,
             trees: Trees::Simple,
+            ground: false,
         };
         for (name, at) in [
             ("motorway", Vec2::new(11000.0, -8900.0)),

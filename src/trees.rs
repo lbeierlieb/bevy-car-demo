@@ -427,6 +427,7 @@ impl TreeMesh {
             positions,
             normals,
             colors,
+            ..
         } = self.mesh;
         Mesh::new(
             PrimitiveTopology::TriangleList,
@@ -836,6 +837,7 @@ mod tests {
                 positions,
                 normals,
                 colors,
+                ..
             } = &out.mesh;
             let places = positions.iter().chain(normals).flatten();
             let rest = out.sway.iter().chain(&out.reach).flatten();

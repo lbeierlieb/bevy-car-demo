@@ -159,6 +159,7 @@ impl Terrain {
             boxes: BTreeMap::new(),
             layer_tile: None,
             whole: false,
+            ways: Default::default(),
         };
         let mut layout = layout;
         layout.table = vec![HERE_NOT; count];
@@ -351,6 +352,10 @@ fn read_group(
                     .collect()
             }
         };
+        let ways = match r.u8()? {
+            0 => Vec::new(),
+            _ => crate::terrain::ways::checked(r.take(m * m)?)?,
+        };
         let village = match r.u8()? {
             0 => Vec::new(),
             _ if step == 1 => {
@@ -385,6 +390,7 @@ fn read_group(
             heights,
             splits,
             tint,
+            ways,
             village,
             borders,
             edgings,

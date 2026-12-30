@@ -185,6 +185,7 @@ impl Terrain {
                 village: Vec::new(),
                 borders: Vec::new(),
                 edgings: Vec::new(),
+                ways: Vec::new(),
             });
         }
         let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);

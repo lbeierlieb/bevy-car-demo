@@ -599,6 +599,11 @@ no persistent cache of meshes or groups, user's decision: plain HTTP caching onl
   (`stream::LAYER`: roads, rails, power lines …, the overview), and a file per group (`stream::group_file`:
   its chunks, and everything reaching within `stream::MARGIN` of them). Reading either never panics
   (`damaged_layer_and_group_files_are_errors`).
+- **The land's ways** (`src/terrain/ways.rs`: which way each field is ploughed, each lawn mown; only drawn,
+  see "The ground's detail" in the `visuals` skill) need whole fields, so they're worked out from the whole
+  map when it's split and come with the groups; on a map read whole when drawing first asks
+  (`Terrain::ways`; the server never does). Not in the map file: a change there needs no re-bake, only
+  `stream::write::VERSION` up.
 - **A streamed `Terrain`**: `Terrain::from_layer`, then `change_groups` (the tests also `add_groups`,
   `evict_group`). Its lists hold the groups' things once each, in the whole map's order,
   cross references (`Building::shape`, `Shape::building`, `Drive::house`) as places in

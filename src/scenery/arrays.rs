@@ -485,6 +485,7 @@ mod tests {
                     detailed: false,
                     crops: false,
                     trees,
+                    ground: true,
                 };
                 let built = build_chunk(&parts, index, options, Default::default());
                 assert!(built.meshes.iter().all(|(layer, _)| *layer != Layer::Trees));
@@ -520,6 +521,7 @@ mod tests {
             detailed: true,
             crops: true,
             trees: Trees::Simple,
+            ground: true,
         };
         for g in whole.groups().into_iter().step_by(40) {
             for index in whole.group_chunks(g) {
@@ -565,6 +567,7 @@ mod tests {
             detailed: true,
             crops: true,
             trees: Trees::Simple,
+            ground: true,
         };
         let (mut bytes, mut writing, mut reading, mut chunks) = (0, 0.0, 0.0, 0);
         let mut vertex_bytes = 0;

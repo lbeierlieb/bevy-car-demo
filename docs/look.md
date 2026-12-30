@@ -20,7 +20,9 @@ into the backlog.
    the user's machine: the shadows' edges as the sun steps, the glare, the frame times.
 2. **Nicer trees**: built, see "Trees" in the `visuals` skill. To be judged on the user's
    machine: the change between the levels while driving, the frame times, the GPU's time at 4K.
-3. **Ground detail** by land use: a subtle and a stronger version to choose from.
+3. **Ground detail** by land use (the user chose the strong version): built, see "The ground's
+   detail" in the `visuals` skill. To be judged on the user's machine: patterns fading while
+   driving, the frame times, the GPU's time at 4K.
 4. **Foliage** near the eye.
 5. **Contact shading** (ambient occlusion): built, see "Contact shading" in the `visuals` skill.
    To be judged on the user's machine: its strength, the GPU's time at 4K.

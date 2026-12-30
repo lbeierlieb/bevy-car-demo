@@ -488,6 +488,8 @@ Map, water, scenery:
   fields aren't a class (only the tint shows them); the crops' canopy isn't tinted
   (one colour per crop); conifers vs broadleaves and dead trees from the photo's crown
   colour (`country::CONIFER_DROP`) not tried.
+- The ground's detail (`src/terrain/ways.rs`): strips of one crop side by side without a road between
+  them are one field, worked one way (the photo's tint could part them).
 - The bake's fields the photo tells too little of have two rules for their colour, one by
   the place in the map file's first import (`Area::first`), one by id: by id alone is simpler, but needs a
   re-bake and changes how some fields look.

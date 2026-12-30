@@ -274,7 +274,10 @@ impl RoadRibbons {
         // natively a chunk that fails stays as it is. (On the web, panics abort.)
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut cut = FlatMesh::default();
+            let mut cut = FlatMesh {
+                marks_land: mesh.marks_land,
+                ..default()
+            };
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 self.cut(terrain, index, crops, &cover, &mut cut)
             }));
@@ -347,7 +350,10 @@ impl RoadRibbons {
                     Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                     Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
                     Some(Part::Patch(k)) => terrain.patches[k].color(k as u32),
-                    _ => color(c, tri, normal.y),
+                    _ => {
+                        mesh.land(tri, color(c, tri, normal.y));
+                        continue;
+                    }
                 };
                 mesh.triangle(tri, color);
             }
@@ -445,7 +451,10 @@ impl RoadRibbons {
                 Some(Part::Drive(k)) => terrain.drives[k].kind.color(),
                 Some(Part::DriveEdge(k)) => terrain.drives[k].kind.edge_color(),
                 Some(Part::Patch(k)) => terrain.patches[k].color(k as u32),
-                _ => color(c, tri, normal.y.abs()),
+                _ => {
+                    mesh.land(tri, color(c, tri, normal.y.abs()));
+                    continue;
+                }
             };
             mesh.triangle(tri, color);
         }

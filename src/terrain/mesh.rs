@@ -10,12 +10,18 @@ use crate::maths;
 /// junctions): the scenery draws them in the roads' material (`FlatMesh::take_paved`).
 pub(super) const ROADLIKE: f32 = 2.0;
 
+/// What `FlatMesh::land` adds to the alpha of the land's triangles where they're to be drawn in
+/// detail (`detail`).
+pub(super) const LAND: f32 = 512.0;
+
 /// Accumulates flat-shaded, vertex-coloured triangles.
 #[derive(Default, Clone)]
 pub struct FlatMesh {
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) normals: Vec<[f32; 3]>,
     pub(crate) colors: Vec<[f32; 4]>,
+    /// Whether the land's triangles are marked (`land`), for `Terrain::detail_ground`.
+    pub(crate) marks_land: bool,
 }
 
 impl FlatMesh {
@@ -35,6 +41,13 @@ impl FlatMesh {
             self.normals.push(normal.to_array());
             self.colors.push(color);
         }
+    }
+
+    /// A triangle of land facing upward in its cell's colour (`Chunk::cell_color`), marked
+    /// where the mesh is made for the detail (`marks_land`).
+    pub(super) fn land(&mut self, tri: [Vec3; 3], [r, g, b, a]: [f32; 4]) {
+        let a = if self.marks_land { a + LAND } else { a };
+        self.triangle(tri, [r, g, b, a]);
     }
 
     /// How many triangles it has.
@@ -123,7 +136,7 @@ impl Terrain {
                     let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                     let up = self.bank_up(tri, normal.y);
                     let color = chunk.cell_color(jz * m + jx, up, ix * 31 + iz * 17, crops);
-                    mesh.triangle(tri, color);
+                    mesh.land(tri, color);
                 }
             }
         }
@@ -167,14 +180,21 @@ const TINT_GREEN: f32 = 0.5;
 const MOST_LIGHT: f32 = 0.3;
 const MOST_GREEN: f32 = 0.05;
 
+/// How the photo changes a class's colour: its brightness (stops) and greenness.
+pub(super) fn tint([light, green]: [i8; 2]) -> [f32; 2] {
+    [
+        (f32::from(light) / super::format::tint::LIGHT as f32 * TINT_LIGHT)
+            .clamp(-MOST_LIGHT, MOST_LIGHT),
+        (f32::from(green) / super::format::tint::GREEN as f32 * TINT_GREEN)
+            .clamp(-MOST_GREEN, MOST_GREEN),
+    ]
+}
+
 /// A class's colour tinted by the photo (`format::tint`): brighter or darker, and shifted
 /// between red and green keeping the sum (no other hue, so no stray colours).
-pub(super) fn tinted(color: [f32; 4], [light, green]: [i8; 2]) -> [f32; 4] {
-    let stops = (f32::from(light) / super::format::tint::LIGHT as f32 * TINT_LIGHT)
-        .clamp(-MOST_LIGHT, MOST_LIGHT);
+pub(super) fn tinted(color: [f32; 4], photo: [i8; 2]) -> [f32; 4] {
+    let [stops, shift] = tint(photo);
     let c = Vec3::from_slice(&color[..3]) * maths::exp2(stops);
-    let shift = (f32::from(green) / super::format::tint::GREEN as f32 * TINT_GREEN)
-        .clamp(-MOST_GREEN, MOST_GREEN);
     // (g − r) / sum grows by `shift` when g gains and r loses half of it times the sum.
     let half = shift * (c.x + c.y + c.z) / 2.0;
     let c = (c + Vec3::new(-half, half, 0.0)).clamp(Vec3::ZERO, Vec3::ONE);
@@ -247,7 +267,7 @@ pub(super) fn land_color(class: u8, up: f32, variation: usize, crops: bool) -> [
 }
 
 /// The class whose colour a cell of `class` is drawn in (`land_color`).
-fn land_color_class(class: u8, crops: bool) -> u8 {
+pub(super) fn land_color_class(class: u8, crops: bool) -> u8 {
     let grass = class == WATER || (crops && crate::crops::crop_of(class).is_some());
     if grass { 0 } else { class }
 }

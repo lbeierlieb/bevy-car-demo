@@ -407,7 +407,7 @@ impl MirrorResolution {
 
 /// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
 /// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
-/// and their swaying, contact shading, car reflections, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
+/// and their swaying, the ground's detail, contact shading, car reflections, mirrors), none of what's taste (vsync, the frame rate limit and showing it, motion
 /// blur).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Preset {
@@ -493,6 +493,7 @@ impl Preset {
         };
         let contact = matches!(self, Self::Medium | Self::High);
         let car_reflections = matches!(self, Self::Medium | Self::High);
+        let ground = matches!(self, Self::Medium | Self::High);
         let (mirrors, mirror_resolution) = match self {
             Self::Lowest | Self::Low => (Mirrors::Off, MirrorResolution::Low),
             Self::Medium => (Mirrors::All, MirrorResolution::Low),
@@ -515,6 +516,7 @@ impl Preset {
             crops,
             trees,
             trees_sway,
+            ground,
             ..graphics
         }
     }
@@ -590,6 +592,9 @@ pub struct Graphics {
     pub trees: Trees,
     /// The trees sway in the wind (`wind`); off they stand still.
     pub trees_sway: bool,
+    /// The ground in detail by its use: furrows, mown lawns, a wood's litter
+    /// (`terrain::detail`, `shaders/ground.wesl`).
+    pub ground: bool,
     /// The crops in the fields (`crops`).
     pub crops: Crops,
     /// Motion blur (taste: no preset sets it, user's decision).
@@ -631,6 +636,7 @@ impl Graphics {
         water: Buildings::Detailed,
         trees: Trees::Leafy,
         trees_sway: true,
+        ground: true,
         crops: Crops::Tufts,
         motion_blur: Blur::Off,
         mirrors: Mirrors::All,
@@ -717,6 +723,8 @@ impl Graphics {
                 ("mirror_limit", "off") => graphics.mirror_limit = false,
                 ("trees_sway", "on") => graphics.trees_sway = true,
                 ("trees_sway", "off") => graphics.trees_sway = false,
+                ("ground", "on") => graphics.ground = true,
+                ("ground", "off") => graphics.ground = false,
                 ("vsync", "on") => graphics.vsync = true,
                 ("vsync", "off") => graphics.vsync = false,
                 ("fps", "on") => graphics.show_fps = true,
@@ -767,6 +775,7 @@ impl Graphics {
         let water = self.water.key();
         let sway = if self.trees_sway { "on" } else { "off" };
         let trees = self.trees.key();
+        let ground = if self.ground { "on" } else { "off" };
         let crops = self.crops.key();
         let blur = self.motion_blur.key();
         let mirrors = self.mirrors.key();
@@ -778,7 +787,7 @@ impl Graphics {
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\n\
              contact {contact}\ncar_reflections {car_reflections}\nparticles {particles}\nbuildings {buildings}\n\
-             water {water}\ntrees {trees}\ntrees_sway {sway}\ncrops {crops}\nmotion_blur {blur}\n\
+             water {water}\ntrees {trees}\ntrees_sway {sway}\nground {ground}\ncrops {crops}\nmotion_blur {blur}\n\
              mirrors {mirrors}\nmirror_resolution {mirror_resolution}\n\
              mirror_limit {mirror_limit}\n"
         )
@@ -1329,6 +1338,7 @@ mod tests {
             water: Buildings::Simple,
             trees: Trees::Detailed,
             trees_sway: false,
+            ground: false,
             crops: Crops::Off,
             motion_blur: Blur::Low,
             mirrors: Mirrors::RearView,
@@ -1360,6 +1370,10 @@ mod tests {
                 car_reflections,
                 ..graphics
             };
+            assert_eq!(Graphics::parse(&graphics.text()), graphics);
+        }
+        for ground in [false, true] {
+            let graphics = Graphics { ground, ..graphics };
             assert_eq!(Graphics::parse(&graphics.text()), graphics);
         }
         // Every level of the crops reads back; natively the default is all of it.
@@ -1528,6 +1542,9 @@ mod tests {
         // The cars' reflections likewise.
         let reflections = Preset::ALL.map(|preset| preset.applied(taste).car_reflections);
         assert_eq!(reflections, [false, false, true, true]);
+        // The ground's detail likewise (so off in the browser by default).
+        let ground = Preset::ALL.map(|preset| preset.applied(taste).ground);
+        assert_eq!(ground, [false, false, true, true]);
         // The mirrors: off on Lowest and Low (so on the web by default), all of them from
         // Medium on, sharper on High.
         let mirrors = |preset: Preset| {

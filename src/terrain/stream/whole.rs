@@ -92,6 +92,7 @@ impl Terrain {
             boxes: BTreeMap::new(),
             layer_tile: None,
             whole: true,
+            ways: Default::default(),
         };
         self.obstacles = Default::default();
         self.stream = Some(Arc::new(stream));
@@ -133,6 +134,19 @@ impl Terrain {
         }
         self.gather_obstacles();
         Ok(self)
+    }
+
+    /// Which way each cell of `chunk` is worked (`Chunk::ways`; none on a made-up map that isn't
+    /// in groups): a streamed map's came with its group, a map read whole works out all of them
+    /// when the first is asked for (only its drawing does, so the server never).
+    pub(in crate::terrain) fn ways<'a>(&'a self, chunk: &'a Chunk) -> &'a [u8] {
+        match &self.stream {
+            Some(stream) if stream.whole => {
+                let slot = self.layout.table[chunk.index] as usize;
+                &stream.ways.get_or_init(|| self.find_ways())[slot]
+            }
+            _ => &chunk.ways,
+        }
     }
 
     /// Drops a map in groups' ground tint (`drop_tint`): the groups' chunks changed in

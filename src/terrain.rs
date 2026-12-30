@@ -17,6 +17,7 @@ use crate::relief::{Feature, Waves};
 mod bridges;
 mod corners;
 mod cut;
+mod detail;
 pub mod drives;
 pub mod edge;
 pub mod edging;
@@ -44,6 +45,7 @@ pub mod stream;
 mod tests;
 mod village;
 pub mod water;
+mod ways;
 #[cfg(test)]
 mod yard_tests;
 
@@ -606,6 +608,9 @@ struct Chunk {
     /// Per cell at its resolution (as `classes`), the aerial photo's tint over its class's
     /// colour: brightness and greenness (`format::tint`; empty for a map without).
     tint: Vec<[i8; 2]>,
+    /// Per cell at its resolution, which way the land is worked (`ways`; empty where none is),
+    /// on a streamed map; any map's is read with `Terrain::ways`.
+    ways: Vec<u8>,
     /// The villages' ground at half a metre (`format::village`: its cells packed two a
     /// byte; empty where it has none).
     village: Vec<u8>,
@@ -1495,39 +1500,36 @@ impl Terrain {
     /// or a curbed corner's outline (m; 0 on one), at most `max` (at most `EDGE_REACH`, 6
     /// m). Paths, sidewalks, waterways and bridges don't count.
     pub fn car_road_clearance(&self, p: Vec2, max: f32) -> f32 {
-        let segment = |a: Vec2, b: Vec2| {
+        (self.road_grid.around(p))
+            .map(|(r, i)| self.clearance_of(r as usize, i as usize, p))
+            .fold(max.min(EDGE_REACH), f32::min)
+    }
+
+    /// How far `p` is from the segment `i` of road `r`, or from the junction of that place (as the
+    /// road grid counts them), if it's a road for cars on the ground (else infinitely).
+    fn clearance_of(&self, r: usize, i: usize, p: Vec2) -> f32 {
+        if let Some(road) = self.roads.get(r) {
+            if road.bridge || !road.for_cars() {
+                return f32::INFINITY;
+            }
+            let (on, along) = road.nearest_on(i, p);
+            return (on.distance(p) - road.width_at(along) / 2.0).max(0.0);
+        }
+        let Some(corner) = self.corners.get(r - self.roads.len()) else {
+            return f32::INFINITY;
+        };
+        let (mut inside, mut nearest) = (false, f32::INFINITY);
+        let ends = corner.points.iter().cycle().skip(1);
+        for (a, b) in corner.points.iter().zip(ends) {
+            let (a, b) = (a.xz(), b.xz());
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                inside = !inside;
+            }
             let d = b - a;
             let t = ((p - a).dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0);
-            p.distance(a + d * t)
-        };
-        let mut nearest = max.min(EDGE_REACH);
-        for (r, i) in self.road_grid.around(p) {
-            let r = r as usize;
-            if let Some(road) = self.roads.get(r) {
-                if road.bridge || !road.for_cars() {
-                    continue;
-                }
-                let (on, along) = road.nearest_on(i as usize, p);
-                nearest = nearest.min((on.distance(p) - road.width_at(along) / 2.0).max(0.0));
-            } else if let Some(corner) = self.corners.get(r - self.roads.len()) {
-                let outline: Vec<Vec2> = corner.points.iter().map(|q| q.xz()).collect();
-                let n = outline.len();
-                let mut inside = false;
-                for k in 0..n {
-                    let (a, b) = (outline[k], outline[(k + 1) % n]);
-                    if (a.y > p.y) != (b.y > p.y)
-                        && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
-                    {
-                        inside = !inside;
-                    }
-                    nearest = nearest.min(segment(a, b));
-                }
-                if inside {
-                    nearest = 0.0;
-                }
-            }
+            nearest = nearest.min(p.distance(a + d * t));
         }
-        nearest
+        if inside { 0.0 } else { nearest }
     }
 
     /// As `road_clearance` (at most `max`, at most `EDGE_REACH`, 6 m), and which way is

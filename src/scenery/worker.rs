@@ -74,6 +74,7 @@ pub(crate) enum ToWorker {
         detailed: bool,
         crops: bool,
         trees: Trees,
+        ground: bool,
         eye: Vec2,
         unload: f32,
     },
@@ -218,6 +219,7 @@ impl ToWorker {
                 detailed,
                 crops,
                 trees,
+                ground,
                 eye,
                 unload,
             } => {
@@ -225,7 +227,10 @@ impl ToWorker {
                 out.u32(*generation);
                 out.u64(*revision);
                 out.u32(*index);
-                out.u8(*detailed as u8 | (*crops as u8) << 1 | (*trees as u8) << 2);
+                out.u8(*detailed as u8
+                    | (*crops as u8) << 1
+                    | (*ground as u8) << 2
+                    | (*trees as u8) << 3);
                 out.f32(eye.x);
                 out.f32(eye.y);
                 out.f32(*unload);
@@ -279,8 +284,8 @@ impl ToWorker {
             3 => {
                 let (generation, revision, index) = (r.u32()?, r.u64()?, r.u32()?);
                 let flags = r.u8()?;
-                let trees = (Trees::ALL.get(usize::from(flags >> 2)).copied())
-                    .ok_or_else(|| format!("no trees {}", flags >> 2))?;
+                let trees = (Trees::ALL.get(usize::from(flags >> 3)).copied())
+                    .ok_or_else(|| format!("no trees {}", flags >> 3))?;
                 ToWorker::Build {
                     generation,
                     revision,
@@ -288,6 +293,7 @@ impl ToWorker {
                     detailed: flags & 1 != 0,
                     crops: flags & 2 != 0,
                     trees,
+                    ground: flags & 4 != 0,
                     eye: Vec2::new(r.f32()?, r.f32()?),
                     unload: r.f32()?,
                 }
@@ -619,6 +625,7 @@ impl Builder {
             detailed,
             crops,
             trees,
+            ground,
             eye,
             unload,
         } = message
@@ -647,6 +654,7 @@ impl Builder {
                 detailed,
                 crops,
                 trees,
+                ground,
             },
             outlines: self.outlines.around(terrain, index),
             parts: parts.clone(),
@@ -1097,6 +1105,7 @@ mod tests {
                 detailed: true,
                 crops: false,
                 trees: Trees::Detailed,
+                ground: true,
                 eye: Vec2::new(-12.5, 3000.25),
                 unload: 600.0,
             },

@@ -6,6 +6,7 @@
 use bevy::prelude::*;
 
 use super::format::{self, class::WATER};
+use super::mesh::LAND;
 use super::{FlatMesh, RoadKind, Terrain, smoothstep, uncovered};
 
 /// The deepest any water gets (m), as the bake makes it.
@@ -33,7 +34,7 @@ const DRY: f32 = 0.06;
 /// The bed's colour under the water (mud), from `BED_FROM` under the waterline (m; above
 /// it the land keeps its own: the ground's triangles are 2 m, so mud at a vertex just
 /// under it would smear up the bank) to fully at `BED_BELOW`.
-const BED: Vec3 = Vec3::new(0.30, 0.28, 0.19);
+pub(super) const BED: Vec3 = Vec3::new(0.30, 0.28, 0.19);
 const BED_FROM: f32 = 0.05;
 const BED_BELOW: f32 = 0.15;
 /// Ground this far beyond a waterway's reach (m) is its bank: never bare earth, however
@@ -83,6 +84,11 @@ impl LakeChunk {
     pub fn shore(&self, v: usize) -> f32 {
         f32::from(self.shore[v]) / 2.0
     }
+}
+
+/// How much the ground at the height `y` is a water's bed (0 to 1) under its `level`.
+pub(super) fn bed_under(level: f32, y: f32) -> f32 {
+    ((level - y - BED_FROM) / (BED_BELOW - BED_FROM)).clamp(0.0, 1.0)
 }
 
 /// The water's surface somewhere.
@@ -181,7 +187,7 @@ impl Terrain {
     }
 
     /// The water's level at `p`, roads or not (see `water_here`).
-    fn level(&self, p: Vec2) -> Option<f32> {
+    pub(super) fn level(&self, p: Vec2) -> Option<f32> {
         let ways = self.road_grid.near(p);
         let ways = ways.filter_map(|(r, i)| self.way(r as usize, i as usize));
         self.water_here(p, ways).level
@@ -226,18 +232,22 @@ impl Terrain {
     /// the water, mud only under it.
     pub fn wet_ground(&self, mesh: &mut FlatMesh) {
         for (position, color) in mesh.positions.iter().zip(&mut mesh.colors) {
-            let [x, y, z] = *position;
-            let Some(level) = self.level(Vec2::new(x, z)) else {
+            // (Land drawn in detail has its bed from `detail_ground`.)
+            if color[3] >= LAND {
                 continue;
-            };
-            let under = (level - y - BED_FROM) / (BED_BELOW - BED_FROM);
-            if under > 0.0 {
-                let t = under.min(1.0);
+            }
+            if let Some(t) = self.bed(Vec3::from_array(*position)) {
                 let mixed = Vec4::from_array(*color).lerp(BED.extend(1.0), t);
                 // (Its own colour: no class of the villages' ground, `village_alpha`.)
                 *color = mixed.truncate().extend(1.0).to_array();
             }
         }
+    }
+
+    /// How much the ground at `p` is a water's bed (over 0, to 1), if it lies under one.
+    pub(super) fn bed(&self, p: Vec3) -> Option<f32> {
+        let under = bed_under(self.level(p.xz())?, p.y);
+        (under > 0.0).then_some(under)
     }
 
     /// How a ground triangle `tri` facing up by `up` (its normal's y) is coloured: as it

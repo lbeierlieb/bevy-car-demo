@@ -32,6 +32,7 @@ impl Terrain {
                         village: Default::default(),
                         borders: Vec::new(),
                         edgings: Vec::new(),
+                        ways: Vec::new(),
                     })
                 })
                 .collect::<Vec<_>>()
