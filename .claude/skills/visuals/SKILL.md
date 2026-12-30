@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), the trees (src/trees.rs, src/trees/, src/shaders/placed_trees.wesl) and the wind in them (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -170,7 +170,7 @@ shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, s
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
 `graphics::by_display`), post-processing, contact shading (`contact`), the cars' reflections
 (`car_reflections`), tire smoke, dirt, spray, the rain's drops and
-tire marks (`particles`), buildings, water, trees in the wind (`trees_sway`), crops, the
+tire marks (`particles`), buildings, water, the trees (`trees`: "Trees") and their swaying (`trees_sway`), crops, the
 mirrors, their resolution and their limit (`mirrors`, `mirror_resolution`,
 `mirror_limit`: "Mirrors"), motion blur,
 natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
@@ -217,7 +217,7 @@ natively vsync and a frame rate limit, and "Show frame rate" (`fps`).
   multisampled depth texture: `Blur::drawn`, the menu hides it then; it ran under
   `WGPU_SETTINGS_PRIO=webgl2`). Its cost is the prepass (every opaque mesh drawn
   twice): on lavapipe a lot with FXAA, lost in the noise beside MSAA.
-- Custom vertex shaders (`sway.wesl`, `crop.wesl`) serve the prepass too and set
+- Custom vertex shaders (`sway.wesl`, `crop.wesl`, `placed_trees.wesl`) serve the prepass too and set
   `previous_world_position` to this frame's place: their meshes don't move, so the
   camera's motion is blurred right and their sway isn't blurred. A new material that
   moves vertices must do the same (or move them by last frame's too).
@@ -645,7 +645,8 @@ without any has no mirror camera.
   mirror camera takes from the weather (`weather/look.rs` writes both: `mirrors::Fogged`).
 - **What mirrors leave out**: `mirrors::MAIN_ONLY` is a render layer only the main 3D
   camera (and the editors' `FlyCamera`) has besides layer 0; the chunks' `Fine` layer
-  and the crops' canopy and tufts are on it alone. Small things a mirror wouldn't show
+  and the crops' canopy and tufts are on it alone, and the nearer levels of the ready-made
+  trees (a mirror shows their far form). Small things a mirror wouldn't show
   go there; a new main 3D camera needs both layers.
 - **No shadows in mirrors** (Claude's choice: no way to keep a camera out of the sun's
   cascades without patching bevy): the projection's cascade corners are a box far up,
@@ -761,13 +762,58 @@ module's header has the rules (which roads, where not, which reflector faces who
   glow stands in for being caught by them.
 - Shots: "Delineator posts" in the `screenshots` skill's `recipes.md`.
 
+## Trees (`src/trees.rs`, `src/trees/`, `src/shaders/placed_trees.wesl`)
+
+Where trees stand, their kind, size and crown are `trees::Forest`'s, whatever they look like
+(the obstacles use the same). How they're drawn is the setting "Trees" (`graphics::Trees`,
+user's decision):
+- **Simple** (Lowest, Low, the web): a mesh a chunk (`Forest::mesh`, `Layer::Trees`), a few
+  flat faces a tree. `the_simple_trees_are_as_ever` holds them to the bit.
+- **Detailed** (Medium): clumpy crowns in flat faces near, the simple forms far off.
+- **Leafy** (High, the editors): branches and cut out leaves near (firs: soft tiers with
+  ragged tips), soft clumps with large leaves in the middle, the simple forms far off.
+
+The last two are ready-made trees placed by the GPU:
+- `made.rs` draws some variants of every `Shape` at every `Level`, all levels from one `Plan`
+  (so they agree in height, width and mass), once in a game, on the chunks' builder's thread.
+  Tests hold the levels' agreement, the triangles' budgets (`Level::budget`), the normals and
+  that nothing floats loose.
+- `placed.rs`: a chunk hands over a few words a tree (`Placed`: place, turn, height, width,
+  colour, lean, sway) and lists of which tree has which run of ready-made faces. The vertex
+  shader looks all of it up in two storage buffers; the meshes are only indices, shared by all
+  chunks, so everything batches. The module's header has the rest.
+- **Nothing per tree on the CPU after a chunk's build, no entity a tree** (user's decision: the
+  CPU is the limit). A chunk has one entity a level (more only past `MOST_FACES`).
+- Levels cross over by the tree's own distance in the shader, dithered, the pixels of one the
+  gaps of the other: a new level must keep that sum (`share`), and an entity's
+  `VisibilityRange` must reach past the last tree it may draw (`AROUND`).
+- Shadows: `Level::Caster` stands in near the eye, the far form casts beyond (`CASTS`, past
+  where shadows are drawn). In a mirror only the far form is drawn, near trees too: the shader
+  knows a mirror by its lopsided projection, so the main view's must stay symmetric.
+- The shader's prepass is the shadow map (an orthographic view) and, with motion blur, the main
+  view's: there it leaves out what the main pass covers only in part (or the leaves' smoothed
+  edges would show the sky).
+- Leaves' edges are smoothed by MSAA (`AlphaMode::AlphaToCoverage`), cut without it; no blending.
+- The wind is in the buffer's first words, told on the wind's beat without writing the material,
+  so nothing is prepared again for it.
+- Hedges: their bodies are the fences' (`fences::hedge`); the ready-made trees add leaves round
+  them (`Shape::Hedge`, `Shape::TallHedge`), near and in the middle.
+- The gardens' bushes among the things (`thing::BUSH`) are drawn as trees' bushes too
+  (`Things::bushes`); with the simple trees as the few faces they always were.
+- WebGL 2 has no storage buffers: without them (`placed::drawable`) the simple trees are drawn
+  whatever the setting, and the web's menu has no row for it. A second way to place them there
+  isn't wanted.
+- Costs: the ignored `tree_build_costs` (a chunk's build and upload by setting). Shots: "Trees"
+  in the `screenshots` skill's `recipes.md`.
+
 ## Trees in the wind (`src/wind.rs`, `src/shaders/sway.wesl`)
 
 - One `wind::Wind` per game (`WindPlugin`, added by `SceneryPlugin`, so the editors have
   it): from `FROM` everywhere, always; the gust is a random walk (`GUSTS`) from a fixed
   seed, so shots with `STEP` are repeatable. Nothing goes to the server; the ambience's
   wind and rustle take the same gust (see "Ambience").
-- Each chunk's trees and bushes (`trees::Forest`) are a mesh of their own
+- (The simple trees'; the ready-made ones' shader has a copy of the bend, which must stay the
+  same.) Each chunk's trees and bushes (`trees::Forest`) are a mesh of their own
   (`trees::TreeMesh`), not in the objects mesh; hedges, houses and fences stay still.
   Per vertex: UV0 = height on its tree (0 at the trunk's foot, 1 at the top) and the
   tree's phase; UV1 = how far its top sways in a full gust (`Kind::sway`) and how

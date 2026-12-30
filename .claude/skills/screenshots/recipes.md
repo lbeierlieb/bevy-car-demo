@@ -347,6 +347,15 @@ frames:
 - With `GRAPHICS="post off@1"`, and `WEBGL=1 PRESET=low` (one cascade).
 - What the cascades draw in a town: `PLACE="645,2572,100" TRAFFIC=30 MESHES=200,230`.
 
+## Trees
+
+- The levels' ranges, a road along a wood: `STEP=0.05 TRAFFIC=0 PLACE="2565.7,-2869,150,-1"
+  EYE="2565.8,-2861.0,2.4,2565.8,-2895.0,1,2.2"`; a village's edge with fruit trees, a tall hedge
+  and firs: `EYE="1960.8,971.1,2.0,1952.0,1030.4,0,3.5"`; in a wood:
+  `EYE="9057.0,-5630.0,1.8,9019.4,-5643.7,0,4.5"`. With `PRESET=low|medium|high`, or
+  `GRAPHICS="trees simple@400"` to change them in one shot (some 40 frames until the chunks
+  are there again).
+
 ## Trees in the wind
 
 - A pair a second apart (the wind is seeded, so `STEP` makes it repeatable): `STEP=0.05
@@ -364,7 +373,7 @@ a toggle that can't be drawn shows in the log and the shot is never saved. With 
 config dir (the High preset), `PARKED=1 STEP=0.05`, 480 frames, `GRAPHICS` 8 frames apart
 from 100: `post off`, `post on` (twice), `contact off`, `contact on`, `car_reflections off|on`, `shadows off|low|medium|high`, `antialiasing
 off|fxaa|msaa`, `view near|far`, `resolution 50|display|100`, `particles off|low|high`,
-`buildings simple|detailed`, `water simple|detailed`, `trees_sway off|on`, `crops
+`buildings simple|detailed`, `water simple|detailed`, `trees simple|detailed|leafy`, `trees_sway off|on`, `crops
 off|canopy|tufts`, `mirrors off|rear-view|all`, `mirror_resolution low|high|medium`, `mirror_limit off|on`
 (in the Corwin's seat: `TRIM=6,0`, keys `c`, `KEYSHELD=80,121`), `motion_blur high`, `post off`, `antialiasing fxaa`, `post on`,
 `motion_blur low|off`, `antialiasing msaa`, `fps on|off`, `vsync off|on`, `frame_cap

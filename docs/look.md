@@ -18,7 +18,8 @@ into the backlog.
 
 1. **Moving sun**: built, see "The sun and the moon" in the `visuals` skill. To be judged on
    the user's machine: the shadows' edges as the sun steps, the glare, the frame times.
-2. **Nicer trees**: pictures of the same spot in two or three styles for the user to choose.
+2. **Nicer trees**: built, see "Trees" in the `visuals` skill. To be judged on the user's
+   machine: the change between the levels while driving, the frame times, the GPU's time at 4K.
 3. **Ground detail** by land use: a subtle and a stronger version to choose from.
 4. **Foliage** near the eye.
 5. **Contact shading** (ambient occlusion): built, see "Contact shading" in the `visuals` skill.

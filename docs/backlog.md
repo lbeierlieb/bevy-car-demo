@@ -574,6 +574,8 @@ Map, water, scenery:
   night (visuals skill, "Water").
 - Mirrors: no parcel shelf in the Corwin (the interior mirror sees the bench's back and
   the boot's floor through the gap); other players' cars show the glass's flat tone.
+- Ready-made trees (`src/trees/made.rs`): right at the eye a fir's boughs are large flat faces;
+  a leaf's card seen from its edge is a line of leaves; far off a hedge is its plain body.
 - Cars mirror calculated surroundings (`surroundings` in `wet.wesl`): the same trees in a
   village as in open country (no houses), no other cars or clouds, and the sky also inside
   tunnels or under bridges; with the setting off the glass one colour of sky.
