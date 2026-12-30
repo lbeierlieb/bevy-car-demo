@@ -1,6 +1,6 @@
 //! The central menu (Esc, a pad's Start, or a wheel's menu button): everything a driver
 //! may need, also for whoever doesn't know the keys or whose controller lacks a button:
-//! reset, the map, the camera, the engine and the parking brake; quick travel; the driving
+//! reset, the map, the camera, the engine and the parking brake; quick travel; a wheel's driving
 //! aids, the controls and bindings, force feedback, sound, display, the players online,
 //! help.
 //! The game goes on while it's open.
@@ -313,14 +313,10 @@ fn show(
             }
             Screen::Trunk => trunk(ui, &driving),
             Screen::Settings => {
-                for screen in [
-                    Screen::Aids,
-                    Screen::Controls,
-                    Screen::Sound,
-                    Screen::Display,
-                    Screen::Graphics,
-                ] {
-                    if kit::submenu(ui, screen.title()).clicked() {
+                for screen in settings_screens(&settings.input) {
+                    // (Scoped: the first comes and goes with a wheel.)
+                    let row = |ui: &mut egui::Ui| kit::submenu(ui, screen.title()).clicked();
+                    if kit::scoped(ui, screen.title(), row) {
                         go = Some(screen);
                     }
                 }
@@ -669,15 +665,28 @@ fn toggle_fullscreen(windows: &mut Query<&mut Window>) {
     }
 }
 
+/// The screens under Settings: the driving aids only where a steering wheel steers, as they count
+/// for nothing else (`DriverAids::with`).
+fn settings_screens(input: &WheelInput) -> impl Iterator<Item = Screen> {
+    let aids = input.wheel_steers().then_some(Screen::Aids);
+    aids.into_iter().chain([
+        Screen::Controls,
+        Screen::Sound,
+        Screen::Display,
+        Screen::Graphics,
+    ])
+}
+
 fn aids(ui: &mut egui::Ui, settings: &mut Settings) {
+    if !settings.input.wheel_steers() {
+        // (The wheel went while the screen was open.)
+        kit::note(ui, "Only for a steering wheel.");
+        return;
+    }
     let aids = &mut settings.aids;
     let mut tc = aids.traction_control;
     kit::toggle(ui, "Traction control", &mut tc);
-    kit::note(
-        ui,
-        "Eases the throttle when the driven wheels spin: full throttle on a key would \
-         just spin the wheels of anything strong.",
-    );
+    kit::note(ui, "Eases the throttle when the driven wheels spin.");
     let mut abs = aids.abs;
     kit::toggle(ui, "ABS", &mut abs);
     kit::note(
@@ -689,20 +698,6 @@ fn aids(ui: &mut egui::Ui, settings: &mut Settings) {
         aids.abs = abs;
         aids.save();
     }
-    kit::scoped(ui, "safe", |ui| {
-        let now = if settings.input.safe() {
-            "Both are on now whatever is chosen here: the driving mode is Safe."
-        } else if settings.input.drifts() {
-            "Traction control is off now and ABS on whatever is chosen here: the driving mode \
-             is Drift."
-        } else {
-            return;
-        };
-        kit::note(
-            ui,
-            &format!("{now} The switches count in Manual, and with a wheel."),
-        );
-    });
 }
 
 /// A throttle limit as a slider shows it ("Off" at 100 %).
@@ -1842,6 +1837,19 @@ mod tests {
             choose(Mode::Map, 7, &|_| None),
             Picked::Bind(Action::MapClose)
         );
+    }
+
+    /// The driving aids' switches are there only where a wheel steers: not on keys or a stick,
+    /// nor before any input.
+    #[test]
+    fn the_aids_are_only_a_wheels() {
+        let shown = |input: &WheelInput| settings_screens(input).any(|s| s == Screen::Aids);
+        let mut input = WheelInput::default();
+        assert!(!shown(&input), "keys, or nothing yet");
+        input.steer = Some(0.0);
+        assert!(shown(&input), "a wheel");
+        input.stick = Some(default());
+        assert!(!shown(&input), "a stick");
     }
 
     /// Steering and pedals: the rows are reached with the arrows while what the wheel base

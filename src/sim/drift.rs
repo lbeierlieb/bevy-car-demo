@@ -669,10 +669,18 @@ fn a_wheel_never_drifts() {
         abs: false,
     };
     let mut presses = Presses::default();
-    let mut manual = WheelInput::default();
-    (manual.steer, manual.throttle) = (wheel.steer, wheel.throttle);
-    manual.driving_mode = filter::DrivingMode::Manual;
-    let plain = DriverInput::take(&manual, &mut presses, Some(&car));
+    // Its steering and gas through the filter with no mode at all.
+    let asked = Asked {
+        steer: wheel.steer,
+        throttle: 1.0,
+        ..default()
+    };
+    let input = DriverInput {
+        traction_control: true,
+        abs: true,
+        ..default()
+    };
+    let plain = filter::filtered(input, &asked, Some(&car), STEP).sent();
     for _ in 0..240 {
         let input = DriverInput::take(&wheel, &mut presses, Some(&car));
         assert_eq!(input, plain);

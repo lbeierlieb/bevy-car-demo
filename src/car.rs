@@ -1764,8 +1764,9 @@ pub(crate) const SETTINGS: Folder = Folder {
     web_prefix: "car-sim-settings:",
 };
 
-/// The driver's choice of aids (traction control, ABS), the same for every car and kept between runs (`~/.config/car-sim/settings/aids.cfg`): `drive` hands it
-/// to the active car.
+/// The driver's choice of aids (traction control, ABS) with a steering wheel, the same for every car
+/// and kept between runs (`~/.config/car-sim/settings/aids.cfg`): `take_input` puts them into each
+/// step's input. On keys and a stick the driving mode has its own (`with`).
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
 pub struct DriverAids {
     pub traction_control: bool,
@@ -1782,14 +1783,15 @@ impl Default for DriverAids {
 }
 
 impl DriverAids {
-    /// Traction control and ABS as they count with `wheel`'s driving mode: both on in Safe
-    /// whatever the switches say; in Drift traction control is off, as it stops one, and ABS on.
+    /// Traction control and ABS as they count with `wheel`: the driver's choice where a steering
+    /// wheel steers; else both on in the driving mode Safe, and in Drift traction control off, as
+    /// it stops one, and ABS on.
     pub fn with(&self, wheel: &WheelInput) -> (bool, bool) {
-        let (safe, drifts) = (wheel.safe(), wheel.drifts());
-        (
-            (self.traction_control || safe) && !drifts,
-            self.abs || safe || drifts,
-        )
+        if wheel.wheel_steers() {
+            (self.traction_control, self.abs)
+        } else {
+            (!wheel.drifts(), true)
+        }
     }
 
     /// The saved choice, or the defaults.
@@ -2860,7 +2862,8 @@ mod tests {
     fn the_input_taken_limits_the_throttle_by_gear() {
         let mut wheel = WheelInput::default();
         wheel.throttle = Some(1.0);
-        // (Not ramped, to see the limit at once.)
+        // (A wheel steers: the modes work the gas themselves. Not ramped, to see the limit at once.)
+        wheel.steer = Some(0.0);
         wheel.throttle_keys = false;
         wheel.throttle_limits = Some(crate::input::DEFAULT_THROTTLE_BY_GEAR);
         let mut presses = Presses::default();

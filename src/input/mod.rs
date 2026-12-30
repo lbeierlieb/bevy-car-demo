@@ -703,7 +703,7 @@ impl Default for Profile {
             throttle_by_gear: DEFAULT_THROTTLE_BY_GEAR,
             stick: default(),
             plain_wheel: false,
-            driving_mode: filter::DrivingMode::Safe,
+            driving_mode: default(),
         }
     }
 }
@@ -1098,9 +1098,8 @@ impl WheelConfig {
                 }
                 // (An older file has the countersteer help's choice in its place.)
                 "driving_mode" | "countersteer_help" => {
-                    let mode = filter::DrivingMode::from_key(value);
-                    if let (Some(list), Some(mode)) = (&mut profiles, mode) {
-                        list[current].driving_mode = mode;
+                    if let Some(list) = &mut profiles {
+                        list[current].driving_mode = filter::DrivingMode::from_key(value);
                     }
                 }
                 "curve" => {
@@ -1915,8 +1914,13 @@ impl WheelInput {
     }
 
     fn mode_is(&self, mode: filter::DrivingMode) -> bool {
-        let wheel = self.steer.is_some() && self.stick.is_none();
-        self.driving_mode == mode && !wheel
+        self.driving_mode == mode && !self.wheel_steers()
+    }
+
+    /// A steering wheel steers (with force feedback, or by `Profile::plain_wheel`), no keys or
+    /// stick: the driver's own traction control and ABS count (`car::DriverAids`), no driving mode.
+    pub fn wheel_steers(&self) -> bool {
+        self.steer.is_some() && self.stick.is_none()
     }
 
     /// Whether the button bound to this menu action (of the Menus mode) is held and
@@ -2804,8 +2808,8 @@ mod tests {
     }
 
     /// Each profile keeps its driving mode in `wheel.cfg`; an older file's countersteer help
-    /// (or the switch before that) reads as the mode nearest to it, and no line or a word it
-    /// doesn't know is Safe.
+    /// (or the switch before that), on or off, and the mode Manual there once was read as Safe,
+    /// as do no line and a word it doesn't know.
     #[test]
     fn the_driving_mode_is_saved_and_an_older_countersteer_help_read() {
         use filter::DrivingMode::{self, *};
@@ -2819,24 +2823,26 @@ mod tests {
             let read = WheelConfig::from_text(text);
             read.profiles.iter().map(|p| p.driving_mode).collect()
         };
-        assert_eq!(modes(&text)[..3], DrivingMode::ALL);
-        let old = |word: &str| {
-            let old = text.replace("driving_mode manual", &format!("countersteer_help {word}"));
+        assert_eq!(modes(&text)[..2], DrivingMode::ALL);
+        let line = "driving_mode drift";
+        let old = |key: &str, word: &str| {
+            let old = text.replace(line, &format!("{key} {word}"));
             assert_ne!(old, text);
-            modes(&old)[2]
+            modes(&old)[1]
         };
         for (word, mode) in [
             ("true", Safe),
             ("stable", Safe),
             ("lively", Safe),
             ("drift", Drift),
-            ("false", Manual),
-            ("off", Manual),
+            ("false", Safe),
+            ("off", Safe),
             ("sideways", Safe),
         ] {
-            assert_eq!(old(word), mode, "{word}");
+            assert_eq!(old("countersteer_help", word), mode, "{word}");
         }
-        assert_eq!(modes(&text.replace("driving_mode manual\n", ""))[2], Safe);
+        assert_eq!(old("driving_mode", "manual"), Safe);
+        assert_eq!(modes(&text.replace(&format!("{line}\n"), ""))[1], Safe);
     }
 
     /// Each profile keeps its stick steering and whether its axis is a plain wheel in
@@ -2853,7 +2859,7 @@ mod tests {
             outer: 0.02,
         };
         config.profiles[2].plain_wheel = true;
-        config.profiles[1].driving_mode = DrivingMode::Manual;
+        config.profiles[1].driving_mode = DrivingMode::Drift;
         let line = "stick 2.5 0.9 0.1 0.02";
         let text = config.to_text();
         assert!(text.contains(&format!("{line}\n")), "{text}");
@@ -2862,10 +2868,10 @@ mod tests {
         assert_eq!(read.profiles[0].stick, StickSteering::default());
         assert!(read.profiles[2].plain_wheel && !read.profiles[1].plain_wheel);
         let mode = |config: &WheelConfig, i: usize| config.profiles[i].driving_mode;
-        assert_eq!(mode(&read, 1), DrivingMode::Manual);
+        assert_eq!(mode(&read, 1), DrivingMode::Drift);
         assert_eq!(mode(&read, 2), DrivingMode::Safe);
         // An older file without the line: Safe.
-        let old = text.replace("driving_mode manual\n", "");
+        let old = text.replace("driving_mode drift\n", "");
         assert_ne!(old, text);
         let old = WheelConfig::from_text(&old);
         assert_eq!(mode(&old, 1), DrivingMode::Safe);

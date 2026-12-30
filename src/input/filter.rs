@@ -9,7 +9,7 @@
 //! (`key_window`). A pad's stick steers by the profile's `StickSteering`, within the
 //! grip. Both, in the profile's driving mode (`DrivingMode`), share the tires' grip between
 //! steering, gas and brake (`safe`) or hold a drift with them (`drift`). A wheel goes through as
-//! it is, as do analogue pedals in Manual.
+//! it is, its pedals too.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -80,23 +80,20 @@ pub const HELP_SWING: (f32, f32) = (0.25, 0.5);
 pub enum DrivingMode {
     /// Steering, gas and brake share the tires' grip (`safe`), a slide is steadied
     /// (`CountersteerHelp::Stable`), traction control and ABS are on. Every new profile's.
+    #[default]
     Safe,
     /// Steering, gas and brake start, hold and end drifts (`drift`), and drive as Safe
     /// otherwise; traction control is off, ABS on.
     Drift,
-    /// No help: the driver's own traction control and ABS.
-    #[default]
-    Manual,
 }
 
 impl DrivingMode {
-    pub const ALL: [Self; 3] = [Self::Safe, Self::Drift, Self::Manual];
+    pub const ALL: [Self; 2] = [Self::Safe, Self::Drift];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Safe => "Safe",
             Self::Drift => "Drift",
-            Self::Manual => "Manual",
         }
     }
 
@@ -115,10 +112,6 @@ impl DrivingMode {
                  sides. Else it drives as Safe. Traction control is off, ABS on. Wants a \
                  rear-drive car."
             }
-            Self::Manual => {
-                "No help: slides are yours to catch, with traction control and ABS as you \
-                 set them."
-            }
         }
     }
 
@@ -127,18 +120,15 @@ impl DrivingMode {
         match self {
             Self::Safe => "safe",
             Self::Drift => "drift",
-            Self::Manual => "manual",
         }
     }
 
-    /// The one `word` names in `wheel.cfg`, or the countersteer help an older file had in its
-    /// place (a switch before that).
-    pub fn from_key(word: &str) -> Option<Self> {
-        match word {
-            "true" | "stable" | "lively" => Some(Self::Safe),
-            "false" | "off" => Some(Self::Manual),
-            _ => Self::ALL.into_iter().find(|mode| mode.key() == word),
-        }
+    /// The one `word` names in `wheel.cfg`. Any other word is Safe: a mode there once was
+    /// (`manual`), or a countersteer help an older file had in its place, on or off.
+    pub fn from_key(word: &str) -> Self {
+        (Self::ALL.into_iter())
+            .find(|mode| mode.key() == word)
+            .unwrap_or_default()
     }
 
     /// What it does in a slide.
@@ -146,7 +136,7 @@ impl DrivingMode {
         match self {
             Self::Safe => CountersteerHelp::Stable,
             // (Drift works the wheels itself, and stands aside for the handbrake.)
-            Self::Drift | Self::Manual => CountersteerHelp::Off,
+            Self::Drift => CountersteerHelp::Off,
         }
     }
 }

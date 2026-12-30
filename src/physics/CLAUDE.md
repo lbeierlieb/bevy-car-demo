@@ -217,8 +217,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`client::take_your_car`): a changed `CarBuild` respawns the car's entity, an
   engine-only change is swapped in while driving.
 - **Driving aids** are the driver's, not the car's (user's decision): `car::DriverAids`,
-  put into each step's input by `car::take_input`; both on by default; the driving mode
-  Safe has them on, Drift traction control off and ABS on ("Keys and buttons" in
+  put into each step's input by `car::take_input`: with a steering wheel the driver's own
+  switches (both on by default), on keys and a stick by the driving mode ("Keys and buttons" in
   `src/input/CLAUDE.md`). Traction control
   eases the throttle and, on an axle with an open differential, brakes the wheel spinning
   ahead (`Car::traction_brake`, state); limited-slip and locked diffs are left alone. ABS

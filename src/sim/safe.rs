@@ -535,12 +535,9 @@ fn a_launch_in_safe_is_as_quick_as_with_traction_control() {
     }
 }
 
-/// `trim` rolling at 100 km/h, driven for four seconds by what `asks` has the devices say at a
-/// time (s), the car's filtered input given to `check` each step beside the car it's for.
-fn from_devices(
-    asks: impl Fn(f32) -> WheelInput,
-    mut check: impl FnMut(&WheelInput, &Car, &DriverInput),
-) {
+/// A car rolling at 100 km/h, driven for four seconds by what `input` gives it from the time (s)
+/// and the car, each step.
+fn driven_by(mut input: impl FnMut(f32, &Car) -> DriverInput) {
     let ground = Terrain::flat();
     let mut car = Car::spawn_at(CarSetup::named("vireo.2-0"), &ground, 0.0, 300.0, 0.0);
     car.warm_tires();
@@ -548,18 +545,15 @@ fn from_devices(
     car.rolling(100.0 / 3.6);
     let engine = car.setup.engine.clone();
     car.drivetrain.shift_to(&engine, 3);
-    let mut presses = Presses::default();
     for i in 0..(4.0 / STEP) as usize {
-        let wheel = asks(i as f32 * STEP);
-        let input = DriverInput::take(&wheel, &mut presses, Some(&car));
-        check(&wheel, &car, &input);
+        let input = input(i as f32 * STEP, &car);
         car.drive(&input, STEP);
         step_car(&mut car, &ground, STEP);
     }
 }
 
 /// Gas, a turn, the brake in it, and the other way, on keys or a stick.
-fn driven_about(t: f32, mode: DrivingMode, stick: bool) -> WheelInput {
+fn driven_about(t: f32, stick: bool) -> WheelInput {
     let turn = if t < 1.0 {
         0.0
     } else if t < 2.5 {
@@ -575,82 +569,88 @@ fn driven_about(t: f32, mode: DrivingMode, stick: bool) -> WheelInput {
     } else {
         f32::signum(turn) * f32::ceil(turn.abs())
     };
-    wheel.driving_mode = mode;
     wheel.throttle = Some(if (1.8..2.8).contains(&t) { 0.0 } else { 1.0 });
     wheel.brake = Some(if (2.0..2.6).contains(&t) { 1.0 } else { 0.0 });
     wheel.throttle_keys = !stick;
     wheel.brake_keys = !stick;
-    wheel.throttle_limits = (!stick).then_some(DEFAULT_THROTTLE_BY_GEAR);
     wheel
 }
 
-/// Manual gives steering, gas and brake as the countersteer help's Off did, to the bit: the
-/// steering by the rule from before there was a mode, the pedals as they were, the gas by the
-/// gear on keys.
+/// Without a mode the filter gives steering, gas and brake as the countersteer help's Off did, to
+/// the bit: the steering by the rule from before there was a mode, the pedals as they were, the
+/// gas by the gear on keys.
 #[test]
-fn manual_drives_as_the_help_off_did() {
+fn without_a_mode_the_filter_drives_as_the_help_off_did() {
     for stick in [false, true] {
-        from_devices(
-            |t| driven_about(t, DrivingMode::Manual, stick),
-            |wheel, car, taken| {
-                let asked = Asked {
-                    steer: wheel.steer,
-                    stick: wheel.stick,
-                    steer_keys: wheel.steer_keys,
-                    ..default()
-                };
-                let c = &car.controls;
-                let limit = if stick {
-                    1.0
+        driven_by(|t, car| {
+            let wheel = driven_about(t, stick);
+            let limit = if stick {
+                1.0
+            } else {
+                throttle_limit(&DEFAULT_THROTTLE_BY_GEAR, car.drivetrain.gear)
+            };
+            let (gas, brake) = (wheel.throttle.unwrap() * limit, wheel.brake.unwrap());
+            let asked = Asked {
+                steer: wheel.steer,
+                stick: wheel.stick,
+                steer_keys: wheel.steer_keys,
+                throttle: gas,
+                brake,
+                throttle_keys: wheel.throttle_keys,
+                brake_keys: wheel.brake_keys,
+                ..default()
+            };
+            let input = DriverInput {
+                traction_control: true,
+                abs: true,
+                ..default()
+            };
+            let taken = filter::filtered(input, &asked, Some(car), STEP).sent();
+            let c = &car.controls;
+            let pedal = |now: f32, to: f32, rise: f32, fall: f32| {
+                if stick {
+                    to
                 } else {
-                    throttle_limit(&DEFAULT_THROTTLE_BY_GEAR, car.drivetrain.gear)
-                };
-                let pedal = |now: f32, to: f32, rise: f32, fall: f32| {
-                    if stick {
-                        to
-                    } else {
-                        now + (to - now).clamp(-fall * STEP, rise * STEP)
-                    }
-                };
-                let (gas, brake) = (wheel.throttle.unwrap() * limit, wheel.brake.unwrap());
-                let was = DriverInput {
-                    steer: super::countersteer::steered_by_the_switch(car, &asked, STEP),
-                    throttle: pedal(c.throttle, gas, filter::KEY_GAS_RISE, filter::KEY_GAS_FALL),
-                    brake: pedal(
-                        c.brake,
-                        brake,
-                        filter::KEY_BRAKE_RISE,
-                        filter::KEY_BRAKE_FALL,
-                    ),
-                    ..*taken
-                };
-                let now = |x: &DriverInput| [x.steer, x.throttle, x.brake].map(f32::to_bits);
-                assert_eq!(now(taken), now(&was.sent()));
-            },
-        );
+                    now + (to - now).clamp(-fall * STEP, rise * STEP)
+                }
+            };
+            let was = DriverInput {
+                steer: super::countersteer::steered_by_the_switch(car, &asked, STEP),
+                throttle: pedal(c.throttle, gas, filter::KEY_GAS_RISE, filter::KEY_GAS_FALL),
+                brake: pedal(
+                    c.brake,
+                    brake,
+                    filter::KEY_BRAKE_RISE,
+                    filter::KEY_BRAKE_FALL,
+                ),
+                ..taken
+            };
+            let now = |x: &DriverInput| [x.steer, x.throttle, x.brake].map(f32::to_bits);
+            assert_eq!(now(&taken), now(&was.sent()));
+            taken
+        });
     }
 }
 
 /// A steering wheel is never Safe's, whatever its profile says: its input is what it was.
 #[test]
 fn a_wheel_is_never_safe() {
-    from_devices(
-        |t| {
-            let mut wheel = driven_about(t, DrivingMode::Safe, true);
-            wheel.stick = None;
-            wheel
-        },
-        |wheel, _, taken| {
-            assert!(!wheel.safe());
-            let was = DriverInput {
-                steer: wheel.steer.unwrap(),
-                throttle: wheel.throttle.unwrap(),
-                brake: wheel.brake.unwrap(),
-                ..*taken
-            };
-            assert_eq!(*taken, was.sent());
-        },
-    );
+    let mut presses = Presses::default();
+    driven_by(|t, car| {
+        let mut wheel = driven_about(t, true);
+        wheel.stick = None;
+        wheel.driving_mode = DrivingMode::Safe;
+        assert!(!wheel.safe());
+        let taken = DriverInput::take(&wheel, &mut presses, Some(car));
+        let was = DriverInput {
+            steer: wheel.steer.unwrap(),
+            throttle: wheel.throttle.unwrap(),
+            brake: wheel.brake.unwrap(),
+            ..taken
+        };
+        assert_eq!(taken, was.sent());
+        taken
+    });
 }
 
 /// With the handbrake on Safe stands aside: a slide is asked for.

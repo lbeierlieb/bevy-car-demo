@@ -216,14 +216,14 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
   go, the wheels countersteer by themselves. It opens under `KEY_WINDOW_SPEED`, so full
   lock works when slow.
 - **Driving mode** (`Profile::driving_mode`, a `filter::DrivingMode`; user's decision): Safe
-  (the default), Drift or Manual, for keys and a stick, never a wheel or a `plain_wheel`
-  (`WheelInput::safe`, `WheelInput::drifts`). Saved as `driving_mode` in `wheel.cfg`; an older file's
-  `countersteer_help` is read too (`DrivingMode::from_key`). Chosen on the "Steering and
-  pedals" screen. Traction control and ABS (`DriverAids::with`): both on in Safe, in Drift
-  traction control off (it stops a drift) and ABS on, whatever the driver's switches say; in
-  Manual, and on a wheel, the switches count.
-  - **Manual** gives the driver's own steering, gas and brake
-    (`manual_drives_as_the_help_off_did`). No Sport mode for now (user's decision).
+  (the default; its feel is liked and stays) or Drift, for keys and a stick, never a wheel or a
+  `plain_wheel` (`WheelInput::wheel_steers`). No mode without help, and no Sport mode for now
+  (user's decision). Saved as `driving_mode` in `wheel.cfg`; an older file's `manual`, or its
+  `countersteer_help` on or off, reads as Safe (`DrivingMode::from_key`). Chosen on the "Steering
+  and pedals" screen.
+  - Traction control and ABS (`DriverAids::with`): both on in Safe, in Drift traction control off
+    (it stops a drift) and ABS on. The driver's own switches count for a steering wheel only
+    (user's decision), and the menu shows them only while one steers.
   - The modes work the inputs alone, on the game's side: nothing in the physics, the server
     or the protocol knows of them.
 - **Safe** (`src/input/filter/safe.rs`, its header says how it works; user's decisions):
