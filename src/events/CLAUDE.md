@@ -390,6 +390,8 @@ any step. For the AI cars of Infected and the hunt.
   height: where roads cross on two levels it may come to the other one.
 - A place beside a road is driven to over open ground where there's a way for a car. That's for a
   fixed goal: reaching a moving car off the road is the game's to add (`Player::straight_at`).
+- At full lock and still running wide it gives no gas (`WIDE_EASE`): most cars that left a village's road
+  by themselves did so on the gas.
 - A change to `ai.rs` for its sake must leave the race's bots as they are: what differs hangs on
   `Path::rolling`, `Bound` or `Brain::roams`. Compare `measure_routes` before and after.
 - Numbers: the ignored `measure_tours`, `measure_odd_starts`, `measure_seven` and

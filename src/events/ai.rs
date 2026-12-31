@@ -102,6 +102,11 @@ const SPEED_AHEAD: f32 = 0.3;
 const SLIDE_EASE: (f32, f32) = (0.08, 0.25);
 /// Likewise from the first to the second yaw rate beyond what it steers for (rad/s).
 const YAW_EASE: (f32, f32) = (0.15, 0.4);
+/// At full lock and turning so much slower than it means to (rad/s: from the first on, all at the
+/// second), a car on its way at will gives no gas: it runs wide over its front wheels. Not below the
+/// first of these speeds, and fully from the second (m/s).
+const WIDE_EASE: (f32, f32) = (0.1, 0.35);
+const WIDE_SPEED: (f32, f32) = (4.5, 6.5);
 /// The car is put in gear once the hold has less than this left (s).
 const IN_GEAR_BEFORE: f32 = 2.0;
 /// A gear press is repeated no sooner than this (s), if the gear didn't go in.
@@ -2488,7 +2493,17 @@ impl Brain {
                 // before it slides far).
                 let over = yaw_rate.abs() - wanted_yaw.abs();
                 let calm = (1.0 - (over - YAW_EASE.0) / (YAW_EASE.1 - YAW_EASE.0)).clamp(0.0, 1.0);
-                input.throttle = u.min(1.0) * ease.min(calm);
+                // Nor while it runs wide, its front wheels turned as far as they go.
+                let wide = if self.roams && wheel.abs() > car.setup.max_steer {
+                    let under = (wanted_yaw - yaw_rate) * wheel.signum();
+                    let share = |(from, to): (f32, f32), of: f32| {
+                        ((of - from) / (to - from)).clamp(0.0, 1.0)
+                    };
+                    1.0 - share(WIDE_EASE, under) * share(WIDE_SPEED, speed)
+                } else {
+                    1.0
+                };
+                input.throttle = u.min(1.0) * ease.min(calm).min(wide);
             } else {
                 input.brake = (-u).min(1.0);
             }
