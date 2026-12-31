@@ -1,6 +1,6 @@
 //! What AI cars after each other know and do, whatever the game (`Rule`): Infected (`infected`) and
 //! the car hunt (`hunt`). Where each goes, all by `roam::Driver` (`Want`), and a chaser's last metres
-//! into the car it's after (`Player::ram`).
+//! into the car it's after (`Player::attack`, `Player::ram`).
 //!
 //! One `Mind` per round thinks for all its AI cars at once, every `THINK` steps: it knows where
 //! every car is and which are chasers (as the players see it on the map), never who will be. What it
@@ -13,7 +13,8 @@
 //! - A way to flee (`Board::flight`) is safe as far as the car is at each junction before any chaser
 //!   can be. It takes the safe way with the most time in hand that ends where there are several
 //!   ways on, never into a dead end if there's another.
-//! - The last metres (`Player::ram`): straight at where the other car will be, a little faster than
+//! - The last metres where a touch counts: a short look ahead (`attack`).
+//! - Those into a car that stands or that's to be stopped (`Player::ram`): straight at where the other car will be, a little faster than
 //!   it (`TAG`), so the touch doesn't wreck either; off the road too, but not farther than
 //!   `OFF_ROAD`.
 //! - Standing in traffic's way, it goes on to stand where there's a lane beside it
@@ -24,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::attack::{Able, Attack};
 use super::hunt::Station;
 use super::hunted::Boxed;
 use super::manoeuvre::{Pose, Shape, touches};
@@ -92,7 +94,7 @@ const HEAD_ON: f32 = 4.0;
 const LEAD: f32 = 0.8;
 /// Off the road for no more than this (m), up banks no steeper than this (m a metre).
 pub(super) const OFF_ROAD: f32 = 10.0;
-const BANK: f32 = 0.3;
+pub(super) const BANK: f32 = 0.3;
 /// Having got nowhere by it for so long (s) it leaves it for so long (s).
 const NOWHERE: f32 = 1.5;
 const LEAVES: f32 = 4.0;
@@ -682,7 +684,7 @@ const LOOKS_ROUND: f32 = 200.0;
 
 /// An AI car of a round of a game with chasers.
 pub struct Player {
-    id: PlayerId,
+    pub(super) id: PlayerId,
     mind: Shared,
     pub roam: roam::Driver,
     pub(super) step: u64,
@@ -690,12 +692,14 @@ pub struct Player {
     /// For how long it's got nowhere by going straight at a car (s), and
     /// until when it doesn't (steps).
     pub(super) nowhere: f32,
-    leaves: u64,
+    pub(super) leaves: u64,
     /// For how long it's been at slow moves (s), and what it was as it last took up a plan.
     moving: f32,
     chases: bool,
     /// Going straight at the car it's after.
     pub ramming: bool,
+    /// Its look ahead for the last metres.
+    pub(super) attack: Attack,
     /// The hunted getting out from among the hunters (`hunted`).
     pub(super) boxed: Boxed,
     pub(super) others: Vec<Other>,
@@ -727,6 +731,7 @@ impl Player {
             moving: 0.0,
             chases: false,
             ramming: false,
+            attack: Attack::default(),
             boxed: Boxed::default(),
             others: Vec::new(),
             traffic: Vec::new(),
@@ -746,6 +751,7 @@ impl Player {
         self.step += 1;
         let at = car.body.position.xz();
         let mut target = None;
+        let mut able = None;
         let (desk, touch_counts, held);
         {
             let Ok(mut mind) = self.mind.lock() else {
@@ -798,6 +804,11 @@ impl Player {
                         far(a).total_cmp(&far(b))
                     })
                     .copied();
+                // (What its car can do anybody knows.)
+                able = target.and_then(|target| match mind.paces.get(&target.id)? {
+                    Known::Made(paces) => Some(Able::of(&paces[0], &target.car)),
+                    Known::Coming(_) => None,
+                });
             }
         }
         self.traffic.clear();
@@ -838,6 +849,7 @@ impl Player {
         if let Some(target) = target.filter(|_| free) {
             match self.plan {
                 Some(Plan::Press { station, .. }) => self.press(car, &target, station, &mut input),
+                _ if touch_counts => self.attack(car, (&target, able), &desk, &mut input),
                 _ => self.ram(car, &target, &mut input),
             }
         }

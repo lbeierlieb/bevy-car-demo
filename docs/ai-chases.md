@@ -27,7 +27,7 @@ player does (AI against AI alone said it was good enough, and it wasn't).
 2. **Driving** (begun, paused: "Where it stands"): nearer the limit where there's room for a mistake, slides caught from what the
    car does; through traffic at speed; getting away, turning round and junction exits quicker;
    the hunted flat out much sooner. Measured against the same car driven as well as it goes.
-3. **The attack**: the last metres by a short look ahead instead of one aim: the choice of wheel
+3. **The attack** (built, "The attack"): the last metres by a short look ahead instead of one aim: the choice of wheel
    and pedals that leaves the other the least room, whichever way it goes; by "Tag them" at full
    speed.
 4. **Stopping**: a hard hit on purpose while another hunter is near enough to use it; alone,
@@ -115,6 +115,50 @@ A single run is noisy (which ways are reached changes the sum): compare the ways
 - `measure_hunted` with `HUNT_PREY=rival`, or `HUNT_BY=rival` (`HUNT_CARS`, `HUNT_RULE`,
   `HUNT_PACE=equal`), and `TAG_TRAFFIC=30` for traffic.
 - On the machine it was built on, `target/scratch/ai-driving/keep` has scripts for these and the logs of the numbers above.
+
+## The attack
+
+Built (`ai/attack.rs`); the user is to play it. Before: the same tests with the old last metres in the same binary.
+
+- **The last metres alone** (`measure_attack`: 8 scenes, 9 ways to dodge, 24 places each, 1728 in all; places are few, so a scene's
+  numbers are good to some 10 points). Touched within 12 s, and within 3 s, before and now:
+
+  | | ever | in 3 s |
+  |---|---|---|
+  | close behind | 65 → 72 % | 34 → 34 % |
+  | 20 m behind, faster | 70 → 87 % | 6 → 30 % |
+  | beside | 64 → 86 % | 63 → 85 % |
+  | head-on, narrow road | 99 → 100 % | 90 → 100 % |
+  | head-on, wide road | 95 → 100 % | 39 → 86 % |
+  | head-on, wide and fast | 99 → 100 % | 34 → 54 % |
+  | out of a side road | 39 → 65 % | 21 → 57 % |
+  | on a lot | 52 → 68 % | 0 → 0 % |
+  | **all** | 73 → 85 % | 36 → 56 % |
+
+  The chaser touches at 81 km/h on average, 54 before. By trying, it crashed in 6.1 % before and 3.7 % now, fell far
+  behind in 13.7 and 7.4 %, left the road in 5.0 and 8.6 % (nearly all on lots and out of side roads). One that
+  steers out of its way head-on on a wide road, watching it: 71 → 96 %. Its wheel goes from side to side as
+  seldom as before.
+- **Whole hunts** by "Tag them", 32 rounds of each: one and three hunters, clear and with traffic.
+  Against the test opponent as it was 81 of 128 caught, 71 before. Against one that also steers out of the way late
+  (`HUNT_PREY=dodges`) 82, 75 before; of the times a hunter came within 25 m of it, it got away (60 m) from 15 of 94,
+  30 of 110 before. With seven hunters (16 rounds) about the same. So once near it they are more dangerous, sure in the scenes
+  and likely in the hunts; over a whole hunt it's little, within what chance does.
+- **Infected**, 16 rounds each: with four cars 34 caught, 30 before, with eight 99, 95 before; the clean won 9 and 5 rounds,
+  as before. Of the times one went at a clean car 64 % ended in a catch, 42 % before. More engines are cut by touches at full
+  speed: 130 in all, 84 before.
+- "Stop them" is untouched: the hunts came out the same to the second.
+- **What it costs**: a look 0.3 ms, at most 0.9, at the desk, ten a second for each car near the other. A step with at
+  least five of seven hunters near, that work in it: a mean of 2.0 ms, 3.0 before (the desk's other work is most of it); its median 0.04 ms, 0.02 before.
+- **Tried and dropped**: other weights for the worst case (a quarter, two and a half times) and for keeping a choice (a third):
+  no difference.
+
+**Open**:
+
+- Why hunts hardly end more often: the hunters are seldom near. Getting there is steps 2 and 5.
+- A quicker car driving straight on in front isn't caught, as with any player.
+- The hunters touch an equal car that brakes or dodges soon; out of a side road they are often still too late.
+- In Infected a hard touch leaves cars with their engine off for a moment.
 
 ## The user's feedback, 2026-12-29
 

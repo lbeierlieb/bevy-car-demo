@@ -35,6 +35,7 @@ use crate::terrain::Terrain;
 
 mod lock;
 pub use lock::Turns;
+mod attack;
 pub mod chase;
 mod hunt;
 mod hunted;

@@ -557,6 +557,49 @@ fn measure_attack() {
     );
 }
 
+/// Whatever one that comes at it does, going to a side late, as soon as it can or after a feint, it's
+/// touched nearly always as they meet, the chaser as fast as it came and with a quiet wheel.
+#[test]
+fn one_coming_head_on_is_touched_at_speed() {
+    let jobs: Vec<(Dodges, u64)> = ([
+        Dodges::Left,
+        Dodges::Right,
+        Dodges::Away,
+        Dodges::Late,
+        Dodges::Feints,
+    ]
+    .into_iter())
+    .flat_map(|dodges| (0..4).map(move |k| (dodges, k)))
+    .collect();
+    let wide = Comes::HeadOn(6.0, 12.0, 120.0, 20.0);
+    let went = in_parallel(&jobs, |&(dodges, k)| scene(wide, dodges, k));
+    let met: Vec<&Went> = (went.iter())
+        .filter(|went| went.touched.is_some_and(|time| time < 4.0))
+        .collect();
+    let many = met.len() as f32;
+    let speed = met.iter().map(|went| went.speed).sum::<f32>() / many;
+    let swings = met.iter().map(|went| went.swings).sum::<u32>() as f32 / many;
+    assert!(met.len() >= 16, "{} of 20: {went:?}", met.len());
+    assert!(speed > 17.0, "{speed:.1} m/s");
+    assert!(swings < 2.0, "{swings:.1} times over");
+}
+
+/// One it comes up behind that swerves or brakes is touched soon, and the chaser stays whole.
+#[test]
+fn one_dodging_in_front_of_it_is_touched() {
+    let jobs: Vec<(Dodges, u64)> = ([Dodges::Left, Dodges::Right, Dodges::Brakes].into_iter())
+        .flat_map(|dodges| [1, 5, 6, 7, 8, 9].map(|k| (dodges, k)))
+        .collect();
+    let went = in_parallel(&jobs, |&(dodges, k)| {
+        scene(Comes::Behind(20.0, 6.0), dodges, k)
+    });
+    let times: Vec<f32> = went.iter().filter_map(|went| went.touched).collect();
+    let mean = times.iter().sum::<f32>() / times.len() as f32;
+    assert!(times.len() >= 16, "{} of 18: {went:?}", times.len());
+    assert!(mean < 5.0, "{mean:.1} s");
+    assert!(!went.iter().any(|went| went.crashed), "{went:?}");
+}
+
 /// What a step costs with seven chasers close behind the one they're after, their looks ahead done in it.
 #[test]
 #[ignore = "measures"]

@@ -424,9 +424,19 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   how little road is in them (`Board::shut_in`), for its ways and for where it waits.
 - Slow moves a car has begun (out of a place, turning round) are finished before a new plan is
   taken up (`FINISHES`), or it shunts to and fro as the others drive about.
-- A chaser's `Driver` isn't told of the clean cars (it would drive round them); the last metres are
-  `Player::ram`, over what the `Driver` says: at most `TAG` faster than the other car, so the touch
-  doesn't cut its engine (`sim::impact`), off the road at most `OFF_ROAD`.
+- A chaser's `Driver` isn't told of the clean cars (it would drive round them); the last metres
+  go over what the `Driver` says, off the road at most `OFF_ROAD`.
+- **The last metres where a touch wins** (`Player::attack`, `ai/attack.rs`, its header says how; "Tag them" and
+  Infected): a short look ahead, a fixed number of choices of wheel and pedals played against each thing the
+  other car could do, at full speed: a touch wins, even if it cuts the engine
+  (`sim::impact`; in Infected the car then has to start it again). It knows only what the other
+  could do, never its pedals or wheel or what it's about to do (user's decision: it must stay fun). What a
+  choice costs is in `Played::against`, so another aim (a hard hit, pushing) is another cost there. Its
+  weights hardly matter (`WORST`, `KEPT`); how early it goes for it (`SOON`, `BEGINS`) does a little.
+- Into a car that stands (`STOOD`), and by "Stop them", it's `Player::ram` instead: at most `TAG` faster than the
+  other car, so the touch doesn't cut its engine (`sim::impact`).
+- `measure_attack` plays the last metres alone in short scenes: compare it before and after a change there. Whole
+  hunts say little of it, as few of a hunt's minutes are near the other car.
 - The ignored `measure_infected` and `measure_chases` play whole rounds (the reference): compare them
   before and after any change here or to `roam`.
 
@@ -495,7 +505,8 @@ The hunt's and Infected's AI cars mind the traffic as another layer of the `Brai
   wait): turning round across a road without that, most were hit at speed.
 - One that waits somewhere goes on to where there's a lane beside it once traffic waits for it
   (`Player::out_of_the_way`), or a car behind it on a narrow road would wait for the whole round.
-- The last metres mind traffic on their own: `Player::runs_into`, the hunted's `break_out`.
+- The last metres mind traffic on their own: `Ways::others` (`attack.rs`), `Player::runs_into`, the hunted's
+  `break_out`.
 - What drives into the other loses its engine (`sim::impact`), so a crash into traffic is a hunter
   out for seconds: `measure_hunted` and the others with `TAG_TRAFFIC` count them.
 

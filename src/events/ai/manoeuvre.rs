@@ -617,6 +617,47 @@ pub fn touches(net: &Net, shape: &Shape, (rear, forward): (Vec2, Vec2), height: 
     touched
 }
 
+/// What stands about a place, gathered once for many looks there.
+pub struct Standing {
+    /// Of each box its middle and how far off a car can touch it (m, squared).
+    reach: Vec<(Vec2, f32)>,
+    boxes: Vec<Upright>,
+}
+
+impl Standing {
+    /// What stands within `reach` of `at` (m), for boxes of cars that reach no farther than `car` from their
+    /// middles.
+    pub fn about(net: &Net, at: Vec2, reach: f32, car: f32) -> Self {
+        let near = |b: &&Upright| {
+            let far = reach + b.half.length();
+            b.center.distance_squared(at) < far * far
+        };
+        let boxes: Vec<Upright> = [&net.terrain.obstacles, &*net.barriers]
+            .into_iter()
+            .flat_map(|obstacles| obstacles.near(at, reach))
+            .filter(near)
+            .copied()
+            .collect();
+        let reach = (boxes.iter())
+            .map(|b| {
+                let far = b.half.length() + car + SPARE.length();
+                (b.center, far * far)
+            })
+            .collect();
+        Self { reach, boxes }
+    }
+
+    /// Whether a car's box (its middle, the way it faces, half its size) at `height` touches any of it.
+    pub fn touches(&self, (middle, forward): (Vec2, Vec2), half: Vec2, height: f32) -> bool {
+        self.reach.iter().enumerate().any(|(k, (center, reach))| {
+            center.distance_squared(middle) < *reach && {
+                let b = &self.boxes[k];
+                Ground::counts(b, height) && overlap(b, middle, forward, half + SPARE)
+            }
+        })
+    }
+}
+
 #[derive(PartialEq)]
 struct Queued(f32, u32);
 
