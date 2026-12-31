@@ -2,11 +2,11 @@
 //!
 //! - Nobody infected yet: each to a place far from the others with several ways out (`spread`).
 //!   Among places and ways nearly as good as the best the round's seed decides (`LIKED`).
-//! - Clean: a way (`flight`) is safe as far as the car is at each junction before any infected
-//!   car can be. It takes the safe way with the most time in hand that ends where there are several
-//!   ways on, never into a dead end if there's another; while nobody infected is within `CALM` of it,
-//!   it stands where it is, or goes to stand somewhere better.
-//! - Infected: each clean car is expected to flee the same way. A chaser goes to where it first
+//! - Clean: it gets away as the hunted of a hunt does (`hunted`: `Board::escape`), where the most
+//!   road is open to it and never into a dead end if there's another way; while nobody infected is
+//!   within `CALM` of it, it stands where it is, or goes to stand somewhere better, not in a dead end nor a
+//!   pocket of the map with one way in.
+//! - Infected: each clean car is expected to flee where it's safe (`flight`). A chaser goes to where it first
 //!   meets it there, or is the least late (`meets`). Chasers share the clean cars out by that time,
 //!   the next one on the same car against the way it has left with the others after it, so they come
 //!   from several sides. It changes its mind only for something clearly better (`KEEP`).
@@ -48,6 +48,12 @@ impl Board {
         }
         let chasers: Vec<&Reach> = infected.iter().filter_map(|&i| reach[i].as_ref()).collect();
         let danger = self.danger(&chasers);
+        let hunters: Vec<_> = (infected.iter())
+            .filter_map(|&k| {
+                let along = self.along(&self.cars[k].0, placed[k].as_ref()?);
+                Some((reach[k].as_ref()?, &*self.cars[k].1, along))
+            })
+            .collect();
         // The clean AI cars, one after the other: each keeps away from where the others go.
         let mut goals: Vec<(PlayerId, Vec2)> = (self.cars.iter())
             .filter(|(seen, _)| !seen.chases)
@@ -70,9 +76,13 @@ impl Board {
             let calm = soon > CALM;
             let flight = self.flight(seen, pace, at, &danger, &others, LIKED);
             let here = self.worth_here(at, soon, seen.car.at, &others);
-            let plan = match flight {
-                Some(flight) if !calm => Plan::Flee(flight.legs),
-                Some(flight) if flight.worth > here + BETTER => {
+            let escape = (!calm)
+                .then(|| self.escape((seen, pace, at), &hunters, 0.0, true))
+                .flatten();
+            let plan = match (escape, flight) {
+                (Some(escape), _) => escape,
+                (_, Some(flight)) if !calm => Plan::Flee(flight.legs),
+                (_, Some(flight)) if flight.worth > here + BETTER => {
                     Plan::Stand(self.short_of(*flight.legs.last().unwrap()))
                 }
                 _ => match self.plans.get(&seen.id) {
@@ -100,6 +110,7 @@ impl Board {
         soon.min(IN_HAND)
             + FAR * soon.min(LONG)
             + if leads { 0.0 } else { DEAD_END / 2.0 }
+            + self.shut_in(at.on.stretch)
             + self.crowd(p, others)
     }
 

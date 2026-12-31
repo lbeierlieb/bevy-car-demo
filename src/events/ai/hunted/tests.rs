@@ -384,7 +384,8 @@ fn measure_hunted() {
         if std::env::var("HUNT_LINES").is_ok() {
             println!(
                 "   {by} {rule} {count} {pace} at {place}: {how:?} {over:.0?}, {left:.0} m off at the \
-                 start, slow for {:.0} s, from {:.0} m, {}",
+                 start, in a dead end for {:.0} s, slow for {:.0} s, from {:.0} m, {}",
+                hunt.field.all[0].in_dead_end,
                 hunt.slowly,
                 hunt.slow_from,
                 hunt.summary()

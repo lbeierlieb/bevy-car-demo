@@ -346,13 +346,7 @@ impl Board {
         if ai {
             let hunters: Vec<_> = (reach.iter().zip(&self.cars).zip(&placed))
                 .filter_map(|((reach, (seen, pace)), placed)| {
-                    let on = placed.as_ref()?.on;
-                    let along = Leg {
-                        stretch: on.stretch,
-                        forward: true,
-                    };
-                    let speed = seen.car.velocity.dot(net.way(along, on.s));
-                    Some((reach.as_ref()?, &**pace, (on, speed)))
+                    Some((reach.as_ref()?, &**pace, self.along(seen, placed.as_ref()?)))
                 })
                 .collect();
             let escape = self.escape((seen, pace, at), &hunters, since, tag);

@@ -576,6 +576,33 @@ impl Net {
         behind
     }
 
+    /// How much road the smallest pocket (`Net::pockets`, of those `small` enough) has that each
+    /// stretch is in (m; infinite: in none).
+    pub fn enclosed(&self, open: &[bool], behind: &[f32], small: impl Fn(f32) -> bool) -> Vec<f32> {
+        let mut enclosed = vec![f32::INFINITY; self.graph.stretches.len()];
+        for (i, &road) in behind.iter().enumerate() {
+            if !small(road) {
+                continue;
+            }
+            let into = leg_of(i);
+            let mut stack = vec![into];
+            enclosed[into.stretch as usize] = enclosed[into.stretch as usize].min(road);
+            while let Some(leg) = stack.pop() {
+                for next in self.onwards(leg) {
+                    let in_it = &mut enclosed[next.stretch as usize];
+                    // (Not back out by the way in, nor twice.)
+                    if next.stretch != into.stretch && open[next.stretch as usize] && road < *in_it
+                    {
+                        *in_it = road;
+                        stack.push(next);
+                        stack.push(back(next));
+                    }
+                }
+            }
+        }
+        enclosed
+    }
+
     /// How long turning round at the end of `leg` is reckoned to take (s).
     pub fn turning_round(&self, leg: Leg) -> f32 {
         let lane = &self.lanes[leg.stretch as usize];

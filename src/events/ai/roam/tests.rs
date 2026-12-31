@@ -352,6 +352,27 @@ pub(in super::super) fn doing_of(driver: &Driver, p: Vec2) -> String {
     }
 }
 
+/// How a driver on its line with its car at `p` is off the track: how far past the road and the ground
+/// its line may use (m), the speed aimed for there (m/s), how it bends (1/m), its offset and
+/// how far left of its line it is (m).
+pub(in super::super) fn off_track(driver: &Driver, p: Vec2) -> Option<(f32, f32, f32, f32, f32)> {
+    let Doing::Drive(brain, _) = &driver.doing else {
+        return None;
+    };
+    let (path, s) = (&brain.path, brain.along()?);
+    let off = brain.off_left(path, s, p);
+    let ((right, left), (edge_right, edge_left)) = (path.ground_at(s), path.edges_at(s));
+    let past = (off - left.max(edge_left)).max(right.min(edge_right) - off);
+    let aimed = brain.profile.at(path, s);
+    Some((
+        past,
+        aimed,
+        path.value(&path.curvature, s),
+        brain.offset,
+        off,
+    ))
+}
+
 fn state_of(r: &Roamer, time: f32) -> String {
     let p = r.at();
     let doing = doing_of(&r.driver, p);

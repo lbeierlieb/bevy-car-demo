@@ -17,7 +17,7 @@ use bevy::prelude::*;
 
 use super::chase::*;
 use super::manoeuvre::{Pose, Shape, touches};
-use super::net::{Net, Pace, Reach};
+use super::net::{Net, Pace, Reach, Turn};
 use super::roam::{Desk, Work};
 use super::verge::drivable;
 use super::{Other, SHIFT_AGAIN, STEP};
@@ -42,11 +42,11 @@ const PAST_ANY: f32 = 0.25;
 /// All the other ways on from a junction count for so much of the best.
 const OTHERS: f32 = 0.25;
 /// Into a dead end it goes as if so seldom through it.
-const NOWHERE: f32 = 0.03;
+const NOWHERE: f32 = 0.004;
 /// Into a pocket of the map with one way in it goes the more seldom the less road there is in it: at
 /// so much (m) as if it were open country.
 pub(super) const COUNTRY: f32 = 8000.0;
-const POCKET: f32 = 0.1;
+const POCKET: f32 = 0.03;
 /// A turn its lock takes with no more than this much of its radius (times) to spare costs, down to
 /// so little that it has to shunt: then it's worth so much.
 const EASY: f32 = 1.8;
@@ -115,9 +115,12 @@ struct Open<'a> {
     /// How soon a hunter can be at each junction (s).
     danger: Vec<f32>,
     tag: bool,
+    /// What its chances are drawn by.
+    seed: u64,
     met: Vec<Met>,
-    /// The way it's on.
+    /// The way it's on, and the turns it knows to be too tight.
     before: &'a [Leg],
+    tight: &'a [Turn],
     /// What each stretch is like: how often it gets along it, and past a hunter on it.
     stretches: HashMap<u32, (f32, f32)>,
     /// What the ways on from the end of a leg, there at a moment, are worth, and the best of them
@@ -191,7 +194,7 @@ impl Open<'_> {
         let road = time
             * maths::exp(-end.min(AHEAD) / SOONER)
             * (0.2 + 0.8 * far)
-            * board.likes_part(leg, behind);
+            * board.likes_part(self.seed, leg, behind);
         let beyond = if end < AHEAD {
             self.beyond(leg, end).0
         } else {
@@ -207,7 +210,7 @@ impl Open<'_> {
         if next == super::net::back(leg) {
             return (takes, 1.0);
         }
-        if self.board.tight.contains(&(leg, next)) {
+        if self.tight.contains(&(leg, next)) {
             return (takes.max(net.turning_round(leg)), SHUNTS);
         }
         let turns = &pace.turns;
@@ -245,7 +248,7 @@ impl Open<'_> {
             } else {
                 worth
             };
-            let liked = kept * self.board.likes_turn(leg, next, behind);
+            let liked = kept * self.board.likes_turn(self.seed, leg, next, behind);
             if liked > best.0 {
                 best = (liked, Some((next, end)));
             }
@@ -289,24 +292,24 @@ impl Open<'_> {
 impl Board {
     /// How much the round's chance has it like going from `leg` into `next` (up to 1), a hunter
     /// `behind` it (s) there.
-    fn likes_turn(&self, leg: Leg, next: Leg, behind: f32) -> f32 {
+    fn likes_turn(&self, seed: u64, leg: Leg, next: Leg, behind: f32) -> f32 {
         let least = PICKS + (NEARLY - PICKS) * hurried(behind);
         let turn = (order(leg) as u64) << 32 | order(next) as u64;
-        least + (1.0 - least) * super::luck(self.seed, turn)
+        least + (1.0 - least) * super::luck(seed, turn)
     }
 
     /// How much it likes the part of the map `leg` is in (up to 1), a hunter `behind` it (s) there.
-    fn likes_part(&self, leg: Leg, behind: f32) -> f32 {
+    fn likes_part(&self, seed: u64, leg: Leg, behind: f32) -> f32 {
         let stretch = &self.ground.net.graph.stretches[leg.stretch as usize];
         let part = (stretch.points[stretch.points.len() / 2] / PART)
             .floor()
             .as_ivec2();
         let part = u64::from(part.x as u32) << 32 | u64::from(part.y as u32);
         let least = LIKED + (NEARLY - LIKED) * hurried(behind);
-        least + (1.0 - least) * super::luck(self.seed, !part)
+        least + (1.0 - least) * super::luck(seed, !part)
     }
 
-    /// The way the hunted AI car takes, `since` the head start's end (s), from hunters who're
+    /// The way the hunted AI car takes (or a clean one in Infected), `since` the head start's end (s), from hunters who're
     /// everywhere as soon as `hunters` says (`tag`: a touch is enough).
     pub(super) fn escape(
         &self,
@@ -323,6 +326,13 @@ impl Board {
             Some(Plan::Escape { legs, .. }) => legs,
             _ => &[],
         };
+        let own = self.own.get(&seen.id);
+        // (Clean ones are several: each its own way.)
+        let seed = if self.chosen() {
+            self.seed
+        } else {
+            self.seed ^ u64::from(seen.id).rotate_left(32)
+        };
         let mut open = Open {
             board: self,
             pace,
@@ -332,6 +342,8 @@ impl Board {
                 .map(|time| time + held)
                 .collect(),
             tag,
+            seed,
+            tight: own.map_or(&[], |own| &own.tight),
             met: hunters.iter().map(|&(.., met)| met).collect(),
             before,
             stretches: HashMap::default(),
@@ -342,7 +354,7 @@ impl Board {
             .fold(f32::INFINITY, f32::min);
         let mut best: Option<(f32, Leg, f32)> = None;
         let (car, speed) = (seen.car.at, seen.car.velocity.length());
-        let by_its_way = self.on.filter(|&(leg, s)| {
+        let by_its_way = own.and_then(|own| own.on).filter(|&(leg, s)| {
             let on = OnRoad {
                 stretch: leg.stretch,
                 s,
@@ -360,7 +372,7 @@ impl Board {
                 KEPT * worth
             } else {
                 worth
-            } * self.likes_turn(leg, leg, near);
+            } * self.likes_turn(seed, leg, leg, near);
             if best.is_none_or(|(most, ..)| worth > most) {
                 best = Some((worth, leg, end));
             }

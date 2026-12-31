@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::super::roam::tests::{Dice, gerach, place};
+use super::super::roam::tests::{Dice, gerach, off_track, place};
 use super::super::traffic::{NEAR, Vehicle};
 use super::*;
 use crate::car::{Button, ResetRule};
@@ -38,6 +38,20 @@ pub struct One {
     pub wrecks: u32,
     pub queued: f32,
     pub queue: f32,
+    /// Not a chaser, with one within `HUNTED` of it (s): how often it went into a dead end, and
+    /// how long it's been in one (s); caught there.
+    pub dead_ends: u32,
+    /// What it did in the last seconds (`TAG_OFF`).
+    pub before: Vec<String>,
+    pub in_dead_end: f32,
+    pub caught_there: bool,
+    /// How often it left the road by its line, by why (`WHY_OFF`); how long ago it last touched
+    /// another car and was at slow moves or straight at one, and whether it's off now (s).
+    pub offs: [u32; 5],
+    pub met: f32,
+    pub moved: f32,
+    pub rammed: f32,
+    pub off: f32,
     /// What it did lately, for `TAG_HITS`.
     log: std::collections::VecDeque<String>,
 }
@@ -81,8 +95,44 @@ pub type Driven = Box<dyn FnMut(&mut Car, &Sense) -> DriverInput + Send>;
 /// Where a car goes on R from a place.
 pub type Spot = Box<dyn Fn(Vec2) -> (Vec2, f32) + Send>;
 
+/// Chased is one with a chaser this near (m).
+const HUNTED: f32 = 250.0;
+/// It's in a dead end once it has been for so long (s): not just past the junction's mouth.
+const IN_IT: f32 = 3.0;
+/// Out of a road with less than this of it behind (m) there's no way on.
+const NO_WAY_ON: f32 = 400.0;
+/// Why a car left the road.
+const WHY_OFF: [&str; 5] = ["pushed", "attacking", "from moves", "passing", "in a bend"];
+
+/// The stretches with no way on out of them: dead ends, and small pockets with one way in.
+pub fn no_way_on(ground: &Ground) -> Vec<bool> {
+    let graph = &ground.net.graph;
+    let mut dead: Vec<bool> = ground.leads_on.iter().map(|on| !on).collect();
+    for stretch in 0..graph.stretches.len() as u32 {
+        for forward in [false, true] {
+            let leg = Leg { stretch, forward };
+            if dead[stretch as usize] || ground.behind(leg) > NO_WAY_ON {
+                continue;
+            }
+            let mut stack = vec![leg];
+            let mut inside = vec![stretch];
+            while let Some(at) = stack.pop() {
+                for next in ground.net.onwards(at) {
+                    if !inside.contains(&next.stretch) {
+                        inside.push(next.stretch);
+                        stack.extend([next, back(next)]);
+                    }
+                }
+            }
+            inside.iter().for_each(|&i| dead[i as usize] = true);
+        }
+    }
+    dead
+}
+
 /// The cars of a round.
 pub struct Field {
+    dead: Vec<bool>,
     pub terrain: Terrain,
     spot: Spot,
     pub mind: Shared,
@@ -117,6 +167,7 @@ impl Field {
         } else {
             Desk::here()
         };
+        let dead = no_way_on(&ground);
         let mind = Arc::new(Mutex::new(Mind::new(ground, desk, rule, seed)));
         let all = (trims.iter().enumerate())
             .map(|(i, trim)| {
@@ -145,6 +196,15 @@ impl Field {
                     wrecks: 0,
                     queued: 0.0,
                     queue: 0.0,
+                    dead_ends: 0,
+                    before: Vec::new(),
+                    in_dead_end: 0.0,
+                    caught_there: false,
+                    offs: [0; 5],
+                    met: -10.0,
+                    moved: -10.0,
+                    rammed: -10.0,
+                    off: 0.0,
                     log: default(),
                 }
             })
@@ -153,6 +213,7 @@ impl Field {
         let traffic = (std::env::var("TAG_TRAFFIC").ok())
             .map(|cars| Around::new(Bench::new(&terrain, cars.parse().unwrap(), seed)));
         Self {
+            dead,
             traffic,
             terrain,
             spot,
@@ -198,6 +259,7 @@ impl Field {
 
     pub fn infect(&mut self, i: usize, by: Option<usize>) {
         self.all[i].chases = Some(self.time);
+        self.all[i].caught_there = self.all[i].in_dead_end > 0.0;
         self.all[i].by = by;
         if let Some(by) = by
             && std::env::var("TAG_TRACE").is_ok()
@@ -293,6 +355,7 @@ impl Field {
                     continue;
                 }
                 if crate::sim::collide_cars(&mut a.car, &mut b.car, STEP) {
+                    (a.met, b.met) = (self.time, self.time);
                     touched.push((i, j));
                 }
             }
@@ -432,7 +495,13 @@ impl Field {
             .ok()
             .and_then(|every| every.parse().ok());
         let (time, steps) = (self.time, self.steps);
+        let chasers: Vec<Vec2> = (seen.iter())
+            .filter(|seen| seen.chases)
+            .map(|seen| seen.car.at)
+            .collect();
+        let net = self.mind.lock().unwrap().ground.net.clone();
         for one in &mut self.all {
+            one.watched(&net, &self.dead, &chasers, time);
             let p = one.car.body.position;
             one.cuts += u32::from(one.running && !one.car.drivetrain.running);
             one.running = one.car.drivetrain.running;
@@ -519,6 +588,104 @@ impl Field {
     }
 }
 
+impl One {
+    fn watched(&mut self, net: &Net, dead: &[bool], chasers: &[Vec2], time: f32) {
+        let p = self.car.body.position;
+        let at = p.xz();
+        if self.rescue.has_car() || self.still {
+            return;
+        }
+        let near = (chasers.iter())
+            .map(|chaser| chaser.distance(at))
+            .fold(f32::INFINITY, f32::min);
+        // (On the road it's nearest: on both at a junction's mouth, it isn't in there yet.)
+        let mut roads = (net.near(at, 9.0).into_iter())
+            .filter(|b| b.off < b.width / 2.0 + 1.0 && net.is_at(b.on, p.y))
+            .peekable();
+        let inside = roads.peek().is_some() && roads.all(|b| dead[b.on.stretch as usize]);
+        let was = self.in_dead_end;
+        if self.chases.is_none() && inside {
+            self.in_dead_end += STEP;
+        } else if roads.peek().is_some()
+            || net
+                .near(at, 9.0)
+                .iter()
+                .any(|b| !dead[b.on.stretch as usize])
+        {
+            self.in_dead_end = 0.0;
+        }
+        if was < IN_IT && self.in_dead_end >= IN_IT && near < HUNTED {
+            self.dead_ends += 1;
+            if std::env::var("TAG_DEAD").is_ok() {
+                println!(
+                    "DEAD END {time:.1} s: {} at {at:.0}, the chaser {near:.0} m off, on {:?}, {:?}",
+                    self.name,
+                    self.player.roam.on(),
+                    self.player.plan()
+                );
+            }
+        }
+        if self.driven.is_some() {
+            return;
+        }
+        if self.player.roam.moves() {
+            self.moved = time;
+        }
+        if self.player.ramming || self.player.boxed.at_it() {
+            self.rammed = time;
+        }
+        let Some((past, aimed, bend, offset, off)) = off_track(&self.player.roam, at) else {
+            return;
+        };
+        if std::env::var("TAG_OFF").is_ok() {
+            let car = &self.car;
+            self.before.push(format!(
+                "    {time:.2} {at:.1} v {:.1} aimed {aimed:.1} k {bend:.3} past {past:.2} offset {offset:.2} side {:.1} turn {:.2} \
+                 steer {:.2} gas {:.2} brake {:.2} off its line {off:.2} on {:?}",
+                car.forward_speed(),
+                car.body.velocity.dot(car.body.rotation * Vec3::X),
+                car.body.angular_velocity.y,
+                car.controls.steer,
+                car.controls.throttle,
+                car.controls.brake,
+                net.terrain.ground(at.x, at.y, p.y + 0.5).surface,
+            ));
+            if self.before.len() > 240 {
+                self.before.remove(0);
+            }
+        }
+        // (Past the edge of a road that narrows ahead, but on its line: that's no leaving it.)
+        if past < 0.5 || (off - offset).abs() < 0.5 {
+            self.off = (self.off - STEP).max(0.0);
+            return;
+        }
+        if self.off <= 0.0 {
+            let why = match () {
+                _ if time - self.met < 2.0 => 0,
+                _ if time - self.rammed < 2.0 => 1,
+                _ if time - self.moved < 2.5 => 2,
+                _ if offset.abs() > 0.7 => 3,
+                _ => 4,
+            };
+            self.offs[why] += 1;
+            if why == 4 {
+                (self.before.iter().step_by(24)).for_each(|line| println!("{line}"));
+            }
+            if std::env::var("TAG_OFF").is_ok() {
+                println!(
+                    "OFF {time:.1} s: {} {} at {at:.0} v {:.1} aimed {aimed:.1} k {bend:.3} offset {offset:.1}, moves {:.1} s ago, touched {:.1} s ago",
+                    self.name,
+                    WHY_OFF[why],
+                    self.car.forward_speed(),
+                    time - self.moved,
+                    time - self.touched,
+                );
+            }
+        }
+        self.off = 1.0;
+    }
+}
+
 /// What went on in a round, in a line.
 pub fn summary(game: &Field) -> String {
     let sum = |of: fn(&One) -> u32| game.all.iter().map(of).sum::<u32>();
@@ -537,10 +704,13 @@ pub fn summary(game: &Field) -> String {
             around.cars.len(),
         )
     });
+    let offs = [0, 1, 2, 3, 4].map(|k| game.all.iter().map(|one| one.offs[k]).sum::<u32>());
     format!(
-        "{traffic}stuck {}, rescues {}, cuts {}, touches {}, rams {}, stood {:.0} s ({}), \
+        "{traffic}dead ends {}, caught there {}, off the road {offs:?}, stuck {}, rescues {}, cuts {}, touches {}, rams {}, stood {:.0} s ({}), \
          in line {:.0} of {:.0} s, thinking median {:?}, 99 % {:?}, the mind's most \
          {:?}",
+        sum(|one| one.dead_ends),
+        sum(|one| u32::from(one.caught_there)),
         game.all
             .iter()
             .map(|one| one.player.roam.stuck)

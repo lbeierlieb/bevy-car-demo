@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use super::super::STEP;
-use super::super::chase::tests::Field;
+use super::super::chase::tests::{Field, One};
 use super::super::manoeuvre::{Pose, Shape, touches};
 use super::super::net::Pace;
 use super::super::roam::tests::village;
@@ -11,6 +11,8 @@ use super::super::verge::{drivable, laid};
 use super::*;
 use crate::car::{Car, CarSetup, DriverInput};
 use crate::events::infected::{Area, pick};
+use crate::maths;
+use crate::road_graph::Leg;
 
 /// The area, on the map.
 fn area() -> Area {
@@ -125,7 +127,7 @@ fn measure_infected() {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let lines = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
-            for _ in 0..8.min(seeds.len()) {
+            for _ in 0..14.min(seeds.len()) {
                 scope.spawn(|| {
                     loop {
                         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -137,7 +139,19 @@ fn measure_infected() {
                             .collect();
                         let mut game = Game::new(&trims, 30.0, seed);
                         let over = game.play(None, seed, 300.0);
-                        lines.lock().unwrap().push((seed, over, summary(&game)));
+                        let of = |of: fn(&One) -> u32| game.all.iter().map(of).sum::<u32>();
+                        let fled: f32 = (game.all.iter())
+                            .map(|one| one.chases.unwrap_or(game.time) - game.spread)
+                            .sum();
+                        let counts = [
+                            of(|one| one.dead_ends),
+                            of(|one| u32::from(one.caught_there)),
+                            of(|one| u32::from(one.by.is_some())),
+                            of(|one| one.offs.iter().sum()),
+                            fled as u32,
+                        ];
+                        let line = (seed, over, summary(&game), counts);
+                        lines.lock().unwrap().push(line);
                     }
                 });
             }
@@ -145,11 +159,18 @@ fn measure_infected() {
         let mut lines = lines.into_inner().unwrap();
         lines.sort_by_key(|line| line.0);
         let won = lines.iter().filter(|line| line.1.is_none()).count();
+        let sum = |k: usize| lines.iter().map(|line| line.3[k]).sum::<u32>();
         println!(
-            "== {count} cars, {} rounds: the clean won {won}",
-            lines.len()
+            "== {count} cars, {} rounds: the clean won {won}; {} times into a dead end, {} caught there of {} \
+             caught, off the road {} times, clean for {} s in all",
+            lines.len(),
+            sum(0),
+            sum(1),
+            sum(2),
+            sum(3),
+            sum(4),
         );
-        for (seed, over, summary) in lines {
+        for (seed, over, summary, _) in lines {
             println!("round {seed}: over {over:.0?} {summary}");
         }
     }
@@ -310,6 +331,54 @@ fn no_ai_car_leaves_the_area() {
         game.step();
         inside(&game);
     }
+}
+
+/// An infected car behind it, a clean one never turns into a dead end where there's another way on.
+#[test]
+fn a_clean_car_keeps_out_of_dead_ends() {
+    let (_, net) = village();
+    let area = area();
+    // Coming to junctions with both.
+    let places: Vec<(usize, usize)> = (area.spots.iter().enumerate())
+        .filter_map(|(i, &(at, _))| {
+            let on = net.nearest(at)?.on;
+            let length = net.graph.stretches[on.stretch as usize].length();
+            let ground = Ground::of(net.clone());
+            let leads = |next: Leg| ground.leads_on[next.stretch as usize];
+            [true, false].into_iter().find_map(|forward| {
+                let stretch = on.stretch;
+                let leg = Leg { stretch, forward };
+                let left = if forward { length - on.s } else { on.s };
+                let both = net.onwards(leg).any(leads) && net.onwards(leg).any(|n| !leads(n));
+                // (Another spot behind it for the one after it.)
+                let way = net.way(leg, on.s);
+                let behind = (area.spots.iter()).position(|(p, _)| {
+                    let to = *p - at;
+                    (30.0..60.0).contains(&to.length()) && to.dot(way) < -0.9 * to.length()
+                })?;
+                (leads(leg) && both && (25.0..120.0).contains(&left)).then_some((i, behind))
+            })
+        })
+        .collect();
+    let some: Vec<(usize, usize)> = (places.iter().copied())
+        .step_by((places.len() / 4).max(1))
+        .take(4)
+        .collect();
+    println!("{} such places", places.len());
+    assert_eq!(some.len(), 4);
+    super::super::roam::tests::in_parallel(&some, |&(at, behind)| {
+        let mut game = Game::new(&["vireo.1-6", "vireo.1-6"], 0.0, at as u64);
+        let (from, to) = (area.spots[behind].0, area.spots[at].0);
+        let way = (to - from).normalize();
+        let yaw = maths::atan2(-way.x, -way.y);
+        game.puts(0, (from, yaw));
+        game.puts(1, (to, yaw));
+        game.infect(0, None);
+        while game.time < 25.0 && game.all[1].chases.is_none() {
+            game.step();
+            assert_eq!(game.all[1].dead_ends, 0, "into a dead end from {to}");
+        }
+    });
 }
 
 /// There's a way out of every start spot for cars low and high, with nobody else there.

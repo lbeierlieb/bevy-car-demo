@@ -415,8 +415,11 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   (`build_lines`), only on a server that takes AI cars. In tests the desk is inline.
 - It reckons in time on the roads: `net::Reach` (one car to everywhere, with its own `Pace`), the
   other way round than `ToPlace`. `Net::leading_on` tells the dead ends.
-- A clean car's flight and what a chaser expects of a clean car are the same function
-  (`Board::flight`): a change to one changes the other.
+- A clean car flees as the hunted of a hunt does (`Board::escape`, from every infected car), as the infected
+  expect it to by a simpler reckoning (`Board::flight`), which it uses itself only with nobody infected
+  near.
+- **Dead ends**: what leads nowhere and small pockets with one way in (`Ground::enclosed`) cost by
+  how little road is in them (`Board::shut_in`), for its ways and for where it waits.
 - Slow moves a car has begun (out of a place, turning round) are finished before a new plan is
   taken up (`FINISHES`), or it shunts to and fro as the others drive about.
 - A chaser's `Driver` isn't told of the clean cars (it would drive round them); the last metres are
@@ -458,9 +461,9 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   measured, never a place's name: a narrow steep track or bridge (`Net::hardship`), a turn too tight, a
   dead end, a pocket of the map with one way in (`Net::pockets`), a hunter coming on the leg itself.
 - The way must have no leg twice: `Want::Along` looks for the leg it's on in its legs.
-- Which road it's on is its driver's word (`Mind::on`), not the nearest: in a junction the nearest
+- Which road it's on is its driver's word (`Own::on`), not the nearest: in a junction the nearest
   may be another, and the way would jump.
-- `Driver::evades` is the hunted's alone: it passes others instead of following (`Brain::evade`), makes
+- `Driver::evades` is the hunted's and the clean cars' alone: it passes others instead of following (`Brain::evade`), makes
   its slow moves in a hurry, and keeps the line it has through a turn. Any other AI car drives as
   without it.
 - It never stands: with nobody near it drives calmly (`CALM`), as standing for `CAUGHT_TIME` loses.
