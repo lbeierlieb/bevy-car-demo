@@ -491,6 +491,8 @@ The hunt's and Infected's AI cars mind the traffic as another layer of the `Brai
 - Behind traffic that stands with no room past it, it looks for another way (`Among::waits`): the
   leg counts as shut (`Driver::finds_shut`), longer each time, for its own ways and for the round's
   reckoning (`Mind::shut`), and slow moves don't end behind that queue (`manoeuvre::jammed`).
+- Before each slow move it lets those by who come fast to where it's going to be (`LETS_BY`, a bounded
+  wait): turning round across a road without that, most were hit at speed.
 - One that waits somewhere goes on to where there's a lane beside it once traffic waits for it
   (`Player::out_of_the_way`), or a car behind it on a narrow road would wait for the whole round.
 - The last metres mind traffic on their own: `Player::runs_into`, the hunted's `break_out`.

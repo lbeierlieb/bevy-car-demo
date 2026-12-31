@@ -283,12 +283,12 @@ fn someone_ahead(what: &str) -> bool {
     })
 }
 
-/// Its way from `start` to `to` by itself, with so much traffic about: where it was each step, how
+/// Its way from `start` to `to` by itself (`after` somebody or not), with so much traffic about: where it was each step, how
 /// fast and doing what, and how often it hit some. None: it wasn't there after ten minutes.
 fn way_of(
     net: &std::sync::Arc<Net>,
     (start, to): ((Vec2, f32), Vec2),
-    trim: &str,
+    (trim, after): (&str, bool),
     traffic: Option<(usize, u64)>,
 ) -> Option<(Track, u32)> {
     /// The traffic is there first (s).
@@ -312,6 +312,7 @@ fn way_of(
         field.among(cars, seed);
     }
     let mut driver = Driver::new(net.clone(), Desk::here(), 0.95);
+    driver.is_after(after);
     driver.want(Some(Want::To {
         at: to,
         stop: false,
@@ -415,7 +416,7 @@ fn measure_time_among_traffic() {
         let way = net.way(leg, from.s);
         let start = (at, maths::atan2(-way.x, -way.y));
         let trim = ["vireo.2-0", "merrow.r80"][(seed / 2 % 2) as usize];
-        let go = |traffic| way_of(&net, (start, net.point(to)), trim, traffic);
+        let go = |traffic| way_of(&net, (start, net.point(to)), (trim, false), traffic);
         Some((go(None)?, go(Some((cars, seed)))))
     });
     const DOES: [Does; 12] = [
@@ -488,5 +489,55 @@ fn measure_time_among_traffic() {
         (among / free - 1.0) * 100.0,
         more[more.len() / 2] * 100.0,
         DOES,
+    );
+}
+
+/// Measuring: back to where it's after somebody a few hundred metres behind it on a one-way road, against
+/// the traffic: how long, and how often it hits some. (`WAYS=n`, `CARS=n`.)
+#[test]
+#[ignore = "measures: minutes"]
+fn measure_back_against_the_traffic() {
+    let var = |name: &str, or: usize| std::env::var(name).map_or(or, |v| v.parse().unwrap());
+    let (ways, cars) = (var("WAYS", 24) as u64, var("CARS", 30));
+    let (_, net) = gerach();
+    let jobs: Vec<u64> = (0..ways).collect();
+    let all = super::super::roam::tests::in_parallel(&jobs, |&seed| {
+        let mut dice = Dice(900 + seed);
+        let from = place(&net, &mut dice, |on, road| {
+            let length = net.graph.stretches[on.stretch as usize].length();
+            road.oneway != 0
+                && road.width > 6.0
+                && length > 800.0
+                && (350.0..length - 350.0).contains(&on.s)
+        });
+        let leg = [true, false]
+            .map(|forward| Leg {
+                stretch: from.stretch,
+                forward,
+            })
+            .into_iter()
+            .find(|&leg| !net.wrong_way(leg))
+            .unwrap();
+        let (at, way) = lane(&net, leg, from.s);
+        let start = (at, maths::atan2(-way.x, -way.y));
+        let behind = from.s - if leg.forward { 300.0 } else { -300.0 };
+        let to = net.point(OnRoad { s: behind, ..from });
+        let trim = ["vireo.2-0", "merrow.r80"][(seed % 2) as usize];
+        way_of(&net, (start, to), (trim, true), Some((cars, seed)))
+    });
+    let there: Vec<(f32, u32)> = (all.iter().flatten())
+        .map(|(track, hits)| (track.len() as f32 * STEP, *hits))
+        .collect();
+    for (seed, one) in all.iter().enumerate() {
+        let one = one
+            .as_ref()
+            .map(|(track, hits)| (track.len() as f32 * STEP, *hits));
+        println!("  {seed}: {one:.0?}");
+    }
+    println!(
+        "== {} of {ways} back, after {:.0} s on average, {} hits",
+        there.len(),
+        there.iter().map(|one| one.0).sum::<f32>() / there.len().max(1) as f32,
+        there.iter().map(|one| one.1).sum::<u32>(),
     );
 }

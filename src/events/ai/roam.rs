@@ -183,6 +183,12 @@ const JAM_NEAR: f32 = 60.0;
 const JAM_LEVEL: f32 = 2.5;
 const LEANS: f32 = 0.35;
 const COMES: [f32; 4] = [0.0, 0.5, 1.0, 1.5];
+/// Before each of its slow moves it lets those by that come faster than this (m/s) to where it's going
+/// to be, within so long (s): their way is so wide each side, and more for each metre off they are
+/// (roads bend). For no longer than this in all (s).
+const LETS_BY: (f32, f32) = (4.0, 5.0);
+const LETS_WIDE: (f32, f32) = (2.5, 0.04);
+const LETS: f32 = 12.0;
 
 /// Where a driver is to go.
 #[derive(Clone, Debug, PartialEq)]
@@ -485,6 +491,8 @@ struct Moving {
     /// The point of the run it's at, and how long it's been held up (s).
     at: usize,
     held: f32,
+    /// How long it has let others by (s).
+    lets: f32,
     integral: f32,
     foot: Foot,
 }
@@ -1046,6 +1054,7 @@ impl Driver {
                         run: 0,
                         at: 0,
                         held: 0.0,
+                        lets: 0.0,
                         integral: 0.0,
                         foot: self.pushed.take().unwrap_or_default(),
                     }));
@@ -1332,6 +1341,14 @@ impl Driver {
             self.doing = Doing::Move(moving);
             return input;
         }
+        if moving.at == 0 && speed.abs() < 0.3 && moving.lets < LETS {
+            let runs = &moving.moves.runs[moving.run..];
+            if (sense.traffic.iter()).any(|there| comes_by(there, runs, pose.height)) {
+                moving.lets += STEP;
+                self.doing = Doing::Move(moving);
+                return input;
+            }
+        }
         // To a point ahead of it on the run (straight on past its end).
         let mut look = LOOK + LOOK_TIME * speed.max(0.0) + beyond;
         let mut target = None;
@@ -1455,6 +1472,21 @@ impl Driver {
         self.doing = Doing::Move(moving);
         input
     }
+}
+
+/// Whether a car of the traffic is about to come by where these moves go.
+fn comes_by(there: &traffic::Vehicle, runs: &[manoeuvre::Run], height: f32) -> bool {
+    let speed = there.car.velocity.length();
+    if speed < LETS_BY.0 || (there.height - height).abs() > JAM_LEVEL {
+        return false;
+    }
+    let way = there.car.velocity / speed;
+    (runs.iter().flat_map(|run| &run.points)).any(|(rear, _)| {
+        let to = *rear - there.car.at;
+        let along = to.dot(way);
+        (0.0..speed * LETS_BY.1).contains(&along)
+            && to.perp_dot(way).abs() < LETS_WIDE.0 + LETS_WIDE.1 * along
+    })
 }
 
 /// Where a line begins: its first points as they are (`held`, the road's middle and its width
