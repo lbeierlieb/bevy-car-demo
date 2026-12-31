@@ -84,8 +84,8 @@ const FEINTS: f32 = 1.8;
 
 /// A scene's cars are held for so long (s), till they have their ways, and run up through the gears on the
 /// spot (s); then it lasts so long (s).
-const STANDS: f32 = 1.0;
-const BEGINS: f32 = STANDS + 5.0;
+pub const STANDS: f32 = 1.0;
+pub const BEGINS: f32 = STANDS + 5.0;
 const LASTS: f32 = 12.0;
 /// It has fallen behind so far off at the end (m).
 const LEFT_BEHIND: f32 = 60.0;
@@ -361,6 +361,30 @@ pub struct Went {
     pub cost: Vec<f32>,
 }
 
+/// The cars of `field` stand till they have their ways, then run up on the spot to these `speeds` (m/s): it's
+/// `BEGINS` then. Whether every engine runs.
+pub fn run_up(field: &mut Field, speeds: &[f32]) -> bool {
+    while field.time < STANDS {
+        field.step();
+    }
+    let bodies: Vec<_> = field.all.iter().map(|one| one.car.body.clone()).collect();
+    while field.time < BEGINS {
+        field.step();
+        for (one, (body, speed)) in field.all.iter_mut().zip(bodies.iter().zip(speeds)) {
+            one.car.body = body.clone();
+            let share = (field.time - STANDS) / (BEGINS - STANDS);
+            one.car.rolling(speed * share.clamp(0.0, 1.0));
+            // (Held back by the road, some would stall.)
+            let car = &mut one.car;
+            car.drivetrain.start(&car.setup.engine);
+        }
+    }
+    for one in &mut field.all {
+        (one.cuts, one.touches, one.offs) = (0, 0, [0; 5]);
+    }
+    field.all.iter().all(|one| one.car.drivetrain.running)
+}
+
 /// Plays the scene `k` of a kind.
 pub fn scene(comes: Comes, dodges: Dodges, k: u64) -> Went {
     let (_, net) = gerach();
@@ -385,28 +409,10 @@ pub fn scene(comes: Comes, dodges: Dodges, k: u64) -> Went {
         dodger(mind, dodges, legs)
     });
     let field = &mut hunt.field;
-    while field.time < STANDS {
-        field.step();
-    }
-    let bodies: Vec<_> = field.all.iter().map(|one| one.car.body.clone()).collect();
-    while field.time < BEGINS {
-        field.step();
-        for (one, (body, (_, _, speed))) in field.all.iter_mut().zip(bodies.iter().zip(begins)) {
-            one.car.body = body.clone();
-            let share = (field.time - STANDS) / (BEGINS - STANDS);
-            one.car.rolling(speed * share.clamp(0.0, 1.0));
-            // (Held back by the road, some would stall.)
-            let car = &mut one.car;
-            car.drivetrain.start(&car.setup.engine);
-        }
-    }
-    for one in &mut field.all {
-        assert!(
-            one.car.drivetrain.running,
-            "{dodges:?} {k}: an engine blown by the run-up"
-        );
-        (one.cuts, one.touches, one.offs) = (0, 0, [0; 5]);
-    }
+    assert!(
+        run_up(field, &begins.map(|(.., speed)| speed)),
+        "{dodges:?} {k}: an engine blown by the run-up"
+    );
     let mut went = Went {
         nearest: f32::INFINITY,
         ..default()

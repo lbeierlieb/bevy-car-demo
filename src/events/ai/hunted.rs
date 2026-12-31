@@ -507,7 +507,7 @@ fn room(net: &Net, (pose, shape): (&Pose, &Shape), back: bool, lock: f32, others
 }
 
 /// `way` turned to the left by `angle` (rad), as the map's x and z are seen from above.
-fn turned(way: Vec2, angle: f32) -> Vec2 {
+pub(super) fn turned(way: Vec2, angle: f32) -> Vec2 {
     let (sin, cos) = (maths::sin(angle), maths::cos(angle));
     Vec2::new(way.x * cos + way.y * sin, way.y * cos - way.x * sin)
 }
@@ -567,7 +567,7 @@ impl Player {
     }
 
     /// Stopped with hunters about it: `input` goes where there's room.
-    fn break_out(&mut self, car: &Car, desk: &Desk, input: &mut DriverInput) {
+    pub(super) fn break_out(&mut self, car: &Car, desk: &Desk, input: &mut DriverInput) {
         let (pose, shape) = (
             Pose::of(car),
             Shape::of(&car.setup, super::roam::wet_of(car)),

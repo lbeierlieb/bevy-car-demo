@@ -2,6 +2,7 @@
 
 use super::super::chase::tests::Driven;
 use super::super::chase::tests::attack::{Dodges, dodging};
+use super::super::chase::tests::stop::pushing;
 use super::super::hunt::tests::{Hunt, lots, marker};
 use super::super::roam::tests::{Dice, gerach, in_parallel, place};
 use super::super::roam::{Desk, Driver, Want};
@@ -321,7 +322,7 @@ fn how(hunt: &Hunt, over: Option<f32>) -> How {
 /// Whole hunts with an AI car hunted, from the lot, five minutes each: how long it lasts and how it's
 /// caught. (`HUNT_CARS=n` hunters, `HUNT_RULE=tag|stop`, `HUNT_PACE=equal|quicker|slower`,
 /// `HUNT_BY=ai|player|rival`: AI hunters, or ones that only follow, or at a good player's pace
-/// (`rival`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
+/// (`rival`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late, `pushes` that and out of a box by itself; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
 /// of each, `HUNT_SIMPLE=1` one that flees as Infected's clean cars do, `HUNT_LINES=1` a line each,
 /// `TAG_TRACE=steps` what each does so often.)
 #[test]
@@ -367,11 +368,14 @@ fn measure_hunted() {
         let head_start = [10.0, 15.0, 20.0, 5.0][place / lots.len() % 4];
         let mut hunt = from_lot(&trims, lot, rule == "tag", head_start, place as u64);
         hunt.field.mind.lock().unwrap().simple = simple;
-        if prey == "rival" || prey == "dodges" {
+        if ["rival", "dodges", "pushes"].contains(&prey.as_str()) {
             let mind = hunt.field.mind.clone();
             let mut driven = rival::hunted(mind.clone(), 0, (place as u64, head_start));
-            if prey == "dodges" {
-                driven = dodging(mind, Dodges::Away, head_start, driven);
+            if prey != "rival" {
+                driven = dodging(mind.clone(), Dodges::Away, head_start, driven);
+            }
+            if prey == "pushes" {
+                driven = pushing(mind, driven);
             }
             hunt.field.all[0].driven = Some(driven);
         }

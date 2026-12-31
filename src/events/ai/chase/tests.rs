@@ -10,6 +10,7 @@ use crate::heli::rescue::{Rescue, fly};
 use crate::traffic::bench::{Bench, There};
 
 pub mod attack;
+pub mod stop;
 
 /// A car of a round.
 pub struct One {
