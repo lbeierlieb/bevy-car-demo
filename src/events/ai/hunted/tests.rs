@@ -324,7 +324,7 @@ fn how(hunt: &Hunt, over: Option<f32>) -> How {
 /// `HUNT_BY=ai|player|rival`: AI hunters, or ones that only follow, or at a good player's pace
 /// (`rival`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late, `pushes` that and out of a box by itself; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
 /// of each, `HUNT_SIMPLE=1` one that flees as Infected's clean cars do, `HUNT_LINES=1` a line each,
-/// `HUNT_NEAR=1` each coming near and each place gone to as it ends, `HUNT_LOOK=steps` where each is and goes so often, `TAG_TRACE=steps` what each does so often.)
+/// `HUNT_LASTS=seconds` in place of five minutes, `HUNT_NEAR=1` each coming near and each place gone to as it ends, `HUNT_LOOK=steps` where each is and goes so often, `TAG_TRACE=steps` what each does so often.)
 #[test]
 #[ignore = "measures whole hunts: many minutes"]
 fn measure_hunted() {
@@ -367,6 +367,7 @@ fn measure_hunted() {
         // (More rounds than lots: from the same with a longer head start.)
         let head_start = [10.0, 15.0, 20.0, 5.0][place / lots.len() % 4];
         let mut hunt = from_lot(&trims, lot, rule == "tag", head_start, place as u64);
+        hunt.watch.round = place;
         hunt.field.mind.lock().unwrap().simple = simple;
         if ["rival", "dodges", "pushes"].contains(&prey.as_str()) {
             let mind = hunt.field.mind.clone();
@@ -388,7 +389,8 @@ fn measure_hunted() {
         }
         hunt.play(0.0);
         let left = hunt.field.all[0].car.body.position.xz().distance(lot);
-        let over = hunt.play(300.0);
+        let lasts = std::env::var("HUNT_LASTS").map_or(300.0, |v| v.parse().unwrap());
+        let over = hunt.play(lasts);
         let how = how(&hunt, over);
         if std::env::var("HUNT_LINES").is_ok() {
             println!("   near: {}", near::all(&[&hunt.watch]));
