@@ -91,6 +91,9 @@ const CHANGE: f32 = 0.4;
 const OFF_LINE: f32 = 0.05;
 /// What a crash into one of the round's cars counts beside one into traffic.
 const MATES: f32 = 0.3;
+/// And one with where a car may only turn to: where it can't stop any more, it goes there rather than
+/// into the car itself.
+const MAY: f32 = 0.4;
 /// Slower ways tried where every other one crashes, of its speed.
 const SLOWER: [f32; 5] = [0.85, 0.7, 0.5, 0.25, 0.0];
 /// It thinks of falling in again behind each of so many cars ahead.
@@ -116,6 +119,8 @@ pub(super) struct Met {
     until: f32,
     /// One of the round's cars: `Brain::plan` minds how fast it goes.
     mate: bool,
+    /// No car: the road one may turn into.
+    may: bool,
 }
 
 /// Where across the road a way goes.
@@ -206,7 +211,11 @@ impl Among {
         let met = (self.met.iter()).map(|met| {
             format!(
                 " [{}{:.0} m at {:.1}, {:.0} m/s{}]",
-                if met.mate { "mate " } else { "" },
+                match (met.mate, met.may) {
+                    (true, _) => "mate ",
+                    (_, true) => "may ",
+                    _ => "",
+                },
                 met.s - s,
                 met.lane,
                 met.speed,
@@ -318,9 +327,9 @@ impl Met {
         let (c, n) = (car.forward.dot(way).abs(), car.forward.perp_dot(way).abs());
         let (right, left) = path.edges_at(s);
         let at = (car.at - point).dot(side);
-        let mut lane = at - (right + left) / 2.0;
+        let lane = at - (right + left) / 2.0;
         let (mut speed, mut across) = (car.velocity.dot(way), car.velocity.dot(side));
-        let (along, mut wide) = (
+        let (along, wide) = (
             car.half_length * c + car.half_width * n,
             car.half_length * n + car.half_width * c,
         );
@@ -338,19 +347,6 @@ impl Met {
         if speed.abs() < 0.3 {
             speed = 0.0;
         }
-        // (Turning left it goes all across the road there.)
-        if vehicle.signals == [true, false] && car.forward.dot(way) > ALONG && lane < half {
-            let right = lane - wide;
-            (lane, wide) = ((right + half) / 2.0, (half - right) / 2.0);
-        }
-        // (One coming that turns left cuts into this side.)
-        if vehicle.signals == [true, false] && car.forward.dot(way) < -ALONG && speed < 0.0 {
-            // (Slow, it's about to go across all of it; standing, it lets one by.)
-            let turns = (-CUTS_SLOW..-STANDS).contains(&speed);
-            let reach = if turns { -half } else { CUTS_IN };
-            let (right, left) = ((lane - wide).min(reach), lane + wide);
-            (lane, wide) = ((right + left) / 2.0, (left - right) / 2.0);
-        }
         let this = Self {
             s,
             lane,
@@ -360,21 +356,43 @@ impl Met {
             wide,
             until: f32::INFINITY,
             mate: false,
+            may: false,
         };
         met.push(this);
+        let mut may = |right: f32, left: f32, until: f32| {
+            met.push(Self {
+                lane: (right + left) / 2.0,
+                across: 0.0,
+                wide: (left - right) / 2.0,
+                until,
+                may: true,
+                ..this
+            });
+        };
+        if vehicle.signals == [true, false] {
+            let way = car.forward.dot(way);
+            if way > ALONG && lane + wide < half {
+                // (Turning left it goes all across the road there.)
+                may(lane - wide, half, f32::INFINITY);
+            } else if way < -ALONG && speed < 0.0 {
+                // (One coming that turns left cuts into this side. Slow, it's about to go across all
+                // of it; standing, it lets one by.)
+                let turns = (-CUTS_SLOW..-STANDS).contains(&speed);
+                let reach = if turns { -half } else { CUTS_IN };
+                if reach < lane - wide {
+                    may(reach, lane + wide, f32::INFINITY);
+                }
+            }
+        }
         // (Coming onto the road or going across it, it may turn into either lane: until that's
         // settled all of the road before it is its.)
         if across != 0.0 {
             let on = across.signum();
             let (tail, edge) = ((lane * on - wide).max(-half), half);
             if edge > tail {
-                met.push(Self {
-                    lane: on * (tail + edge) / 2.0,
-                    across: 0.0,
-                    wide: (edge - tail) / 2.0,
-                    until: (edge - lane * on).max(0.0) / across.abs() + SETTLES,
-                    ..this
-                });
+                let until = (edge - lane * on).max(0.0) / across.abs() + SETTLES;
+                let (a, b) = (on * tail, on * edge);
+                may(a.min(b), a.max(b), until);
             }
         }
     }
@@ -484,6 +502,7 @@ impl Brain {
                 wide: seen.across,
                 until: f32::INFINITY,
                 mate: true,
+                may: false,
             });
         }
         let me = Me {
@@ -760,6 +779,8 @@ impl Brain {
         let (mut goes, mut held) = (f32::INFINITY, false);
         let mut past = false;
         let mut gone = 0.0;
+        // (It runs into where one may turn to.)
+        let mut might = false;
         for step in 0..steps {
             let t = step as f32 * EVERY;
             past |= (way.past).is_some_and(|met| is_past(me, &met, s, speed, t));
@@ -856,9 +877,14 @@ impl Brain {
                     // (Run into from behind, it isn't the one that crashes.)
                     let theirs = to < 0.0 && met.speed > speed;
                     let into = CRASH + CRASH_SPEED * closing;
-                    cost += weight * if theirs { 0.2 * into } else { into };
-                    let early = 1.0 - t / AHEAD;
-                    cost += weight * 20.0 * early;
+                    let into = if theirs { 0.2 * into } else { into };
+                    let crash = weight * (into + 20.0 * (1.0 - t / AHEAD));
+                    if met.may {
+                        cost += if might { 0.0 } else { MAY * crash };
+                        might = true;
+                        continue;
+                    }
+                    cost += crash;
                     return Play {
                         cost: cost - gone / AHEAD,
                         goes,
@@ -875,7 +901,7 @@ impl Brain {
             cost: cost - gone / AHEAD,
             goes,
             held,
-            crashes: false,
+            crashes: might,
         }
     }
 }
