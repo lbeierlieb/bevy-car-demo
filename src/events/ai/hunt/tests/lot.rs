@@ -41,6 +41,10 @@ fn leave(lot: Vec2, count: usize, seed: u64) -> (Vec<Left>, u32) {
         let touched = hunt.field.step();
         let on = hunt.field.time - head_start;
         if touched.iter().any(|&(i, _)| i == 0) {
+            // (Over: those still there were on their way.)
+            left.iter_mut().for_each(|left| {
+                left.out.get_or_insert(on);
+            });
             break;
         }
         met += u32::from(!touched.is_empty());

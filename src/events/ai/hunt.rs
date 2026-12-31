@@ -86,7 +86,7 @@ const THERE: f32 = 14.0;
 
 /// On the lot one goes once it's so long behind the one before it (s, those within so far, m, count);
 /// all go so long after the start for each of them (s).
-const BEHIND: f32 = 1.2;
+const BEHIND: f32 = 0.6;
 const NEXT: f32 = 60.0;
 const TURN: f32 = 4.0;
 
