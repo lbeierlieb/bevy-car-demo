@@ -52,6 +52,11 @@ workflow"). Everything else runs in the normal test run and is found by name.
   threads, for what a step costs.
 - `measure_chases` (same file): one chaser after one car, equal, quicker and slower, and three after
   one, from anywhere in the area.
+- `measure_attack` (`ai/chase/tests/attack.rs`, ~5 min): the last metres alone, in many short scenes: a chaser
+  behind, beside, head-on, crossing and on a lot, the other driving on or dodging in one of several ways: how
+  often and how soon it's touched, how often the chaser crashes, leaves the road or falls behind. The dodge that
+  tells the most is `Away` (out of its way, only as far as it takes, to the last moment). `ATTACK_PLACES`,
+  `ATTACK_PLACE`, `ATTACK_SCENE`, `ATTACK_DODGE`, `ATTACK_LINES=1`, `ATTACK_TRACE=1`.
 - `measure_hunts` (`ai/hunt/tests.rs`, the whole matrix over half an hour): hunts from parking lots
   all over the map (the repo's first) by both rules with 1, 3 and 7 hunters after one that flees
   as an AI car does, one that drives from place to place, and (by "Tag them", without the ten seconds'

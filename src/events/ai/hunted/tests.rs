@@ -8,7 +8,7 @@ use super::super::{Sense, chase};
 use super::*;
 use crate::events::list::{hunted_starts, lot_starts};
 
-mod rival;
+pub mod rival;
 
 const EQUAL: &str = "vireo.2-0";
 const FAST: &str = "shrike.3-7-tt";

@@ -677,4 +677,4 @@ fn between((rear, forward): (Vec2, Vec2), shape: &Shape, other: &Other) -> f32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
