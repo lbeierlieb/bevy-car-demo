@@ -98,6 +98,8 @@ const TRIES: usize = 5;
 const APRON: f32 = 3.4;
 /// It's there within this of the place (m).
 const THERE: f32 = 2.5;
+/// Slower than this (m/s) where it's to turn round it stops and plans on from there.
+const STOPPING: f32 = 1.5;
 /// Turning round is looked into only where it'd save more than this (s).
 const QUICK_TURN: f32 = 6.0;
 /// Turning round in the road it stops this much short of braking all it can (a share), and
@@ -113,6 +115,8 @@ const NOT_HERE: f32 = 40.0;
 const FORWARD: f32 = 4.5;
 const BACK: f32 = 2.6;
 const BRAKES: f32 = 2.0;
+/// The brakes come in so much later (s).
+const LAGS: f32 = 0.2;
 /// Round their arcs so fast that they push it outwards no harder than this (m/s²).
 const SIDEWAYS: f32 = 1.4;
 /// In a hurry (`Driver::evades`) all of these are so much more, the speeds by its root.
@@ -1168,7 +1172,12 @@ impl Driver {
             return self.stand(car);
         }
         let left = brain.path.left(s);
-        if left < THERE && speed < 0.4 && self.wanting() {
+        let stopped = if matches!(trail.end, End::Round) {
+            STOPPING
+        } else {
+            0.4
+        };
+        if left < THERE && speed < stopped && self.wanting() {
             self.work = None;
             self.doing = Doing::Stand;
             return self.stand(car);
@@ -1249,9 +1258,11 @@ impl Driver {
                 ..input
             };
         }
+        // (Forward onto its line it rolls on, no stop between.)
+        let rolls = last && !run.back && moving.line.is_some();
         if left < DONE {
             // Stopped, then the next.
-            if speed.abs() < 0.3 {
+            if rolls || speed.abs() < 0.3 {
                 if last {
                     if let Some(line) = moving.line.take() {
                         self.set_off(car, line);
@@ -1322,7 +1333,14 @@ impl Driver {
                     ..there.car
                 })
             });
-        let stops = near + maths::powi(speed.max(0.0), 2) / (2.0 * BRAKES * hurry);
+        // (On loose ground it brakes as much less as that grips, or it'd run on past its moves' ends, up a
+        // bank or down a ditch.)
+        let grip = (car.corners.iter())
+            .filter_map(|wheel| wheel.contact)
+            .map(|on| on.surface.grip())
+            .fold(1.0, f32::min);
+        let brakes = BRAKES * (hurry * grip).max(1.0);
+        let stops = near + maths::powi(speed.max(0.0), 2) / (2.0 * brakes);
         let blocked = (sense.others.iter().copied()).chain(coming).any(|other| {
             // (One that stands is only in its way where the run touches it: its moves lead close by.)
             if other.velocity.length() < 0.3 {
@@ -1361,8 +1379,11 @@ impl Driver {
         let most = most.min((SIDEWAYS * hurry / curvature.abs().max(0.01)).sqrt());
         let aimed = if blocked {
             0.0
+        } else if rolls {
+            most
         } else {
-            most.min((2.0 * BRAKES * hurry * (left - DONE / 2.0).max(0.0)).sqrt() + 0.3)
+            let left = left - DONE / 2.0 - LAGS * (speed.max(0.0) - 1.0).max(0.0);
+            most.min((2.0 * brakes * left.max(0.0)).sqrt() + 0.3)
         };
         let error = aimed - speed;
         moving.integral = (moving.integral + 0.5 * error * STEP).clamp(-0.3, 0.6);

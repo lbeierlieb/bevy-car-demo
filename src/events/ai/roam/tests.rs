@@ -753,6 +753,65 @@ fn restless(
     met
 }
 
+/// Measuring: `it_goes_elsewhere_at_any_moment` and `inside_a_fence_it_keeps_to_the_roads_there` over
+/// many places, how many went without trouble and what was wrong with the rest. `ROAM_CARS`,
+/// `ROAM_SEEDS`, `ROAM_SEED` as in `measure_tours`; `ROAM_VILLAGE=1` only inside the fence, `=0` only
+/// outside.
+#[test]
+#[ignore = "measures: minutes"]
+fn measure_restless() {
+    let var = |name: &str, or: &str| std::env::var(name).unwrap_or_else(|_| or.to_string());
+    let seeds: u64 = var("ROAM_SEEDS", "8").parse().unwrap();
+    let first: u64 = var("ROAM_SEED", "0").parse().unwrap();
+    let cars = var("ROAM_CARS", &CARS.join(","));
+    let fence = var("ROAM_VILLAGE", "");
+    let mut jobs = Vec::new();
+    for inside in [false, true] {
+        if !fence.is_empty() && inside != (fence == "1") {
+            continue;
+        }
+        for trim in cars.split(',') {
+            jobs.extend((first..first + seeds).map(|seed| (inside, trim, seed)));
+        }
+    }
+    let went = in_parallel(&jobs, |&(inside, trim, seed)| {
+        let (terrain, net) = if inside { village() } else { gerach() };
+        let around = |p: Vec2| inside || p.distance(VILLAGE) < 900.0;
+        let mut dice = Dice(1000 + seed);
+        let begin = place(&net, &mut dice, |on, _| around(net.point(on)));
+        let at = standing_at(&net, begin, false);
+        let mut all = [Roamer::new(&terrain, &net, &Desk::here(), trim, at)];
+        let wants = (90.0, 600.0, &around as &(dyn Fn(Vec2) -> bool + Sync));
+        let mut cost = Cost::default();
+        restless((&terrain, &net), &mut all, &mut dice, wants, &mut cost);
+        let [roamer] = &all;
+        (
+            roamer.trouble(20.0),
+            roamer.touches.len(),
+            roamer.stuck_at.len(),
+            roamer.stood.0,
+        )
+    });
+    for ((inside, _, seed), (trouble, ..)) in jobs.iter().zip(&went) {
+        if let Some(trouble) = trouble {
+            println!(
+                "  {} {seed}: {trouble}",
+                if *inside { "fence" } else { "open" }
+            );
+        }
+    }
+    println!(
+        "== {} of {} without trouble; {} touches, stuck {} times, {} stood 20 s or longer",
+        went.iter()
+            .filter(|(trouble, ..)| trouble.is_none())
+            .count(),
+        went.len(),
+        went.iter().map(|w| w.1).sum::<usize>(),
+        went.iter().map(|w| w.2).sum::<usize>(),
+        went.iter().filter(|w| w.3 >= 20.0).count(),
+    );
+}
+
 /// Where a player might stand.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Odd {
