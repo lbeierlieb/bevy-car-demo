@@ -57,7 +57,7 @@ workflow"). Everything else runs in the normal test run and is found by name.
   often and how soon it's touched, how often the chaser crashes, leaves the road or falls behind. The dodge most like
   a person's is `Away` (out of its way, only as far as it takes, watching it to the last moment). `ATTACK_PLACES`,
   `ATTACK_PLACE`, `ATTACK_SCENE`, `ATTACK_DODGE`, `ATTACK_LINES=1`, `ATTACK_TRACE=1`.
-  `measure_seven_near_one` (same file): what a step costs with seven chasers close to one car.
+  `measure_seven_near_one` (same file): what a step costs with seven chasers close to one car (`HUNT_RULE=stop`: by "Stop them").
 - `measure_stopping` (`ai/chase/tests/stop.rs`, ~10 min with `STOP_PLACES=8`): "Stop them" alone, in many short
   scenes: one to five hunters near a car that drives, dodges or also pushes its way out, on narrow, wide, fast, walled and open
   roads and in villages: how often and how soon it's stopped and caught, how long it's held, how it gets out, what it costs the

@@ -30,7 +30,7 @@ player does (AI against AI alone said it was good enough, and it wasn't).
 3. **The attack** (built, "The attack"): the last metres by a short look ahead instead of one aim: the choice of wheel
    and pedals that leaves the other the least room, whichever way it goes; by "Tag them" at full
    speed.
-4. **Stopping**: a hard hit on purpose while another hunter is near enough to use it; alone,
+4. **Stopping** (built, "Stopping you"): a hard hit on purpose while another hunter is near enough to use it; alone,
    pushing at the same speed.
 5. **Together, lightly**: head-on one after the other, turning round early to match speed.
 6. **The hunted**: braking late, feints, turning off at the last moment, by the same look ahead.
@@ -75,8 +75,8 @@ race's bots use none of it (`measure_routes`: the same to the last digit on all 
 
 **Why it still gets away**: by "Tag them" the hunters are some 300 m behind for most of the rounds it does
 get away in, and in 17 of 23 never come within 30 m. With an equal car a head start can only be made up by
-cutting it off, not by driving. By "Stop them" they do reach it (within 5 m in 14 of 20) and can't hold
-it: step 4.
+cutting it off, not by driving. By "Stop them" they reached it (within 5 m in 14 of 20) and couldn't hold
+it: step 4 was for that.
 
 **The three tests that were red** (`tours_come_to_every_place`, `it_goes_elsewhere_at_any_moment`,
 `inside_a_fence_it_keeps_to_the_roads_there`) are green: the slow moves' `HURRY` had the car run on past
@@ -147,7 +147,6 @@ Built (`ai/attack.rs`); the user is to play it. Before: the same tests with the 
 - **Infected**, 16 rounds each: with four cars 34 caught, 30 before, with eight 99, 95 before; the clean won 9 and 5 rounds,
   as before. Of the times one went at a clean car 64 % ended in a catch, 42 % before. More engines are cut by touches at full
   speed: 130 in all, 84 before.
-- "Stop them" is untouched: the hunts came out the same to the second.
 - **What it costs**: a look 0.3 ms, at most 0.9, at the desk, ten a second for each car near the other. A step with at
   least five of seven hunters near, that work in it: a mean of 2.0 ms, 3.0 before (the desk's other work is most of it); its median 0.04 ms, 0.02 before.
 - **Tried and dropped**: other weights for the worst case (a quarter, two and a half times) and for keeping a choice (a third):
@@ -159,6 +158,54 @@ Built (`ai/attack.rs`); the user is to play it. Before: the same tests with the 
 - A quicker car driving straight on in front isn't caught, as with any player.
 - The hunters touch an equal car that brakes or dodges soon; out of a side road they are often still too late.
 - In Infected a hard touch leaves cars with their engine off for a moment.
+
+## Stopping you
+
+Built (`Board::hits`, `Aim` in `ai/attack.rs`, `ai/hold.rs`); the user is to play it. By "Stop them" only: "Tag them"
+and Infected play as before (`measure_attack`, hunts with three and seven and Infected came out the same to the digit).
+
+- **In short scenes** (`measure_stopping`: hunters near one that drives on, dodges late or pushes its way out, on six
+  kinds of places, 30 s each; 576 scenes, 144 for each number of hunters, so good to some 5 to 8 points), before and now:
+
+  | | stopped | caught (10 s) | held the longest | got 60 m away |
+  |---|---|---|---|---|
+  | 1 hunter | 25 → 48 % | 19 → 26 % | 4.4 → 4.9 s | 47 → 42 % |
+  | 2 hunters | 45 → 65 % | 24 → 47 % | 4.6 → 6.2 s | 41 → 28 % |
+  | 3 hunters | 44 → 78 % | 31 → 65 % | 5.1 → 8.0 s | 37 → 14 % |
+  | 5 hunters | 56 → 85 % | 44 → 74 % | 6.5 → 8.6 s | 34 → 12 % |
+  | **all** | 43 → 69 % | 30 → 53 % | 5.1 → 6.9 s | 40 → 24 % |
+
+  Before, the commonest way out was that the hunters left it: braking to a stop 10 m off, driving past, turning away, or
+  waiting on the road as it stood beside it (163 times, 62 now). Now it's out forwards, along its side.
+- **The hard hit** is worth about 12 points of the caught (54 % without it, 66 with it, 216 scenes with two and more hunters); a
+  hunter loses its engine by it in a bit more than every third scene (every fourth before).
+- **Alone**: the push at the same speed changes nothing measurable (31 % with it, 32 without, 72 scenes); what helps alone
+  is staying at it once it's slow.
+- **Whole hunts** by "Stop them", 16 rounds each: boxed in / got away / ended its round by itself, before and now:
+
+  | | test opponent, before | now | one that pushes, before | now |
+  |---|---|---|---|---|
+  | 1 hunter, clear | 2 / 12 / 2 | 5 / 10 / 1 | 2 / 12 / 2 | 4 / 11 / 1 |
+  | 3 hunters, clear | 7 / 6 / 3 | 8 / 7 / 1 | 7 / 7 / 2 | 8 / 7 / 1 |
+  | 7 hunters, clear | 10 / 5 / 1 | 9 / 5 / 2 | 8 / 6 / 2 | 9 / 6 / 1 |
+  | 1 hunter, traffic | 5 / 10 / 1 | 9 / 6 / 1 | 8 / 6 / 2 | 8 / 6 / 2 |
+  | 3 hunters, traffic | 10 / 2 / 4 | 10 / 2 / 4 | 11 / 3 / 2 | 11 / 4 / 1 |
+  | 7 hunters, traffic | 11 / 3 / 2 | 12 / 2 / 2 | 9 / 4 / 3 | 9 / 3 / 4 |
+
+  So one hunter alone catches more often (26 of 64, 17 before: likely, not sure). With three and seven it's no more than
+  before (76 of 128, 73 before): once one of them had come within 6 m, these opponents were mostly caught in the end before
+  too (71 of 89, now 75 of 90), and in the rest nobody gets there. What the scenes show is that it takes fewer
+  tries; against a player, who gets out better than these do, that should count for more, but it isn't measured.
+- **What it costs**: a step with at least five of seven near by "Stop them", the desk's work in it: a mean of 2.1 ms, 2.3
+  before, its median 0.07 ms, 0.06 before. A hold's look 0.11 ms, at most 0.4, at the desk, ten a second for each car there.
+- **Tried and dropped**: closing up at the speed of the one that's creeping off, and reckoning farther ahead where it'll be
+  (`GETS_ON`): no better, rather worse.
+
+**Open**:
+
+- Alone it still can't stop a good driver often, and by speed it gets away on fast roads.
+- One that pushes gets out forwards beside the car in front of it, a bit at a time.
+- Whether a car that's caught feels like a pile: only a test by itself says no, not a player.
 
 ## The user's feedback, 2026-12-29
 
