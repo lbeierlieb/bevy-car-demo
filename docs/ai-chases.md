@@ -142,8 +142,9 @@ Built; the user is to play it. Before: the driving of step 2, with the same inst
   slides at speed; the other times a car is off the road it's pushed, rams, or passes over the verge on purpose.
 - **Are they more dangerous?** Against the test opponent, no: caught (of 16 each) with 1, 3 and 7 hunters by "Tag
   them", then 3 by "Stop them", clear: 10, 11, 14 and 5 before, 9, 9, 14 and 5 now; in traffic 13, 13, 15 and
-  10 before, 11, 13, 16 and 12 now. It keeps to the roads and never turns back on a one-way road, so it doesn't try what's new. Against a player
-  who does they are.
+  10 before, 11, 13, 16 and 12 now. It
+  keeps to the roads and never turns back on a one-way road, so it doesn't try what's new. Against a player who does
+  they should be: only the single drives above show it, no whole hunt.
 - What a step costs with seven hunters is the same (a median of 0.03 ms clear, 0.05 in traffic). Finding the links
   takes some seconds more as the server starts.
 
