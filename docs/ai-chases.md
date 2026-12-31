@@ -32,7 +32,8 @@ player does (AI against AI alone said it was good enough, and it wasn't).
    speed.
 4. **Stopping** (built, "Stopping you"): a hard hit on purpose while another hunter is near enough to use it; alone,
    pushing at the same speed.
-5. **Together, lightly**: head-on one after the other, turning round early to match speed.
+5. **Together, lightly** (built, "Getting near, and from the front"): head-on one after the other. Turning round early and
+   other ways of getting near were tried and dropped.
 6. **The hunted**: braking late, feints, turning off at the last moment, by the same look ahead.
 
 ## Where it stands
@@ -154,7 +155,7 @@ Built (`ai/attack.rs`); the user is to play it. Before: the same tests with the 
 
 **Open**:
 
-- Why hunts hardly end more often: the hunters are seldom near. Getting there is steps 2 and 5.
+- Why hunts hardly end more often: the hunters are seldom near ("Getting near, and from the front").
 - A quicker car driving straight on in front isn't caught, as with any player.
 - The hunters touch an equal car that brakes or dodges soon; out of a side road they are often still too late.
 - In Infected a hard touch leaves cars with their engine off for a moment.
@@ -206,6 +207,58 @@ and Infected play as before (`measure_attack`, hunts with three and seven and In
 - Alone it still can't stop a good driver often, and by speed it gets away on fast roads.
 - One that pushes gets out forwards beside the car in front of it, a bit at a time.
 - Whether a car that's caught feels like a pile: only a test by itself says no, not a player.
+
+## Getting near, and from the front
+
+Built is one thing (`ai/front.rs`): two hunters that come from the front come one behind the other, on different
+sides of the road; the user is to play it. The rest is what was measured and what didn't help.
+
+**Where the time goes** ("Tag them", an equal car that dodges, 32 rounds each):
+
+| hunters | caught, clear | in traffic | first within 60 m after, clear | in traffic |
+|---|---|---|---|---|
+| 1 | 19 of 32 | 20 | 72 s | 12 s |
+| 3 | 20 | 23 | 27 s | 18 s |
+| 7 | 27 | 26 | 13 s | 12 s |
+
+- One is within 60 m for 3 to 10 % of the time. Once one has come within 25 m after the start, it's nearly always caught: what's
+  missing is getting there.
+- They trail it by 8 to 28 s for most of a round, at the same speed. The head start is part of it; leaving the lot costs another
+  10 to 28 s, as they turn round and queue in its exit.
+- Most places gone to for cutting it off are given up on the way, as it went elsewhere: the hunters don't know its way, and
+  mustn't. Had they known it from then on, they could have met it within a minute only 27 % of the times asked.
+- Coming at it head-on on the same road within 25 m is rare: one to three times in 32 rounds.
+
+**Two from the front** (`measure_from_the_front`, 72 scenes for each rule, two that begin beside each other): with
+some 40 m between them as the first is there, 4 to 6 m before, 2 m apart across the road. By "Stop them" caught in 68 %, 62 before, with half
+an engine cut each instead of one; by "Tag them" 98 % both times. So it's no more dangerous, measured: what changes is that it's two goes, and
+that they no longer lose their engines on each other's crash.
+
+`measure_attack` and the race's routes came out the same to the digit, `measure_stopping` within a point (53 % caught
+both times). Infected: with four cars the same, with eight 97 caught, 99 before. Whole hunts by "Tag them" (32 rounds each, three hunters
+clear and in traffic, seven clear) ended as in the table above: it happens too seldom to show there. By "Stop them" whole hunts weren't played again.
+
+**What a step costs** with five of seven near, the desk's work in it, twice each: "Tag them" a mean of 2.8 ms, its slowest 1 % 31 to 34 ms, before and
+now; "Stop them" 1.9 ms and 19 ms. The slowest 1 % by "Stop them" went up from 13 with the stopping (the step before this one),
+again and again, not by chance; but the mean is the same. The scenes went another way since: 10 948 steps with
+five near in place of 16 728, so a few heavy ones weigh more. The work itself isn't slower, nor is it done in the server's step.
+
+**Tried and dropped**:
+
+- *Judging each way to set out on by how it comes out whichever way the hunted goes* (in place of the one best place), with turns it's
+  too near for at its speed left out: by "Tag them" 79 of 91 caught with three hunters, 71 of 88 before, the same with
+  one (56 of 90, 54 of 87), by "Stop them" 35 of 60 and 31 of 59. All that may be chance; and in the
+  short scenes with three and five hunters it held the other less often (63 to 65 % caught in three versions, 69 before), with
+  `three_hold_one_that_pushes_its_way_out` red.
+- *On the lot keeping to the way out it set out for*: no difference (64 rounds with three and with seven).
+- *Turning round early to be as fast as it as it comes by*: worse on every kind of road. Going at it touches it in 9 of 10
+  scenes even where the road is over 7.5 m wide; turning round it was caught in 22 % of those in place of 37 (59 scenes),
+  over all in 22 in place of 34 (144). Turning takes 9 s and more, and pulling away from there as long again: it's by before that.
+
+**Open**:
+
+- Getting near is no better than it was. What's left to win is at the start (the lot) and in guessing better, not in the choice of place.
+- These opponents dodge a car coming at them worse than a good player may: then turning round early could be worth another look.
 
 ## The user's feedback, 2026-12-29
 
