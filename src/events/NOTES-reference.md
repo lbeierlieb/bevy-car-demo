@@ -72,14 +72,21 @@ workflow"). Everything else runs in the normal test run and is found by name.
 - `measure_hunted` (`ai/hunted/tests.rs`, the whole matrix over half an hour): hunts after an AI car
   that gets away as in the game, from the lot as the server starts them: how it was caught (tagged, boxed
   in, slow by itself), how long it was slow, its cuts and touches. `HUNT_CARS`, `HUNT_RULE`, `HUNT_PACE`,
-  `HUNT_PLACE`, `HUNT_ROUNDS` and `HUNT_LINES` as above; `HUNT_BY=ai|player`: AI hunters or ones that just follow it, as a
-  person might; `HUNT_SIMPLE=1`: the simple way to flee, to compare; `HUNT_WHY=1` with `TAG_TRACE`
+  `HUNT_PLACE`, `HUNT_ROUNDS` and `HUNT_LINES` as above; `HUNT_BY=ai|player|rival|person`: AI hunters, ones that just follow it, the test opponent, or one that drives as
+  that does and close by goes flat out straight at it, what it sees a quarter of a second old; `HUNT_SIMPLE=1`: the simple way to flee, to compare; `HUNT_WHY=1` with `TAG_TRACE`
   prints what it thinks of its ways.
   Its second line (`ai/hunt/tests/near.rs`) is where the time goes: when a hunter is first within 150, 60 and 25 m,
   for how much of the round, how each coming near ends (caught, passed head-on, crossed, fell behind) and each
   place gone to for cutting it off. `HUNT_NEAR=1` prints each of them as it ends, `HUNT_LOOK=steps` where each car is, how
   many seconds behind it and where it goes: with `HUNT_PLACE=k`, to look at one round. `HUNT_COULD=1` adds how often a
   hunter could have met it had it known its way (slow), `HUNT_LASTS=seconds` ends the rounds sooner.
+- `measure_fleeing` (`ai/hunted/tests/scenes.rs`, ~6 min): `measure_attack` the other way round: short scenes in which the AI car
+  flees from an AI hunter, the test opponent and a `Person`: how often and how soon it's touched, how often it's rid of them, its
+  own crashes, how long it was slow and dodged. `FLEE_PLACES`, `FLEE_PLACE`, `FLEE_SCENE`, `FLEE_BY=Ai|Rival|Person`, `FLEE_STOP=1`, `FLEE_LINES=1`,
+  `FLEE_TRACE=1`.
+- `measure_leaving` (`ai/hunt/tests/lot.rs`, ~2 min): when each of 1, 3 and 7 hunters is out of the lot, what each did till
+  then, and how often they touched something or each other. `LOT_LOTS`, `LOT_SEEDS`, `LOT_LOT`, `LOT_SEED`, `HUNT_CARS`,
+  `LOT_LINES=1`, `LOT_TRACE=steps`.
 - `measure_from_the_front` (`ai/chase/tests/front.rs`): short scenes with one or two hunters that come from the front
   (`FRONT_FROM="Two false"`: which, and whether a touch is enough; `FRONT_DODGE`, `FRONT_PLACES`, `FRONT_PLACE`,
   `FRONT_TRACE=steps`, `FRONT_LINES=1`).

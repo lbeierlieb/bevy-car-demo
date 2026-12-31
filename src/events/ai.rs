@@ -37,6 +37,7 @@ mod lock;
 pub use lock::Turns;
 mod attack;
 pub mod chase;
+mod dodge;
 mod front;
 mod hold;
 mod hunt;

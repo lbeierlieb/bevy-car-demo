@@ -97,6 +97,8 @@ struct Went {
     crashed: bool,
     off: bool,
     slow: f32,
+    /// It did something else than its driver says (s).
+    dodged: f32,
     /// Its wheel from one side to the other.
     swings: u32,
     /// The hunter crashed.
@@ -127,6 +129,8 @@ fn scene(comes: Comes, by: By, tag: bool, k: u64) -> Went {
         By::Person => Some(person(mind, 1)),
     };
     let field = &mut hunt.field;
+    // (It keeps out of the way only from then on.)
+    field.all[0].player.leaves = (BEGINS / STEP) as u64;
     assert!(run_up(field, &begins.map(|(.., speed)| speed)));
     let mut went = Went {
         nearest: f32::INFINITY,
@@ -157,6 +161,9 @@ fn scene(comes: Comes, by: By, tag: bool, k: u64) -> Went {
         if car.forward_speed().abs() < 1.5 {
             went.slow += STEP;
         }
+        if own.player.dodge.at_it().is_some() {
+            went.dodged += STEP;
+        }
         let steer = car.controls.steer;
         if steer.abs() > 0.1 && steer.signum() != side {
             went.swings += u32::from(side != 0.0);
@@ -177,7 +184,10 @@ fn scene(comes: Comes, by: By, tag: bool, k: u64) -> Went {
             println!(
                 "  {on:.1} gap {gap:.1} own {} {} | hunter {}{}{}",
                 state(car),
-                own.player.roam.does(),
+                own.player
+                    .dodge
+                    .at_it()
+                    .map_or_else(|| own.player.roam.does(), |k| format!("DODGE {k}")),
                 state(&field.all[1].car),
                 if field.all[1].player.ramming {
                     " RAM"
@@ -251,7 +261,7 @@ fn measure_fleeing() {
         let within = |time: f32| share(&|went| went.touched.is_some_and(|t| t < time));
         println!(
             "{what:<26} ({:3}) touched {:3} % ({:3} in 3 s, {:3} in 6 s), shaken off {:3} %, neither {:3} %; crashed {:2}, off \
-             {:2}, they crashed {:2} %, slow {:.2} s, wheel over {:.1} times",
+             {:2}, they crashed {:2} %, slow {:.2} s, wheel over {:.1} times, dodging {:.1} s",
             these.len(),
             within(99.0),
             within(3.0),
@@ -263,6 +273,7 @@ fn measure_fleeing() {
             share(&|went| went.theirs),
             these.iter().map(|went| went.slow).sum::<f32>() / these.len() as f32,
             these.iter().map(|went| went.swings).sum::<u32>() as f32 / these.len() as f32,
+            these.iter().map(|went| went.dodged).sum::<f32>() / these.len() as f32,
         );
     };
     for (s, (name, _)) in scenes.iter().enumerate() {
@@ -287,4 +298,25 @@ fn measure_fleeing() {
         at(0.9),
         at(0.99)
     );
+}
+
+/// One coming head-on at speed gets past the hunted more often than not, a touch being enough.
+#[test]
+fn it_gets_past_one_coming_head_on() {
+    let jobs: Vec<u64> = (0..12).collect();
+    let fast = SCENES
+        .iter()
+        .find(|(name, _)| *name == "head-on, fast")
+        .unwrap()
+        .1;
+    let done = in_parallel(&jobs, |&k| scene(fast, By::Person, true, k));
+    let untouched = done.iter().filter(|went| went.touched.is_none()).count();
+    assert!(untouched >= 6, "untouched {untouched} of {}", done.len());
+}
+
+/// With a hunter well behind it, it drives on as its driver says: no swerving, no braking.
+#[test]
+fn it_dodges_nobody_far_behind() {
+    let went = scene(Comes::Behind(60.0, 0.0), By::Rival, true, 0);
+    assert_eq!((went.dodged, went.slow), (0.0, 0.0), "{went:?}");
 }

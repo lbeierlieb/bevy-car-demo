@@ -494,6 +494,10 @@ headers say how; everything goes through `Driver::want`, but the last metres).
 - `Driver::evades` is the hunted's and the clean cars' alone: it passes others instead of following (`Brain::evade`), makes
   its slow moves in a hurry, and keeps the line it has through a turn. Any other AI car drives as
   without it.
+- **With a hunter close by** (`Player::dodges`, `ai/dodge.rs`, its header says how; only where a touch counts, so the clean cars
+  too): the attack's look ahead turned round, on what `attack.rs` has (`Body`, `Able`, `Ways`, `Road`). What it
+  begins it does to its end (`KEPT`): deciding anew ten times a second it dithered and was touched as often as without. It never takes
+  the short ways over open ground (`links.rs`): whole hunts with them ended worse, if anything.
 - It never stands: with nobody near it drives calmly (`CALM`), as standing for `CAUGHT_TIME` loses.
 - The hunters' measured hunts (`measure_hunts`) keep a hunted that flees the simple way (`Mind::simple`,
   tests only), so their numbers stay comparable; `measure_hunted` plays this one.

@@ -39,10 +39,10 @@ const THINK: u64 = 12;
 const TAKES: u64 = 6;
 /// It looks ahead in steps so long (s), so many; its choice holds for the first of them, and what's there is looked
 /// at every so many.
-const DT: f32 = 0.1;
-const LOOK: usize = 20;
+pub(super) const DT: f32 = 0.1;
+pub(super) const LOOK: usize = 20;
 const HOLD: usize = 3;
-const EVERY: usize = 2;
+pub(super) const EVERY: usize = 2;
 /// The choices of wheel: beside the bend straight after the other, so much of what its tires hold; and of
 /// pedals: flat out or braking.
 const BENDS: [f32; 7] = [-1.2, -0.6, -0.25, 0.0, 0.25, 0.6, 1.2];
@@ -55,8 +55,8 @@ const TURNS: f32 = 0.45;
 const LEFT_OVER: f32 = 0.3;
 
 /// Near enough to look: so many metres between them, and what they close in so long (s).
-const NEAR: f32 = 10.0;
-const SOON: f32 = 2.3;
+pub(super) const NEAR: f32 = 10.0;
+pub(super) const SOON: f32 = 2.3;
 /// It goes for it once so much of what the other could do ends in a touch, and lets go under so much.
 const BEGINS: f32 = 0.25;
 const GOES_ON: f32 = 0.1;
@@ -72,7 +72,7 @@ const WIDE: f32 = 4.0;
 const CRASHES: f32 = 0.8;
 const AWAY: f32 = 0.25;
 /// Running into something so fast (m/s) is all of `CRASHES`.
-const HARD: f32 = 12.0;
+pub(super) const HARD: f32 = 12.0;
 
 /// One that only touches the other costs so much of a miss where it's to do something to it (`Aim::worth`), and is
 /// no hit under so much of it.
@@ -99,15 +99,15 @@ const LATE: usize = 5;
 const FOR: [usize; 3] = [5, 3, 2];
 
 /// Its road is looked at every so many metres, at so many places.
-const GAP: f32 = 4.0;
+pub(super) const GAP: f32 = 4.0;
 const PLACES: usize = 24;
 /// Others this near (m) are minded, so many at most, with so much room (m).
-const MINDS: f32 = 70.0;
-const MOST: usize = 8;
+pub(super) const MINDS: f32 = 70.0;
+pub(super) const MOST: usize = 8;
 const ROOM: f32 = 0.3;
 
 /// What stands there is gathered within so far (m).
-const STANDS_ABOUT: f32 = 70.0;
+pub(super) const STANDS_ABOUT: f32 = 70.0;
 
 /// The other standing for so long (s) is driven at slowly (`Player::ram`).
 const STOOD: f32 = 0.7;
@@ -161,12 +161,12 @@ impl Aim {
 /// tightest it turns (1/m) and half its box (m).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Able {
-    lateral: f32,
-    braking: f32,
-    accel: f32,
+    pub lateral: f32,
+    pub braking: f32,
+    pub accel: f32,
     power: f32,
-    tightest: f32,
-    half: Vec2,
+    pub tightest: f32,
+    pub half: Vec2,
 }
 
 impl Able {
@@ -182,7 +182,7 @@ impl Able {
     }
 
     /// The tightest it bends (1/m) at `speed` on ground that holds so much of asphalt.
-    fn bends(&self, speed: f32, hold: f32) -> f32 {
+    pub fn bends(&self, speed: f32, hold: f32) -> f32 {
         self.tightest
             .min(self.lateral * hold / (speed * speed).max(1.0))
     }
@@ -225,7 +225,7 @@ impl Body {
 
     /// Steers for the bend `bend` and changes its speed by `pull` (m/s²) for `dt` (s), as far as it's
     /// `able` to on ground that holds so much of asphalt.
-    fn step(&mut self, able: &Able, hold: f32, bend: f32, pull: f32, dt: f32) {
+    pub fn step(&mut self, able: &Able, hold: f32, bend: f32, pull: f32, dt: f32) {
         let most = able.bends(self.speed, hold);
         self.bend += (bend.clamp(-most, most) - self.bend) * TURNS * (dt / DT);
         let takes = self.speed * self.speed * self.bend / (able.lateral * hold);
@@ -239,7 +239,7 @@ impl Body {
         self.at += self.forward * on;
     }
 
-    fn velocity(&self) -> Vec2 {
+    pub fn velocity(&self) -> Vec2 {
         self.forward * self.speed
     }
 
@@ -253,7 +253,7 @@ impl Body {
 
 /// How far apart the boxes are (m, along the axis that parts them the most; less than 0: they
 /// touch).
-fn gap(a: &Body, half: Vec2, other_at: (Vec2, Vec2), other: Vec2) -> f32 {
+pub(super) fn gap(a: &Body, half: Vec2, other_at: (Vec2, Vec2), other: Vec2) -> f32 {
     parts(a, half, other_at, other).0
 }
 
@@ -288,13 +288,13 @@ fn parts(a: &Body, half: Vec2, (at, forward): (Vec2, Vec2), other: Vec2) -> (f32
 
 /// The way of the road a car is on, from there on: points `GAP` apart, and how far to its left the car is
 /// (m).
-struct Road {
-    points: Vec<Vec2>,
-    offset: f32,
+pub(super) struct Road {
+    pub points: Vec<Vec2>,
+    pub offset: f32,
 }
 
 impl Road {
-    fn of(net: &Net, body: &Body, height: f32) -> Option<Self> {
+    pub fn of(net: &Net, body: &Body, height: f32) -> Option<Self> {
         let along = |on: OnRoad| {
             let way = net.graph.stretches[on.stretch as usize].way(on.s);
             way.dot(body.forward)
@@ -303,22 +303,33 @@ impl Road {
             .filter(|b| b.off < b.width / 2.0 + 1.0 && along(b.on).abs() > 0.8)
             .filter(|b| net.is_at(b.on, height))
             .min_by(|a, b| a.off.total_cmp(&b.off))?;
-        let mut leg = Leg {
+        let leg = Leg {
             stretch: beside.on.stretch,
             forward: along(beside.on) > 0.0,
         };
         let length = |leg: Leg| net.graph.stretches[leg.stretch as usize].length();
         // (Metres along the leg.)
-        let mut s = if leg.forward {
+        let s = if leg.forward {
             beside.on.s
         } else {
             length(leg) - beside.on.s
         };
+        Some(Self::along(net, body, (leg, s), |leg| net.straight_on(leg)))
+    }
+
+    /// The same from `s` metres along `leg`, going on from each as `next` says.
+    pub fn along(
+        net: &Net,
+        body: &Body,
+        (mut leg, mut s): (Leg, f32),
+        next: impl Fn(Leg) -> Option<Leg>,
+    ) -> Self {
+        let length = |leg: Leg| net.graph.stretches[leg.stretch as usize].length();
         let mut points: Vec<Vec2> = Vec::with_capacity(PLACES);
         while points.len() < PLACES {
             if s > length(leg) {
                 let over = s - length(leg);
-                match net.straight_on(leg) {
+                match next(leg) {
                     Some(next) if length(next) > 0.1 => {
                         (leg, s) = (next, over);
                         continue;
@@ -338,14 +349,14 @@ impl Road {
             s += GAP;
         }
         let way = (points[1] - points[0]).normalize_or(body.forward);
-        Some(Self {
+        Self {
             offset: (body.at - points[0]).dot(left_of(way)),
             points,
-        })
+        }
     }
 
     /// The bend that keeps a car on it, `s` metres from where it began, so far to the left (m).
-    fn bend(&self, body: &Body, s: f32, offset: f32) -> f32 {
+    pub fn bend(&self, body: &Body, s: f32, offset: f32) -> f32 {
         let ahead = (s + 4.0 + 0.5 * body.speed) / GAP;
         let i = (ahead as usize).min(self.points.len() - 2);
         let way = self.points[i + 1] - self.points[i];
@@ -354,7 +365,7 @@ impl Road {
     }
 
     /// How far to its left `at` is, `s` metres along (m).
-    fn beside(&self, at: Vec2, s: f32) -> f32 {
+    pub fn beside(&self, at: Vec2, s: f32) -> f32 {
         let i = ((s / GAP) as usize).min(self.points.len() - 2);
         let way = (self.points[i + 1] - self.points[i]).normalize_or_zero();
         (at - self.points[i]).dot(left_of(way))
@@ -362,16 +373,16 @@ impl Road {
 }
 
 /// What there is round them: the roads and what stands there, and what else drives there.
-struct Ways<'a> {
-    net: &'a Net,
-    standing: Standing,
-    others: &'a [Other],
+pub(super) struct Ways<'a> {
+    pub net: &'a Net,
+    pub standing: Standing,
+    pub others: &'a [Other],
 }
 
 impl Ways<'_> {
     /// The ground a car with such a box (half, m) is on at `body`, `metres` on from ground so high (m):
     /// how much of asphalt's grip it holds, how high it is, and whether it's open ground. None where it can't be.
-    fn ground(
+    pub fn ground(
         &self,
         body: &Body,
         half: Vec2,
@@ -406,7 +417,7 @@ impl Ways<'_> {
     }
 
     /// How fast a car would run into one of the others at `body` after `time` (s; none: into none, m/s).
-    fn others(&self, body: &Body, half: Vec2, time: f32) -> Option<f32> {
+    pub fn others(&self, body: &Body, half: Vec2, time: f32) -> Option<f32> {
         (self.others.iter())
             .filter(|other| {
                 let at = other.at + other.velocity * time;
@@ -498,7 +509,7 @@ fn theirs(ways: &Ways, able: &Able, (body, height): (Body, f32), gains: f32) -> 
 }
 
 /// How a car goes after the other as that goes now: the bend (1/m) and the pull (m/s²).
-fn pursues(me: &Body, able: &Able, him: &Body) -> (f32, f32) {
+pub(super) fn pursues(me: &Body, able: &Able, him: &Body) -> (f32, f32) {
     let to = him.at - me.at;
     let far = to.length();
     let closing = -(him.velocity() - me.velocity()).dot(to) / far.max(1e-3);
@@ -860,24 +871,8 @@ impl Player {
 
     /// `input` drives by `choice`.
     fn goes_by(&mut self, car: &Car, choice: &Choice, input: &mut DriverInput) {
+        steers_by(car, (choice.bend, choice.pull), input);
         let speed = car.forward_speed();
-        let wheelbase = car.setup.rear_z - car.setup.front_z;
-        let turns = speed * choice.bend;
-        let turning = car.body.angular_velocity.y;
-        let wheel = maths::atan(wheelbase * choice.bend) - super::YAW_DAMPING * (turning - turns);
-        input.steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
-        if choice.pull > 0.0 {
-            // (Easing off as its tail comes round.)
-            let left = left_of(Pose::of(car).forward);
-            let slip = maths::atan(car.body.velocity.xz().dot(left).abs() / speed.abs().max(3.0));
-            let share =
-                |(from, to): (f32, f32), of: f32| 1.0 - ((of - from) / (to - from)).clamp(0.0, 1.0);
-            let over = turning.abs() - turns.abs();
-            input.throttle = share(super::SLIDE_EASE, slip).min(share(super::YAW_EASE, over));
-            input.brake = 0.0;
-        } else {
-            (input.throttle, input.brake) = (0.0, 0.9);
-        }
         self.ramming = true;
         self.nowhere = if speed < 0.5 {
             self.nowhere + STEP
@@ -888,6 +883,28 @@ impl Player {
             self.nowhere = 0.0;
             self.leaves = self.step + (LEAVES / STEP) as u64;
         }
+    }
+}
+
+/// `input` steers for the bend (1/m), flat out or braking (1, -1).
+pub(super) fn steers_by(car: &Car, (bend, pull): (f32, f32), input: &mut DriverInput) {
+    let speed = car.forward_speed();
+    let wheelbase = car.setup.rear_z - car.setup.front_z;
+    let turns = speed * bend;
+    let turning = car.body.angular_velocity.y;
+    let wheel = maths::atan(wheelbase * bend) - super::YAW_DAMPING * (turning - turns);
+    input.steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
+    if pull > 0.0 {
+        // (Easing off as its tail comes round.)
+        let left = left_of(Pose::of(car).forward);
+        let slip = maths::atan(car.body.velocity.xz().dot(left).abs() / speed.abs().max(3.0));
+        let share =
+            |(from, to): (f32, f32), of: f32| 1.0 - ((of - from) / (to - from)).clamp(0.0, 1.0);
+        let over = turning.abs() - turns.abs();
+        input.throttle = share(super::SLIDE_EASE, slip).min(share(super::YAW_EASE, over));
+        input.brake = 0.0;
+    } else {
+        (input.throttle, input.brake) = (0.0, 0.9);
     }
 }
 

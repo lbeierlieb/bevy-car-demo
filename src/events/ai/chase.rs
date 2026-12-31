@@ -27,6 +27,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::attack::{Able, Aim, Attack};
+use super::dodge::Dodge;
 use super::front;
 use super::hold::Hold;
 use super::hunt::Station;
@@ -703,6 +704,8 @@ pub struct Player {
     pub ramming: bool,
     /// Its look ahead for the last metres.
     pub(super) attack: Attack,
+    /// The same of one that flees.
+    pub(super) dodge: Dodge,
     /// Holding one that's been stopped.
     pub(super) hold: Hold,
     /// The hunted getting out from among the hunters (`hunted`).
@@ -737,6 +740,7 @@ impl Player {
             chases: false,
             ramming: false,
             attack: Attack::default(),
+            dodge: Dodge::default(),
             hold: Hold::default(),
             boxed: Boxed::default(),
             others: Vec::new(),
@@ -759,7 +763,8 @@ impl Player {
         let mut target = None;
         let mut before = None;
         let mut able = None;
-        let (desk, touch_counts, held);
+        let mut them: Vec<(Seen, Able)> = Vec::new();
+        let (desk, touch_counts, held, seed);
         {
             let Ok(mut mind) = self.mind.lock() else {
                 return DriverInput::for_car(car);
@@ -779,6 +784,7 @@ impl Player {
                 mind.shut.extend(shut);
             }
             desk = mind.desk.clone();
+            seed = mind.seed;
             touch_counts = !matches!(mind.rule, Rule::Hunt { tag: false, .. });
             held = matches!(mind.rule, Rule::Hunt { head_start, .. } if mind.step as f32 * STEP < head_start);
             let chases = (mind.seen.iter()).any(|seen| seen.id == self.id && seen.chases);
@@ -804,6 +810,16 @@ impl Player {
                     .filter(|seen| seen.car.at.distance_squared(at) < SEE * SEE)
                     .map(|seen| seen.car),
             );
+            if !chases && matches!(self.plan, Some(Plan::Escape { .. })) {
+                them.extend(
+                    (mind.seen.iter())
+                        .filter(|seen| seen.chases)
+                        .filter_map(|seen| match mind.paces.get(&seen.id)? {
+                            Known::Made(paces) => Some((*seen, Able::of(&paces[1], &seen.car))),
+                            Known::Coming(_) => None,
+                        }),
+                );
+            }
             if chases {
                 // The nearest one to catch, whoever it's after.
                 target = (mind.seen.iter())
@@ -851,6 +867,9 @@ impl Player {
         let mut input = self.roam.drive(car, &sense);
         let taken = sense.taken;
         if escapes && !taken {
+            if car.hold <= 0.0 && car.drivetrain.running && !held && touch_counts {
+                self.dodges(car, &them, seed, &desk, &mut input);
+            }
             self.gets_away(car, &desk, held, &mut input);
         }
         self.ramming = false;
