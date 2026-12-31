@@ -280,6 +280,21 @@ fn pockets_have_one_way_in() {
     }
 }
 
+/// The made-up player gets away from the start wherever that is, in a dead end or level with its hunter
+/// too, else it's "caught" by standing there.
+#[test]
+fn the_test_opponent_sets_off_from_every_lot() {
+    in_parallel(&lots(8), |&lot| {
+        let mut hunt = from_lot(&[EQUAL, EQUAL], lot, true, 10.0, 3);
+        let at = hunt.field.all[0].car.body.position.xz();
+        let driven = rival::hunted(hunt.field.mind.clone(), 0, (3, 10.0));
+        hunt.field.all[0].driven = Some(driven);
+        hunt.play(0.0);
+        let away = hunt.field.all[0].car.body.position.xz().distance(at);
+        assert!(away > 15.0, "only {away} m from {at} in its head start");
+    });
+}
+
 /// How a hunt came out: when it was caught, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum How {

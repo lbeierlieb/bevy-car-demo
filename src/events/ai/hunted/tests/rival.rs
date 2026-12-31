@@ -223,19 +223,32 @@ fn safest(
     let round = net.turning_round(leg) + ROUND;
     let begins = vec![(leg, s, 0.0), (back(leg), s, round)];
     let hand = |leg: Leg, time: f32| danger[net.graph.end(leg) as usize] - time;
-    let mine = Reach::new(net, pace, begins, |leg, time| {
-        time < 45.0 && hand(leg, time) > 0.7 && Some(leg) != not && leads_on[leg.stretch as usize]
-    });
-    let mut best: Option<(f32, Leg)> = None;
-    for (leg, time) in mine.ends() {
-        let ways = (net.onwards(leg)).filter(|on| leads_on[on.stretch as usize]);
-        let worth = time.min(35.0) + hand(leg, time).min(15.0) + 2.0 * ways.count().min(3) as f32;
-        let worth = worth + 6.0 * dice.roll();
-        if best.is_none_or(|best| worth > best.0) {
-            best = Some((worth, leg));
+    // (In a dead end already, by the start or by turning round there: out of it, whichever way.)
+    let inside = !leads_on[leg.stretch as usize];
+    let open = |leg: Leg| Some(leg) != not && (inside || leads_on[leg.stretch as usize]);
+    // (None it's ahead of them on, one starting level with it say: it runs for it all the same.)
+    let mut best: Option<(f32, Vec<Leg>)> = None;
+    for ahead in [0.7, f32::NEG_INFINITY] {
+        let mine = Reach::new(net, pace, begins.clone(), |leg, time| {
+            time < 45.0 && hand(leg, time) > ahead && open(leg)
+        });
+        for (leg, time) in mine
+            .ends()
+            .filter(|(leg, _)| leads_on[leg.stretch as usize])
+        {
+            let ways = (net.onwards(leg)).filter(|on| leads_on[on.stretch as usize]);
+            let worth =
+                time.min(35.0) + hand(leg, time).min(15.0) + 2.0 * ways.count().min(3) as f32;
+            let worth = worth + 6.0 * dice.roll();
+            if best.as_ref().is_none_or(|best| worth > best.0) {
+                best = Some((worth, mine.way(leg)));
+            }
+        }
+        if best.is_some() {
+            break;
         }
     }
-    best.map(|(_, leg)| mine.way(leg))
+    best.map(|(_, way)| way)
 }
 
 fn length(net: &Net, leg: Leg) -> f32 {
