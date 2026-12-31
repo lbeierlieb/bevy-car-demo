@@ -1569,8 +1569,12 @@ impl Ask {
             let Some(way) = self.way(&target, &near, (&not, tight), round) else {
                 break;
             };
-            // (It ends where it turns round already: a new one would put that off for ever.)
-            if self.evades && trail.end == End::Round && way.end == End::Round {
+            // (It ends where it turns round already: a new one farther on would put that off for ever.)
+            let ends = near.first + (near.held.len() - 1) as f32 * SPACING + way.length();
+            if trail.end == End::Round
+                && way.end == End::Round
+                && (self.evades || ends > last - EASY_ON)
+            {
                 break;
             }
             // (As far as it's the same way as the line's, more of that is kept.)

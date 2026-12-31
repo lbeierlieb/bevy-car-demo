@@ -812,6 +812,100 @@ fn measure_restless() {
     );
 }
 
+/// At speed along a road when what it's after is behind it and moves (its want is a little another twice
+/// a second, as a hunter's is): how long until it's back where it began (none: not in a minute), and
+/// what was wrong.
+fn turns_back(trim: &str, seed: u64) -> (Option<f32>, Option<String>) {
+    let (terrain, net) = gerach();
+    let mut dice = Dice(700 + seed);
+    let begin = place(&net, &mut dice, |on, road| {
+        road.for_cars()
+            && road.oneway == 0
+            && road.width > 4.0
+            && on.s < 100.0
+            && net.graph.stretches[on.stretch as usize].length() > 300.0
+    });
+    let (at, yaw) = standing_at(&net, begin, false);
+    let ahead = net.way(
+        Leg {
+            stretch: begin.stretch,
+            forward: true,
+        },
+        begin.s,
+    );
+    let far = place(&net, &mut dice, |on, _| {
+        let to = net.point(on) - at;
+        (600.0..2000.0).contains(&to.length()) && to.normalize().dot(ahead) > 0.7
+    });
+    let mut all = [Roamer::new(&terrain, &net, &Desk::here(), trim, (at, yaw))];
+    all[0].driver.want(Some(Want::To {
+        at: net.point(far),
+        stop: false,
+    }));
+    let mut time = 0.0;
+    while time < 10.0 {
+        step(&terrain, &mut all, time, &mut Cost::default());
+        time += STEP;
+    }
+    let mut steps = 0u32;
+    while time < 70.0 {
+        if steps.is_multiple_of(60) {
+            let aside = ahead * if steps.is_multiple_of(120) { 1.0 } else { -1.0 };
+            all[0].driver.want(Some(Want::To {
+                at: at + aside,
+                stop: false,
+            }));
+        }
+        step(&terrain, &mut all, time, &mut Cost::default());
+        (time, steps) = (time + STEP, steps + 1);
+        if all[0].at().distance(at) < 12.0 {
+            return (Some(time - 10.0), all[0].trouble(20.0));
+        }
+    }
+    (None, all[0].trouble(20.0))
+}
+
+/// It turns round for what's behind it where it first can, not farther on with each new want.
+#[test]
+fn it_turns_round_for_what_is_behind_it() {
+    let took = in_parallel(
+        &[(0u64, 36.0), (4, 34.0), (6, 34.0), (18, 34.0)],
+        |&(seed, most)| (turns_back("vireo.1-6", seed).0, most),
+    );
+    println!("{took:.1?}");
+    for (took, most) in took {
+        assert!(
+            took.is_some_and(|took| took < most),
+            "{took:?} s, not {most}"
+        );
+    }
+}
+
+/// Measuring: `turns_back` over many places. `ROAM_CARS`, `ROAM_SEEDS`.
+#[test]
+#[ignore = "measures: a minute"]
+fn measure_turning_back() {
+    let var = |name: &str, or: &str| std::env::var(name).unwrap_or_else(|_| or.to_string());
+    let seeds: u64 = var("ROAM_SEEDS", "24").parse().unwrap();
+    for trim in var("ROAM_CARS", &CARS.join(",")).split(',') {
+        let jobs: Vec<u64> = (0..seeds).collect();
+        let went = in_parallel(&jobs, |&seed| turns_back(trim, seed));
+        let mut took: Vec<f32> = went.iter().map(|w| w.0.unwrap_or(60.0)).collect();
+        for (seed, (took, trouble)) in went.iter().enumerate() {
+            println!("  {trim} {seed}: {took:.1?} {trouble:?}");
+        }
+        took.sort_by(f32::total_cmp);
+        println!(
+            "== {trim}: {:.1} s on average, the median {:.1}, {} of {} not back, {} with trouble",
+            took.iter().sum::<f32>() / took.len() as f32,
+            took[took.len() / 2],
+            went.iter().filter(|w| w.0.is_none()).count(),
+            went.len(),
+            went.iter().filter(|w| w.1.is_some()).count(),
+        );
+    }
+}
+
 /// Where a player might stand.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Odd {
