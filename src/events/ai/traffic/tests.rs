@@ -3,7 +3,7 @@
 use super::super::chase::tests::{Field, One};
 use super::super::chase::{Ground, Rule};
 use super::super::net::{Net, back};
-use super::super::roam::tests::{Dice, gerach, place};
+use super::super::roam::tests::{Dice, gerach, in_parallel, place};
 use super::super::roam::{Desk, Driver, Want};
 use super::*;
 use crate::maths;
@@ -182,6 +182,61 @@ fn a_shut_road_is_got_round() {
         }
     }
     panic!("at {:.0}", field.all[0].car.body.position.xz());
+}
+
+/// Turning off tightly at junctions with one coming towards it round the corner and one slow ahead there,
+/// it stays on the road: nothing beside it is touched.
+#[test]
+fn it_keeps_off_the_corners_in_tight_turns() {
+    let (_, net) = gerach();
+    let mut dice = Dice(21);
+    let length = |leg: Leg| net.graph.stretches[leg.stretch as usize].length();
+    let mut turns: Vec<(Leg, Leg)> = Vec::new();
+    while turns.len() < 48 {
+        let on = place(&net, &mut dice, |on, road| {
+            let length = net.graph.stretches[on.stretch as usize].length();
+            road.for_cars() && road.oneway == 0 && road.width > 4.5 && length > 60.0
+        });
+        let leg = Leg {
+            stretch: on.stretch,
+            forward: on.s > net.graph.stretches[on.stretch as usize].length() / 2.0,
+        };
+        let end = if leg.forward { length(leg) } else { 0.0 };
+        let turn = net.onwards(leg).find(|&next| {
+            let begin = if next.forward { 0.0 } else { length(next) };
+            next.stretch != leg.stretch
+                && length(next) > 60.0
+                && net.width(OnRoad {
+                    stretch: next.stretch,
+                    s: begin,
+                }) > 4.5
+                && net.way(leg, end).dot(net.way(next, begin)) < 0.3
+        });
+        turns.extend(turn.map(|next| (leg, next)));
+    }
+    let went = in_parallel(&turns, |&(leg, next)| {
+        let mut field = on_the_road(&net, leg, (length(leg) - 55.0, length(leg)));
+        let (at, way) = lane(&net, next, 25.0);
+        let (coming, back_way) = lane(&net, back(next), length(next) - 45.0);
+        field.only(&[(at, way * 5.0), (coming, back_way * 7.0)]);
+        let mut driver = Driver::new(net.clone(), Desk::here(), 0.95);
+        driver.want(Some(Want::Along(vec![leg, next])));
+        field.all[0].driven = Some(Box::new(move |car, sense| driver.drive(car, sense)));
+        while field.time < 14.0 {
+            field.step();
+        }
+        let one = &field.all[0];
+        (one.touches, one.hits, one.car.body.position.xz())
+    });
+    let mut bad = 0;
+    for ((leg, next), (touches, hits, at)) in turns.iter().zip(went) {
+        if touches + hits > 0 {
+            bad += 1;
+            println!("{leg:?} to {next:?}: {touches} touches, {hits} hits, at {at}");
+        }
+    }
+    println!("{bad} of {} bad", turns.len());
+    assert_eq!(bad, 0);
 }
 
 /// What a car does that's slower than without traffic.

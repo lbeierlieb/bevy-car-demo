@@ -67,6 +67,12 @@ const IN_BENDS: f32 = 0.9;
 /// of how far off that is still), and it gets there and back so fast (m across a metre along).
 const ROOM: (f32, f32) = (6.0, 0.12);
 const ROOM_SWINGS: f32 = 0.06;
+/// Where the road's middle bends tighter than the first (1/m) it keeps nearer its line, where it bends as
+/// tight as the second no farther off it than this (m): in a junction's turn the middle and the edges
+/// say little of where the road is. So much farther off for each metre before and after that.
+const TURNS: (f32, f32) = (0.04, 0.08);
+const TURNS_OFF: f32 = 0.3;
+const TURNS_SWINGS: f32 = 0.12;
 /// The room beside one (m), more at speed (s).
 const BESIDE: f32 = 0.5;
 const BESIDE_TIME: f32 = 0.012;
@@ -154,6 +160,8 @@ pub(super) struct Among {
     /// How far left of its path it may be there for those that come, and how fast where that
     /// takes it off its line (m/s).
     room: Vec<(f32, f32)>,
+    /// How far off its line it may be there, for the road's tight turns (m; `TURNS`).
+    turns: Vec<f32>,
     /// Where it is now (m left of the road's middle).
     #[cfg(test)]
     here: f32,
@@ -183,6 +191,12 @@ impl Among {
     fn room(&self, s: f32) -> (f32, f32) {
         let i = ((s - self.bends.0) / SPACING).max(0.0) as usize;
         (self.room.get(i).copied()).unwrap_or((f32::INFINITY, f32::INFINITY))
+    }
+
+    /// How far off its line it may be there (`turns`).
+    fn off_line(&self, s: f32) -> f32 {
+        let i = ((s - self.bends.0) / SPACING).max(0.0) as usize;
+        self.turns.get(i).copied().unwrap_or(f32::INFINITY)
     }
 }
 
@@ -487,7 +501,7 @@ impl Brain {
         among.since += 1;
         if among.way.is_none() || among.since >= DECIDES {
             among.since = 0;
-            self.bends(path, s, me.speed, &mut among.bends);
+            self.bends(path, s, me.speed, &mut among);
             self.room_for(path, &me, &mut among);
             among.way = Some(self.decide(path, &me, &among, most));
         }
@@ -550,27 +564,43 @@ impl Brain {
         go.min(most)
     }
 
-    /// How fast it takes the road's own bends from `s` on (`Among::bends`).
-    fn bends(&self, path: &Path, s: f32, speed: f32, into: &mut (f32, Vec<f32>)) {
+    /// How fast it takes the road's own bends from `s` on (`Among::bends`), and how near its line it
+    /// keeps in them (`Among::turns`).
+    fn bends(&self, path: &Path, s: f32, speed: f32, among: &mut Among) {
         /// The bend at a point is the circle's through those so many before and after it.
         const SPAN: isize = 4;
         let braking = 2.0 * self.grip.braking * BRAKING * SPACING;
         let from = ((s - path.first) / path.step).floor() as isize;
         let far = (speed * AHEAD).max(60.0);
         let count = (far / SPACING) as usize;
+        let (into, turns) = (&mut among.bends, &mut among.turns);
         into.0 = path.first + from as f32 * path.step;
         into.1.clear();
+        turns.clear();
         into.1.extend((0..count).map(|i| {
             let at = |k: isize| path.centre[path.index(from + i as isize + k)];
             let (a, b, c) = (at(-SPAN), at(0), at(SPAN));
             let sides = a.distance(b) * b.distance(c) * a.distance(c);
             let bend = 2.0 * (b - a).perp_dot(c - a).abs() / sides.max(1.0);
             let hold = path.going.hold[path.index(from + i as isize)];
+            let open = (TURNS.1 - bend) / (TURNS.1 - TURNS.0);
+            turns.push(if open >= 1.0 {
+                f32::INFINITY
+            } else {
+                TURNS_OFF + path.widths[path.index(from + i as isize)] / 2.0 * open.max(0.0)
+            });
             (IN_BENDS * self.grip.lateral * hold / bend.max(1e-4)).sqrt()
         }));
         for i in (0..count.saturating_sub(1)).rev() {
             let next = into.1[i + 1];
             into.1[i] = into.1[i].min((next * next + braking).sqrt());
+        }
+        let swings = TURNS_SWINGS * SPACING;
+        for i in 1..count {
+            turns[i] = turns[i].min(turns[i - 1] + swings);
+        }
+        for i in (0..count.saturating_sub(1)).rev() {
+            turns[i] = turns[i].min(turns[i + 1] + swings);
         }
     }
 
@@ -697,6 +727,11 @@ impl Brain {
         (s, speed): (f32, f32),
     ) -> f32 {
         let (right, left) = road_at(path, s, me.half.y, verge(speed));
+        let off = among.off_line(s);
+        let (right, left) = (
+            right.max(me.line - off).min(left),
+            left.min(me.line + off).max(right),
+        );
         match way.lane {
             Lane::At(lane) if !past => (path.middle(s) + lane).clamp(right, left),
             Lane::Line if !past => me.line.clamp(right, left),
