@@ -3,7 +3,7 @@
 use super::super::chase::tests::Driven;
 use super::super::chase::tests::attack::{Dodges, dodging};
 use super::super::chase::tests::stop::pushing;
-use super::super::hunt::tests::{Hunt, lots, marker};
+use super::super::hunt::tests::{Hunt, lots, marker, near};
 use super::super::roam::tests::{Dice, gerach, in_parallel, place};
 use super::super::roam::{Desk, Driver, Want};
 use super::super::{Sense, chase};
@@ -324,7 +324,7 @@ fn how(hunt: &Hunt, over: Option<f32>) -> How {
 /// `HUNT_BY=ai|player|rival`: AI hunters, or ones that only follow, or at a good player's pace
 /// (`rival`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late, `pushes` that and out of a box by itself; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
 /// of each, `HUNT_SIMPLE=1` one that flees as Infected's clean cars do, `HUNT_LINES=1` a line each,
-/// `TAG_TRACE=steps` what each does so often.)
+/// `HUNT_NEAR=1` each coming near and each place gone to as it ends, `HUNT_LOOK=steps` where each is and goes so often, `TAG_TRACE=steps` what each does so often.)
 #[test]
 #[ignore = "measures whole hunts: many minutes"]
 fn measure_hunted() {
@@ -391,6 +391,7 @@ fn measure_hunted() {
         let over = hunt.play(300.0);
         let how = how(&hunt, over);
         if std::env::var("HUNT_LINES").is_ok() {
+            println!("   near: {}", near::all(&[&hunt.watch]));
             println!(
                 "   {by} {rule} {count} {pace} at {place}: {how:?} {over:.0?}, {left:.0} m off at the \
                  start, in a dead end for {:.0} s, slow for {:.0} s, from {:.0} m, {}",
@@ -421,6 +422,7 @@ fn measure_hunted() {
                 let thought = &hunt.field.thought;
                 (thought[thought.len() / 2], thought[thought.len() - 1])
             },
+            std::mem::take(&mut hunt.watch),
         )
     });
     for (c, (by, rule, count, pace)) in cells.iter().enumerate() {
@@ -453,6 +455,10 @@ fn measure_hunted() {
             these.iter().map(|d| d.3.1).sum::<f32>() / these.len() as f32,
             these.iter().map(|d| d.5.0).max().unwrap(),
             these.iter().map(|d| d.5.1).max().unwrap(),
+        );
+        println!(
+            "   near: {}",
+            near::all(&these.iter().map(|d| &d.6).collect::<Vec<_>>())
         );
     }
 }

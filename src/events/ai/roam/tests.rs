@@ -495,7 +495,8 @@ pub(in super::super) fn in_parallel<J: Sync, T: Send>(
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..jobs.len().min(8) {
+        let most = std::env::var("PARALLEL").map_or(8, |v| v.parse().unwrap());
+        for _ in 0..jobs.len().min(most) {
             scope.spawn(|| {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

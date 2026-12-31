@@ -9,6 +9,8 @@ use crate::events::EventKind;
 use crate::events::hunt::{CAUGHT_SPEED, CAUGHT_TIME};
 use crate::events::list::lot_starts;
 
+pub mod near;
+
 /// A hunt from a parking lot, the first car the hunted.
 pub struct Hunt {
     pub field: Field,
@@ -20,6 +22,7 @@ pub struct Hunt {
     pub slowly: f32,
     /// Every second: how far the nearest hunter is, how many are within 100 m.
     pub far: Vec<(f32, usize)>,
+    pub watch: near::Watch,
 }
 
 /// The repo's hunt's marker.
@@ -63,6 +66,7 @@ impl Hunt {
             slow_from: 0.0,
             slowly: 0.0,
             far: Vec::new(),
+            watch: default(),
         }
     }
 
@@ -85,7 +89,10 @@ impl Hunt {
             if on <= 0.0 {
                 continue;
             }
+            self.watch.step(&self.field, on, false);
+            let prey = &self.field.all[0];
             if self.tag && touched.iter().any(|&(i, _)| i == 0) {
+                self.watch.step(&self.field, on, true);
                 return Some(on);
             }
             let speed = prey.car.body.velocity.length();
@@ -101,6 +108,7 @@ impl Hunt {
                 0.0
             };
             if self.slow >= CAUGHT_TIME as f32 && (!self.tag || !prey.still) {
+                self.watch.step(&self.field, on, true);
                 return Some(on);
             }
         }
