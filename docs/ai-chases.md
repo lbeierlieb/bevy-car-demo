@@ -154,6 +154,3 @@ Built; the user is to play it. Before: the driving of step 2, with the same inst
 - Links go straight from road to road, up to `FAR`: no way along a field's edge, none over a whole field.
 - Somebody the car is after is followed over a link only where there is one: where it is beside the road for the last
   metres is still `Player::straight_at`.
-- `infected_is_played_by_ai_cars` (the net's test) is red: it sets a player beside the clean AI car once and waits. The AI
-  car is still on its way then, at speed, and gone before they touch: the old driving escaped in 12 of 17
-  such rounds, the new in 18 of 18.

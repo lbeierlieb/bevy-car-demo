@@ -385,11 +385,12 @@ fn infected_is_played_by_ai_cars() {
         let first = infections(all[1])[0].clone();
         let mut frames = 0;
         if first.whom == you {
-            // Anna into it.
-            let there = position(all[0], ids[0]);
+            // Anna into it: on its way beside it, as fast as it goes.
+            let there = body(all[0], ids[0]);
             teleport(all[1], move |car| {
-                car.body.position.x = there.x + 1.0;
-                car.body.position.z = there.y;
+                car.body.position = there.position + there.rotation * Vec3::X;
+                car.body.rotation = there.rotation;
+                car.body.velocity = there.velocity;
             });
             caught = true;
         } else {
@@ -432,10 +433,15 @@ fn infected_is_played_by_ai_cars() {
 
 /// Where a player's car is on the server.
 pub(super) fn position(server: &mut App, id: protocol::PlayerId) -> Vec2 {
+    body(server, id).position.xz()
+}
+
+/// How a player's car is there and moves.
+fn body(server: &mut App, id: protocol::PlayerId) -> crate::physics::rigid_body::RigidBody {
     let world = server.world_mut();
     let mut peers = world.query::<&server::Peer>();
     let peer = peers.iter(world).find(|peer| peer.id == id).unwrap();
-    peer.shadow.latest().unwrap().body.position.xz()
+    peer.shadow.latest().unwrap().body.clone()
 }
 
 /// An infected player leaving doesn't end the round while an AI car is infected and a player
