@@ -106,7 +106,7 @@ const YAW_EASE: (f32, f32) = (0.15, 0.4);
 /// second), a car on its way at will gives no gas: it runs wide over its front wheels. Not below the
 /// first of these speeds, and fully from the second (m/s).
 const WIDE_EASE: (f32, f32) = (0.1, 0.35);
-const WIDE_SPEED: (f32, f32) = (4.5, 6.5);
+const WIDE_SPEED: (f32, f32) = (5.5, 7.5);
 /// The car is put in gear once the hold has less than this left (s).
 const IN_GEAR_BEFORE: f32 = 2.0;
 /// A gear press is repeated no sooner than this (s), if the gear didn't go in.
