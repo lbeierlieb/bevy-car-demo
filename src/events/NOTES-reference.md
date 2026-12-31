@@ -32,6 +32,12 @@ workflow"). Everything else runs in the normal test run and is found by name.
   village) and far, printing how many places were reached, which trips weren't clean and why, and
   the time taken against the time reckoned. `ROAM_CARS`, `ROAM_SEEDS`, `ROAM_SEED`; `ROAM_DUMP=1`
   prints how the car came to each touch and each time it got stuck.
+- `measure_restless` (same file, ~2 min with 24 seeds): cars that want elsewhere every few seconds, outside
+  and inside the fence, over many places: how many went without trouble, and each trouble. For any
+  change to the slow moves: `it_goes_elsewhere_at_any_moment` looks at a few places only. `ROAM_CARS`,
+  `ROAM_SEEDS`, `ROAM_SEED`, `ROAM_VILLAGE=1` or `0`.
+- `measure_turning_back` (same file, ~1 min): at speed along a road, what it's after is suddenly behind it
+  and moves: how long until it's back. `ROAM_CARS`, `ROAM_SEEDS`.
 - `measure_odd_starts` (same file): starts on lots, in gardens, against walls, in dead ends, across
   lanes.
 - `measure_seven` (same file): seven at once with goals that keep changing, on threads
@@ -74,7 +80,9 @@ workflow"). Everything else runs in the normal test run and is found by name.
   `trace_a_way` (`WAY=k`) prints what the driver does on one.
 - The test opponent (`ai/hunted/tests/rival.rs`; `HUNT_PREY=rival`, `HUNT_BY=rival` of
   `measure_hunted`): a hunted that turns off late, brakes and swerves as they come near, or a hunter at that
-  pace. AI against AI alone was misleading. `rival::PACE` is on top of `PUSH`.
+  pace. AI against AI alone was misleading. `rival::PACE` is on top of `PUSH`. It drives with the same
+  `Driver`, so what makes that better makes both better: a hunt tells little about the driving
+  itself. Rounds differ widely by chance: with 32 of a kind, up to 6 more or fewer mean nothing.
 - `look_at_a_drive` (`ai/roam/tests.rs`): one drive (`ROAM_FROM`, `ROAM_TO`, `ROAM_CAR`), with
   `ROAM_TRACE` a line of what it does four times a second.
 - `a_full_grid_costs` (`net/tests/race.rs`): prints what a server step costs with full

@@ -364,7 +364,13 @@ any step. For the AI cars of Infected and the hunt.
 - Standing off the road or facing wrongly, and to turn round, it goes by a plan of slow moves
   (`manoeuvre::plan`, a search over arcs forwards and back). A round starts on a parking lot
   (user's decision), which it leaves reliably; other odd places are only got out of where the
-  tires hold.
+  tires hold. Quicker moves run on past their ends on grass and gravel, onto banks and steps the plan
+  avoids, and hang there: they brake for what the ground under the wheels holds. Rolling from the last
+  move onto the line, it doesn't stop. Only where it turns round may it stop roughly (`STOPPING`): at its
+  place it'd stand short of it and never be there.
+- A line that ends where it turns round is kept until it's there, unless a new one ends sooner: wants that
+  move (a hunter's do all the time) gave it a new line each time, each a little farther on, and it drove
+  on for hundreds of metres.
 - **It says when it doesn't get away** (`Driver::stranded`, after a bounded time: `TOO_LONG`,
   `NO_NEARER`), for the game to send the helicopter; where `Sense::resets` allows it, it
   presses R itself. The games rely on this: keep it true whatever is added. The turn it got
@@ -468,7 +474,8 @@ The hunt's and Infected's AI cars mind the traffic as another layer of the `Brai
 - Where it only meets some it keeps its line, making room there (`Lane::Room`); overtaking, it
   thinks of falling in behind each of the next `PASTS` cars, the one it's still beside too.
 - On a lane the car keeps its place across the *road*, not an offset from its line, which swings from
-  side to side.
+  side to side. In a junction's tight turn the road's middle and width say little of where the road is:
+  there it keeps to its line (`Among::turns`), or it cuts the corner.
 - Behind traffic that stands with no room past it, it looks for another way (`Among::waits`): the
   leg counts as shut (`Driver::finds_shut`), longer each time, for its own ways and for the round's
   reckoning (`Mind::shut`), and slow moves don't end behind that queue (`manoeuvre::jammed`).

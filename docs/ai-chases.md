@@ -37,29 +37,55 @@ player does (AI against AI alone said it was good enough, and it wasn't).
 
 ## Where it stands
 
-Paused (the user's decision: the graphics first). On the branch `car-models`, not on `main`.
+**Done**: step 1. Step 2: drivers ask more of their tires (`PUSH`, `roam.rs`), slow moves are
+quicker and brake for the ground they're on, a turn the car gives up in is done by moves from then on, the
+rescue is asked for sooner (`MIRED`), the hunted hurries at a greater distance (`CALM`), and a car that
+wants back turns round where it first can. In traffic it keeps its line where nobody is
+met and in tight turns, makes room on its line for those that come (`Lane::Room`), thinks of falling in behind
+each of the next `PASTS` cars and still while it's beside one, and tries finer slower ways (`SLOWER`). The
+race's bots use none of it (`measure_routes`: the same to the last digit on all routes with two cars).
 
-**Done**: step 1. Of step 2: drivers ask more of their tires (`PUSH`, `roam.rs`), slow moves are
-quicker, a turn the car gives up in is done by moves from then on, the rescue is asked for sooner
-(`MIRED`), the hunted hurries at a greater distance (`CALM`). In traffic it keeps its line where nobody is
-met, makes room on its line for those that come (`Lane::Room`), thinks of falling in behind each of the next
-`PASTS` cars and still while it's beside one, and tries finer slower ways (`SLOWER`). The race's bots
-don't use any of it; `measure_routes` wasn't run again to prove it.
+**Measured** (before: the old driving on the same base, with the same opponent):
 
-**Measured** (before: the driving as it was; one run each):
+- Clear road against the same car at its best (`measure_against_the_best`): +6.2 % before, +3.1 % with the
+  new driving over the 11 ways measured both times. What's left is mostly bends, then braking.
+- What it's after suddenly behind it (`measure_turning_back`, 24 places): the Vireo is back after 28 s instead of
+  33, the Bothy after 27 instead of 31, up to 16 s sooner in one place; the Merrow and the Harlow as before.
+- Traffic (`measure_time_among_traffic`): +20.1 % before, 29 of 32 ways reached, 5 hits; now +18.9 %,
+  all reached, 6 hits. On the 29 reached by both +20.1 and +17.7 %, 3 % less time in all. Little of that is sure: runs
+  of the new driving that differ only in small things came to between +14 and +17 % on the same ways. The goal, well under half the old loss, isn't
+  reached. Most of what's left is getting back the speed lost behind others, then following.
+- Wanting elsewhere all the time (`measure_restless`, 192 drives): 168 without trouble, 169 before, with 9 touches
+  instead of 13, but 10 instead of 3 that stood for 20 s or longer (till the helicopter comes, in a game).
+- Against the test opponent, 32 rounds each (16 with seven hunters). It as the hunted: caught (tagged or boxed in)
+  / got away / ended its round by itself, before and now:
 
-- Clear road against the same car at its best (`measure_against_the_best`): +6.2 % before, +3.1 % now over the 11 ways measured both times (25 ways now: +3.5 %). What's
-  left is mostly bends, then braking. On the ways below nearly every one is some 3 % quicker, but on way
-  14 it hangs on a crest much longer.
-- Traffic (`measure_time_among_traffic`): +20.1 % (median 18.7) before, 29 of 32 ways reached; now
-  +14.3 % (median 15.7), 31 reached. On the 28 ways reached by both: +17.7 % and +13.9 %. The goal, well
-  under half the old loss, isn't reached. Hits went from 5 to 10. Most of what's left is getting back the speed lost
-  behind others, then following; keeping its lane costs nothing by itself.
-- Against the test opponent, **only before** (16 rounds each; clear, then with traffic). It as the hunted got away
-  from 1 hunter in 6 and 5, from 3 in 2 and 1, from 7 in 1 and 0, by "Stop them" from 3 in 3 and 3. As the
-  only hunter it lost the AI car in 14 and 3: in traffic it caught it 12 times. (The opponent's own pace, `rival::PACE`, is on
-  top of the drivers' share: change `PUSH` and it needs setting again.) The driving as it is now
-  was never measured in whole hunts, nor what a step costs.
+  | | clear, before | clear, now | traffic, before | traffic, now |
+  |---|---|---|---|---|
+  | 1 hunter, "Tag them" | 11 / 14 / 7 | 15 / 14 / 3 | 17 / 11 / 4 | 20 / 7 / 5 |
+  | 3 hunters, "Tag them" | 16 / 8 / 8 | 21 / 9 / 2 | 19 / 4 / 9 | 27 / 2 / 3 |
+  | 7 hunters, "Tag them" | 12 / 1 / 3 | 13 / 2 / 1 | 13 / 1 / 2 | 14 / 2 / 0 |
+  | 3 hunters, "Stop them" | 13 / 11 / 8 | 11 / 20 / 1 | 17 / 8 / 7 | 16 / 13 / 3 |
+
+  It as the only hunter: the AI car got away from it in 28 before and 27 now, in traffic in 7 before and 15 now.
+  So by "Tag them" they catch more often (63 before and 83 now of 128 with one and three
+  hunters, more than chance), by "Stop them" they don't, and the hunted holds out far better in traffic. The
+  opponent drives with the same `Driver`, so it became better too: a person doesn't.
+- What a step costs with seven hunters: the same as before (a median of 0.04 ms clear, 0.06 ms in traffic).
+
+**Why it still gets away**: by "Tag them" the hunters are some 300 m behind for most of the rounds it does
+get away in, and in 17 of 23 never come within 30 m. With an equal car a head start can only be made up by
+cutting it off, not by driving. By "Stop them" they do reach it (within 5 m in 14 of 20) and can't hold
+it: step 4.
+
+**The three tests that were red** (`tours_come_to_every_place`, `it_goes_elsewhere_at_any_moment`,
+`inside_a_fence_it_keeps_to_the_roads_there`) are green: the slow moves' `HURRY` had the car run on past
+its moves' ends on grass, up a bank or off a kerb, where it hung on its belly. They look at a few drives only and
+any change may turn one red by chance: `measure_restless` says more.
+
+**The test opponent ending its own round**: it stood, in a dead end or level with its hunter at the start, since
+its reckoning found no way it was safely ahead on. Now it runs for it. What's left (some 3 of 32) is mostly
+in traffic, and wasn't looked into.
 
 **Tried and dropped**:
 
@@ -68,29 +94,19 @@ don't use any of it; `measure_routes` wasn't run again to prove it.
 - moving across the road faster: slower overall;
 - counting the speed at the end of what's played forward: a better median, a worse sum;
 - a dearer way off its line, on top of closing in faster: a better median, a worse sum, more hits;
-- narrow village lanes cheaper for the hunted: caught more often.
+- narrow village lanes cheaper for the hunted: caught more often;
+- faster round the arcs of its slow moves (`SIDEWAYS`): nothing gained, twice the touches.
 
 A single run is noisy (which ways are reached changes the sum): compare the ways both reached.
 
-**Red** (`events::ai`; green before the driving part, left as they are, the causes not looked for):
-`tours_come_to_every_place` (the Merrow stuck where it starts by a forest track, not there),
-`it_goes_elsewhere_at_any_moment` (the Merrow touches something, the Harlow stuck in one place for half a minute),
-`inside_a_fence_it_keeps_to_the_roads_there` (the Vireo touches something for a moment). The first to look at: the
-quicker slow moves, the gas they come in with (`MORE_GAS`, `Driver::pushed`), `WIDER`, and `PUSH` by close walls.
-
 **Open, next**:
 
-- The red tests, before anything else.
-- The corner crash: making room or keeping a lane through a tight turn at a junction it cuts the inside
-  by up to 3 m and hits the corner (way 30 before the last changes). A place across the road counted from
-  the road's middle means little where a junction widens it. Keep to the line in tight turns.
-- The worst ways: 11 and 23 (long ways round after a road counted as shut; 23 not reached), 7 (stands behind one that
-  turns on a narrow road), 14 (hangs on a crest). `ONE=k TRACE=1` shows them.
+- Low cars hang on a crest or a kerb with their belly, one driven wheel in the air (way 14, turning off onto a
+  steep road): the old driving did as well. It's the plan's word where a car gets over
+  (`manoeuvre.rs`), or the helicopter's.
+- The worst ways: 11 (not reached, before neither), 23 and 15. `ONE=k TRACE=1` shows them.
 - It changes its mind on the way past others, and brakes for a car joining far ahead.
-- The whole hunts, with and without traffic, against `base` numbers above; `measure_infected`; the
-  race's routes; a step's cost with seven AI cars.
-- With traffic, when the test opponent is hunted (`measure_hunted`), it ends its round by itself in
-  about 6 of 16 hunts (5 without traffic, in the runs with one hunter): why, isn't known. Until it is, "away" says less than it seems.
+- `measure_infected` wasn't run with the new driving.
 
 **Running the measurements**: ignored tests, run as `src/events/NOTES-reference.md` has it, with
 `-- --ignored --nocapture <name>`:
