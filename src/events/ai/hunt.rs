@@ -12,16 +12,20 @@
 //! - Off the road farther than they may go (`Board::reached`), they wait at the places on the roads
 //!   where it can come back (`wait`), each at its own.
 //! - Where only stopping it counts, those near it box it in (`Station`, `Player::press`): one ahead
-//!   slowing down, one behind, the others beside; one alone pushes its tail round. Standing, they
-//!   close up to it with their brakes on.
+//!   slowing down, one behind, the others beside. With another near enough to use it, one hits it first, as
+//!   hard as it can (`Board::hits`, `Aim::Hit`), its own engine or not; one alone pushes it about (`Aim::Push`) or
+//!   its tail round. Once it's slow, they hold it (`hold`).
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::Other;
+use super::attack::{Able, Aim};
 use super::chase::*;
+use super::hold::{self, Hold};
 use super::manoeuvre::{Pose, Shape, entries};
 use super::net::{Pace, Reach, back};
+use super::roam::Desk;
 use super::verge::laid;
 use crate::car::{Car, DriverInput};
 use crate::maths;
@@ -69,6 +73,16 @@ const NEARER: f32 = 25.0;
 /// Those within this of the hunted (m) box it in.
 const NEAR: f32 = 60.0;
 
+/// Off the road it's stopped by those within this of it (m), where others would wait.
+const STAYS: f32 = 25.0;
+
+/// One hits it hard that's there within so long (s), so much faster than it (m/s, across its way or against it),
+/// once another can be there so soon after it (s), or is within so far (m).
+const HITS_IN: f32 = 4.0;
+const HARD: f32 = 13.0;
+const USES: f32 = 4.0;
+const THERE: f32 = 14.0;
+
 /// On the lot one goes once it's so long behind the one before it (s, those within so far, m, count);
 /// all go so long after the start for each of them (s).
 const BEHIND: f32 = 1.2;
@@ -80,6 +94,8 @@ const TURN: f32 = 4.0;
 pub enum Station {
     /// The only one there.
     Alone,
+    /// Into it as hard as it can: others are near enough to use it.
+    Hits,
     /// Ahead, slowing down.
     Front,
     Rear,
@@ -369,6 +385,16 @@ impl Board {
             there.unwrap_or(f32::INFINITY)
         };
         if !self.reached(seen, at) {
+            // (Those by it already stay with it, to stop it.)
+            if !tag {
+                let by = |k: &usize| self.cars[*k].0.car.at.distance(seen.car.at) < STAYS;
+                for &k in free.iter().filter(|k| by(k)) {
+                    let (whom, by) = (seen.id, seen.car.at);
+                    plans.insert(self.cars[k].0.id, Plan::Chase { whom, by });
+                }
+                free.retain(|k| !by(k));
+                self.stations(seen, &mut plans);
+            }
             self.wait(seen, free, &reach, &mut plans);
             self.queue(since, gap, &mut plans);
             return plans;
@@ -606,6 +632,46 @@ impl Board {
         })
     }
 
+    /// Who's to hit the hunted hard, going the way `forward`, if there's one that can, with another near enough
+    /// to use it.
+    fn hits(&self, seen: &Seen, forward: Vec2) -> Option<PlayerId> {
+        if seen.car.velocity.length() < SLOW {
+            return None;
+        }
+        // (How soon each is where it is now, had it been stopped.)
+        let uses = |car: &Seen| {
+            let to = seen.car.at - car.car.at;
+            let far = (to.length() - 4.4).max(0.0);
+            far < THERE || far / car.car.velocity.dot(to.normalize_or_zero()).max(1.0) < USES
+        };
+        let hunters = || {
+            (self.cars.iter())
+                .map(|(car, _)| car)
+                .filter(|car| car.chases)
+        };
+        (hunters().filter(|car| car.ai))
+            .filter_map(|car| {
+                let to = (seen.car.at - car.car.at).normalize_or_zero();
+                let far = seen.car.at.distance(car.car.at);
+                let closing = (car.car.velocity - seen.car.velocity).dot(to);
+                // (Pushed on the way it goes it's only sped up.)
+                let does = closing * (1.0 - to.dot(forward).max(0.0));
+                let was = matches!(
+                    self.plans.get(&car.id),
+                    Some(Plan::Press {
+                        station: Station::Hits,
+                        ..
+                    })
+                );
+                let least = if was { 0.7 * HARD } else { HARD };
+                let used = hunters().any(|other| other.id != car.id && uses(other));
+                let soon = (far - 4.4).max(0.0) / closing.max(0.1);
+                (does > least && soon < HITS_IN && used).then_some((soon, car.id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id)
+    }
+
     /// Those near the hunted box it in.
     fn stations(&self, seen: &Seen, plans: &mut Plans) {
         let speed = seen.car.velocity.length();
@@ -614,9 +680,11 @@ impl Board {
         } else {
             seen.car.forward
         };
+        let hits = self.hits(seen, forward);
         // How far ahead of it each is and how far to its left; and its station so far.
         let mut near: Vec<(PlayerId, f32, f32, Option<Station>)> = (self.cars.iter())
-            .filter(|(car, _)| car.chases && car.car.at.distance(seen.car.at) < NEAR)
+            .filter(|(car, _)| car.chases && Some(car.id) != hits)
+            .filter(|(car, _)| car.car.at.distance(seen.car.at) < NEAR)
             .map(|(car, _)| {
                 let to = car.car.at - seen.car.at;
                 let was = match self.plans.get(&car.id) {
@@ -633,8 +701,16 @@ impl Board {
                 *plan = Plan::Press { whom, by, station };
             }
         };
-        if let [(id, ..)] = near[..] {
-            give(id, Station::Alone);
+        if let Some(id) = hits {
+            give(id, Station::Hits);
+        }
+        if let [(id, x, ..)] = near[..] {
+            let station = match hits {
+                None => Station::Alone,
+                Some(_) if x > 0.0 => Station::Front,
+                Some(_) => Station::Rear,
+            };
+            give(id, station);
             return;
         }
         if near.is_empty() {
@@ -705,6 +781,11 @@ pub(super) fn between(pose: &Pose, shape: &Shape, other: &Other) -> f32 {
 
 /// Slower than this (m/s) the hunted is closed up to, and held so near (m).
 const SLOW: f32 = 3.5;
+/// It's held from this slow on, till it's this fast (m/s).
+const HELD: f32 = 4.5;
+const OFF: f32 = 5.5;
+/// Going away from it by so much (m/s), so much faster than it, a hunter brakes.
+const LEAVES: f32 = 2.0;
 const HOLDS: f32 = 0.35;
 /// So near it (m) they're at their stations.
 const PRESSES: f32 = 35.0;
@@ -721,8 +802,9 @@ impl Player {
     pub(super) fn press(
         &mut self,
         car: &Car,
-        target: &Seen,
+        (target, able): (&Seen, Option<Able>),
         station: Station,
+        desk: &Desk,
         input: &mut DriverInput,
     ) {
         let pose = Pose::of(car);
@@ -734,14 +816,62 @@ impl Player {
         } else {
             target.car.forward
         };
-        let left = -forward.perp();
         let from = pose.rear + pose.forward * shape.ahead - target.car.at;
-        let (x, y) = (from.dot(forward), from.dot(left));
+        let x = from.dot(forward);
         let gap = between(&pose, &shape, &target.car);
         let level = (target.height - car.body.position.y).abs() < 2.0;
+        if speed >= SLOW && station == Station::Hits {
+            self.attack(car, (target, able), Aim::Hit, desk, input);
+            if self.attack.goes() {
+                return;
+            }
+        }
         if gap > PRESSES || !level {
             return;
         }
+        let behind = pose.forward.dot(forward) > 0.7 && x < 0.2 * target.car.half_length;
+        if speed >= SLOW && station == Station::Alone && behind {
+            self.attack(car, (target, able), Aim::Push, desk, input);
+            if self.attack.goes() {
+                return;
+            }
+        }
+        // (Once held, it's held till it's really off.)
+        let holds = speed < if self.hold.goes.is_some() { OFF } else { HELD };
+        if holds && gap < hold::NEAR && car.forward_speed().abs() < hold::SLOW {
+            self.hold(car, target, desk, input);
+            return;
+        }
+        self.hold = Hold::default();
+        self.stations_at(car, (&pose, &shape), target, station, input);
+        // (Past one that has braked it stays with it.)
+        let mine = car.body.velocity.xz();
+        let away = -mine.dot((target.car.at - car.body.position.xz()).normalize_or_zero());
+        if !self.ramming && away > LEAVES && mine.length() > speed + LEAVES {
+            (input.throttle, input.brake) = (0.0, 1.0);
+        }
+    }
+
+    /// The last part of `press`: by what it does and where this one is.
+    fn stations_at(
+        &mut self,
+        car: &Car,
+        (pose, shape): (&Pose, &Shape),
+        target: &Seen,
+        station: Station,
+        input: &mut DriverInput,
+    ) {
+        let theirs = target.car.velocity;
+        let speed = theirs.length();
+        let forward = if speed > STANDS {
+            theirs / speed
+        } else {
+            target.car.forward
+        };
+        let left = -forward.perp();
+        let from = pose.rear + pose.forward * shape.ahead - target.car.at;
+        let (x, y) = (from.dot(forward), from.dot(left));
+        let gap = between(pose, shape, &target.car);
         if speed < SLOW {
             if gap < HOLDS {
                 (input.throttle, input.brake) = (0.0, 1.0);
@@ -760,7 +890,7 @@ impl Player {
             let there = x - along < speed * IN_ITS_WAY + 4.0;
             let aim = target.car.at + forward * (x - 10.0).max(0.0) + left * (y * 0.3);
             let most = if there { 0.0 } else { 9.0 };
-            self.goes(car, (&pose, &shape), aim, most, input);
+            self.goes(car, (pose, shape), aim, most, input);
             return;
         }
         if same < 0.7 {
@@ -773,7 +903,7 @@ impl Player {
         let past = |player: &mut Self, input: &mut DriverInput| {
             [side, -side].into_iter().any(|side| {
                 let aim = on(side * (beside + ROOM));
-                player.goes(car, (&pose, &shape), aim, speed + PASSES, input)
+                player.goes(car, (pose, shape), aim, speed + PASSES, input)
             })
         };
         match station {
@@ -783,37 +913,37 @@ impl Player {
                 } else {
                     speed + 1.0
                 };
-                self.goes(car, (&pose, &shape), on(0.0), most.max(0.0), input);
+                self.goes(car, (pose, shape), on(0.0), most.max(0.0), input);
             }
             // (Its tail pushed round, it loses its way and its speed.)
             Station::Alone if x > -0.8 * along && x < 0.2 * along && y.abs() < beside + 1.2 => {
                 let aim = target.car.at + theirs * 0.3 + forward * 1.0;
-                self.goes(car, (&pose, &shape), aim, speed + 2.0, input);
+                self.goes(car, (pose, shape), aim, speed + 2.0, input);
             }
-            Station::Alone if x > along - 0.5 => {
+            Station::Alone | Station::Hits if x > along - 0.5 => {
                 let most = if y.abs() < 1.2 {
                     speed - SLOWER
                 } else {
                     speed + 1.0
                 };
-                self.goes(car, (&pose, &shape), on(0.0), most.max(0.0), input);
+                self.goes(car, (pose, shape), on(0.0), most.max(0.0), input);
             }
-            Station::Front | Station::Alone => {
+            Station::Front | Station::Alone | Station::Hits => {
                 if !past(self, input) && x < 0.0 {
                     let most = speed + (gap - 1.0).clamp(-3.0, 8.0);
-                    self.goes(car, (&pose, &shape), on(0.0), most, input);
+                    self.goes(car, (pose, shape), on(0.0), most, input);
                 }
             }
             Station::Rear => {
                 let most = speed + (0.7 * (gap - 1.0)).clamp(-3.0, 8.0);
-                self.goes(car, (&pose, &shape), on(0.0), most, input);
+                self.goes(car, (pose, shape), on(0.0), most, input);
             }
             Station::Side(left) => {
                 let to = if left { 1.0 } else { -1.0 };
                 // (Behind its tail first where it's on the other side.)
                 let most = speed + (-0.6 * x).clamp(-4.0, PASSES);
                 let aim = on(to * (beside + 0.2));
-                self.goes(car, (&pose, &shape), aim, most, input);
+                self.goes(car, (pose, shape), aim, most, input);
             }
         }
     }

@@ -37,6 +37,7 @@ mod lock;
 pub use lock::Turns;
 mod attack;
 pub mod chase;
+mod hold;
 mod hunt;
 mod hunted;
 mod infected;

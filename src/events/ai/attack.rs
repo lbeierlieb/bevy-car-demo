@@ -9,6 +9,9 @@
 //! the one that leaves the other the least, whichever way it goes: by how it goes on the whole and by the
 //! worst of it (`WORST`). Nobody knows what the other is about to do, only what it could.
 //!
+//! By "Stop them" a touch is worth what it does to the other (`Aim`): how much speed that loses, how far it's
+//! thrown off its way and into what.
+//!
 //! What stands there, water, banks and what else drives there count for both: a swerve the other has no room
 //! for isn't one, a chaser that would run into something first has nothing of its touch (`Ways`).
 //!
@@ -71,6 +74,22 @@ const AWAY: f32 = 0.25;
 /// Running into something so fast (m/s) is all of `CRASHES`.
 const HARD: f32 = 12.0;
 
+/// One that only touches the other costs so much of a miss where it's to do something to it (`Aim::worth`), and is
+/// no hit under so much of it.
+const DULL: f32 = 0.7;
+const DOES: f32 = 0.35;
+/// A hit does all it's to once it changes the other's speed by so much (m/s), its tail pushed round counting for so
+/// much more; a push by so much. Pushing, it's to lose less than so much itself (`impact::LOST`).
+const THROWS: f32 = 9.0;
+const PUSHES: f32 = 2.5;
+const TURNS_IT: f32 = 0.7;
+const SPARES: f32 = 5.5;
+/// Thrown into something it's worth so much more; looked at so long after (s).
+const INTO: f32 = 0.25;
+const THROWN: f32 = 0.6;
+/// This near (m) they touch already: what counts is how it pushes on.
+const TOUCHES: f32 = 0.15;
+
 /// How likely it goes on, brakes, and swerves to each side now and later.
 const ON: f32 = 0.28;
 const BRAKES: f32 = 0.16;
@@ -95,6 +114,48 @@ const STOOD: f32 = 0.7;
 /// Getting nowhere by it for so long (s) it leaves it for so long (s).
 const NOWHERE: f32 = 1.5;
 const LEAVES: f32 = 4.0;
+
+/// What a touch is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Aim {
+    /// It's all that counts.
+    #[default]
+    Touch,
+    /// As hard as throws the other off its way or stops it, whatever that does to this one: others are near
+    /// enough to use it.
+    Hit,
+    /// To push it about, going on with it: alone.
+    Push,
+}
+
+impl Aim {
+    /// What a touch is worth (0 to 1) as both move: how much of its speed the other loses, how far it's thrown to
+    /// a side, and how its tail is pushed round. Pushed on the way it goes, it loses nothing.
+    fn worth(self, (me, half): (&Body, Vec2), (him, other): (&Body, Vec2)) -> f32 {
+        if self == Self::Touch {
+            return 1.0;
+        }
+        let way = parts(me, half, (him.at, him.forward), other).1;
+        let closing = (me.velocity() - him.velocity()).dot(way).max(0.0);
+        // (Both about as heavy.)
+        let gains = way * closing / 2.0;
+        let left = left_of(him.forward);
+        let back = -gains.dot(him.forward);
+        let aside = gains.dot(left).abs();
+        // (How far behind its middle it's hit, of half its length.)
+        let tail = -((me.at + way * half.x - him.at).dot(him.forward) / other.x).clamp(-1.0, 1.0);
+        let turns = aside * if tail > 0.0 { tail } else { -0.4 * tail };
+        let does = back.max(0.0) + aside + TURNS_IT * turns;
+        match self {
+            Self::Hit => (does / THROWS).min(1.0),
+            _ => {
+                let own = (me.velocity().dot(way) / closing.max(0.1)).clamp(0.0, 1.0);
+                let costs = own * closing / 2.0 > SPARES;
+                (does / PUSHES).min(1.0) - if costs { 0.7 } else { 0.0 }
+            }
+        }
+    }
+}
 
 /// What a car can do: its tires sideways, braking and pulling away (m/s²), its engine (W/kg), the
 /// tightest it turns (1/m) and half its box (m).
@@ -192,7 +253,12 @@ impl Body {
 
 /// How far apart the boxes are (m, along the axis that parts them the most; less than 0: they
 /// touch).
-fn gap(a: &Body, half: Vec2, (at, forward): (Vec2, Vec2), other: Vec2) -> f32 {
+fn gap(a: &Body, half: Vec2, other_at: (Vec2, Vec2), other: Vec2) -> f32 {
+    parts(a, half, other_at, other).0
+}
+
+/// The same, and that axis, from the one to the other.
+fn parts(a: &Body, half: Vec2, (at, forward): (Vec2, Vec2), other: Vec2) -> (f32, Vec2) {
     let to = at - a.at;
     let (c, s) = (
         a.forward.dot(forward).abs(),
@@ -204,7 +270,20 @@ fn gap(a: &Body, half: Vec2, (at, forward): (Vec2, Vec2), other: Vec2) -> f32 {
     let theirs = Vec2::new(to.dot(forward), to.perp_dot(forward)).abs()
         - other
         - Vec2::new(half.x * c + half.y * s, half.x * s + half.y * c);
-    mine.max_element().max(theirs.max_element())
+    let axes = [
+        (mine.x, a.forward),
+        (mine.y, left_of(a.forward)),
+        (theirs.x, forward),
+        (theirs.y, left_of(forward)),
+    ];
+    let mut most = axes[0];
+    for axis in axes {
+        if axis.0 > most.0 {
+            most = axis;
+        }
+    }
+    let way = most.1 * if to.dot(most.1) < 0.0 { -1.0 } else { 1.0 };
+    (most.0, way)
 }
 
 /// The way of the road a car is on, from there on: points `GAP` apart, and how far to its left the car is
@@ -314,6 +393,16 @@ impl Ways<'_> {
             Surface::Grass | Surface::Field | Surface::Turf
         );
         Some((ground.surface.grip(), high, open))
+    }
+
+    /// Whether `him`, hit there by a car, ends where it can't drive on.
+    fn thrown(&self, me: &Body, half: Vec2, him: &Body, able: &Able, height: f32) -> bool {
+        let way = parts(me, half, (him.at, him.forward), able.half).1;
+        let closing = (me.velocity() - him.velocity()).dot(way).max(0.0);
+        let at = him.at + (him.velocity() + way * closing / 2.0) * THROWN;
+        let there = Body { at, ..*him };
+        let metres = him.at.distance(at);
+        self.ground(&there, able.half, height, metres).is_none()
     }
 
     /// How fast a car would run into one of the others at `body` after `time` (s; none: into none, m/s).
@@ -447,6 +536,7 @@ struct Look {
     /// How far this one had been over open ground as it last looked (m).
     open: f32,
     others: Vec<Other>,
+    aim: Aim,
     /// The choice it has.
     was: Option<Choice>,
 }
@@ -480,6 +570,13 @@ impl Look {
         let (straight, _) = pursues(&me, &able, &him);
         let most = able.bends(me.speed, 1.0);
         let mut best: Option<(f32, Choice)> = None;
+        let near = gap(&me, able.half, (him.at, him.forward), theirs_able.half) < TOUCHES;
+        // (Pushing on, what counts is where that goes.)
+        let from = if near && self.aim == Aim::Push {
+            HOLD - 1
+        } else {
+            0
+        };
         let choices = BENDS
             .iter()
             .flat_map(|&aside| PULLS.map(|pull| (aside, pull)));
@@ -489,7 +586,8 @@ impl Look {
             // (What it does until it sees more is the same whatever the other does.)
             let first = Played::first(&ways, &able, (me, height, open), (bend, pull));
             for could in &could {
-                let (costs, touches) = first.against(&ways, &able, could, theirs_able.half);
+                let (costs, touches) =
+                    first.against(&ways, &able, could, &theirs_able, (self.aim, from));
                 cost += could.likely / all * costs;
                 worst = worst.max(costs);
                 hits += if touches { could.likely / all } else { 0.0 };
@@ -577,8 +675,17 @@ impl Played {
         }
     }
 
-    /// What it costs if the other does that, and whether it ends in a touch.
-    fn against(&self, ways: &Ways, able: &Able, could: &Could, half: Vec2) -> (f32, bool) {
+    /// What it costs if the other does that, and whether it ends in a touch that does what it's to
+    /// (`from`: a touch counts from that step on.)
+    fn against(
+        &self,
+        ways: &Ways,
+        able: &Able,
+        could: &Could,
+        other: &Able,
+        (aim, from): (Aim, usize),
+    ) -> (f32, bool) {
+        let half = other.half;
         let mut played = *self;
         let mut now = self.bodies[HOLD - 1];
         let mut least = f32::INFINITY;
@@ -601,8 +708,16 @@ impl Played {
                 break;
             }
             let apart = gap(&now, able.half, (him.at, him.forward), half);
-            if apart < 0.0 {
-                return (LATER * (i + 1) as f32 * DT, true);
+            if apart < 0.0 && i >= from {
+                let time = LATER * (i + 1) as f32 * DT;
+                if aim == Aim::Touch {
+                    return (time, true);
+                }
+                let mut worth = aim.worth((&now, able.half), (him, half));
+                if worth > DOES && ways.thrown(&now, able.half, him, other, played.high) {
+                    worth = (worth + INTO).min(1.0);
+                }
+                return (time + DULL * (1.0 - worth), worth > DOES);
             }
             missed |= apart > least + 1.5 && (him.at - now.at).dot(now.forward) < 0.0;
             least = least.min(apart);
@@ -626,20 +741,33 @@ pub(super) struct Attack {
     stood: f32,
     asked: Option<(u64, Work<Choice>)>,
     choice: Option<Choice>,
+    aim: Aim,
     open: f32,
+}
+
+impl Attack {
+    /// Whether it goes for the other by its look ahead.
+    pub fn goes(&self) -> bool {
+        self.choice.is_some()
+    }
 }
 
 impl Player {
     /// The last metres into `target`, which is able to that much, where a touch is all that counts:
-    /// `input` goes for it once that's likely enough.
+    /// `input` goes for it once that's likely enough. With another `aim` the touch is to do something too.
     pub(super) fn attack(
         &mut self,
         car: &Car,
         (target, able): (&Seen, Option<Able>),
+        aim: Aim,
         desk: &Desk,
         input: &mut DriverInput,
     ) {
         let theirs = target.car.velocity;
+        if self.attack.aim != aim {
+            self.attack.aim = aim;
+            (self.attack.choice, self.attack.asked) = (None, None);
+        }
         self.attack.stood = if theirs.length() < STANDS {
             self.attack.stood + STEP
         } else {
@@ -699,6 +827,7 @@ impl Player {
                     gains: gains.clamp(-10.0, 6.0),
                     open: self.attack.open,
                     others,
+                    aim,
                     was: self.attack.choice,
                 };
                 let net = self.roam.net().clone();

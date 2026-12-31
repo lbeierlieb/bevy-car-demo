@@ -13,8 +13,9 @@
 //! - A way to flee (`Board::flight`) is safe as far as the car is at each junction before any chaser
 //!   can be. It takes the safe way with the most time in hand that ends where there are several
 //!   ways on, never into a dead end if there's another.
-//! - The last metres where a touch counts: a short look ahead (`attack`).
-//! - Those into a car that stands or that's to be stopped (`Player::ram`): straight at where the other car will be, a little faster than
+//! - The last metres where a touch counts: a short look ahead (`attack`); so a hit or a push to stop somebody.
+//! - Holding one that's been stopped: `hold`.
+//! - The last metres into a car that stands (`Player::ram`): straight at where the other car will be, a little faster than
 //!   it (`TAG`), so the touch doesn't wreck either; off the road too, but not farther than
 //!   `OFF_ROAD`.
 //! - Standing in traffic's way, it goes on to stand where there's a lane beside it
@@ -25,7 +26,8 @@ use std::sync::{Arc, Mutex};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
-use super::attack::{Able, Attack};
+use super::attack::{Able, Aim, Attack};
+use super::hold::Hold;
 use super::hunt::Station;
 use super::hunted::Boxed;
 use super::manoeuvre::{Pose, Shape, touches};
@@ -700,6 +702,8 @@ pub struct Player {
     pub ramming: bool,
     /// Its look ahead for the last metres.
     pub(super) attack: Attack,
+    /// Holding one that's been stopped.
+    pub(super) hold: Hold,
     /// The hunted getting out from among the hunters (`hunted`).
     pub(super) boxed: Boxed,
     pub(super) others: Vec<Other>,
@@ -732,6 +736,7 @@ impl Player {
             chases: false,
             ramming: false,
             attack: Attack::default(),
+            hold: Hold::default(),
             boxed: Boxed::default(),
             others: Vec::new(),
             traffic: Vec::new(),
@@ -783,7 +788,9 @@ impl Player {
                 0.0
             };
             let goes_on = self.moving > 0.0 && self.moving < FINISHES && chases == self.chases;
-            if (self.step + u64::from(self.id)).is_multiple_of(LOOKS) && !goes_on {
+            // (Stopping one goes over them.)
+            let presses = matches!(mind.plan(self.id), Some(Plan::Press { .. }));
+            if (self.step + u64::from(self.id)).is_multiple_of(LOOKS) && (!goes_on || presses) {
                 self.plan = mind.plan(self.id).cloned();
                 self.chases = chases;
             }
@@ -848,8 +855,12 @@ impl Player {
         let free = !taken && car.hold <= 0.0 && car.drivetrain.running;
         if let Some(target) = target.filter(|_| free) {
             match self.plan {
-                Some(Plan::Press { station, .. }) => self.press(car, &target, station, &mut input),
-                _ if touch_counts => self.attack(car, (&target, able), &desk, &mut input),
+                Some(Plan::Press { station, .. }) => {
+                    self.press(car, (&target, able), station, &desk, &mut input)
+                }
+                _ if touch_counts => {
+                    self.attack(car, (&target, able), Aim::Touch, &desk, &mut input)
+                }
                 _ => self.ram(car, &target, &mut input),
             }
         }

@@ -431,9 +431,10 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   other car could do, at full speed: a touch wins, even if it cuts the engine
   (`sim::impact`; in Infected the car then has to start it again). It knows only what the other
   could do, never its pedals or wheel or what it's about to do (user's decision: it must stay fun). What a
-  choice costs is in `Played::against`, so another aim (a hard hit, pushing) is another cost there. Its
+  choice costs is in `Played::against`; by "Stop them" a hard hit and a push are other costs there (`Aim`), and
+  `Aim::Touch` stays as it is, to the bit, whatever those do. Its
   weights hardly matter (`WORST`, `KEPT`); how early it goes for it (`SOON`, `BEGINS`) does a little.
-- Into a car that stands (`STOOD`), and by "Stop them", it's `Player::ram` instead: at most `TAG` faster than the
+- Into a car that stands (`STOOD`), and by "Stop them" where nothing better is there, it's `Player::ram` instead: at most `TAG` faster than the
   other car, so the touch doesn't cut its engine (`sim::impact`).
 - `measure_attack` plays the last metres alone in short scenes: compare it before and after a change there. Whole
   hunts say little of it, as few of a hunt's minutes are near the other car.
@@ -459,6 +460,17 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   the road only for the last metres) they wait where it can come back, each at a place of its own.
 - "Stop them": near it each has a `Station` (`Player::press`). A car held at the start never presses
   or rams: it'd stall its engine against the hold.
+  - **One hits hard** (`Board::hits`, `Station::Hits`), even if that costs it its engine, only while another is near
+    enough to use it, only one at a time, never alone (user's decision: working together, but not
+    overdone). It's most of what makes three or more hunters stop somebody.
+  - **Holding** (`ai/hold.rs`, its header says how) starts once the other is slow (`HELD`) and is by the room
+    left to it: walls, ditches and the other hunters count as shut, so nobody leaves a gap to stand somewhere better,
+    and one that would add nothing to a car that's shut in keeps out of it (no pile, `it_doesnt_crowd_a_car_thats_shut_in`).
+    A car on ground where it couldn't go or touching something may still get off it (`Around`), or it stands there
+    for good beside a car that creeps away.
+  - Thrown off the road, what's within `STAYS` of a hunter is still pressed, not waited for on the road.
+  - `measure_stopping` plays this alone in short scenes: compare it before and after a change, over all its places; whole
+    hunts differ by chance more than by most changes.
 - The ignored `measure_hunts` plays whole hunts all over the map (the reference): compare it before
   and after a change here, to `ai::chase` or to `roam`, over enough rounds (single ones are
   decided by little).

@@ -41,6 +41,7 @@ fn look(net: &Net, on: OnRoad, (along, speed, ahead): (f32, f32, bool), others: 
         him: (body(on.s, way), able, height),
         gains: 0.0,
         open: 0.0,
+        aim: Aim::Touch,
         others: (0..others)
             .map(|_| Other {
                 at: stretch.point(on.s) + Vec2::new(dice.roll(), dice.roll()) * 60.0,

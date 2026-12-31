@@ -2,8 +2,8 @@
 //! all kinds. How often and how soon it's slow enough to be caught, how long it's held, how it gets
 //! out and what it costs the hunters.
 
-use super::super::super::hunt::between;
 use super::super::super::hunt::tests::{Hunt, marker};
+use super::super::super::hunt::{Station, between};
 use super::super::super::hunted::tests::rival;
 use super::super::super::roam::tests::in_parallel;
 use super::attack::{BEGINS, Dodges, STANDS, dodging, run_up};
@@ -221,7 +221,8 @@ fn scene(kind: (usize, usize, Does), k: u64) -> Went {
         .unwrap()
 }
 
-fn play((place, count, does): (usize, usize, Does), k: u64) -> Option<Went> {
+/// The scene `k` of a kind as it begins, if every engine runs.
+fn set_up((place, count, does): (usize, usize, Does), k: u64) -> Option<Field> {
     let (_, net) = gerach();
     let (_, kind, speed) = PLACES[place];
     let mut dice = Dice(k * 104_729 + 31 * place as u64 + 5);
@@ -273,9 +274,13 @@ fn play((place, count, does): (usize, usize, Does), k: u64) -> Option<Went> {
         driven = pushing(mind, driven);
     }
     field.all[0].driven = Some(driven);
-    if !run_up(field, &speeds) {
-        return None;
-    }
+    run_up(field, &speeds).then_some(hunt.field)
+}
+
+fn play(kind: (usize, usize, Does), k: u64) -> Option<Went> {
+    let mut field = set_up(kind, k)?;
+    let field = &mut field;
+    let speed = PLACES[kind.0].2;
     let mut went = Went::default();
     let trace: Option<u64> = std::env::var("STOP_TRACE").ok().map(|v| v.parse().unwrap());
     let thought = field.thought.len();
@@ -518,5 +523,47 @@ fn measure_stopping() {
         at(0.5),
         at(0.9),
         at(0.99)
+    );
+}
+
+/// Three of them hold one that pushes its way out till it's caught, on most roads.
+#[test]
+fn three_hold_one_that_pushes_its_way_out() {
+    let jobs: Vec<(usize, u64)> = (0..2).flat_map(|p| (0..5).map(move |k| (p, k))).collect();
+    let went = in_parallel(&jobs, |&(p, k)| scene((p, 3, Does::Pushes), k));
+    let caught = went.iter().filter(|went| went.caught.is_some()).count();
+    assert!(caught >= 6, "{caught} of 10: {went:?}");
+}
+
+/// Alone it holds back from the hard hit that'd cost it its engine; with others near one hits hard, and only
+/// one at a time.
+#[test]
+fn only_with_others_near_one_hits_hard() {
+    let hits = |count: usize| {
+        let jobs: Vec<u64> = (0..4).collect();
+        let done = in_parallel(&jobs, |&k| {
+            let (mut most, mut field) = (0, set_up((1, count, Does::Drives), k).unwrap());
+            while field.time < BEGINS + 8.0 {
+                field.step();
+                let at_it = |one: &One| {
+                    let hits = Station::Hits;
+                    matches!(one.player.plan(), Some(Plan::Press { station, .. }) if *station == hits)
+                };
+                most = most.max(field.all[1..].iter().filter(|one| at_it(one)).count());
+            }
+            (most, field.all[1..].iter().map(|one| one.cuts).sum::<u32>())
+        });
+        println!("{count}: {done:?}");
+        done
+    };
+    let alone = hits(1);
+    assert!(
+        alone.iter().all(|&(most, cuts)| most == 0 && cuts == 0),
+        "{alone:?}"
+    );
+    let three = hits(3);
+    assert!(
+        three.iter().filter(|(most, _)| *most > 0).count() >= 3,
+        "{three:?}"
     );
 }

@@ -606,12 +606,14 @@ fn one_dodging_in_front_of_it_is_touched() {
     assert!(!went.iter().any(|went| went.crashed), "{went:?}");
 }
 
-/// What a step costs with seven chasers close behind the one they're after, their looks ahead done in it.
+/// What a step costs with seven chasers close behind the one they're after, their looks ahead done in it
+/// (`HUNT_RULE=stop`: by "Stop them").
 #[test]
 #[ignore = "measures"]
 fn measure_seven_near_one() {
     let (_, net) = gerach();
     let mut thought: Vec<f32> = Vec::new();
+    let tag = std::env::var("HUNT_RULE").map_or(true, |rule| rule != "stop");
     for k in 0..12 {
         let mut dice = Dice(k + 31);
         let on = place(&net, &mut dice, |on, road| {
@@ -619,7 +621,7 @@ fn measure_seven_near_one() {
             road.for_cars() && road.width > 5.6 && on.s > 90.0 && on.s + 40.0 < length
         });
         let stretch = &net.graph.stretches[on.stretch as usize];
-        let mut hunt = Hunt::new(&["vireo.2-0"; 8], marker(), true, 0.0, k);
+        let mut hunt = Hunt::new(&["vireo.2-0"; 8], marker(), tag, 0.0, k);
         let mind = hunt.field.mind.clone();
         hunt.field.all[0].driven = Some(rival::hunted(mind, 0, (k, 0.0)));
         for i in 0..8 {
