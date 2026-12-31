@@ -20,6 +20,13 @@ settled with the user.
   High, none in the cabin, over sunlit surfaces as over shaded ones.
 - Car reflections (Claude's choices, `src/shaders/wet.wesl`): how strong on paint and glass, the
   trees' line, rims, chrome and lamps without, a shop's room the same in every shop.
+- Foliage (Claude's choices, `src/shaders/foliage.wesl`): how high and dense the grass is, how many
+  flowers, ferns and brush in patches, sparse tufts on lawns, the mown strip along roads as short
+  as the ground draws it, on in High only.
+- The look of the game, to be judged on the user's machine while driving: the shadows' edges as
+  the sun steps and its glare, the change between the trees' levels, the ground's patterns fading,
+  the foliage thinning out and swaying, how strong contact shading and car reflections are, and
+  the frame times of each.
 - AI drivers (Claude's choices): a driver takes `NOTICES` to turn the ignition after a crash
   cut its engine; those who finished a sprint pull up abreast at its run-out's end.
 - Autobahn Lang's finish is some 16 m before the map's edge barricade, where a full grid
@@ -582,6 +589,9 @@ Map, water, scenery:
   the boot's floor through the gap); other players' cars show the glass's flat tone.
 - Ready-made trees (`src/trees/made.rs`): right at the eye a fir's boughs are large flat faces;
   a leaf's card seen from its edge is a line of leaves; far off a hedge is its plain body.
+- Foliage (`src/scenery/foliage.rs`): none beyond some 60 m, none in mirrors; no plant casts a shadow;
+  only our own car presses it down, the others have it through their floors where they leave the
+  road; where a car drove it stands up again at once.
 - Cars mirror calculated surroundings (`surroundings` in `wet.wesl`): the same trees in a
   village as in open country (no houses), no other cars or clouds, and the sky also inside
   tunnels or under bridges; with the setting off the glass one colour of sky.
@@ -983,6 +993,8 @@ Traffic, events, the rest:
   `random_seed`, and now and then none costs `START_MONEY` or less.
 - Car reflections: the GPU's time on a real card; in a browser (only WebGL 2's limits on
   lavapipe).
+- Foliage, the moving sun, the trees and the ground's detail: the GPU's time on a real card, above
+  all at 4K with MSAA.
 - Contact shading: the GPU's time on a real card, above all at 4K with MSAA (only the CPU's is
   measured); on the web without MSAA (not offered there).
 - Directions on the web: the graph and the searches in steps a frame (`map::directions`) are only
