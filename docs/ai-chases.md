@@ -106,7 +106,6 @@ A single run is noisy (which ways are reached changes the sum): compare the ways
   (`manoeuvre.rs`), or the helicopter's.
 - The worst ways: 11 (not reached, before neither), 23 and 15. `ONE=k TRACE=1` shows them.
 - It changes its mind on the way past others, and brakes for a car joining far ahead.
-- `measure_infected` wasn't run with the new driving.
 
 **Running the measurements**: ignored tests, run as `src/events/NOTES-reference.md` has it, with
 `-- --ignored --nocapture <name>`:
@@ -119,11 +118,41 @@ A single run is noisy (which ways are reached changes the sum): compare the ways
 
 ## The user's feedback, 2026-12-29
 
-Not begun.
+Built; the user is to play it. Before: the driving of step 2, with the same instruments. Rounds and hunts are
+16 of a kind unless said, so a few more or fewer mean nothing.
 
-- Infected: clean cars often drive into dead ends, and that's usually their end. They mustn't.
-- AI cars are reluctant to use small paths or cross grass: a shortcut of a few metres through grass
-  by the player can send them hundreds of metres round.
-- Sometimes they go off the track, though.
-- On the Autobahn the user got behind the hunters and they just drove on, never considering turning
-  back. Chasing cars have to be more lenient about following roads.
+- **Clean cars in dead ends** (Infected): eight cars went into one 32 times in 16 rounds before and were
+  caught there every time (of 106 caught); now 10 to 17 times and 10 to 14 there (of 89 to 107), over four runs that
+  differ in small things. With four cars 12 times and 7, now 5 or 6 and 2 or 3.
+  They get away as the hunted of a hunt does now. The hunted of a hunt itself, before three AI hunters: 2
+  dead ends in 16 hunts instead of 5, caught in none of them.
+- **Turning back on the Autobahn**: what stopped them was that every reckoning took a one-way road for shut the
+  wrong way, so there was no way back but by the next exit. After somebody 80 m behind it a chaser is
+  back after 25 to 34 s at every one of 14 places with each of four cars, where none was within two minutes. It
+  turns round and comes back against the traffic, no faster than `AGAINST_SPEED`; the barrier in the median is
+  real, so it doesn't cross that. In dense traffic from standing (`measure_back_against_the_traffic`, 24 places,
+  300 m back): 22 back, 59 s on average, 8 touches, nearly all at walking pace; before it let those by who
+  come (`LETS_BY`) 19, most of them hit by cars at speed.
+- **Short ways over open ground** (`ai/links.rs`): some 475 on the whole map, 25 m long on average,
+  14 m of it off the road. 56 drives from one side of one to the other, with and without them: the Vireo 29 and
+  42 s, the Merrow 32 and 51, the Harlow 31 and 42, the Bothy 29 and 47. The Bothy can take
+  three times as many as a Shrike. Some drives got slower by one.
+- **Off the track by themselves**: with eight cars in Infected 14 times in 16 rounds, 3 to 6 now, no slower for it
+  (3.5 % over their best, as before). Most ran wide on the gas at full lock. What's left on clear roads are rare
+  slides at speed; the other times a car is off the road it's pushed, rams, or passes over the verge on purpose.
+- **Are they more dangerous?** Against the test opponent, no: caught (of 16 each) with 1, 3 and 7 hunters by "Tag
+  them", then 3 by "Stop them", clear: 10, 11, 14 and 5 before, 9, 9, 14 and 5 now; in traffic 13, 13, 15 and
+  10 before, 11, 13, 16 and 12 now. It keeps to the roads and never turns back on a one-way road, so it doesn't try what's new. Against a player
+  who does they are.
+- What a step costs with seven hunters is the same (a median of 0.03 ms clear, 0.05 in traffic). Finding the links
+  takes some seconds more as the server starts.
+
+**Open**:
+
+- The hunted doesn't take the links itself; it does reckon with hunters coming over them.
+- Links go straight from road to road, up to `FAR`: no way along a field's edge, none over a whole field.
+- Somebody the car is after is followed over a link only where there is one: where it is beside the road for the last
+  metres is still `Player::straight_at`.
+- `infected_is_played_by_ai_cars` (the net's test) is red: it sets a player beside the clean AI car once and waits. The AI
+  car is still on its way then, at speed, and gone before they touch: the old driving escaped in 12 of 17
+  such rounds, the new in 18 of 18.

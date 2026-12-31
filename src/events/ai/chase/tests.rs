@@ -198,7 +198,8 @@ impl Field {
                     queue: 0.0,
                     dead_ends: 0,
                     before: Vec::new(),
-                    in_dead_end: 0.0,
+                    // (Where it starts doesn't count: a lot leads nowhere.)
+                    in_dead_end: IN_IT,
                     caught_there: false,
                     offs: [0; 5],
                     met: -10.0,

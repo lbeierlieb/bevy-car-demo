@@ -70,6 +70,15 @@ workflow"). Everything else runs in the normal test run and is found by name.
   traffic, those that cut an engine (wrecks), the longest wait behind some (queue) and the longest a
   traffic car stood because of an AI car (holding); `TAG_HITS=1` prints each hit with what the car did in the seconds
   before, each traffic car held for long and each rescue.
+- The same runs' lines count how often those that flee drove into a road that leads nowhere with a chaser near
+  (counted after `IN_IT` in there; the test opponent's too, when it's the hunted) and were caught there, and how often cars left the road and
+  their line, by why (`WHY_OFF`). `TAG_DEAD=1` prints each such dead end with its way, `TAG_OFF=1` each leaving
+  of the road, with its last two seconds where nobody and no slow move had a part in it.
+- `measure_links` (`ai/roam/tests/open.rs`): the ways over open ground there are and why others
+  aren't, and driving some of them after somebody and not (`LINKS=n`, `LINK=k`, `ROAM_CARS`).
+  `measure_back_on_the_autobahn` (same file): what it's after suddenly behind it on a one-way road (`ROAM_CARS`,
+  `ROAM_SEEDS`); `measure_back_against_the_traffic` (`ai/traffic/tests.rs`): the same from standing, in
+  traffic (`WAYS`, `CARS`, `TAG_HITS=1`).
 - `measure_time_among_traffic` (`ai/traffic/tests.rs`): the same ways with and without traffic
   (`WAYS`, `CARS`): how much longer they take, and doing what the time goes.
   `ONE=k` one way, `TRACE=1` what it does five times a second.
