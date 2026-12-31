@@ -148,6 +148,11 @@ impl Pull {
     }
 }
 
+/// How high the belly of a car built as `setup` is over the ground (m).
+pub(super) fn belly(setup: &crate::car::CarSetup) -> f32 {
+    setup.build.chassis().cg_height + setup.hull.center.y - setup.hull.half.y
+}
+
 impl Shape {
     /// Of a car built as `setup`, on ground as `wet` as it is.
     pub fn of(setup: &crate::car::CarSetup, wet: f32) -> Self {
@@ -157,7 +162,7 @@ impl Shape {
             radius: 1.0 / Turns::of(setup).tightest,
             middle: setup.rear_z,
             wheelbase: setup.rear_z - setup.front_z,
-            belly: setup.build.chassis().cg_height + setup.hull.center.y - setup.hull.half.y,
+            belly: belly(setup),
             pull: Pull {
                 share: super::Grip::of(setup).accel / crate::physics::G,
                 wet,
@@ -696,7 +701,7 @@ fn on_from(net: &Net, (pace, to): (&Pace, &ToPlace), tight: &[Turn], leg: Leg, s
     let time = to.from(net, pace, leg, s);
     let (mut leg, mut s, mut walked) = (leg, s, 0.0);
     while time.is_finite() && walked < NO_TURN {
-        if to.straight(net, pace, leg, s).is_some() {
+        if to.straight(net, pace, leg, s).is_some() || to.link(net, pace, leg, s).is_some() {
             break;
         }
         let length = net.graph.stretches[leg.stretch as usize].length();

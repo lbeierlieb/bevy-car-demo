@@ -213,7 +213,8 @@ pub(super) type Plans = HashMap<PlayerId, Plan>;
 
 /// A car's pace, or its making.
 enum Known {
-    Made(Arc<Pace>),
+    /// (As one that flees, and as one that's after somebody.)
+    Made([Arc<Pace>; 2]),
     Coming(Work<Pace>),
 }
 
@@ -284,7 +285,10 @@ impl Mind {
             });
             if let Known::Coming(work) = known {
                 match work.take() {
-                    Ok(pace) => *known = Known::Made(Arc::new(*pace)),
+                    Ok(pace) => {
+                        let after = pace.after();
+                        *known = Known::Made([Arc::new(*pace), Arc::new(after)]);
+                    }
                     Err(Not::Yet) => {}
                     Err(Not::Ever) => {
                         self.paces.remove(&seen.id);
@@ -307,7 +311,8 @@ impl Mind {
         if self.work.is_none() && self.step.is_multiple_of(THINK) {
             let cars = (self.seen.iter())
                 .filter_map(|seen| match self.paces.get(&seen.id)? {
-                    Known::Made(pace) => {
+                    Known::Made(paces) => {
+                        let pace = &paces[usize::from(seen.chases)];
                         let shut = || (self.shut.iter()).filter(|(id, ..)| *id == seen.id);
                         let pace = match shut().next() {
                             Some(_) => {
@@ -608,7 +613,8 @@ fn placed(net: &Net, seen: &Seen) -> Option<Placed> {
     } else {
         begins_on(net, speed, (leg, on.s))
     };
-    let wrong = |&(leg, ..): &Begin| !net.wrong_way(leg);
+    // (After somebody it goes against a one-way road too.)
+    let wrong = |&(leg, ..): &Begin| seen.chases || !net.wrong_way(leg);
     let right: Vec<Begin> = begins.iter().copied().filter(wrong).collect();
     Some(Placed {
         begins: if right.is_empty() { begins } else { right },
@@ -786,6 +792,7 @@ impl Player {
         };
         let escapes = matches!(self.plan, Some(Plan::Escape { .. }));
         self.roam.evades = escapes.then_some(touch_counts);
+        self.roam.is_after(self.chases);
         let mut input = self.roam.drive(car, &sense);
         let taken = sense.taken;
         if escapes && !taken {

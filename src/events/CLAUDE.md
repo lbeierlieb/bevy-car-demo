@@ -358,6 +358,13 @@ any step. For the AI cars of Infected and the hunt.
   outside is planned) and what each road is like; one for all cars. `Pace` is how fast one car goes
   on it: `Pace::time_along` for any way, `ToPlace` the quickest way to a place from everywhere (one
   search backwards: ask it for many starts, make a new one per goal).
+- **After somebody** (`Driver::is_after`, `Pace::after`; chasers only) it isn't bound to the roads'
+  rules: it goes against a one-way road (turning round there too; no faster than `AGAINST_SPEED`, and
+  reckoned dearer) and over open ground from one road to another (`ai/links.rs`). The links are found
+  once with the net, by looking at the ground and what stands there, never by a place's name; whether a car
+  takes one is its `Pace`'s: its belly's height against the hump, its lock, how fast the ground lets it.
+  One it hung in or whose turn was too tight it doesn't take again (`Driver::unlink`). Nothing is searched
+  while driving. Without `after` all of it does nothing.
 - **A turn too near for its speed isn't taken**: the next best way is, never a stop in the
   junction. A turn its lock doesn't take is found by following the line with the lock
   (`Path::lock_leaves`) and from then on done by moves, or avoided.

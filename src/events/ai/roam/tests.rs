@@ -1710,4 +1710,5 @@ fn a_way_told_anew_is_driven_on() {
     );
 }
 
+mod open;
 pub(in super::super) mod yardstick;

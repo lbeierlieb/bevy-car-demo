@@ -39,6 +39,7 @@ pub mod chase;
 mod hunt;
 mod hunted;
 mod infected;
+mod links;
 mod manoeuvre;
 pub mod net;
 pub mod roam;

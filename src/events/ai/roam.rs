@@ -334,6 +334,9 @@ struct Piece {
     until: f32,
     leg: Leg,
     s: f32,
+    /// Off the roads, over a link: its first half still counts as where that was taken, its other as
+    /// where it comes out.
+    over: bool,
 }
 
 /// The way a line goes on the roads.
@@ -357,9 +360,21 @@ impl Trail {
             .position(|piece| s < piece.until)
             .or(self.pieces.len().checked_sub(1))?;
         let piece = self.pieces[i];
-        let along = (s.clamp(piece.from, piece.until) - piece.from)
-            * if piece.leg.forward { 1.0 } else { -1.0 };
+        let along = match piece {
+            _ if piece.over => 0.0,
+            _ if piece.leg.forward => s.clamp(piece.from, piece.until) - piece.from,
+            _ => piece.from - s.clamp(piece.from, piece.until),
+        };
         Some((piece.leg, piece.s + along, i))
+    }
+
+    /// Where the link it's on there comes out along the line (m), if it's on one.
+    fn over(&self, s: f32) -> Option<f32> {
+        let (.., i) = self.on(s)?;
+        (self.pieces[i..].iter())
+            .take_while(|piece| piece.over)
+            .last()
+            .map(|piece| piece.until)
     }
 
     /// The turn it's taking `s` metres along the line.
@@ -518,6 +533,9 @@ pub struct Driver {
     skill: f32,
     pace: Option<Arc<Pace>>,
     pacing: Option<Work<Pace>>,
+    /// It's after somebody (`Pace::after`): it takes short ways over open ground, and goes against a
+    /// one-way road where that's quicker.
+    after: bool,
     want: Option<Want>,
     /// Counts its wants; the last one it was there for, and the one it was last asked for.
     version: u32,
@@ -593,6 +611,7 @@ impl Driver {
             skill,
             pace: None,
             pacing: None,
+            after: false,
             want: None,
             version: 0,
             there: None,
@@ -650,6 +669,18 @@ impl Driver {
         self.version += 1;
         self.come = 0;
         self.nearest = (f32::INFINITY, 0.0);
+    }
+
+    /// Whether it's after somebody from now on.
+    pub fn is_after(&mut self, after: bool) {
+        if self.after == after {
+            return;
+        }
+        self.after = after;
+        if let Some(open) = &self.open {
+            self.open = Some(Arc::new(open.is(after)));
+            self.shuts();
+        }
     }
 
     /// Whether it's where it wanted to go: standing there, or past it if it wasn't to stop.
@@ -741,6 +772,16 @@ impl Driver {
         self.shuts();
     }
 
+    /// It doesn't get over the links that go as one of `turns`.
+    fn unlink(&mut self, turns: &[Turn]) {
+        if let Some(open) = &self.open
+            && let Some(pace) = open.without_links(&self.net, turns)
+        {
+            self.open = Some(Arc::new(pace));
+            self.shuts();
+        }
+    }
+
     /// Its ways as the legs blocked now have them.
     fn shuts(&mut self) {
         let Some(open) = &self.open else {
@@ -821,6 +862,7 @@ impl Driver {
                 && at.distance(car.body.position.xz()) < MIRED_NEAR
             {
                 self.hung.push(turn);
+                self.unlink(&[turn]);
             }
             self.doing = Doing::Stand;
             self.work = None;
@@ -916,7 +958,8 @@ impl Driver {
         });
         match pacing.take() {
             Ok(pace) => {
-                self.pace = Some(Arc::new(*pace));
+                let pace = if self.after { pace.after() } else { *pace };
+                self.pace = Some(Arc::new(pace));
                 self.open = self.pace.clone();
             }
             Err(Not::Yet) => {}
@@ -972,6 +1015,9 @@ impl Driver {
         self.work = None;
         if answer.target.version == self.version {
             self.target = Some(answer.target);
+        }
+        if !answer.tight.is_empty() {
+            self.unlink(&answer.tight);
         }
         self.tight.extend(answer.tight);
         if matches!(self.doing, Doing::Stand) {
@@ -1155,6 +1201,7 @@ impl Driver {
                 && !self.tight.contains(&turn)
             {
                 self.tight.push(turn);
+                self.unlink(&[turn]);
             }
             self.is_stuck();
             self.held = Some(false);
@@ -1438,6 +1485,9 @@ struct Way {
     come: Vec<usize>,
     /// From which leg into which, and where along the line (m).
     turns: Vec<(Leg, Leg, f32)>,
+    /// After which of the pieces it goes over which link (`Net::takes`).
+    links: Vec<(usize, u32)>,
+    over: f32,
     end: End,
     /// By which entry it comes to the place, and where along the line that is (m).
     entry: Option<usize>,
@@ -1445,8 +1495,22 @@ struct Way {
 }
 
 impl Way {
+    /// The link (`Net::takes`) it goes over from the one leg to the other, if that's no junction.
+    fn link(&self, net: &Net, turn: Turn) -> Option<u32> {
+        let goes = |&k: &u32| {
+            let take = &net.takes[k as usize];
+            (take.from.0, take.to.0) == turn
+        };
+        self.links.iter().map(|(_, k)| *k).find(goes)
+    }
+
     fn length(&self) -> f32 {
-        self.pieces.iter().map(|(_, a, b)| (b - a).abs()).sum()
+        self.over
+            + self
+                .pieces
+                .iter()
+                .map(|(_, a, b)| (b - a).abs())
+                .sum::<f32>()
     }
 }
 
@@ -1522,6 +1586,8 @@ impl Ask {
         let old = trail.version != self.version;
         let come_to = |i: usize| if old { 0 } else { trail.come[i] };
         let begin = |kept: f32| -> Option<Begin> {
+            // (Not from halfway over a link: from the road it comes out on.)
+            let kept = (trail.over(kept)).map_or(kept, |out| out + 2.0 * SPACING);
             let to = path.index(((kept.min(last) - path.first) / SPACING).ceil() as isize);
             let from =
                 path.index(((s - SEARCH_BACK - 4.0 - path.first) / SPACING).floor() as isize);
@@ -1628,7 +1694,11 @@ impl Ask {
             let braking = 2.0 * self.pace.grip.braking;
             let too_near = way.turns.iter().find(|(from, to, at)| {
                 let slowed = speed * speed - braking * (at - there - 5.0).max(0.0);
-                slowed > 1.2 * maths::powi(self.pace.turning(&self.net, *from, *to), 2)
+                let turning = match way.link(&self.net, (*from, *to)) {
+                    Some(k) => self.pace.over(&self.net, k)[0].1,
+                    None => self.pace.turning(&self.net, *from, *to),
+                };
+                slowed > 1.2 * maths::powi(turning, 2)
             });
             let Some(&(from, to, _)) = too_near.or(way.turns.first()) else {
                 break;
@@ -1779,6 +1849,7 @@ impl Ask {
                 } else {
                     s - along(0)
                 },
+                over: false,
             }],
             pieces_come: vec![come],
             pieces_from: 0,
@@ -1800,13 +1871,15 @@ impl Ask {
         let far = |leg: Leg| if leg.forward { length(leg) } else { 0.0 };
         let braking = pace.grip.braking;
         let stops = begin.speed * begin.speed / (2.0 * braking);
-        let most = STOPS * stops + ON_TIME * begin.speed + ON;
+        let mut most = STOPS * stops + ON_TIME * begin.speed + ON;
         let from = begin.first + (begin.held.len() - 1) as f32 * SPACING;
         let (mut leg, mut s) = (begin.leg, begin.s);
         let mut way = Way {
             pieces: Vec::new(),
             come: Vec::new(),
             turns: Vec::new(),
+            links: Vec::new(),
+            over: 0.0,
             end: End::On,
             entry: None,
             there: None,
@@ -1819,7 +1892,7 @@ impl Ask {
         let mut come = begin.come;
         let on_legs = legs.get(come) == Some(&leg);
         // Turning round here, if that's quicker than going on.
-        if round && !on_legs && !net.wrong_way(back(leg)) {
+        if round && !on_legs && (pace.is_after() || !net.wrong_way(back(leg))) {
             let brakes = EASY * stops + EASY_ON;
             let turn = if leg.forward { s + brakes } else { s - brakes };
             let ahead = to.from(net, pace, leg, s);
@@ -1859,6 +1932,29 @@ impl Ask {
                     return Some(way);
                 }
                 way.there = Some(there);
+            }
+            // Over open ground from here on?
+            let link = (way.there.is_none() && legs.get(come) != Some(&leg))
+                .then(|| to.link(net, pace, leg, s))
+                .flatten()
+                .filter(|&k| {
+                    let take = &net.takes[k as usize];
+                    let turn = (take.from.0, take.to.0);
+                    !not.contains(&turn) && tight != Some(turn) && !self.tight.contains(&turn)
+                });
+            if let Some(k) = link {
+                let take = &net.takes[k as usize];
+                way.pieces.push((leg, s, take.from.1));
+                way.come.push(come);
+                way.links.push((way.pieces.len() - 1, k));
+                let over = net.links[take.link as usize].length;
+                walked += (take.from.1 - s).abs();
+                way.turns.push((take.from.0, take.to.0, from + walked));
+                way.over += over;
+                walked += over;
+                most = most.max(walked + ON / 2.0);
+                (leg, s) = take.to;
+                continue;
             }
             let end = far(leg);
             way.pieces.push((leg, s, end));
@@ -1955,11 +2051,13 @@ impl Ask {
         let mut walked = from;
         let mut pieces = begin.pieces;
         let mut come = begin.pieces_come;
-        for (&(leg, a, b), &by) in way.pieces.iter().zip(&way.come) {
+        for (i, (&(leg, a, b), &by)) in way.pieces.iter().zip(&way.come).enumerate() {
             let stretch = &net.graph.stretches[leg.stretch as usize];
             let length = (b - a).abs();
             match pieces.last_mut() {
-                Some(last) if last.leg == leg && (last.until - walked).abs() < 0.01 => {
+                Some(last)
+                    if last.leg == leg && !last.over && (last.until - walked).abs() < 0.01 =>
+                {
                     last.until = walked + length;
                     if let Some(come) = come.last_mut() {
                         *come = by;
@@ -1971,6 +2069,7 @@ impl Ask {
                         until: walked + length,
                         leg,
                         s: a,
+                        over: false,
                     });
                     come.push(by);
                 }
@@ -1984,6 +2083,33 @@ impl Ask {
                     s: along,
                 };
                 middle.push((pair[1], net.width(on)));
+            }
+            if let Some(&(_, k)) = way.links.iter().find(|(after, _)| *after == i) {
+                let take = &net.takes[k as usize];
+                let [p, q] = net.over(k);
+                let length = p.distance(q);
+                // (As wide as it's free, from the edge of the one road to the edge of the
+                // other.)
+                let edge = |(leg, s): (Leg, f32)| {
+                    let stretch = leg.stretch;
+                    (net.width(OnRoad { stretch, s }) / 2.0).min(length / 3.0)
+                };
+                let way = (q - p) / length.max(1e-3);
+                let width = net.links[take.link as usize].width;
+                middle.push((p + way * edge(take.from), width));
+                middle.push((q - way * edge(take.to), width));
+                middle.push((q, width));
+                for (leg, s) in [take.from, take.to] {
+                    pieces.push(Piece {
+                        from: walked,
+                        until: walked + length / 2.0,
+                        leg,
+                        s,
+                        over: true,
+                    });
+                    come.push(by);
+                    walked += length / 2.0;
+                }
             }
         }
         let mut end = None;
@@ -2098,16 +2224,21 @@ impl Ask {
                 (way.turns.iter())
                     .filter(|&&(_, _, at)| (at - s).abs() < TIGHT_NEAR && at < s + TIGHT_PAST)
                     .map(|&(from, to, _)| {
-                        (
-                            (from, to),
-                            net.turn_radius(from, to, self.pace.turns.half_width),
-                        )
+                        let radius = match way.link(net, (from, to)) {
+                            Some(k) => {
+                                let [(into, _), (out, _)] = self.pace.over(net, k);
+                                into.min(out)
+                            }
+                            None => net.turn_radius(from, to, self.pace.turns.half_width),
+                        };
+                        ((from, to), radius)
                     })
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             })
             .map(|(turn, _)| turn);
         let path = with_care(path, self.pace.turns.tightest);
         let path = pushed(path, self.rubber);
+        let path = against(net, path, &pieces);
         let profile = Profile::new(&path, self.pace.grip);
         let trail = Arc::new(Trail {
             pieces,
@@ -2151,6 +2282,24 @@ fn pushed(path: Arc<Path>, rubber: f32) -> Arc<Path> {
     let mut path = Arc::unwrap_or_clone(path);
     for (hold, width) in path.going.hold.iter_mut().zip(&path.widths) {
         *hold *= rubber * if *width < TRACK { PUSH.1 } else { PUSH.0 };
+    }
+    Arc::new(path)
+}
+
+/// `path`, no faster where it goes against a one-way road.
+fn against(net: &Net, path: Arc<Path>, pieces: &[Piece]) -> Arc<Path> {
+    if !pieces.iter().any(|piece| net.wrong_way(piece.leg)) {
+        return path;
+    }
+    let mut path = Arc::unwrap_or_clone(path);
+    let (first, step) = (path.first, path.step);
+    for (i, most) in path.going.most.iter_mut().enumerate() {
+        let s = first + i as f32 * step;
+        if (pieces.iter())
+            .any(|piece| net.wrong_way(piece.leg) && (piece.from..piece.until).contains(&s))
+        {
+            *most = most.min(super::net::AGAINST_SPEED);
+        }
     }
     Arc::new(path)
 }

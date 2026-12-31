@@ -14,6 +14,7 @@ use std::sync::Arc;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::links::{self, Link};
 use super::{Grip, SPACING, TOP_SPEED, Turns, curvatures, smooth, through};
 use crate::car::CarSetup;
 
@@ -51,6 +52,16 @@ const LOOSE: f32 = 0.8;
 /// Turning onto a one-way road the wrong way costs that much (s): only where there's no other
 /// way at all.
 const WRONG_WAY: f32 = 600.0;
+/// After somebody (`Pace::after`) that's only so long (s), and it goes no faster than this against the
+/// traffic (m/s), each metre counting so much more than its time.
+const AGAINST: f32 = 4.0;
+pub(super) const AGAINST_SPEED: f32 = 17.0;
+const AGAINST_MORE: f32 = 1.2;
+/// A link is taken at a sharper turn than this (its cosine) from no road and into none; no faster than
+/// this over its ground (m/s), and leaves a car's belly so much room (m).
+const BACKWARDS: f32 = -0.35;
+const OVER_GROUND: f32 = 13.0;
+const BELLY: f32 = 0.05;
 /// Of the engine's best power, what pulls the car over a run through the gears.
 const POWER_SHARE: f32 = 0.65;
 /// It gets up any road at this speed (m/s).
@@ -80,8 +91,25 @@ pub struct Net {
     /// The segments (stretch, its first point's number) in each cell.
     cells: HashMap<IVec2, Vec<(u32, u32)>>,
     pub terrain: Terrain,
+    /// The short ways over open ground, each way they're taken, and which of those leave each leg
+    /// and come onto it (by `leg_index`).
+    pub links: Vec<Link>,
+    pub takes: Vec<Take>,
+    leaving: Vec<Vec<u32>>,
+    coming: Vec<Vec<u32>>,
     /// What stands there besides the map's houses, trees and fences: the event's fence.
     pub barriers: Arc<Obstacles>,
+}
+
+/// A link taken one way: off this leg into that one, where along their stretches (m).
+#[derive(Clone, Copy, Debug)]
+pub struct Take {
+    pub link: u32,
+    pub from: (Leg, f32),
+    pub to: (Leg, f32),
+    /// The cosines of half the turns into it and out of it, and how wide it is there (m).
+    half: [f32; 2],
+    width: [f32; 2],
 }
 
 /// What the graph doesn't say of a stretch.
@@ -226,12 +254,66 @@ impl Net {
                 }
             }
         }
-        Self {
+        let legs = 2 * graph.stretches.len();
+        let mut net = Self {
             graph,
             lanes,
             cells,
             terrain: terrain.clone(),
+            links: Vec::new(),
+            takes: Vec::new(),
+            leaving: vec![Vec::new(); legs],
+            coming: vec![Vec::new(); legs],
             barriers,
+        };
+        net.links = links::find(&net);
+        net.take();
+        net
+    }
+
+    /// The ways its links are taken.
+    fn take(&mut self) {
+        for (i, link) in self.links.iter().enumerate() {
+            let way = (link.points[1] - link.points[0]).normalize_or(Vec2::X);
+            for (from, to, way) in [(0, 1, way), (1, 0, -way)] {
+                let (from, to) = (link.ends[from], link.ends[to]);
+                for sides in 0..4 {
+                    let leg = |on: OnRoad, forward: bool| Leg {
+                        stretch: on.stretch,
+                        forward,
+                    };
+                    let (a, b) = (leg(from, sides & 1 == 0), leg(to, sides & 2 == 0));
+                    let turns = [self.way(a, from.s).dot(way), self.way(b, to.s).dot(way)];
+                    if turns.iter().any(|&turn| turn < BACKWARDS)
+                        || self.wrong_way(a)
+                        || self.wrong_way(b)
+                    {
+                        continue;
+                    }
+                    let k = self.takes.len() as u32;
+                    self.takes.push(Take {
+                        link: i as u32,
+                        from: (a, from.s),
+                        to: (b, to.s),
+                        width: [from, to].map(|on| self.width(on).min(link.width)),
+                        half: turns.map(|turn| ((1.0 + turn) / 2.0).max(0.0).sqrt()),
+                    });
+                    self.leaving[leg_index(a)].push(k);
+                    self.coming[leg_index(b)].push(k);
+                }
+            }
+        }
+    }
+
+    /// Where the link of `take` goes: from the road's middle to the other's.
+    pub fn over(&self, take: u32) -> [Vec2; 2] {
+        let take = &self.takes[take as usize];
+        let link = &self.links[take.link as usize];
+        let [a, b] = link.points;
+        if link.ends[0].stretch == take.from.0.stretch && link.ends[0].s == take.from.1 {
+            [a, b]
+        } else {
+            [b, a]
         }
     }
 
@@ -268,6 +350,15 @@ impl Net {
     /// Whether what's at `height` there is on the road there, not on one over or under it.
     pub fn is_at(&self, on: OnRoad, height: f32) -> bool {
         (self.height(on) - height).abs() < LEVEL
+    }
+
+    /// Where along its stretch `leg` ends (m).
+    pub fn end(&self, leg: Leg) -> f32 {
+        if leg.forward {
+            self.graph.stretches[leg.stretch as usize].length()
+        } else {
+            0.0
+        }
     }
 
     pub fn point(&self, on: OnRoad) -> Vec2 {
@@ -653,6 +744,10 @@ pub struct Pace {
     /// it (s), and the speeds at its beginning and its end so (m/s).
     times: Vec<[f32; 2]>,
     ends: Vec<[(f32, f32); 2]>,
+    /// How long each way of taking a link takes (`Net::takes`, s; infinite: not with this car).
+    takes: Arc<Vec<f32>>,
+    /// It's after somebody: it takes links and goes against one-way roads where that's quicker.
+    after: bool,
 }
 
 impl Pace {
@@ -673,6 +768,8 @@ impl Pace {
             middle: setup.rear_z,
             times: vec![[0.0; 2]; n],
             ends: vec![[(0.0, 0.0); 2]; n],
+            takes: Arc::default(),
+            after: false,
         };
         // Carried on from stretch to stretch: how fast one comes to each at best.
         let mut speeds = Vec::new();
@@ -710,7 +807,119 @@ impl Pace {
                 break;
             }
         }
+        let belly = super::manoeuvre::belly(setup);
+        pace.takes = Arc::new(
+            (net.takes.iter())
+                .map(|take| pace.takes(net, take, belly))
+                .collect(),
+        );
         pace
+    }
+
+    /// The same car after somebody: it takes the links, and goes against one-way roads where that's
+    /// quicker.
+    pub fn after(&self) -> Self {
+        self.is(true)
+    }
+
+    pub fn is(&self, after: bool) -> Self {
+        Self {
+            after,
+            ..self.clone()
+        }
+    }
+
+    pub fn is_after(&self) -> bool {
+        self.after
+    }
+
+    /// The same without the links that go from a leg into another as one of `turns` does; none if
+    /// there's none such.
+    pub fn without_links(&self, net: &Net, turns: &[Turn]) -> Option<Self> {
+        let shut = |k: &usize| {
+            let take = &net.takes[*k];
+            self.takes[*k].is_finite() && turns.contains(&(take.from.0, take.to.0))
+        };
+        let shut: Vec<usize> = (0..net.takes.len()).filter(shut).collect();
+        if shut.is_empty() {
+            return None;
+        }
+        let mut takes = self.takes.to_vec();
+        shut.into_iter().for_each(|k| takes[k] = f32::INFINITY);
+        Some(Self {
+            takes: Arc::new(takes),
+            ..self.clone()
+        })
+    }
+
+    /// How long a way of `Net::takes` takes over what its roads do (s; infinite: not with this car).
+    #[cfg(test)]
+    pub fn takes_link(&self, take: u32) -> f32 {
+        self.takes[take as usize]
+    }
+
+    /// How long `take` takes a car whose belly is so high (m), over what its roads do (s).
+    fn takes(&self, net: &Net, take: &Take, belly: f32) -> f32 {
+        let link = &net.links[take.link as usize];
+        if link.hump > belly - BELLY {
+            return f32::INFINITY;
+        }
+        let turns = self.turns_over(link, take);
+        if turns
+            .iter()
+            .any(|(r, _)| r * self.turns.tightest < TIGHTEST)
+        {
+            return f32::INFINITY;
+        }
+        let v = turns.map(|(_, v)| v.min(OVER_GROUND));
+        let on = |(leg, _): (Leg, f32)| {
+            let length = net.graph.stretches[leg.stretch as usize].length();
+            length / self.times[leg.stretch as usize][usize::from(leg.forward)].max(0.1)
+        };
+        let lost = |u: f32, v: f32, rate: f32| {
+            let v = v.min(u);
+            (u - v) * (u - v) / (2.0 * u.max(1.0) * rate)
+        };
+        link.length / v[0].min(v[1]).max(2.0)
+            + lost(on(take.from), v[0], self.grip.braking * link.hold)
+            + lost(on(take.to), v[1], self.grip.accel / 1.5)
+    }
+
+    /// The turns onto a link and off it: each one's radius (m) and how fast it's taken (m/s).
+    pub fn over(&self, net: &Net, take: u32) -> [(f32, f32); 2] {
+        let take = &net.takes[take as usize];
+        self.turns_over(&net.links[take.link as usize], take)
+    }
+
+    fn turns_over(&self, link: &Link, take: &Take) -> [(f32, f32); 2] {
+        // (As the turns from road into road, `Net::turn_radius`.)
+        [0, 1].map(|k| {
+            let room = take.width[k] - 2.0 * (self.turns.half_width + super::LINE_MARGIN);
+            let radius = room.max(CORNER) / (1.0 - take.half[k]).max(1e-4);
+            (radius, (self.grip.lateral * link.hold * radius).sqrt())
+        })
+    }
+
+    /// The links that leave `leg` from `s` on, for this car: which way of `Net::takes`, how far on (m)
+    /// and how long each takes (s).
+    fn leaving<'a>(
+        &'a self,
+        net: &'a Net,
+        leg: Leg,
+        s: f32,
+    ) -> impl Iterator<Item = (u32, f32, f32)> + 'a {
+        let list: &[u32] = if self.after {
+            &net.leaving[leg_index(leg)]
+        } else {
+            &[]
+        };
+        (list.iter())
+            .map(move |&k| {
+                let at = net.takes[k as usize].from.1;
+                let ahead = if leg.forward { at - s } else { s - at };
+                (k, ahead, self.takes[k as usize])
+            })
+            .filter(|(_, ahead, time)| *ahead >= 0.0 && time.is_finite())
     }
 
     /// The same with each of `legs` taking so much longer (s): something blocks it.
@@ -783,7 +992,7 @@ impl Pace {
     /// down for the turn and getting back up to speed.
     pub fn turn_time(&self, net: &Net, from: Leg, to: Leg) -> f32 {
         let wrong = if net.wrong_way(to) && !net.wrong_way(from) {
-            WRONG_WAY
+            if self.after { AGAINST } else { WRONG_WAY }
         } else {
             0.0
         };
@@ -808,7 +1017,9 @@ impl Pace {
     pub(super) fn part(&self, net: &Net, leg: Leg, metres: f32) -> f32 {
         let whole = self.times[leg.stretch as usize][usize::from(leg.forward)];
         let time = whole * metres / net.graph.stretches[leg.stretch as usize].length();
-        if net.wrong_way(leg) {
+        if net.wrong_way(leg) && self.after {
+            time.max(metres / AGAINST_SPEED) * AGAINST_MORE
+        } else if net.wrong_way(leg) {
             time * 10.0
         } else {
             time
@@ -893,6 +1104,8 @@ pub struct ToPlace {
     /// From the beginning of each leg, and from its end on (s), by `leg_index`.
     from_start: Vec<f32>,
     from_end: Vec<f32>,
+    /// From where each link is taken, by `Net::takes`.
+    by_link: Vec<f32>,
 }
 
 pub(super) fn leg_index(leg: Leg) -> usize {
@@ -932,9 +1145,10 @@ impl ToPlace {
             entries,
             from_start: vec![f32::INFINITY; legs],
             from_end: vec![f32::INFINITY; legs],
+            by_link: vec![f32::INFINITY; net.takes.len()],
         };
         let mut queue = BinaryHeap::new();
-        for entry in &to.entries {
+        for entry in to.entries.clone() {
             for forward in [false, true] {
                 let leg = Leg {
                     stretch: entry.on.stretch,
@@ -952,6 +1166,7 @@ impl ToPlace {
                     to.from_start[i] = time;
                     queue.push(Queued(time, i as u32));
                 }
+                to.by_links(net, pace, &mut queue, (leg, entry.on.s, entry.extra));
             }
         }
         to.search(net, pace, queue);
@@ -972,7 +1187,8 @@ impl ToPlace {
         let i = leg_index(leg);
         to.from_end[i] = 0.0;
         to.from_start[i] = pace.part(net, leg, net.graph.stretches[leg.stretch as usize].length());
-        let queue = BinaryHeap::from([Queued(to.from_start[i], i as u32)]);
+        let mut queue = BinaryHeap::from([Queued(to.from_start[i], i as u32)]);
+        to.by_links(net, pace, &mut queue, (leg, net.end(leg), 0.0));
         to.search(net, pace, queue);
         to
     }
@@ -980,7 +1196,22 @@ impl ToPlace {
     /// From where the `queue` has it on, to all the roads.
     fn search(&mut self, net: &Net, pace: &Pace, mut queue: BinaryHeap<Queued>) {
         let to = self;
+        let legs = to.from_start.len() as u32;
         while let Some(Queued(time, i)) = queue.pop() {
+            // (By a link: from where it's taken, back along that leg.)
+            if let Some(k) = i.checked_sub(legs) {
+                if time > to.by_link[k as usize] {
+                    continue;
+                }
+                let (leg, s) = net.takes[k as usize].from;
+                let start = time + pace.part(net, leg, (s - net.end(back(leg))).abs());
+                if start < to.from_start[leg_index(leg)] {
+                    to.from_start[leg_index(leg)] = start;
+                    queue.push(Queued(start, leg_index(leg) as u32));
+                }
+                to.by_links(net, pace, &mut queue, (leg, s, time));
+                continue;
+            }
             if time > to.from_start[i as usize] {
                 continue;
             }
@@ -998,8 +1229,47 @@ impl ToPlace {
                     to.from_start[k] = start;
                     queue.push(Queued(start, k as u32));
                 }
+                to.by_links(net, pace, &mut queue, (from, net.end(from), end));
             }
         }
+    }
+
+    /// The links that come onto `leg` before `s` along its stretch, from where it takes `time` (s).
+    fn by_links(
+        &mut self,
+        net: &Net,
+        pace: &Pace,
+        queue: &mut BinaryHeap<Queued>,
+        (leg, s, time): (Leg, f32, f32),
+    ) {
+        if !pace.after {
+            return;
+        }
+        for &k in &net.coming[leg_index(leg)] {
+            let on = net.takes[k as usize].to.1;
+            let ahead = if leg.forward { s - on } else { on - s };
+            if ahead < 0.0 {
+                continue;
+            }
+            let time = time + pace.part(net, leg, ahead) + pace.takes[k as usize];
+            if time < self.by_link[k as usize] {
+                self.by_link[k as usize] = time;
+                queue.push(Queued(time, self.from_start.len() as u32 + k));
+            }
+        }
+    }
+
+    /// The link to take ahead of `s` on `leg`, if that's quicker than any other way on.
+    pub fn link(&self, net: &Net, pace: &Pace, leg: Leg, s: f32) -> Option<u32> {
+        let (k, time) = self.linked(net, pace, leg, s)?;
+        (time <= self.from(net, pace, leg, s)).then_some(k)
+    }
+
+    fn linked(&self, net: &Net, pace: &Pace, leg: Leg, s: f32) -> Option<(u32, f32)> {
+        (pace.leaving(net, leg, s))
+            .map(|(k, ahead, _)| (k, pace.part(net, leg, ahead) + self.by_link[k as usize]))
+            .filter(|(_, time)| time.is_finite())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// The place itself; none if it's to a leg (`onto`).
@@ -1030,7 +1300,8 @@ impl ToPlace {
         let rest = if leg.forward { length - s } else { s };
         let on = pace.part(net, leg, rest) + self.from_end[leg_index(leg)];
         let straight = self.straight(net, pace, leg, s);
-        straight.map_or(on, |(_, time)| time.min(on))
+        let on = straight.map_or(on, |(_, time)| time.min(on));
+        (self.linked(net, pace, leg, s)).map_or(on, |(_, time)| time.min(on))
     }
 
     /// The leg to go on by from the end of `leg` (`back(leg)`: turning round there), but none of
@@ -1060,6 +1331,8 @@ pub struct Reach {
     at_start: Vec<f32>,
     at_end: Vec<f32>,
     by: Vec<Option<u32>>,
+    /// When it's come over each link (s; by `Net::takes`), if it takes them (`Pace::after`).
+    over: Vec<f32>,
 }
 
 impl Reach {
@@ -1076,6 +1349,7 @@ impl Reach {
             at_start: vec![f32::INFINITY; legs],
             at_end: vec![f32::INFINITY; legs],
             by: vec![None; legs],
+            over: vec![f32::INFINITY; if pace.after { net.takes.len() } else { 0 }],
         };
         let length = |leg: Leg| net.graph.stretches[leg.stretch as usize].length();
         let mut queue = BinaryHeap::new();
@@ -1087,7 +1361,25 @@ impl Reach {
                 queue.push(Queued(end, i as u32));
             }
         }
+        for (leg, s, time) in reach.begins.clone() {
+            reach.takes(net, pace, &mut queue, (leg, s, time), &keep);
+        }
         while let Some(Queued(time, i)) = queue.pop() {
+            if let Some(k) = i.checked_sub(legs as u32) {
+                if time > reach.over[k as usize] {
+                    continue;
+                }
+                let (leg, s) = net.takes[k as usize].to;
+                let end = time + pace.part(net, leg, (net.end(leg) - s).abs());
+                let into = leg_index(leg);
+                if end < reach.at_end[into] && keep(leg, end) {
+                    reach.at_end[into] = end;
+                    reach.by[into] = Some(leg_index(net.takes[k as usize].from.0) as u32);
+                    queue.push(Queued(end, into as u32));
+                }
+                reach.takes(net, pace, &mut queue, (leg, s, time), &keep);
+                continue;
+            }
             if time > reach.at_end[i as usize] {
                 continue;
             }
@@ -1103,6 +1395,8 @@ impl Reach {
                     continue;
                 }
                 reach.at_start[k] = start;
+                let from = net.end(back(next));
+                reach.takes(net, pace, &mut queue, (next, from, start), &keep);
                 if end < reach.at_end[k] {
                     reach.at_end[k] = end;
                     reach.by[k] = Some(i);
@@ -1111,6 +1405,24 @@ impl Reach {
             }
         }
         reach
+    }
+
+    /// The links it takes going along a leg from there at that time.
+    fn takes(
+        &mut self,
+        net: &Net,
+        pace: &Pace,
+        queue: &mut BinaryHeap<Queued>,
+        (leg, s, time): Begin,
+        keep: &impl Fn(Leg, f32) -> bool,
+    ) {
+        for (k, ahead, takes) in pace.leaving(net, leg, s) {
+            let over = time + pace.part(net, leg, ahead) + takes;
+            if over < self.over[k as usize] && keep(net.takes[k as usize].to.0, over) {
+                self.over[k as usize] = over;
+                queue.push(Queued(over, self.at_end.len() as u32 + k));
+            }
+        }
     }
 
     /// The legs it gets to the end of, and when (s).
@@ -1154,6 +1466,21 @@ impl Reach {
             let ahead = if leg.forward { on.s - s } else { s - on.s };
             if leg.stretch == on.stretch && ahead >= 0.0 {
                 best = best.min(time + pace.part(net, leg, ahead));
+            }
+        }
+        if !self.over.is_empty() {
+            for forward in [false, true] {
+                let leg = Leg {
+                    stretch: on.stretch,
+                    forward,
+                };
+                for &k in &net.coming[leg_index(leg)] {
+                    let s = net.takes[k as usize].to.1;
+                    let ahead = if forward { on.s - s } else { s - on.s };
+                    if ahead >= 0.0 {
+                        best = best.min(self.over[k as usize] + pace.part(net, leg, ahead));
+                    }
+                }
             }
         }
         best
