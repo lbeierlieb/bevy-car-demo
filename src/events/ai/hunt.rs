@@ -8,6 +8,7 @@
 //!   hunted, the sooner the better; what one cuts off is worth nothing to the next, so they come
 //!   from different sides. One far behind so takes another road rather than trailing along, the
 //!   only one too (`HOPELESS`). It keeps to its place unless another's worth more (`KEPT`).
+//! - Coming at it from the front, two come one behind the other (`front`).
 //! - They leave the parking lot they start on one after the other (`queue`).
 //! - Off the road farther than they may go (`Board::reached`), they wait at the places on the roads
 //!   where it can come back (`wait`), each at its own.

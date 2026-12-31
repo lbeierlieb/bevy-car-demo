@@ -97,7 +97,7 @@ struct Went {
 
 /// On the road, `s` metres along from the beginning of `leg` (on straight ahead, or back): where, the way it goes there,
 /// and the leg.
-fn along(net: &Net, mut leg: Leg, mut s: f32) -> (Vec2, Vec2, Leg) {
+pub fn along(net: &Net, mut leg: Leg, mut s: f32) -> (Vec2, Vec2, Leg) {
     let length = |leg: Leg| net.graph.stretches[leg.stretch as usize].length();
     for _ in 0..40 {
         if s > length(leg) {

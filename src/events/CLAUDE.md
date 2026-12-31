@@ -454,6 +454,10 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   (`Foreseen`, `Board::cut_off`); what one cuts off is worth nothing to the next, which is all that
   has them come from different sides. A place counts by all the ways that lead through it, so
   junctions and bridges everything goes through come first.
+- **From the front** (`ai/front.rs`) two come one behind the other, on different sides, by what the second sees of the
+  first; a third only keeps back. That's all of it (user's decision: working together, but not overdone). One
+  alone goes at it, however wide the road: turning round early, to be as fast as it as it comes by, stopped it less often
+  everywhere. `measure_from_the_front` plays both in short scenes.
 - They leave the lot one after the other (`Board::queue`): together they meet abreast in the
   lot's exit and block each other for longer than the queue takes.
 - **Out of reach** (more than `OFF_ROAD` of open ground from the road or a lot; user's decision: off

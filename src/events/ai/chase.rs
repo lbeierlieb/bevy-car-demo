@@ -27,6 +27,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use super::attack::{Able, Aim, Attack};
+use super::front;
 use super::hold::Hold;
 use super::hunt::Station;
 use super::hunted::Boxed;
@@ -756,6 +757,7 @@ impl Player {
         self.step += 1;
         let at = car.body.position.xz();
         let mut target = None;
+        let mut before = None;
         let mut able = None;
         let (desk, touch_counts, held);
         {
@@ -811,6 +813,7 @@ impl Player {
                         far(a).total_cmp(&far(b))
                     })
                     .copied();
+                before = target.and_then(|target| front::before(&mind.seen, self.id, &target));
                 // (What its car can do anybody knows.)
                 able = target.and_then(|target| match mind.paces.get(&target.id)? {
                     Known::Made(paces) => Some(Able::of(&paces[0], &target.car)),
@@ -854,6 +857,9 @@ impl Player {
         // (Held at the start, it'd only stall.)
         let free = !taken && car.hold <= 0.0 && car.drivetrain.running;
         if let Some(target) = target.filter(|_| free) {
+            if let Some((other, second)) = before {
+                self.staggers(car, &target, (&other, second), &mut input);
+            }
             match self.plan {
                 Some(Plan::Press { station, .. }) => {
                     self.press(car, (&target, able), station, &desk, &mut input)

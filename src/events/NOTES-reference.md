@@ -80,6 +80,9 @@ workflow"). Everything else runs in the normal test run and is found by name.
   place gone to for cutting it off. `HUNT_NEAR=1` prints each of them as it ends, `HUNT_LOOK=steps` where each car is, how
   many seconds behind it and where it goes: with `HUNT_PLACE=k`, to look at one round. `HUNT_COULD=1` adds how often a
   hunter could have met it had it known its way (slow), `HUNT_LASTS=seconds` ends the rounds sooner.
+- `measure_from_the_front` (`ai/chase/tests/front.rs`): short scenes with one or two hunters that come from the front
+  (`FRONT_FROM="Two false"`: which, and whether a touch is enough; `FRONT_DODGE`, `FRONT_PLACES`, `FRONT_PLACE`,
+  `FRONT_TRACE=steps`, `FRONT_LINES=1`).
 - `PARALLEL=n`: that many of a measuring run's rounds at once (8 without it).
 - Any of the hunts' and Infected's runs with `TAG_TRAFFIC=30` has so much traffic round each car
   (`traffic::bench`, the server's own systems, repeatable) and adds to each round's line the hits into

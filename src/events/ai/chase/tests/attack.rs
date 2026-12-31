@@ -91,7 +91,7 @@ const LASTS: f32 = 12.0;
 const LEFT_BEHIND: f32 = 60.0;
 
 /// The one the chaser's after, on its way along `route`, dodging.
-fn dodger(mind: Shared, what: Dodges, route: Vec<Leg>) -> Driven {
+pub fn dodger(mind: Shared, what: Dodges, route: Vec<Leg>) -> Driven {
     let (_, net) = gerach();
     let mut driver = Driver::new(net, Desk::here(), 0.95);
     if !route.is_empty() {
