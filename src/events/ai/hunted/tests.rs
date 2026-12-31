@@ -11,12 +11,13 @@ use super::*;
 use crate::events::list::{hunted_starts, lot_starts};
 
 pub mod rival;
+mod scenes;
 
 const EQUAL: &str = "vireo.2-0";
 const FAST: &str = "shrike.3-7-tt";
 
 /// A hunt from the parking lot at `at` as the server starts it, the first of `trims` hunted.
-fn from_lot(trims: &[&str], at: Vec2, tag: bool, head_start: f32, seed: u64) -> Hunt {
+pub fn from_lot(trims: &[&str], at: Vec2, tag: bool, head_start: f32, seed: u64) -> Hunt {
     let mut hunt = Hunt::new(trims, at, tag, head_start, seed);
     let (terrain, net) = gerach();
     let starts = lot_starts(&terrain, at, |_| true).unwrap();
@@ -321,8 +322,8 @@ fn how(hunt: &Hunt, over: Option<f32>) -> How {
 
 /// Whole hunts with an AI car hunted, from the lot, five minutes each: how long it lasts and how it's
 /// caught. (`HUNT_CARS=n` hunters, `HUNT_RULE=tag|stop`, `HUNT_PACE=equal|quicker|slower`,
-/// `HUNT_BY=ai|player|rival`: AI hunters, or ones that only follow, or at a good player's pace
-/// (`rival`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late, `pushes` that and out of a box by itself; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
+/// `HUNT_BY=ai|player|rival|person`: AI hunters, or ones that only follow, or at a good player's pace
+/// (`rival`), or that and flat out into it (`person`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late, `pushes` that and out of a box by itself; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
 /// of each, `HUNT_SIMPLE=1` one that flees as Infected's clean cars do, `HUNT_LINES=1` a line each,
 /// `HUNT_LASTS=seconds` in place of five minutes, `HUNT_NEAR=1` each coming near and each place gone to as it ends, `HUNT_LOOK=steps` where each is and goes so often, `TAG_TRACE=steps` what each does so often.)
 #[test]
@@ -334,7 +335,7 @@ fn measure_hunted() {
     let lots = lots(8);
     let mut cells = Vec::new();
     let prey = std::env::var("HUNT_PREY").unwrap_or_default();
-    for by in ["ai", "player", "rival"] {
+    for by in ["ai", "player", "rival", "person"] {
         for rule in ["tag", "stop"] {
             for count in [1usize, 3, 7] {
                 for pace in ["equal", "quicker", "slower"] {
@@ -383,7 +384,12 @@ fn measure_hunted() {
         if by != "ai" {
             let skill = if by == "rival" { rival::PACE } else { 0.97 };
             for i in 1..=count {
-                let driven = follower_at(hunt.field.mind.clone(), i as u32, skill);
+                let mind = hunt.field.mind.clone();
+                let driven = if by == "person" {
+                    scenes::person(mind, i as u32)
+                } else {
+                    follower_at(mind, i as u32, skill)
+                };
                 hunt.field.all[i].driven = Some(driven);
             }
         }

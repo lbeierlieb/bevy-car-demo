@@ -20,6 +20,8 @@ pub enum Comes {
     HeadOn(f32, f32, f32, f32),
     /// Out of another road, at a junction it comes to.
     Crossing,
+    /// So far behind it, so much faster, a junction with other ways on ahead (`Behind`).
+    Junction(f32, f32),
     /// On a parking lot.
     Lot,
 }
@@ -209,10 +211,10 @@ pub fn dodging(mind: Shared, what: Dodges, begins: f32, mut drives: Driven) -> D
 }
 
 /// Where a car begins, the way it goes and how fast (m/s).
-type Begins = (Vec2, Vec2, f32);
+pub type Begins = (Vec2, Vec2, f32);
 
 /// The scene `k` of a kind: the other and the chaser, and the other's way.
-fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
+pub fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
     let mut dice = Dice(k * 7919 + 17);
     let graph = &net.graph;
     let length = |leg: Leg| graph.stretches[leg.stretch as usize].length();
@@ -323,6 +325,37 @@ fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
             legs.extend(route(next));
             return ((p, way, 12.0), (from, their_way, 12.0), legs);
         },
+        Comes::Junction(gap, faster) => {
+            let (speed, before) = (17.0, 70.0);
+            let on = place(net, &mut dice, |on, road| {
+                let leg = Leg {
+                    stretch: on.stretch,
+                    forward: true,
+                };
+                let left = length(leg) - on.s;
+                let ways = net.onwards(leg).filter(|next| {
+                    length(*next) > 60.0 && net.core(next.stretch) && !net.wrong_way(*next)
+                });
+                road.for_cars()
+                    && road.width > 4.5
+                    && (left - before).abs() < 8.0
+                    && on.s > gap + 10.0
+                    && straight(leg, on.s - gap - 5.0, on.s + before - 10.0)
+                    && !net.wrong_way(leg)
+                    && ways.count() >= 2
+            });
+            let leg = Leg {
+                stretch: on.stretch,
+                forward: true,
+            };
+            let (p, way) = at(leg, on.s);
+            let (from, their_way) = at(leg, on.s - gap - 4.4);
+            (
+                (p, way, speed),
+                (from, their_way, speed + faster),
+                route(leg),
+            )
+        }
         Comes::Lot => {
             let lots = lots(24);
             let lot = lots[k as usize % lots.len()];

@@ -9,6 +9,7 @@ use crate::events::EventKind;
 use crate::events::hunt::{CAUGHT_SPEED, CAUGHT_TIME};
 use crate::events::list::lot_starts;
 
+mod lot;
 pub mod near;
 
 /// A hunt from a parking lot, the first car the hunted.
