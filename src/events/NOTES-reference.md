@@ -52,11 +52,12 @@ workflow"). Everything else runs in the normal test run and is found by name.
   threads, for what a step costs.
 - `measure_chases` (same file): one chaser after one car, equal, quicker and slower, and three after
   one, from anywhere in the area.
-- `measure_attack` (`ai/chase/tests/attack.rs`, ~5 min): the last metres alone, in many short scenes: a chaser
+- `measure_attack` (`ai/chase/tests/attack.rs`, ~8 min): the last metres alone, in many short scenes: a chaser
   behind, beside, head-on, crossing and on a lot, the other driving on or dodging in one of several ways: how
-  often and how soon it's touched, how often the chaser crashes, leaves the road or falls behind. The dodge that
-  tells the most is `Away` (out of its way, only as far as it takes, to the last moment). `ATTACK_PLACES`,
+  often and how soon it's touched, how often the chaser crashes, leaves the road or falls behind. The dodge most like
+  a person's is `Away` (out of its way, only as far as it takes, watching it to the last moment). `ATTACK_PLACES`,
   `ATTACK_PLACE`, `ATTACK_SCENE`, `ATTACK_DODGE`, `ATTACK_LINES=1`, `ATTACK_TRACE=1`.
+  `measure_seven_near_one` (same file): what a step costs with seven chasers close to one car.
 - `measure_hunts` (`ai/hunt/tests.rs`, the whole matrix over half an hour): hunts from parking lots
   all over the map (the repo's first) by both rules with 1, 3 and 7 hunters after one that flees
   as an AI car does, one that drives from place to place, and (by "Tag them", without the ten seconds'
@@ -92,7 +93,8 @@ workflow"). Everything else runs in the normal test run and is found by name.
   without running wide, sliding or touching; where the time goes (setting off, bends, braking, gas). `WAYS`,
   `WAY=k`; `YARD_BENDS=1` prints what each bend held, `YARD_EVEN=1` tries the same share everywhere.
   `trace_a_way` (`WAY=k`) prints what the driver does on one.
-- The test opponent (`ai/hunted/tests/rival.rs`; `HUNT_PREY=rival`, `HUNT_BY=rival` of
+- The test opponent (`ai/hunted/tests/rival.rs`; `HUNT_PREY=rival`, or `dodges`: it also steers out of the
+  hunters' way late, which is what the last metres are judged by; `HUNT_BY=rival` of
   `measure_hunted`): a hunted that turns off late, brakes and swerves as they come near, or a hunter at that
   pace. AI against AI alone was misleading. `rival::PACE` is on top of `PUSH`. It drives with the same
   `Driver`, so what makes that better makes both better: a hunt tells little about the driving

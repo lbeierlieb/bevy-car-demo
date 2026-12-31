@@ -107,6 +107,19 @@ impl Hunt {
         None
     }
 
+    /// How often a hunter came near it (within 25 m), and how often it got away from that (60 m).
+    pub fn met(&self) -> (u32, u32) {
+        let (mut met, mut away, mut near) = (0, 0, false);
+        for &(far, _) in &self.far {
+            if !near && far < 25.0 {
+                (met, near) = (met + 1, true);
+            } else if near && far > 60.0 {
+                (away, near) = (away + 1, false);
+            }
+        }
+        (met, away)
+    }
+
     /// The nearest a hunter was, how far that was every half minute, and how often at least two
     /// were within 100 m.
     pub fn summary(&self) -> String {

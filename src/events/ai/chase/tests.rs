@@ -9,7 +9,7 @@ use crate::car::{Button, ResetRule};
 use crate::heli::rescue::{Rescue, fly};
 use crate::traffic::bench::{Bench, There};
 
-mod attack;
+pub mod attack;
 
 /// A car of a round.
 pub struct One {

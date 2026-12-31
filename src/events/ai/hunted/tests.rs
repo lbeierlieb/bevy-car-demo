@@ -1,6 +1,7 @@
 //! Hunts with an AI car hunted, driven as the server does (`hunt::tests::Hunt`).
 
 use super::super::chase::tests::Driven;
+use super::super::chase::tests::attack::{Dodges, dodging};
 use super::super::hunt::tests::{Hunt, lots, marker};
 use super::super::roam::tests::{Dice, gerach, in_parallel, place};
 use super::super::roam::{Desk, Driver, Want};
@@ -320,7 +321,7 @@ fn how(hunt: &Hunt, over: Option<f32>) -> How {
 /// Whole hunts with an AI car hunted, from the lot, five minutes each: how long it lasts and how it's
 /// caught. (`HUNT_CARS=n` hunters, `HUNT_RULE=tag|stop`, `HUNT_PACE=equal|quicker|slower`,
 /// `HUNT_BY=ai|player|rival`: AI hunters, or ones that only follow, or at a good player's pace
-/// (`rival`); `HUNT_PREY=rival` the hunted is such a player; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
+/// (`rival`); `HUNT_PREY=rival` the hunted is such a player, `dodges` one that also steers out of the way late; `HUNT_PLACE=k` narrow it, `HUNT_ROUNDS=n`
 /// of each, `HUNT_SIMPLE=1` one that flees as Infected's clean cars do, `HUNT_LINES=1` a line each,
 /// `TAG_TRACE=steps` what each does so often.)
 #[test]
@@ -331,7 +332,7 @@ fn measure_hunted() {
     let simple = std::env::var("HUNT_SIMPLE").is_ok();
     let lots = lots(8);
     let mut cells = Vec::new();
-    let rival = std::env::var("HUNT_PREY").is_ok_and(|v| v == "rival");
+    let prey = std::env::var("HUNT_PREY").unwrap_or_default();
     for by in ["ai", "player", "rival"] {
         for rule in ["tag", "stop"] {
             for count in [1usize, 3, 7] {
@@ -366,8 +367,12 @@ fn measure_hunted() {
         let head_start = [10.0, 15.0, 20.0, 5.0][place / lots.len() % 4];
         let mut hunt = from_lot(&trims, lot, rule == "tag", head_start, place as u64);
         hunt.field.mind.lock().unwrap().simple = simple;
-        if rival {
-            let driven = rival::hunted(hunt.field.mind.clone(), 0, (place as u64, head_start));
+        if prey == "rival" || prey == "dodges" {
+            let mind = hunt.field.mind.clone();
+            let mut driven = rival::hunted(mind.clone(), 0, (place as u64, head_start));
+            if prey == "dodges" {
+                driven = dodging(mind, Dodges::Away, head_start, driven);
+            }
             hunt.field.all[0].driven = Some(driven);
         }
         if by != "ai" {
@@ -400,7 +405,13 @@ fn measure_hunted() {
                 hunt.slowly,
                 hunt.far.iter().map(|far| far.0).sum::<f32>() / hunt.far.len().max(1) as f32,
             ),
-            [prey.cuts, prey.touches, prey.player.roam.stuck],
+            [
+                prey.cuts,
+                prey.touches,
+                prey.player.roam.stuck,
+                hunt.met().0,
+                hunt.met().1,
+            ],
             {
                 hunt.field.thought.sort();
                 let thought = &hunt.field.thought;
@@ -419,6 +430,7 @@ fn measure_hunted() {
         let sum = |k: usize| these.iter().map(|d| d.4[k]).sum::<u32>();
         println!(
             "== {by} {rule} {count} {pace}: away {} of {}, tagged {}, boxed {}, by itself {}; after {times:?}; \
+             got away from {} of {} it met; \
              slow {:.0} s a hunt, cuts {} touches {} stuck {}, {:.0} m off at the start (least {:.0}), the nearest {:.0} m off on average; a \
              step's thinking {:?}, most {:?}",
             of(How::Away),
@@ -426,6 +438,8 @@ fn measure_hunted() {
             of(How::Tagged),
             of(How::Boxed),
             of(How::Itself),
+            sum(4),
+            sum(3),
             these.iter().map(|d| d.3.0).sum::<f32>() / these.len() as f32,
             sum(0),
             sum(1),

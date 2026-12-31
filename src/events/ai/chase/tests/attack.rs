@@ -16,20 +16,21 @@ pub enum Comes {
     /// So far behind it (m, between them), so much faster (m/s).
     Behind(f32, f32),
     Beside,
-    /// So wide a road (m, from and to), so far apart (m).
-    HeadOn(f32, f32, f32),
+    /// On a road so wide (m, from and to), so far apart (m), both so fast (m/s).
+    HeadOn(f32, f32, f32, f32),
     /// Out of another road, at a junction it comes to.
     Crossing,
     /// On a parking lot.
     Lot,
 }
 
-pub const SCENES: [(&str, Comes); 7] = [
+pub const SCENES: [(&str, Comes); 8] = [
     ("close behind", Comes::Behind(6.0, 2.0)),
     ("behind", Comes::Behind(20.0, 6.0)),
     ("beside", Comes::Beside),
-    ("head-on, narrow", Comes::HeadOn(3.5, 5.6, 100.0)),
-    ("head-on, wide", Comes::HeadOn(6.0, 12.0, 120.0)),
+    ("head-on, narrow", Comes::HeadOn(3.5, 5.6, 100.0, 15.0)),
+    ("head-on, wide", Comes::HeadOn(6.0, 12.0, 120.0, 20.0)),
+    ("head-on, fast", Comes::HeadOn(5.6, 12.0, 180.0, 30.0)),
     ("crossing", Comes::Crossing),
     ("lot", Comes::Lot),
 ];
@@ -46,19 +47,25 @@ pub enum Dodges {
     /// Turns round.
     Round,
     /// Out of the way the chaser comes, to whichever side that is, only as hard as it takes to pass it
-    /// with a little room, watching it all the while: what a person does.
+    /// with some room, watching it all the while: what a person does.
     Away,
+    /// The same all at once, as late as it can.
+    Late,
+    /// To one side first, for all to see, then as late to the other.
+    Feints,
     /// The test opponent (`rival`).
     Rival,
 }
 
-pub const DODGES: [Dodges; 7] = [
+pub const DODGES: [Dodges; 9] = [
     Dodges::Not,
     Dodges::Left,
     Dodges::Right,
     Dodges::Brakes,
     Dodges::Round,
     Dodges::Away,
+    Dodges::Late,
+    Dodges::Feints,
     Dodges::Rival,
 ];
 
@@ -70,13 +77,15 @@ const FOR: f32 = 0.55;
 const AGAIN: f32 = 0.7;
 /// How hard it swerves at most (m/s²), out of the way with so much room (m) from so soon on (s).
 const HARD: f32 = 7.0;
-const ROOM: f32 = 0.7;
-const SEES: f32 = 1.3;
+const ROOM: f32 = 1.4;
+const SEES: f32 = 1.8;
+const LATE: f32 = 0.7;
+const FEINTS: f32 = 1.8;
 
 /// A scene's cars are held for so long (s), till they have their ways, and run up through the gears on the
 /// spot (s); then it lasts so long (s).
 const STANDS: f32 = 1.0;
-const BEGINS: f32 = STANDS + 2.0;
+const BEGINS: f32 = STANDS + 5.0;
 const LASTS: f32 = 12.0;
 /// It has fallen behind so far off at the end (m).
 const LEFT_BEHIND: f32 = 60.0;
@@ -88,6 +97,12 @@ fn dodger(mind: Shared, what: Dodges, route: Vec<Leg>) -> Driven {
     if !route.is_empty() {
         driver.want(Some(Want::Along(route)));
     }
+    let drives = Box::new(move |car: &mut Car, sense: &Sense| driver.drive(car, sense));
+    dodging(mind, what, BEGINS, drives)
+}
+
+/// `drives`, but it dodges the chasers from `begins` (s) on.
+pub fn dodging(mind: Shared, what: Dodges, begins: f32, mut drives: Driven) -> Driven {
     // Since when it dodges, to which side; when it last did.
     let mut dodge: Option<(f32, f32)> = None;
     let mut last = -10.0;
@@ -95,11 +110,19 @@ fn dodger(mind: Shared, what: Dodges, route: Vec<Leg>) -> Driven {
     Box::new(move |car: &mut Car, sense: &Sense| {
         time += STEP;
         let me = Other::of(&car.body, &car.setup.hull);
-        let mut input = driver.drive(car, sense);
+        let mut input = drives(car, sense);
+        // (The one that would be there first.)
+        let when = |there: &Other| {
+            let to = there.at - me.at;
+            let far = to.length().max(1e-3);
+            let closing = -to.dot(there.velocity - me.velocity) / far;
+            (far - 4.5).max(0.0) / closing.max(0.5)
+        };
         let chaser = (mind.lock().unwrap().seen.iter())
-            .find(|seen| seen.chases)
-            .map(|seen| seen.car);
-        let Some(chaser) = chaser.filter(|_| time > BEGINS && what != Dodges::Not) else {
+            .filter(|seen| seen.chases)
+            .map(|seen| seen.car)
+            .min_by(|a, b| when(a).total_cmp(&when(b)));
+        let Some(chaser) = chaser.filter(|_| time > begins && what != Dodges::Not) else {
             return input;
         };
         let left = Vec2::new(me.forward.y, -me.forward.x);
@@ -108,7 +131,12 @@ fn dodger(mind: Shared, what: Dodges, route: Vec<Leg>) -> Driven {
         let far = to.length();
         let gap = (far - me.half_length - chaser.half_length).max(0.0);
         let closing = -to.dot(towards) / far.max(1e-3);
-        let soon = if what == Dodges::Away { SEES } else { SOON };
+        let soon = match what {
+            Dodges::Away => SEES,
+            Dodges::Feints => FEINTS,
+            Dodges::Late => LATE,
+            _ => SOON,
+        };
         let comes = gap < CLOSE_BY || closing > 1.0 && gap / closing < soon;
         if dodge.is_none() && comes && time - last > AGAIN {
             // (Where it'd pass it: to the other side.)
@@ -138,7 +166,12 @@ fn dodger(mind: Shared, what: Dodges, route: Vec<Leg>) -> Driven {
                 input.brake = 0.0;
                 2.0 * FOR
             }
-            Dodges::Away => {
+            Dodges::Feints if closing > 1.0 && gap / closing > LATE => {
+                input.steer = steers(0.4 * HARD) * side;
+                2.5
+            }
+            Dodges::Away | Dodges::Late | Dodges::Feints => {
+                let side = if what == Dodges::Feints { -side } else { side };
                 // (How far beside it they'd pass as both go now, and what's missing.)
                 let when = (gap / closing.max(3.0)).max(0.15);
                 let passes = -(to + towards * when).dot(left) * side;
@@ -207,7 +240,7 @@ fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
     match comes {
         Comes::Behind(..) | Comes::Beside | Comes::HeadOn(..) => {
             let (behind, ahead, wide) = match comes {
-                Comes::HeadOn(from, to, apart) => (5.0, apart + 25.0, from..to),
+                Comes::HeadOn(from, to, apart, _) => (5.0, apart + 25.0, from..to),
                 Comes::Beside => (15.0, 60.0, 5.6..12.0),
                 _ => (40.0, 60.0, [4.0..5.6, 5.6..12.0][k as usize % 2].clone()),
             };
@@ -226,7 +259,11 @@ fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
                 stretch: on.stretch,
                 forward: true,
             };
-            let speed = if net.width(on) < 5.6 { 15.0 } else { 20.0 };
+            let speed = match comes {
+                Comes::HeadOn(.., speed) => speed,
+                _ if net.width(on) < 5.6 => 15.0,
+                _ => 20.0,
+            };
             let (p, way) = at(leg, on.s);
             let right = Vec2::new(-way.y, way.x);
             let chaser = match comes {
@@ -241,7 +278,7 @@ fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
                     return ((p - right * side, way, speed), other, route(leg));
                 }
                 _ => {
-                    let Comes::HeadOn(_, _, apart) = comes else {
+                    let Comes::HeadOn(_, _, apart, _) = comes else {
                         unreachable!()
                     };
                     let (p, way) = at(leg, on.s + apart);
@@ -309,8 +346,11 @@ fn set_up(net: &Net, comes: Comes, k: u64) -> (Begins, Begins, Vec<Leg>) {
 /// How a scene went.
 #[derive(Clone, Debug, Default)]
 pub struct Went {
-    /// It was touched so soon (s).
+    /// It was touched so soon (s), the chaser so fast a moment before (m/s).
     pub touched: Option<f32>,
+    pub speed: f32,
+    /// How often the chaser's wheel went from one side to the other.
+    pub swings: u32,
     /// The nearest they were (m), and how far at the end.
     pub nearest: f32,
     pub far: f32,
@@ -355,10 +395,16 @@ pub fn scene(comes: Comes, dodges: Dodges, k: u64) -> Went {
             one.car.body = body.clone();
             let share = (field.time - STANDS) / (BEGINS - STANDS);
             one.car.rolling(speed * share.clamp(0.0, 1.0));
+            // (Held back by the road, some would stall.)
+            let car = &mut one.car;
+            car.drivetrain.start(&car.setup.engine);
         }
     }
     for one in &mut field.all {
-        assert!(one.car.drivetrain.running, "{} stalled", one.name);
+        assert!(
+            one.car.drivetrain.running,
+            "{dodges:?} {k}: an engine blown by the run-up"
+        );
         (one.cuts, one.touches, one.offs) = (0, 0, [0; 5]);
     }
     let mut went = Went {
@@ -367,6 +413,8 @@ pub fn scene(comes: Comes, dodges: Dodges, k: u64) -> Went {
     };
     let trace = std::env::var("ATTACK_TRACE").is_ok();
     let thought = field.thought.len();
+    let mut side = 0.0;
+    let mut speeds = [0.0; 12];
     while field.time < BEGINS + LASTS && went.touched.is_none() {
         let touched = !field.step().is_empty();
         let on = field.time - BEGINS;
@@ -381,6 +429,13 @@ pub fn scene(comes: Comes, dodges: Dodges, k: u64) -> Went {
         went.off |= chaser.offs[1..].iter().sum::<u32>() > 0;
         if touched {
             went.touched = Some(on);
+            went.speed = speeds[(field.steps % 12) as usize];
+        }
+        speeds[(field.steps % 12) as usize] = car.forward_speed();
+        let steer = car.controls.steer;
+        if steer.abs() > 0.1 && steer.signum() != side {
+            went.swings += u32::from(side != 0.0);
+            side = steer.signum();
         }
         if trace && field.steps.is_multiple_of(12) {
             let state = |car: &Car| {
@@ -445,16 +500,18 @@ fn measure_attack() {
         let mut times: Vec<f32> = these.iter().filter_map(|went| went.touched).collect();
         times.sort_by(f32::total_cmp);
         println!(
-            "{what:<28} touched {:3} of {}: {:3} in 3 s, {:3} in 6 s (median {:.1} s); crashed {}, off the road \
-             {}, left behind {}",
+            "{what:<28} touched {:3} of {}: {:3} in 3 s, {:3} in 6 s (median {:.1} s, at {:.0} km/h); crashed {}, off the road \
+             {}, left behind {}, wheel over {:.1} times",
             times.len(),
             these.len(),
             within(3.0),
             within(6.0),
             times.get(times.len() / 2).unwrap_or(&f32::NAN),
+            these.iter().map(|went| went.speed * 3.6).sum::<f32>() / times.len() as f32,
             count(&|went| went.crashed),
             count(&|went| went.off),
             count(&|went| went.touched.is_none() && went.far > LEFT_BEHIND),
+            these.iter().map(|went| went.swings).sum::<u32>() as f32 / these.len() as f32,
         );
     };
     let of = |keep: &dyn Fn(usize, Dodges) -> bool| -> Vec<&Went> {
@@ -494,6 +551,53 @@ fn measure_attack() {
     println!(
         "a step's thinking, both cars (µs): mean {:.0}, median {:.0}, 90 % {:.0}, 99 % {:.0}",
         cost.iter().sum::<f32>() / cost.len() as f32,
+        at(0.5),
+        at(0.9),
+        at(0.99)
+    );
+}
+
+/// What a step costs with seven chasers close behind the one they're after, their looks ahead done in it.
+#[test]
+#[ignore = "measures"]
+fn measure_seven_near_one() {
+    let (_, net) = gerach();
+    let mut thought: Vec<f32> = Vec::new();
+    for k in 0..12 {
+        let mut dice = Dice(k + 31);
+        let on = place(&net, &mut dice, |on, road| {
+            let length = net.graph.stretches[on.stretch as usize].length();
+            road.for_cars() && road.width > 5.6 && on.s > 90.0 && on.s + 40.0 < length
+        });
+        let stretch = &net.graph.stretches[on.stretch as usize];
+        let mut hunt = Hunt::new(&["vireo.2-0"; 8], marker(), true, 0.0, k);
+        let mind = hunt.field.mind.clone();
+        hunt.field.all[0].driven = Some(rival::hunted(mind, 0, (k, 0.0)));
+        for i in 0..8 {
+            let s = on.s - 11.0 * i as f32;
+            let way = stretch.way(s);
+            hunt.field
+                .puts(i, (stretch.point(s), maths::atan2(-way.x, -way.y)));
+        }
+        while hunt.field.time < 15.0 {
+            let begins = hunt.field.thought.len();
+            hunt.field.step();
+            let one = hunt.field.all[0].car.body.position.xz();
+            let near = (hunt.field.all[1..].iter())
+                .filter(|other| other.car.body.position.xz().distance(one) < 60.0)
+                .count();
+            if near >= 5 {
+                let cost = hunt.field.thought[begins..].iter();
+                thought.extend(cost.map(|time| time.as_secs_f32() * 1e6));
+            }
+        }
+    }
+    thought.sort_by(f32::total_cmp);
+    let at = |share: f32| thought[((thought.len() - 1) as f32 * share) as usize];
+    println!(
+        "a step with at least five of seven within 60 m ({} steps, µs): mean {:.0}, median {:.0}, 90 % {:.0}, 99 % {:.0}",
+        thought.len(),
+        thought.iter().sum::<f32>() / thought.len() as f32,
         at(0.5),
         at(0.9),
         at(0.99)
