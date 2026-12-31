@@ -23,11 +23,11 @@ use super::*;
 use bevy::platform::collections::HashMap;
 
 /// How far from a road its verge reaches (m).
-const VERGE: f32 = 4.0;
+pub(super) const VERGE: f32 = 4.0;
 /// The UV of a triangle that isn't land (no land's: a kind is at most 13).
 pub(crate) const PLAIN: [i16; 2] = [i16::MAX, 0];
 /// The tint's greenness is this much larger in the colour (`ground.wesl` divides it again).
-const GREEN_TIMES: f32 = 5.0;
+pub(super) const GREEN_TIMES: f32 = 5.0;
 /// Land whose smooth normal's y is below this may be drawn bare (`ground.wesl`): asked
 /// whether it's a bank.
 const MAYBE_BARE: f32 = 0.95;

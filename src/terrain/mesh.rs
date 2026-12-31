@@ -50,6 +50,16 @@ impl FlatMesh {
         self.triangle(tri, [r, g, b, a]);
     }
 
+    /// The land's triangles without their marks (`land`), as a mesh that never had them.
+    pub fn unmark_land(&mut self) {
+        self.marks_land = false;
+        for color in &mut self.colors {
+            if color[3] >= LAND {
+                color[3] -= LAND;
+            }
+        }
+    }
+
     /// How many triangles it has.
     pub fn triangles(&self) -> usize {
         self.positions.len() / 3

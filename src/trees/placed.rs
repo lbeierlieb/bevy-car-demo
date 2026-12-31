@@ -454,6 +454,11 @@ pub struct PlacedAssets<'w> {
 }
 
 impl PlacedAssets<'_> {
+    /// The buffers, for the foliage (`scenery::foliage`) in the same systems.
+    pub fn buffers(&mut self) -> Option<&mut Assets<ShaderBuffer>> {
+        self.buffers.as_deref_mut()
+    }
+
     /// Every chunk gone: nothing kept of the style drawn (made again with the next chunk).
     pub fn clear(&mut self) {
         if let Some(placing) = &mut self.placing {

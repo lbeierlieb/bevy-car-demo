@@ -189,6 +189,22 @@ pub(super) fn write_built(out: &mut Writer, built: &Built) {
     if let Some(placed) = &built.placed {
         write_placed(out, placed);
     }
+    write_words(out, built.growth.as_deref().unwrap_or(&[]));
+}
+
+fn write_words(out: &mut Writer, words: &[u32]) {
+    out.u32(words.len() as u32);
+    out.0.reserve(4 * words.len());
+    for word in words {
+        out.u32(*word);
+    }
+}
+
+fn read_words(r: &mut Reader) -> Result<Vec<u32>, String> {
+    let n = r.count(4)?;
+    Ok((r.take(4 * n)?.as_chunks::<4>().0.iter())
+        .map(|b| u32::from_le_bytes(*b))
+        .collect())
 }
 
 fn write_placed(out: &mut Writer, placed: &Placed) {
@@ -201,11 +217,7 @@ fn write_placed(out: &mut Writer, placed: &Placed) {
         out.u32(part.start);
         out.u32(part.faces);
     }
-    out.u32(placed.words.len() as u32);
-    out.0.reserve(4 * placed.words.len());
-    for word in &placed.words {
-        out.u32(*word);
-    }
+    write_words(out, &placed.words);
 }
 
 fn read_placed(r: &mut Reader) -> Result<Placed, String> {
@@ -224,10 +236,7 @@ fn read_placed(r: &mut Reader) -> Result<Placed, String> {
             })
         })
         .collect::<Result<_, String>>()?;
-    let n = r.count(4)?;
-    let words = (r.take(4 * n)?.as_chunks::<4>().0.iter())
-        .map(|b| u32::from_le_bytes(*b))
-        .collect();
+    let words = read_words(r)?;
     let placed = Placed {
         words,
         parts,
@@ -257,10 +266,12 @@ pub(super) fn read_built(r: &mut Reader) -> Result<Built, String> {
         0 => None,
         _ => Some(Box::new(read_placed(r)?)),
     };
+    let growth = Some(read_words(r)?).filter(|words| !words.is_empty());
     Ok(Built {
         origin,
         meshes,
         placed,
+        growth,
         outlines: Default::default(),
         missed,
     })
@@ -486,6 +497,7 @@ mod tests {
                     crops: false,
                     trees,
                     ground: true,
+                    foliage: true,
                 };
                 let built = build_chunk(&parts, index, options, Default::default());
                 assert!(built.meshes.iter().all(|(layer, _)| *layer != Layer::Trees));
@@ -494,6 +506,7 @@ mod tests {
                 let back = read_built(&mut Reader(&out.0)).unwrap();
                 same(&built, &back, index);
                 assert_eq!(built.placed, back.placed);
+                assert_eq!(built.growth, back.growth);
                 let Some(placed) = built.placed else { continue };
                 checked += 1;
                 let mut out = Writer::default();
@@ -522,6 +535,7 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: true,
+            foliage: true,
         };
         for g in whole.groups().into_iter().step_by(40) {
             for index in whole.group_chunks(g) {
@@ -568,6 +582,7 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: true,
+            foliage: true,
         };
         let (mut bytes, mut writing, mut reading, mut chunks) = (0, 0.0, 0.0, 0);
         let mut vertex_bytes = 0;

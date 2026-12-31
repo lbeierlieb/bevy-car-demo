@@ -392,6 +392,15 @@ Off and on in one shot with time held still, then the two pictures' difference (
 frames, a config dir of its own. The cabin: `TRIM=6,0 KEYSHELD=80,121`, keys `c`, time held from
 135 on. Streets with parked cars: `EYE` of "Villages", held once their chunks are here (200).
 
+## Foliage
+
+The setting is `foliage on|off` in the shot's own `graphics.cfg` (or `GRAPHICS`; switching makes
+all chunks again, so give it some 100 frames). The chase view and with key `c` the driver's: a
+meadow by a road `PLACE="-951.7,-3003.8,150,53"`, 340 frames. By `EYE` at 1.2 to 1.6 m: a wood's edge
+`"-2483.2,1604.2,1.6,-2454.1,1606.1,0,1.0"`, a village's lawns `"1775.5,-4050.6,1.6,1781.2,-4080,0,1"`, a
+slope `"2300.9,-2697.4,1.9,2304,-2727,1,1.5"`, a stream's bank `"2392,746,2,2398,737,0,1"`. An error in
+the shader shows only in the shot's log ("failed to process shader").
+
 ## Car reflections
 
 Off and on in one shot, time held still: `STEP="0.05,0@110" GRAPHICS="car_reflections off@1;car_reflections

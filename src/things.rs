@@ -144,6 +144,35 @@ impl Things {
         }
     }
 
+    /// The outlines of the things in and round chunk `index` that low plants would show
+    /// through: low ones and those with a floor of their own.
+    pub fn floors(&self, terrain: &Terrain, index: usize) -> impl Iterator<Item = Vec<Vec2>> {
+        let (lo, hi) = terrain.chunk_bounds(index);
+        (terrain.chunks_near((lo + hi) / 2.0, terrain.chunk_side() / 2.0 + 5.0))
+            .flat_map(|chunk| self.by_chunk[chunk].iter())
+            .map(|&i| &terrain.things[i])
+            .filter(|thing| {
+                matches!(
+                    thing.kind,
+                    thing::PATIO
+                        | thing::BED
+                        | thing::FIREWOOD
+                        | thing::BINS
+                        | thing::MANURE
+                        | thing::CHAPEL
+                        | thing::WAR_MEMORIAL
+                        | thing::BUS_SHELTER
+                        | thing::TRANSFORMER
+                )
+            })
+            .map(|thing| {
+                let (along, half) = (thing.axis(), thing.size().0 + 0.1);
+                [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .map(|(a, b)| thing.at + along * (a * half.x) + along.perp() * (b * half.y))
+                    .to_vec()
+            })
+    }
+
     /// The gardens' bushes of one chunk as `trees::placed` draws them.
     pub fn bushes<'a>(
         &'a self,

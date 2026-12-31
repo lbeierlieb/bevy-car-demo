@@ -1418,6 +1418,8 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     });
     kit::toggle(ui, "Trees in the wind", &mut new.trees_sway);
     kit::toggle(ui, "Ground detail", &mut new.ground);
+    #[cfg(not(target_arch = "wasm32"))]
+    kit::toggle(ui, "Foliage", &mut new.foliage);
     kit::pick(ui, "Crops", &mut new.crops, &Crops::ALL, |c| {
         c.name().into()
     });
@@ -1450,7 +1452,8 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
          smooths edges cheaply. Post-processing (the colour grade and the lamps' glow) \
          is one cheap pass; switch it off if the browser struggles. Contact shading softly darkens \
          where things meet, under the cars and at the walls' feet. Ground detail draws furrows, \
-         mown lawns, tussocks and a wood's litter. Car reflections mirror a simple sky and land in the \
+         mown lawns, tussocks and a wood's litter. Foliage grows grass, flowers and ferns \
+         round you. Car reflections mirror a simple sky and land in the \
          cars' paint and windows. Each mirror draws the \
          world once more from the driver's seat; limited, they take turns, each drawn at \
          least 30 times a second, which saves a lot of processor time. Motion blur blurs what moves past fast; in the browser not with MSAA.",

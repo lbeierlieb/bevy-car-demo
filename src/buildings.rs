@@ -360,6 +360,18 @@ impl Buildings {
         self.by_chunk[index].len()
     }
 
+    /// The buildings whose outlines may reach into chunk `index` (their places in
+    /// `Terrain::buildings`): its own and those of the chunks round it.
+    pub fn near<'a>(
+        &'a self,
+        terrain: &'a Terrain,
+        index: usize,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let (lo, hi) = terrain.chunk_bounds(index);
+        (terrain.chunks_near((lo + hi) / 2.0, terrain.chunk_side()))
+            .flat_map(|chunk| self.by_chunk[chunk].iter().copied())
+    }
+
     /// The houses of one chunk.
     pub fn mesh(&self, terrain: &Terrain, index: usize, out: &mut HouseMeshes) {
         for &i in &self.by_chunk[index] {

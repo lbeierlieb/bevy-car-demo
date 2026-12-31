@@ -58,11 +58,13 @@ use crate::trees::placed::{self, Placed, PlacedAssets};
 use crate::trees::{Forest, TreeMesh};
 
 mod arrays;
+pub mod foliage;
 #[cfg(test)]
 pub(crate) use arrays::pack;
 pub mod ground;
 pub mod worker;
 
+use foliage::FoliageAssets;
 use worker::{Builders, FromWorker, Reply, ToWorker};
 
 /// Without a builder (chunks built in the frame: the web without a Worker), chunks are
@@ -126,6 +128,7 @@ impl Plugin for SceneryPlugin {
         ));
         ground::plugin(app);
         placed::plugin(app);
+        foliage::plugin(app);
         app.add_plugins((
             crate::water::WaterPlugin,
             crate::wind::WindPlugin,
@@ -366,6 +369,8 @@ struct Scenery {
     trees: Trees,
     /// Whether the loaded chunks' ground is made for the detail (`Terrain::detail_ground`).
     ground_detail: bool,
+    /// Whether the loaded chunks have the foliage's points (`Terrain::growth`).
+    foliage: bool,
     /// The crops' outlines of chunks near the loaded ones, kept for the canopy and the
     /// ground of the chunks next to them (`crops::soil` looks into the neighbours'); a
     /// build takes those near its chunk along and brings back the ones it made.
@@ -389,9 +394,11 @@ impl Scenery {
         &mut self,
         commands: &mut Commands,
         placed: &mut PlacedAssets,
+        plants: &mut FoliageAssets,
         builders: Option<&Builders>,
     ) {
         placed.clear();
+        plants.clear(commands);
         for entity in self.loaded.iter_mut().filter_map(Option::take).flatten() {
             commands.entity(entity).despawn();
         }
@@ -501,6 +508,7 @@ fn setup(
         canopy: true,
         trees: Trees::Simple,
         ground_detail: false,
+        foliage: false,
         outlines: Default::default(),
         loaded: vec![None; terrain.chunk_count()],
         building: HashMap::default(),
@@ -552,11 +560,12 @@ fn reload(
     terrain: Res<Terrain>,
     mut scenery: ResMut<Scenery>,
     mut placed: PlacedAssets,
+    mut plants: FoliageAssets,
     builders: Option<Res<Builders>>,
 ) {
     let clone = || terrain.without_obstacles();
     if reloads.read().count() > 0 {
-        scenery.clear(&mut commands, &mut placed, builders.as_deref());
+        scenery.clear(&mut commands, &mut placed, &mut plants, builders.as_deref());
         // (A streamed map's layer and groups are told the builder as they come.)
         if let Some(builders) = builders.as_deref().filter(|_| scenery.remote)
             && !terrain.is_streamed()
@@ -586,6 +595,7 @@ fn reload(
                 commands.entity(entity).despawn();
             }
             placed.unload(index);
+            plants.unload(index);
         }
     }
     scenery
@@ -617,15 +627,18 @@ enum BuildState {
 struct Landing {
     origin: Vec3,
     placed: Option<Placed>,
+    growth: Option<Vec<u32>>,
     assets: Vec<(Layer, Handle<Mesh>)>,
     rest: std::vec::IntoIter<(Layer, Mesh)>,
 }
 
 impl Landing {
-    fn new(origin: Vec3, meshes: Vec<(Layer, Mesh)>, placed: Option<Placed>) -> Self {
+    fn new(built: Built) -> Self {
+        let Built { origin, meshes, .. } = built;
         Self {
             origin,
-            placed,
+            placed: built.placed.map(|p| *p),
+            growth: built.growth,
             assets: Vec::with_capacity(meshes.len()),
             rest: meshes.into_iter(),
         }
@@ -705,7 +718,11 @@ fn stream(
     camera: Query<&GlobalTransform, crate::mirrors::MainView>,
     graphics: Option<Res<Graphics>>,
     water: Option<Res<crate::water::Water>>,
-    (trees, mut placed): (Option<Res<crate::wind::TreeMaterial>>, PlacedAssets),
+    (trees, mut placed, mut plants): (
+        Option<Res<crate::wind::TreeMaterial>>,
+        PlacedAssets,
+        FoliageAssets,
+    ),
     crops: Option<Res<crate::crops::CropMaterialHandle>>,
     device: Option<Res<RenderDevice>>,
     builders: Option<Res<Builders>>,
@@ -725,6 +742,11 @@ fn stream(
         _ => Trees::Simple,
     };
     let ground = graphics.as_ref().is_none_or(|g| g.ground);
+    // (Not in the editors: it would hide what's edited.)
+    let foliage = graphics.as_ref().is_some_and(|g| g.foliage)
+        && device
+            .as_ref()
+            .is_some_and(|device| placed::drawable(device));
     let canopy = graphics.is_none_or(|g| g.crops != Crops::Off);
     let crossfade = device.is_some_and(|device| crossfades(&device));
     if (
@@ -733,15 +755,17 @@ fn stream(
         scenery.canopy,
         scenery.trees,
         scenery.ground_detail,
-    ) != (detail, crossfade, canopy, style, ground)
+        scenery.foliage,
+    ) != (detail, crossfade, canopy, style, ground, foliage)
     {
-        // Every chunk again with the other houses, crops, trees or ground.
-        scenery.clear(&mut commands, &mut placed, builders.as_deref());
+        // Every chunk again with the other houses, crops, trees, ground or foliage.
+        scenery.clear(&mut commands, &mut placed, &mut plants, builders.as_deref());
         scenery.detail = detail;
         scenery.crossfade = crossfade;
         scenery.canopy = canopy;
         scenery.trees = style;
         scenery.ground_detail = ground;
+        scenery.foliage = foliage;
     }
     let materials = Materials {
         water: water.as_ref().map(|w| &w.0),
@@ -753,6 +777,7 @@ fn stream(
         crops: materials.crops.is_some(),
         trees: style,
         ground,
+        foliage,
     };
     let parts = scenery.parts.clone();
     // (Shared, not copied: `land` borrows the rest of `scenery`.)
@@ -781,6 +806,7 @@ fn stream(
                 crops: options.crops,
                 trees: options.trees,
                 ground: options.ground,
+                foliage: options.foliage,
                 eye,
                 unload,
             });
@@ -802,6 +828,7 @@ fn stream(
                 commands.entity(entity).despawn();
             }
             placed.unload(index);
+            plants.unload(index);
         }
     }
     // Builds the camera has left behind are dropped.
@@ -864,9 +891,9 @@ fn stream(
                 }
                 return;
             }
-            BuildState::Done(built) => {
-                scenery.outlines.merge(built.outlines);
-                Landing::new(built.origin, built.meshes, built.placed.map(|p| *p))
+            BuildState::Done(mut built) => {
+                scenery.outlines.merge(std::mem::take(&mut built.outlines));
+                Landing::new(built)
             }
             BuildState::Landing(landing) => landing,
         };
@@ -883,6 +910,12 @@ fn stream(
         }
         let _span = crate::profile_span!("chunk spawned");
         let trees = landing.placed.take();
+        // (Some 150 KB written straight into the GPU's buffer, beside what `room` is for.)
+        if let Some(points) = landing.growth.take() {
+            let detail = scenery.ground_detail;
+            let assets = (&mut *meshes, placed.buffers());
+            plants.plant(&mut commands, assets, terrain, detail, index, points);
+        }
         let origin = landing.origin;
         let mut entities = spawn_chunk(&mut commands, scenery, &materials, index, landing);
         if let Some(trees) = trees {
@@ -1005,6 +1038,8 @@ struct Options {
     trees: Trees,
     /// The ground in detail (`Terrain::detail_ground`).
     ground: bool,
+    /// What grows on it (`Terrain::growth`).
+    foliage: bool,
 }
 
 /// What a chunk's mesh is, for its material, shadows and range (in shots a component on
@@ -1072,6 +1107,8 @@ struct Built {
     meshes: Vec<(Layer, Mesh)>,
     /// Its trees and hedges where the GPU places them.
     placed: Option<Box<Placed>>,
+    /// What grows on its ground (`Terrain::growth`), with the foliage where any does.
+    growth: Option<Vec<u32>>,
     /// The crops' outlines it looked into (those it was given and those it made).
     outlines: Outlines,
     /// Whether it needed a chunk that isn't here (a streamed map's): then it may differ
@@ -1100,7 +1137,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let ground_span = crate::profile_span!("chunk ground");
     let (mut ground, mut roads, mut objects, mut windows): (FlatMesh, _, _, _) = Default::default();
     let (mut paint, mut small, mut fine, mut panels) = Default::default();
-    ground.marks_land = options.ground;
+    ground.marks_land = options.ground || options.foliage;
     let mut letters = FlatMesh::default();
     let (mut simple, mut detailed, mut casters): (HouseMesh, HouseMesh, HouseMesh) =
         Default::default();
@@ -1113,6 +1150,13 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     if options.crops {
         crate::crops::soil(terrain, index, &mut outlines, &mut ground);
     }
+    // (What grows is told by the ground in detail, whether it's drawn so or not.)
+    let mut land = (options.foliage && !options.ground).then(|| {
+        let mut land = ground.clone();
+        land.take_paved(&mut FlatMesh::default());
+        ground.unmark_land();
+        land
+    });
     terrain.wet_ground(&mut ground);
     terrain.edge_skirt(index, &mut ground);
     ground.take_paved(&mut roads);
@@ -1182,6 +1226,14 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
     let mut surface = crate::terrain::WaterMesh::default();
     terrain.water_mesh(index, &mut surface);
     drop(canopy_span);
+    let growth = options.foliage.then(|| {
+        let own = (land.as_mut()).map(|land| terrain.detail_ground(index, options.crops, land));
+        let mesh = land.as_ref().unwrap_or(&ground);
+        let uvs = own.as_ref().or(detail.as_ref())?;
+        let houses = terrain.grown_round(parts.buildings.near(terrain, index));
+        let mut closed = houses.chain(parts.things.floors(terrain, index));
+        terrain.growth(index, mesh, uvs, &surface, &mut closed)
+    });
 
     let _meshes_span = crate::profile_span!("chunk meshes");
     // Meshes with a range are placed at the chunk's middle, as a range is measured to the
@@ -1252,6 +1304,7 @@ fn build_meshes(parts: &Parts, index: usize, options: Options, mut outlines: Out
         origin,
         meshes,
         placed: placed.map(Box::new),
+        growth: growth.flatten(),
         outlines,
         missed: false,
     }
@@ -1429,6 +1482,7 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: false,
+            foliage: false,
         };
         let mut checked = 0;
         for g in whole.groups().into_iter().step_by(40) {
@@ -1476,9 +1530,11 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: false,
+            foliage: false,
         };
         let on = Options {
             ground: true,
+            foliage: false,
             ..options
         };
         let mut checked = 0;
@@ -1538,6 +1594,7 @@ mod tests {
                         crops: true,
                         trees: Trees::Leafy,
                         ground: k == 1,
+                        foliage: false,
                     };
                     let start = std::time::Instant::now();
                     std::hint::black_box(build_chunk(&parts, index, options, Default::default()));
@@ -1574,6 +1631,7 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: true,
+            foliage: false,
         };
         let (mut built, mut unsure, mut missed) = (0, 0, 0);
         for g in whole.groups().into_iter().step_by(50) {
@@ -1879,6 +1937,7 @@ mod tests {
                 crops: true,
                 trees: Trees::Simple,
                 ground: true,
+                foliage: false,
             };
             let whole_parts = Parts::new(whole);
             let world = app.world();
@@ -1923,6 +1982,7 @@ mod tests {
                         })
                         .collect(),
                     placed: None,
+                    growth: None,
                     outlines: Default::default(),
                     missed: false,
                 };
@@ -1998,6 +2058,7 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: false,
+            foliage: false,
             eye: spawn,
             unload: 600.0,
         };
@@ -2576,6 +2637,7 @@ mod tests {
             crops: true,
             trees: Trees::Simple,
             ground: false,
+            foliage: false,
         };
         for (name, at) in [
             ("motorway", Vec2::new(11000.0, -8900.0)),

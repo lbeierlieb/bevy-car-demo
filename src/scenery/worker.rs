@@ -75,6 +75,7 @@ pub(crate) enum ToWorker {
         crops: bool,
         trees: Trees,
         ground: bool,
+        foliage: bool,
         eye: Vec2,
         unload: f32,
     },
@@ -220,6 +221,7 @@ impl ToWorker {
                 crops,
                 trees,
                 ground,
+                foliage,
                 eye,
                 unload,
             } => {
@@ -230,7 +232,8 @@ impl ToWorker {
                 out.u8(*detailed as u8
                     | (*crops as u8) << 1
                     | (*ground as u8) << 2
-                    | (*trees as u8) << 3);
+                    | (*trees as u8) << 3
+                    | (*foliage as u8) << 7);
                 out.f32(eye.x);
                 out.f32(eye.y);
                 out.f32(*unload);
@@ -284,8 +287,9 @@ impl ToWorker {
             3 => {
                 let (generation, revision, index) = (r.u32()?, r.u64()?, r.u32()?);
                 let flags = r.u8()?;
-                let trees = (Trees::ALL.get(usize::from(flags >> 3)).copied())
-                    .ok_or_else(|| format!("no trees {}", flags >> 3))?;
+                let trees = flags >> 3 & 15;
+                let trees = (Trees::ALL.get(usize::from(trees)).copied())
+                    .ok_or_else(|| format!("no trees {trees}"))?;
                 ToWorker::Build {
                     generation,
                     revision,
@@ -294,6 +298,7 @@ impl ToWorker {
                     crops: flags & 2 != 0,
                     trees,
                     ground: flags & 4 != 0,
+                    foliage: flags & 128 != 0,
                     eye: Vec2::new(r.f32()?, r.f32()?),
                     unload: r.f32()?,
                 }
@@ -626,6 +631,7 @@ impl Builder {
             crops,
             trees,
             ground,
+            foliage,
             eye,
             unload,
         } = message
@@ -655,6 +661,7 @@ impl Builder {
                 crops,
                 trees,
                 ground,
+                foliage,
             },
             outlines: self.outlines.around(terrain, index),
             parts: parts.clone(),
@@ -696,6 +703,7 @@ impl Builder {
                 origin: Vec3::ZERO,
                 meshes: Vec::new(),
                 placed: None,
+                growth: None,
                 outlines: Default::default(),
                 missed: true,
             },
@@ -1106,6 +1114,7 @@ mod tests {
                 crops: false,
                 trees: Trees::Detailed,
                 ground: true,
+                foliage: true,
                 eye: Vec2::new(-12.5, 3000.25),
                 unload: 600.0,
             },

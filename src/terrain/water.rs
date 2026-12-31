@@ -583,6 +583,17 @@ impl WaterMesh {
         self.positions.len()
     }
 
+    /// Its triangles, each corner with how far inside the waterline it is (m, negative on
+    /// the bank).
+    pub(super) fn wets(&self) -> impl Iterator<Item = [(Vec2, f32); 3]> {
+        (self.indices.as_chunks::<3>().0.iter()).map(|tri| {
+            tri.map(|v| {
+                let v = v as usize;
+                (Vec3::from_array(self.positions[v]).xz(), self.colors[v][2])
+            })
+        })
+    }
+
     /// The mesh with its vertices relative to `origin` (for an entity placed there).
     pub fn build_around(mut self, origin: Vec3) -> Mesh {
         use bevy::asset::RenderAssetUsages;

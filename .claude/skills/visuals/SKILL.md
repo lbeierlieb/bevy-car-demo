@@ -1,12 +1,18 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), the trees (src/trees.rs, src/trees/, src/shaders/placed_trees.wesl) and the wind in them (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl) and the land's detail by its use (src/terrain/detail.rs, src/terrain/ways.rs), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs, src/backdrop.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), contact shading (src/contact.rs, src/shaders/contact.wesl), day/night, lamps and night lights (src/night.rs), the sun and the moon (src/sun.rs), the sky dome and its clouds (src/sky.rs, src/shaders/sky.wesl), what the weather looks like (src/weather/look.rs; rain, wet roads, windscreen drops: src/weather/rain.rs, wet.rs, screen.rs, src/shaders/rain.wesl, wet_road.wesl, drops.wesl), tire smoke and dirt (src/spray.rs, src/shaders/puffs.wesl), tire marks (src/tire_marks.rs), the water's surface (src/water.rs, src/shaders/water.wesl), the trees (src/trees.rs, src/trees/, src/shaders/placed_trees.wesl) and the wind in them (src/wind.rs, src/shaders/sway.wesl), what the cars' paint and glass mirror (src/visuals.rs, src/shaders/wet.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl), crops (src/crops.rs, src/shaders/crop.wesl), delineator posts along the roads (src/delineators.rs), blended things (src/blended.rs), the low plants round the eye (src/scenery/foliage.rs, src/terrain/growth.rs, src/shaders/foliage.wesl), the villages' ground near the eye (src/scenery/ground.rs, src/shaders/ground.wesl) and the land's detail by its use (src/terrain/detail.rs, src/terrain/ways.rs), the houses' walls and roofs (src/buildings/surface.rs, src/shaders/house.wesl), the cars' mirrors (src/mirrors.rs). Use when touching any of them.
 ---
 
 # Visuals
 
 All of this is local and cosmetic: nothing is sent to the server. Only the time of day
 (and with it where the sun stands) comes from it ("Server time", below), and the weather ("Weather's look").
+
+The look (user's decisions): flat colours and calculated patterns, no photo textures. What was
+added to it (trees, ground, foliage, contact shading, the cars' reflections) is an option each
+that costs nothing off; Lowest and Low look as without them, only High has the foliage. The CPU
+is the limit, the graphics card has room. The user decides on a look by pictures of the same
+places before and after.
 
 In files of their own beside this one, read the one a task needs:
 
@@ -200,7 +206,7 @@ a metre (`format::village`, see "Fields" in `src/editor/CLAUDE.md`) from a
 shadows, antialiasing, view distance (the fog; `scenery` streams chunks by it, see
 `scenery.rs`'s header), render resolution (a percentage, or by the display:
 `graphics::by_display`), post-processing, contact shading (`contact`), the cars' reflections
-(`car_reflections`), the ground's detail (`ground`: "The ground's detail"), tire smoke, dirt, spray, the rain's drops and
+(`car_reflections`), the ground's detail (`ground`: "The ground's detail"), the low plants (`foliage`: "Foliage"), tire smoke, dirt, spray, the rain's drops and
 tire marks (`particles`), buildings, water, the trees (`trees`: "Trees") and their swaying (`trees_sway`), crops, the
 mirrors, their resolution and their limit (`mirrors`, `mirror_resolution`,
 `mirror_limit`: "Mirrors"), motion blur,
@@ -846,6 +852,33 @@ The last two are ready-made trees placed by the GPU:
   isn't wanted.
 - Costs: the ignored `tree_build_costs` (a chunk's build and upload by setting). Shots: "Trees"
   in the `screenshots` skill's `recipes.md`.
+
+## Foliage (`src/scenery/foliage.rs`, `src/terrain/growth.rs`, `src/shaders/foliage.wesl`)
+
+The setting "Foliage" (`Graphics::foliage`, High only; not on the web nor in the editors): grass,
+flowers, weeds, a wood's ferns and brush, reeds, on the ground round the eye.
+- **The GPU places every plant** (user's decision: the CPU is the limit, nothing per tuft on it).
+  One entity, one draw, one mesh of nothing but indices, the same number of leaves always. A
+  level (`LEVELS`) is a square of cells round the eye; a cell's tuft has its place, kind and size
+  from the cell's place on the map, so it stays put as the eye moves, and it shrinks away before
+  its level's end. A frame's CPU work is one small write (our car's box), whatever grows.
+- What the shader knows of the ground is a word every half metre (`Terrain::growth`), made with
+  the chunk by the builder from its ground, water and roads as drawn, written once into the
+  chunk's block of one buffer. `blocks` covers every chunk that may be loaded.
+- **Where things grow is decided there alone**: a plant needs all four points round it open.
+  Something new on the ground that nothing should grow through closes its points in `growth`
+  (roads and junctions, the villages' paving, `PLAIN` ground, houses, `Things::floors`).
+  `plants_stand_only_where_things_grow` holds it to the physics' ground over all of Gerach.
+- The colour is the ground's at that spot: the shader has copies of `ground.wesl`'s noises and
+  colours (`the_shader_reads_what_is_written` compares some, not `grass`'s mixing: change both).
+  Whether the ground is drawn in detail or plain, the plants follow (`Look::more`).
+- Along the roads the grass is as short as the ground there is drawn mown; none on the worn edge.
+- Only the main view draws it (`mirrors::MAIN_ONLY`), it casts no shadows and isn't in a prepass
+  (contact shading takes the main pass's depth and does darken it).
+- Off, the entity, the mesh, the material and the buffer are gone and its systems don't run
+  (`turned_off_nothing_is_left`); switching makes the chunks again, as the ground's detail does.
+- Costs: the ignored `foliage_build_costs`; shots: "Foliage" in the `screenshots` skill's
+  `recipes.md`.
 
 ## Trees in the wind (`src/wind.rs`, `src/shaders/sway.wesl`)
 

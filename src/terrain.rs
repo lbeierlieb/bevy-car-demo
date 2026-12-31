@@ -27,6 +27,7 @@ pub mod format;
 pub mod grid;
 #[cfg(test)]
 mod ground_before;
+pub(crate) mod growth;
 pub mod lots;
 #[cfg(test)]
 mod mask_tests;
@@ -1434,6 +1435,12 @@ impl Terrain {
         let m = self.chunk_cells / chunk.step;
         let local = |g: f32, o: usize| (g as usize - o) / chunk.step;
         chunk.classes[local(gz, z0) * m + local(gx, x0)]
+    }
+
+    /// How large chunk `index`'s cells are (m; its heights and land uses may be coarse).
+    #[cfg(test)]
+    pub(crate) fn chunk_cell(&self, index: usize) -> f32 {
+        (self.chunk_here(index)).map_or(self.cell, |c| self.cell * c.step as f32)
     }
 
     /// The full-detail grid's cell (m).
