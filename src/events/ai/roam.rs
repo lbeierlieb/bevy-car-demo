@@ -92,7 +92,7 @@ const TIGHT_PAST: f32 = 6.0;
 const TOO_FAST: f32 = 0.7;
 /// Moves are planned at most so often until the line from their end has no turn too tight.
 const TURNS: usize = 3;
-/// From standing it comes out onto its way on one of so many of the legs from where it is.
+/// Getting away, from standing it comes out onto its way on one of so many of the legs from where it is.
 const ONTO: usize = 5;
 /// So many ways are tried until one can be driven from here.
 const TRIES: usize = 5;
@@ -1584,7 +1584,8 @@ impl Ask {
             }
             Want::Along(legs) => match legs.get(come.min(legs.len().saturating_sub(1))..) {
                 Some(legs) if !legs.is_empty() => {
-                    ToPlace::onto(net, pace, &legs[..legs.len().min(ONTO)])
+                    let count = if self.evades { ONTO } else { 1 };
+                    ToPlace::onto(net, pace, &legs[..legs.len().min(count)])
                 }
                 _ => ToPlace::new(net, pace, Vec2::ZERO, Vec::new()),
             },

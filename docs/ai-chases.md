@@ -34,7 +34,8 @@ player does (AI against AI alone said it was good enough, and it wasn't).
    pushing at the same speed.
 5. **Together, lightly** (built, "Getting near, and from the front"): head-on one after the other. Turning round early and
    other ways of getting near were tried and dropped.
-6. **The hunted**: braking late, feints, turning off at the last moment, by the same look ahead.
+6. **The hunted** (built, "The hunted near a hunter"; the user is to play it): swerving late, feints and braking by the same look ahead, and off
+   the lot the way it means to go.
 
 ## Where it stands
 
@@ -224,7 +225,7 @@ sides of the road; the user is to play it. The rest is what was measured and wha
 - One is within 60 m for 3 to 10 % of the time. Once one has come within 25 m after the start, it's nearly always caught: what's
   missing is getting there.
 - They trail it by 8 to 28 s for most of a round, at the same speed. The head start is part of it; leaving the lot costs another
-  10 to 28 s, as they turn round and queue in its exit.
+  10 to 28 s, as they turn round and queue in its exit (a third less for the last of seven since: "Leaving the lot").
 - Most places gone to for cutting it off are given up on the way, as it went elsewhere: the hunters don't know its way, and
   mustn't. Had they known it from then on, they could have met it within a minute only 27 % of the times asked.
 - Coming at it head-on on the same road within 25 m is rare: one to three times in 32 rounds.
@@ -260,6 +261,86 @@ five near in place of 16 728, so a few heavy ones weigh more. The work itself is
 - Getting near is no better than it was. What's left to win is at the start (the lot) and in guessing better, not in the choice of place.
 - These opponents dodge a car coming at them worse than a good player may: then turning round early could be worth another look.
 
+## Leaving the lot
+
+Eight lots, four rounds each (`measure_leaving`), when each hunter is out of it after they may go:
+
+| hunters | before | now |
+|---|---|---|
+| 1 | 7.5 s | 7.5 |
+| 3 | 6.7, 8.6, 11.6 | 6.7, 7.9, 10.3 |
+| 7 | 6.1, 8.0, 11.0, 12.4, 15.4, 17.8, 19.7 | 6.1, 7.7, 9.3, 11.4, 12.3, 14.1, 15.9 |
+
+- What was wasted was waiting: each stood till it was 1.2 s behind the one before it (`BEHIND`, `hunt.rs`; now half that). Half of
+  that again has them stand in each other's way, and is no quicker.
+- None of them touches anything but each other, at walking pace, with seven less than before (1614 steps in all, 2367 before), with three
+  more (649 and 458, nearly all of it in one lot, where they jam either way).
+- **The spots cost the rest**: where they face away from the exit each turns round in three moves (up to 15 s for one alone), and the
+  exit's corner is taken at 4 m/s, one at a time.
+- Tried and dropped: waiting for the moves it's planning before taking a new plan (the last of three out after 21 s);
+  driving its slow moves with less care at gates and walls (no difference); letting them go on sooner behind one that stands (no better).
+
+## The hunted near a hunter
+
+**Off the lot the wrong way** was the worst of it, found in whole hunts: from standing it planned its moves onto the first leg of
+its way alone. Where that leg was too short to come out on, it came out on any other road, in one lot round a block and back to
+the hunters within 20 s. Now it comes out on any of its next `ONTO` legs, where that gets it on soonest.
+
+**Close by** (`ai/dodge.rs`): the attack's look ahead turned round. It plays 18 things it can do (to a side, to one side and then the other,
+braking, each now or a little later) against three a chaser may do, and does one only if it's clearly better than driving on, to its
+end. `measure_fleeing`, 1296 short scenes, each the same before and now:
+
+| touched, % | before | now |
+|---|---|---|
+| all | 69 | 62 |
+| by an AI hunter, the test opponent, a `Person` | 80, 61, 65 | 77, 56, 54 |
+| head-on: narrow, wide, fast | 88, 77, 63 | 81, 68, 51 |
+| beside it | 74 | 55 |
+| crossing | 59 | 59 |
+| close behind, behind | 70, 68 | 67, 65 |
+| at a junction: close, behind | 62, 58 | 59, 54 |
+
+135 scenes ended in a touch only before, 51 only now: no chance. It pays for it: in 3 % of the scenes it runs into something or loses
+its engine (1 before), at speed head-on in 10, and it leaves the road in 10 % (6 before).
+
+**Whole hunts** by "Tag them" (`measure_hunted`, equal cars), how often it got away:
+
+| hunters | clear (of 32): before | now | in traffic (of 16): before | now |
+|---|---|---|---|---|
+| one, the test opponent | 28 | 30 | 7 | 6 |
+| three, the test opponent | 30 | 30 | 2 | 5 |
+| one, AI | 25 | 28 | 4 | 6 |
+| three, AI | 17 | 21 | 3 | 6 |
+
+In all 100 of 128 before and 109 now clear, 16 of 64 and 23 in traffic: six of the eight better, one the same, one worse by a hunt, none of them sure by itself. Nearly all of it comes from
+getting off the lot; with the dodging alone it was 101 and 16. The rounds are from eight lots, four times each, so one lot put right
+counts for much. Infected, 16 rounds each: the clean ones won 6 and 7 with eight cars, 9 and 11 with four (34 caught before, 25 now).
+
+The hunters near somebody are the same to the digit (`measure_attack`, `measure_stopping`, `measure_from_the_front`, fewer places
+each), the race's bots too (`measure_routes`, the Vireo). That goes as long as only those getting away come out on a later leg: given to
+the test's own prey as well, three hunters held one that pushes its way out in 4 of 10 scenes in place of at least 6. A step with
+seven chasers near one costs the same: a mean of 2.8 ms, 3.0 before, the slowest 1 % 29 ms and 34, the desk's work in it.
+
+**What the numbers don't show**: the test opponents chase where the car is and don't guess; a person who waits for the swerve, or comes from two
+sides with a friend, will get it more often. One straight behind in an equal car isn't shaken off by any of this: braking, swerving and both, done
+at 0.5 and at 0.9 s before the touch, all ended as driving on does.
+
+**Tried and dropped**:
+
+- *Deciding anew each time it looks*: it began to swerve, went back, and was touched as often as without (68 %).
+- *Keeping its line till the last second* in place of making room early (`EVADES_FOR`) for one coming at it: worse on wide roads.
+- *Turning off where a hunter right behind would be too fast for the turn*: liking such turns half as much again changed nothing, as it takes
+  them already where they're worth it. A turn-off sooner than its driver brakes for isn't to be had at a speed the turn takes.
+- *The short ways over open ground* (`links.rs`) for the hunted, by the chasers' rules: the same in the short scenes; three
+  of the test opponent caught it in 6 of 32 hunts in place of 2, the nearest 341 m off on average in place of 454. They may come
+  the same way, and it's slow on them. Infected's clean cars weren't tried with them, then.
+
+**Open**:
+
+- By "Stop them" it doesn't dodge: there a touch is nothing, and being hit hard is another reckoning.
+- In traffic it's caught far more often than on clear roads, as before.
+- Where it starts close to hunters that are out at once it can still be caught within seconds.
+
 ## The user's feedback, 2026-12-29
 
 Built; the user is to play it. Before: the driving of step 2, with the same instruments. Rounds and hunts are
@@ -294,7 +375,7 @@ Built; the user is to play it. Before: the driving of step 2, with the same inst
 
 **Open**:
 
-- The hunted doesn't take the links itself; it does reckon with hunters coming over them.
+- The hunted doesn't take the links itself (tried, "The hunted near a hunter"); it does reckon with hunters coming over them.
 - Links go straight from road to road, up to `FAR`: no way along a field's edge, none over a whole field.
 - Somebody the car is after is followed over a link only where there is one: where it is beside the road for the last
   metres is still `Player::straight_at`.
