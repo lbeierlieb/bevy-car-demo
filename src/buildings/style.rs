@@ -248,6 +248,19 @@ impl Style {
         }
     }
 
+    /// A shop's, a dealer's or a workshop's: wide windows in dark frames, nothing of a home.
+    fn premises(kind: BuildingKind, r: &dyn Fn(u32) -> f32) -> Self {
+        Self {
+            window: Vec2::new(1.8, 1.15),
+            spacing: 3.4,
+            sill: 1.25,
+            frame: super::premises::FRAMES,
+            sill_stone: [0.42, 0.43, 0.43, 1.0],
+            chimney: None,
+            ..Self::plain(kind, r)
+        }
+    }
+
     /// A home's of an age. `r`: its own random numbers.
     fn home(age: Age, r: &dyn Fn(u32) -> f32) -> Self {
         let plain = Self::plain(BuildingKind::House, r);
@@ -401,6 +414,8 @@ pub(super) struct Look {
     old: bool,
     /// Its gate's or garage door's colour.
     pub gate: Rgba,
+    /// The band over a shop's glass.
+    pub band: Option<Rgba>,
     pub style: Style,
 }
 
@@ -409,15 +424,17 @@ pub(super) const FIRE_RED: Rgba = [0.50, 0.025, 0.02, 1.0];
 
 impl Look {
     /// The look of `building`'s part `part` (0: the building itself), a `kind` with a roof
-    /// of `tone`: tagged colours, else picked by its kind, its age and the building's id.
+    /// of `tone`, maybe a shop or workshop (`premises`): tagged colours, else picked by its
+    /// kind, its age and the building's id.
     pub(super) fn of(
         building: &Building,
         kind: BuildingKind,
+        premises: Option<PremisesKind>,
         tone: Option<RoofTone>,
         part: usize,
     ) -> Self {
-        // (Parts of the building's own kind look alike: one house in one colour.)
-        let own = kind == building.kind;
+        // (Parts of the building's own kind look alike: one house in one colour; a shop's too.)
+        let own = kind == building.kind || premises.is_some();
         let salts = if own { 0 } else { 64 * part as u32 };
         let r = |salt: u32| roll(building, salt + salts);
         let age = Age::of(building);
@@ -425,6 +442,7 @@ impl Look {
         let tagged = building.wall_colour.filter(|_| own);
         let brick = kind == BuildingKind::TransformerTower && roll(building, 9) < 0.6;
         let (wall, skin) = match kind {
+            _ if let Some(premises) = premises => super::premises::walls(premises, tone, &r),
             BuildingKind::Barn => match r(23) {
                 // Plastered or sandstone barns are an old core's; boarded ones everywhere.
                 x if x < if building.core { 0.35 } else { 0.55 } => {
@@ -506,12 +524,15 @@ impl Look {
                 _ => false,
             },
             gate: match kind {
+                _ if premises.is_some() => pick(&ROLLER_DOORS, r(17)),
                 BuildingKind::Garage => pick(&GARAGE_DOORS, r(17)),
                 BuildingKind::Hall => pick(&ROLLER_DOORS, r(17)),
                 BuildingKind::FireStation => FIRE_RED,
                 _ => pick(&GATES, r(17)),
             },
+            band: premises.map(|_| super::premises::band(&r)),
             style: match kind {
+                _ if premises.is_some() => Style::premises(kind, &r),
                 BuildingKind::House => Style::home(age, &r),
                 _ => Style::plain(kind, &r),
             },
@@ -556,6 +577,9 @@ impl Look {
 
     /// The boards along the roof's edges.
     pub(super) fn trim(&self, r: f32) -> Rgba {
+        if self.band.is_some() {
+            return [0.24, 0.245, 0.25, 1.0];
+        }
         match self.style.age {
             Some(Age::Recent) => [0.10, 0.105, 0.11, 1.0],
             Some(Age::Eighties) => TRIM[1 + usize::from(r < 0.5)],

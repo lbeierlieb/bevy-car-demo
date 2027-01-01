@@ -1,5 +1,17 @@
-//! Buildings that aren't homes: what they are, as the map has it.
+//! What makes a big shop, a car dealer and a workshop look like one (`Premises`): a row of
+//! tall panes with thin metal frames and an entrance under a plain coloured band, roller
+//! doors on another wall, and nothing of a home. Works' halls and village shops look as
+//! their kind for now (`Premises::looks`).
+//!
+//! Placed on the walls as what's on a house is (`facade.rs`): inside the wall's polygon,
+//! over the ground all along, never against another building. The glass is the houses' own
+//! (`Facades::glass`), a quad between two piers, all of it lit at night or none; the frames are
+//! quads over it, in the detailed level only.
 
+use super::facade::{Facades, MARGIN, Opening, Part, Site, Wall, fits, lift, sides};
+use super::shaped::spans;
+use super::style::Rgba;
+use super::surface::Skin;
 use super::*;
 
 /// What a building that's no home is, if it's one of these (`format::premises`).
@@ -44,9 +56,528 @@ pub struct Premises {
     pub door: Option<Vec2>,
 }
 
+impl Premises {
+    /// It, if it has looks of its own.
+    pub(super) fn looks(self) -> Option<Self> {
+        use PremisesKind::{BigShop, CarDealer, Workshop};
+        matches!(self.kind, BigShop | CarDealer | Workshop).then_some(self)
+    }
+}
+
+/// Walls: light plaster, and light sheet metal panels.
+const PLASTER: [Rgba; 4] = [
+    [0.86, 0.86, 0.84, 1.0],
+    [0.80, 0.78, 0.73, 1.0],
+    [0.70, 0.71, 0.71, 1.0],
+    [0.84, 0.81, 0.74, 1.0],
+];
+const PANELS: [Rgba; 3] = [
+    [0.66, 0.67, 0.67, 1.0],
+    [0.74, 0.74, 0.72, 1.0],
+    [0.56, 0.58, 0.60, 1.0],
+];
+/// The bands over the glass, where a sign would be: slate blue, moss, wine, grey,
+/// petrol, clay.
+const BANDS: [Rgba; 6] = [
+    [0.10, 0.19, 0.34, 1.0],
+    [0.15, 0.27, 0.12, 1.0],
+    [0.32, 0.06, 0.07, 1.0],
+    [0.27, 0.27, 0.26, 1.0],
+    [0.05, 0.22, 0.24, 1.0],
+    [0.42, 0.20, 0.09, 1.0],
+];
+/// The frames of the panes (a metal grey: darker ones don't show on the dark glass), the canopy,
+/// the staff's steel door.
+pub(super) const FRAMES: Rgba = [0.25, 0.255, 0.26, 1.0];
+const CANOPY: Rgba = [0.20, 0.205, 0.21, 1.0];
+
+/// The walls' colour and make, and the band's colour.
+pub(super) fn walls(
+    kind: PremisesKind,
+    tone: Option<RoofTone>,
+    r: &dyn Fn(u32) -> f32,
+) -> (Rgba, Skin) {
+    let panels = match kind {
+        // (Under a tiled roof a plastered house.)
+        _ if tone != Some(RoofTone::Metal) => 0.0,
+        PremisesKind::BigShop => 0.3,
+        PremisesKind::CarDealer => 0.6,
+        _ => 0.45,
+    };
+    if r(23) < panels {
+        (pick(&PANELS, r(6)), Skin::Siding)
+    } else {
+        (pick(&PLASTER, r(6)), Skin::Smooth)
+    }
+}
+
+pub(super) fn band(r: &dyn Fn(u32) -> f32) -> Rgba {
+    pick(&BANDS, r(44))
+}
+
+/// A glass front: its wall, from and to along it, the panes' foot and head (y), the band
+/// over them up to (y), the entrance's middle along the wall (if it's in this one).
+pub(super) struct Front {
+    pub wall: usize,
+    pub u: [f32; 2],
+    pub y: [f32; 2],
+    pub band: Option<f32>,
+    pub entrance: Option<Opening>,
+    /// Lit at night.
+    pub lit: bool,
+    /// How wide a pane is about (m), and after how many of them a pier of the wall stands
+    /// between (0: none).
+    pane: f32,
+    bay: usize,
+}
+
+/// What a front is laid out by: the panes' height and width, the most of the wall it takes
+/// (its share, m), the band's height (m).
+struct Plan {
+    high: f32,
+    pane: f32,
+    bay: usize,
+    share: f32,
+    most: f32,
+    band: f32,
+}
+
+/// The least glass worth it: wide and high (m).
+const LEAST: Vec2 = Vec2::new(3.0, 1.7);
+/// The panes stand this far over the highest ground before them, which falls by no more than
+/// `FALL` along them (m).
+const FOOT: f32 = 0.12;
+const FALL: f32 = 0.9;
+/// The piers between a big shop's bays of glass (m).
+const PIER: f32 = 0.5;
+/// An entrance's sliding doors (m).
+const ENTRANCE: Vec2 = Vec2::new(2.8, 2.45);
+/// The canopy over them: how far out, how much wider, how thick (m).
+const COVER: Vec3 = Vec3::new(1.5, 1.1, 0.2);
+/// How many shops in a hundred are lit at night.
+const OPEN: u32 = 65;
+/// A dealer's showroom goes round the corner this far (m).
+const ROUND: f32 = 7.0;
+
+/// The staff's or a workshop's side door (m).
+const SIDE_DOOR: Vec2 = Vec2::new(1.0, 2.05);
+
+impl Front {
+    /// How many panes wide it is.
+    fn panes(&self) -> usize {
+        ((self.u[1] - self.u[0]) / self.pane).round().max(1.0) as usize
+    }
+
+    /// Its stretches of glass between the piers, which keep off the entrance.
+    fn bays(&self) -> Vec<[f32; 2]> {
+        let n = self.panes();
+        let mut bays = vec![self.u];
+        for i in (self.bay..n.saturating_sub(1)).step_by(self.bay.max(1)) {
+            let u = self.u[0].lerp(self.u[1], i as f32 / n as f32);
+            let way_in = self
+                .entrance
+                .is_some_and(|e| (u - e.along).abs() < (e.size.x + PIER) / 2.0 + 0.2);
+            if self.bay > 0 && i > 0 && !way_in {
+                let last = bays.len() - 1;
+                let end = std::mem::replace(&mut bays[last][1], u - PIER / 2.0);
+                bays.push([u + PIER / 2.0, end]);
+            }
+        }
+        bays
+    }
+}
+
+impl Facades<'_> {
+    /// The glass fronts of the building's shops, each on its longest free wall facing the way
+    /// the map says.
+    pub(super) fn place_fronts(&mut self, site: &Site) {
+        // (Its entrance in the biggest part's only.)
+        let main = (0..self.parts.len())
+            .filter(|&p| self.parts[p].premises.is_some_and(|p| p.front.is_some()))
+            .max_by(|&a, &b| self.parts[a].area.total_cmp(&self.parts[b].area));
+        for p in 0..self.parts.len() {
+            let Some(premises) = self.parts[p].premises else {
+                continue;
+            };
+            let (plan, way) = match (premises.kind, premises.front) {
+                (PremisesKind::BigShop, Some(way)) => {
+                    let share = 0.55 + 0.35 * roll(self.building, 45);
+                    let plan = Plan {
+                        high: 2.9,
+                        pane: 1.75,
+                        bay: 3 + (self.building.id / 7 % 2) as usize,
+                        share,
+                        most: 30.0,
+                        band: 1.1,
+                    };
+                    (plan, way)
+                }
+                (PremisesKind::CarDealer, Some(way)) => {
+                    let share = 0.7 + 0.3 * roll(self.building, 45);
+                    let plan = Plan {
+                        high: 3.5,
+                        pane: 2.6,
+                        bay: 0,
+                        share,
+                        most: 24.0,
+                        band: 0.75,
+                    };
+                    (plan, way)
+                }
+                _ => continue,
+            };
+            let mut walls: Vec<usize> = (0..self.walls.len())
+                .filter(|&k| {
+                    let w = &self.walls[k];
+                    w.part == p && w.footed && w.out.dot(way) > 0.97
+                })
+                .collect();
+            walls.sort_by(|&a, &b| self.walls[b].length.total_cmp(&self.walls[a].length));
+            let found = (walls.iter()).find_map(|&k| {
+                let length = self.walls[k].length;
+                let wide = (length * plan.share).clamp(LEAST.x, plan.most);
+                // In the middle, or towards one end.
+                let room = (length - wide).max(0.0);
+                let at = [0.5, 0.25, 0.75][(self.building.id % 3) as usize];
+                // (A dealer's from the corner on that lies open.)
+                let at = match premises.kind {
+                    PremisesKind::CarDealer if self.corner_open(site, k, false) => 0.0,
+                    PremisesKind::CarDealer => 1.0,
+                    _ => at,
+                };
+                let from = room * at;
+                self.front(site, k, [from, from + wide], &plan, Some(p) == main)
+            });
+            let Some(front) = found else {
+                continue;
+            };
+            // (A dealer's goes on round the corner, and over its other walls that way.)
+            let mut more = Vec::new();
+            if premises.kind == PremisesKind::CarDealer {
+                more.extend(self.round_the_corner(site, &front, &plan));
+                more.extend(
+                    (walls.iter())
+                        .filter(|&&k| k != front.wall)
+                        .filter_map(|&k| {
+                            let length = self.walls[k].length;
+                            self.front(site, k, [0.0, length.min(plan.most)], &plan, false)
+                        }),
+                );
+            }
+            self.fronts.push(front);
+            self.fronts.extend(more);
+        }
+    }
+
+    /// Whether nothing stands by a wall's near end (`far`: its far one), before it and beside.
+    fn corner_open(&self, site: &Site, k: usize, far: bool) -> bool {
+        let w = &self.walls[k];
+        let (u, away) = if far { (w.length, 1.0) } else { (0.0, -1.0) };
+        let end = w.start + w.along * u;
+        [(0.5, 0.5), (1.5, -1.5), (1.5, -4.0)]
+            .iter()
+            .all(|&(beside, out)| !(site.built)(end + w.along * away * beside + w.out * out))
+    }
+
+    /// Glass on wall `k` from and to `u` (m along it), as much of it as the wall has room for:
+    /// less high under a low eave, narrower where the ground falls too much or something
+    /// stands before it. Its entrance (if `entrance`) in it.
+    fn front(
+        &self,
+        site: &Site,
+        k: usize,
+        u: [f32; 2],
+        plan: &Plan,
+        entrance: bool,
+    ) -> Option<Front> {
+        let w = &self.walls[k];
+        let mut u = [u[0].max(MARGIN + 0.1), u[1].min(w.length - MARGIN - 0.1)];
+        for _ in 0..6 {
+            if u[1] - u[0] < LEAST.x {
+                return None;
+            }
+            let n = ((u[1] - u[0]) / 1.5).ceil().max(2.0) as usize;
+            let at = |i: usize| u[0] + (u[1] - u[0]) * i as f32 / n as f32;
+            let ground = |u: f32| {
+                let p = w.start + w.along * u + w.out * 0.3;
+                site.terrain.sample(p.x, p.y).0
+            };
+            let grounds: Vec<f32> = (0..=n).map(|i| ground(at(i))).collect();
+            let (low, high) =
+                (grounds.iter()).fold((f32::MAX, f32::MIN), |(l, h), &g| (l.min(g), h.max(g)));
+            let free = (0..=n)
+                .map(|i| !(site.built)(w.start + w.along * at(i) + w.out * 0.5))
+                .collect::<Vec<_>>();
+            if high - low > FALL || free.contains(&false) {
+                // The half that's better: the less fallen and the freer.
+                let m = (u[0] + u[1]) / 2.0;
+                let score = |half: std::ops::RangeInclusive<usize>| {
+                    let (mut l, mut h, mut shut) = (f32::MAX, f32::MIN, 0.0);
+                    for i in half {
+                        (l, h) = (l.min(grounds[i]), h.max(grounds[i]));
+                        shut += f32::from(u8::from(!free[i]));
+                    }
+                    h - l + shut
+                };
+                u = if score(0..=n / 2) <= score(n / 2..=n) {
+                    [u[0], m]
+                } else {
+                    [m, u[1]]
+                };
+                continue;
+            }
+            // Over the ground and the walls' foot, under the roof all along.
+            let foot = high.max(self.part(w).low + 0.3) + FOOT;
+            let top = (0..=n)
+                .filter_map(|i| {
+                    let at = at(i).clamp(u[0] + 0.01, u[1] - 0.01);
+                    (spans(&w.poly, at, true).iter())
+                        .find(|s| s.0 < foot + 0.5 && s.1 > foot)
+                        .map(|s| s.1)
+                })
+                .fold(f32::MAX, f32::min);
+            let room = top - MARGIN - 0.05 - foot;
+            let high = plan.high.min(room - 0.9).max((room * 0.8).min(LEAST.y));
+            if top == f32::MAX || high < LEAST.y {
+                return None;
+            }
+            let y = [foot, foot + high];
+            let over = (room - high - 0.12).min(plan.band);
+            let band = (over > 0.35).then_some(y[1] + 0.12 + over);
+            let head = band.unwrap_or(y[1]);
+            if !fits(
+                &w.poly,
+                Vec2::new(u[0], foot + MARGIN),
+                Vec2::new(u[1], head),
+            ) {
+                u = [u[0] + 0.5, u[1] - 0.5];
+                continue;
+            }
+            let wide = ENTRANCE.x.min(u[1] - u[0] - 1.0);
+            let entrance = (entrance && wide > 1.4).then(|| {
+                // Between two panes, off the middle by the building's id.
+                let t = [0.5, 0.3, 0.7][(self.building.id / 3 % 3) as usize];
+                let along = (u[0] + (u[1] - u[0]) * t)
+                    .clamp(u[0] + wide / 2.0 + 0.4, u[1] - wide / 2.0 - 0.4);
+                let sill = ground(along).max(self.part(w).low + 0.3);
+                let size = Vec2::new(wide, (ENTRANCE.y + foot - sill).min(y[1] - sill - 0.15));
+                Opening {
+                    wall: k,
+                    along,
+                    sill,
+                    size,
+                }
+            });
+            let id = self.building.id as u32;
+            return Some(Front {
+                wall: k,
+                u,
+                y,
+                band,
+                entrance,
+                lit: (id.wrapping_mul(2_654_435_761) >> 9) % 100 < OPEN,
+                pane: plan.pane,
+                bay: plan.bay,
+            });
+        }
+        None
+    }
+
+    /// A showroom's glass going on round its open corner, on the next wall of its part.
+    fn round_the_corner(&self, site: &Site, front: &Front, plan: &Plan) -> Option<Front> {
+        let w = &self.walls[front.wall];
+        let near = front.u[0] < 1.0;
+        let corner = w.start + w.along * if near { 0.0 } else { w.length };
+        if !self.corner_open(site, front.wall, !near) {
+            return None;
+        }
+        (self.walls.iter().enumerate())
+            .filter(|(_, o)| o.part == w.part && o.footed && o.out.dot(w.out).abs() < 0.3)
+            .filter(|(_, o)| o.length > 5.0)
+            .find_map(|(k, o)| {
+                let wide = ROUND.min(o.length * 0.6);
+                let u = if o.start.distance(corner) < 0.3 {
+                    [0.0, wide]
+                } else if (o.start + o.along * o.length).distance(corner) < 0.3 {
+                    [o.length - wide, o.length]
+                } else {
+                    return None;
+                };
+                let beside = self.front(site, k, u, plan, false)?;
+                // (At the same height, or it isn't the same showroom.)
+                (beside.y[0] - front.y[0] < 0.6).then_some(())?;
+                let y = [beside.y[0].max(front.y[0]), beside.y[1].min(front.y[1])];
+                let band = beside.band.zip(front.band).map(|(a, b)| a.min(b));
+                (y[1] - y[0] > LEAST.y).then_some(Front { y, band, ..beside })
+            })
+    }
+
+    /// A door for the staff of a shop beside its delivery door, or a workshop's: where a wall
+    /// with roller doors has room, else on its front's.
+    pub(super) fn place_side_doors(&mut self, site: &Site) {
+        for p in 0..self.parts.len() {
+            let Some(premises) = self.parts[p].premises else {
+                continue;
+            };
+            let gated = self
+                .gates
+                .iter()
+                .map(|g| g.wall)
+                .find(|&k| self.walls[k].part == p);
+            let ahead = (0..self.walls.len()).find(|&k| {
+                let w = &self.walls[k];
+                let faces = premises.front.is_some_and(|f| w.out.dot(f) > 0.97);
+                w.part == p && w.footed && w.length > 3.0 && faces
+            });
+            let found = (gated.into_iter().chain(ahead)).find_map(|k| {
+                let length = self.walls[k].length;
+                let ends = [length - 1.1, 1.1, length * 0.5, length * 0.3, length * 0.7];
+                (ends.iter()).find_map(|&along| {
+                    let door = self.opening(site, k, along, SIDE_DOOR)?;
+                    let taken =
+                        (self.gates.iter()).any(|g| g.near(k, along, door.sill, door.size, 0.35));
+                    (!taken && !self.on_front(k, along, door.sill, door.size, 0.4)).then_some(door)
+                })
+            });
+            self.side_doors.extend(found);
+        }
+    }
+
+    /// Whether something `size` big in wall `wall`, its middle `along` it and its foot at
+    /// `sill`, comes nearer than `room` to a glass front or its band.
+    pub(super) fn on_front(
+        &self,
+        wall: usize,
+        along: f32,
+        sill: f32,
+        size: Vec2,
+        room: f32,
+    ) -> bool {
+        self.fronts.iter().any(|f| {
+            f.wall == wall
+                && along + size.x / 2.0 + room > f.u[0]
+                && along - size.x / 2.0 - room < f.u[1]
+                && sill < f.band.unwrap_or(f.y[1]) + room
+                && sill + size.y + room > f.y[0]
+        })
+    }
+
+    /// The fronts' glass: one quad a bay, and the entrance's doors down to the ground.
+    pub(super) fn fronts_glass(&self, glass: &mut FlatMesh, lit: &mut FlatMesh) {
+        for f in &self.fronts {
+            let wall = &self.walls[f.wall];
+            let target = if f.lit { &mut *lit } else { &mut *glass };
+            for bay in f.bays() {
+                wall.rect(target, bay, f.y, PROUD, GLASS);
+            }
+            if let Some(e) = f.entrance.filter(|e| e.sill < f.y[0] - 0.02) {
+                let (u, _) = sides(&e);
+                wall.rect(target, u, [e.sill, f.y[0]], PROUD, GLASS);
+            }
+        }
+    }
+
+    /// The bands over them: on both levels.
+    pub(super) fn fronts_shell(&self, mesh: &mut FlatMesh) {
+        for f in &self.fronts {
+            let wall = &self.walls[f.wall];
+            if let (Some(top), Some(colour)) = (f.band, self.part(wall).look.band) {
+                let u = [
+                    (f.u[0] - 0.12).max(0.05),
+                    (f.u[1] + 0.12).min(wall.length - 0.05),
+                ];
+                wall.rect(mesh, u, [f.y[1] + 0.1, top], lift::SHUTTER, colour);
+            }
+        }
+    }
+
+    /// The frames, the entrance with its canopy, the side doors: the detailed level's.
+    pub(super) fn fronts_details(&self, mesh: &mut FlatMesh) {
+        for f in &self.fronts {
+            let wall = &self.walls[f.wall];
+            let ([u0, u1], [y0, y1]) = (f.u, f.y);
+            let mut bar = |u: [f32; 2], y: [f32; 2]| wall.rect(mesh, u, y, lift::OVER, FRAMES);
+            let post = 0.04;
+            let rail = y0 + ENTRANCE.y;
+            let n = f.panes();
+            let entrance = f.entrance.map(|e| sides(&e));
+            let way_in = |u: f32| entrance.filter(|(e, _)| u > e[0] - 0.15 && u < e[1] + 0.15);
+            for [b0, b1] in f.bays() {
+                // Round it, and a rail over the doors' height where the panes are high.
+                bar([b0 - 0.05, b1 + 0.05], [y1 - 0.06, y1 + 0.1]);
+                // (The one at their foot not across the doors.)
+                let doors = entrance.map(|(u, _)| u).filter(|u| u[0] > b0 && u[1] < b1);
+                let [d0, d1] = doors.unwrap_or([b1 + 0.05; 2]);
+                bar([b0 - 0.05, d0], [y0 - 0.06, y0 + 0.1]);
+                if doors.is_some() {
+                    bar([d1, b1 + 0.05], [y0 - 0.06, y0 + 0.1]);
+                }
+                if f.pane < 2.0 && y1 - rail > 0.35 {
+                    bar([b0, b1], [rail - 0.03, rail + 0.03]);
+                }
+                let between = (0..=n)
+                    .map(|i| u0.lerp(u1, i as f32 / n as f32))
+                    .filter(|&u| u > b0 + 0.3 && u < b1 - 0.3);
+                for u in [b0, b1].into_iter().chain(between) {
+                    let foot = way_in(u).map_or(y0, |(_, y)| y[1]);
+                    bar([u - post, u + post], [foot, y1]);
+                }
+            }
+            let (Some((u, y)), Some(e)) = (entrance, &f.entrance) else {
+                continue;
+            };
+            // The sliding doors: two leaves and what they slide behind.
+            bar([u[0] - 0.05, u[1] + 0.05], [y[1] - 0.07, y[1] + 0.16]);
+            for (t, half) in [
+                (0.0, 0.07),
+                (0.25, 0.03),
+                (0.5, 0.045),
+                (0.75, 0.03),
+                (1.0, 0.07),
+            ] {
+                let m = u[0] + (u[1] - u[0]) * t;
+                bar([m - half, m + half], y);
+            }
+            let c = wall.start + wall.along * e.along;
+            let half = e.size.x / 2.0 + COVER.y;
+            let (over, out) = (y[1] + 0.16, COVER.x);
+            slab(
+                mesh, c, wall.along, wall.out, over, half, out, COVER.z, CANOPY,
+            );
+            let under = [(-half, 0.0), (half, 0.0), (half, out), (-half, out)]
+                .map(|(u, l)| wall.at(e.along + u, over, l));
+            quad(mesh, under, shade(CANOPY, 1.6), Vec3::NEG_Y);
+        }
+        for d in &self.side_doors {
+            let wall = &self.walls[d.wall];
+            let (u, y) = sides(d);
+            let gate = self.part(wall).look.gate;
+            let rim = ([u[0] - 0.07, u[1] + 0.07], [y[0], y[1] + 0.07]);
+            wall.rect(mesh, rim.0, rim.1, lift::FRAME, FRAMES);
+            wall.rect(mesh, u, y, PROUD, shade(gate, 0.8));
+            let pane = [y[1] - 0.75, y[1] - 0.2];
+            wall.rect(mesh, [u[0] + 0.25, u[1] - 0.25], pane, lift::OVER, GLASS);
+        }
+    }
+}
+
+/// Whether wall `w` of one has windows: a workshop's front and its roller doors' sides, a
+/// dealer's all round (over the showroom).
+pub(super) fn windowed(part: &Part, w: &Wall) -> bool {
+    part.premises.is_some_and(|p| match p.kind {
+        PremisesKind::Workshop => {
+            let ways = [p.front, p.door];
+            ways.iter().flatten().any(|f| w.out.dot(*f) > 0.97)
+        }
+        PremisesKind::CarDealer => true,
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buildings::tests::building;
 
     /// What the map has for a few buildings known by their OSM ids.
     #[test]
@@ -81,5 +612,241 @@ mod tests {
         let before = f.center + front * (half + 12.0);
         let lots = (terrain.lots.iter()).filter(|l| shaped::inside(&l.rings, before));
         assert_eq!(lots.count(), 1, "no lot at {before}");
+    }
+
+    /// What's on a building's walls that's a shop's: its glass and doors in the wall, over
+    /// the ground, one not over another, nothing of a home.
+    fn check(f: &Facades, site: &Site, id: u64) -> (usize, usize) {
+        for front in &f.fronts {
+            let wall = &f.walls[front.wall];
+            let (u, y) = (front.u, [front.y[0], front.band.unwrap_or(front.y[1])]);
+            for (u, y) in [(u[0], y[0]), (u[1], y[0]), (u[0], y[1]), (u[1], y[1])] {
+                let on = super::shaped::inside_ring(&wall.poly, Vec2::new(u, y));
+                assert!(on, "{id}: glass over its wall's edge");
+            }
+            for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let p = wall.start + wall.along * u[0].lerp(u[1], t) + wall.out * 0.3;
+                let ground = site.terrain.sample(p.x, p.y).0;
+                assert!(y[0] > ground, "{id}: glass in the ground");
+                assert!(y[0] < ground + FALL + 1.0, "{id}: glass up in the air");
+                assert!(
+                    !(site.built)(p + wall.out * 0.2),
+                    "{id}: glass against a house"
+                );
+            }
+            let wide = front.u[1] - front.u[0];
+            assert!(wide >= LEAST.x - 1e-3 && front.y[1] - front.y[0] >= LEAST.y - 1e-3);
+            if let Some(e) = &front.entrance {
+                let (u, y) = sides(e);
+                assert!(u[0] > front.u[0] && u[1] < front.u[1], "{id}");
+                assert!(y[1] < front.y[1] && y[1] - y[0] > 1.5, "{id}");
+            }
+        }
+        let doors: Vec<&Opening> = f.gates.iter().chain(&f.side_doors).collect();
+        for (k, d) in doors.iter().enumerate() {
+            let wall = &f.walls[d.wall];
+            let (u, y) = sides(d);
+            for (u, y) in [(u[0], y[0]), (u[1], y[0]), (u[0], y[1]), (u[1], y[1])] {
+                let on = super::shaped::inside_ring(&wall.poly, Vec2::new(u, y + 0.05));
+                assert!(on, "{id}: a door over its wall's edge");
+            }
+            if f.part(wall).premises.is_some() {
+                let on = f.on_front(d.wall, d.along, d.sill, d.size, 0.0);
+                assert!(!on, "{id}: a door in the glass");
+            }
+            for o in &doors[k + 1..] {
+                assert!(
+                    !d.near(o.wall, o.along, o.sill, o.size, 0.0),
+                    "{id}: two doors"
+                );
+            }
+        }
+        for part in f.parts.iter().filter(|p| p.premises.is_some()) {
+            let style = &part.look.style;
+            assert!(
+                style.age.is_none()
+                    && style.shutters.is_none()
+                    && style.flowers.is_none()
+                    && style.boxes.is_none()
+                    && style.chimney.is_none()
+                    && style.balcony.is_none()
+                    && style.dormers.is_none(),
+                "{id}: a home's details"
+            );
+        }
+        f.no_homes_on_shops(id);
+        (f.fronts.len(), doors.len())
+    }
+
+    /// Every shop, dealer and workshop of Gerach's map.
+    #[test]
+    fn every_shops_glass_and_doors_have_their_place() {
+        let terrain = Terrain::baked();
+        let buildings = Buildings::new(&terrain);
+        let near = |p| buildings.neighbours.height(&terrain, p);
+        let built = |p| buildings.neighbours.built(&terrain, p);
+        let site = Site {
+            terrain: &terrain,
+            built: &built,
+        };
+        let mut counts = std::collections::BTreeMap::<String, [usize; 4]>::new();
+        for (i, b) in terrain.buildings.iter().enumerate() {
+            let mut count = |kind: PremisesKind, (fronts, doors): (usize, usize)| {
+                let c = counts.entry(format!("{kind:?}")).or_default();
+                let more = [1, usize::from(fronts > 0), fronts, usize::from(doors > 0)];
+                *c = std::array::from_fn(|k| c[k] + more[k]);
+            };
+            if let Some(s) = b.shape {
+                let shape = &terrain.shapes[s as usize];
+                let premises =
+                    (shape.parts.iter()).find_map(|p| p.premises.and_then(Premises::looks));
+                if let Some(p) = premises.filter(|_| shape.building == i) {
+                    let house = shaped::Shaped::of(&terrain, b, shape, &buildings.neighbours);
+                    count(p.kind, check(&house.facades, &site, b.id));
+                }
+            } else if let Some(p) = b.premises.and_then(Premises::looks) {
+                let house = House::of(&terrain, b, &near).unwrap();
+                count(p.kind, check(&house.facades, &site, b.id));
+            }
+        }
+        println!("(shapes and boxes, with glass, fronts, with doors): {counts:?}");
+        // They are about as cheap as they are without (simple, detailed).
+        let triangles = |plain: bool| -> [usize; 2] {
+            let mut terrain = Terrain::baked();
+            let looked = |p: Option<Premises>| p.and_then(Premises::looks).is_some();
+            let shops: Vec<usize> = (terrain.buildings.iter().enumerate())
+                .filter(
+                    |(i, b)| match b.shape.map(|s| &terrain.shapes[s as usize]) {
+                        Some(s) => s.building == *i && s.parts.iter().any(|p| looked(p.premises)),
+                        None => looked(b.premises),
+                    },
+                )
+                .map(|(i, _)| i)
+                .collect();
+            if plain {
+                let mut buildings = terrain.buildings.to_vec();
+                buildings.iter_mut().for_each(|b| b.premises = None);
+                terrain.buildings = buildings.into();
+                let mut shapes = terrain.shapes.to_vec();
+                (shapes.iter_mut().flat_map(|s| &mut s.parts)).for_each(|p| p.premises = None);
+                terrain.shapes = shapes.into();
+            }
+            let (mut glass, mut lit, mut simple, mut detailed) = Default::default();
+            for i in shops {
+                let b = &terrain.buildings[i];
+                if let Some(s) = b.shape {
+                    let shape = &terrain.shapes[s as usize];
+                    let house = shaped::Shaped::of(&terrain, b, shape, &buildings.neighbours);
+                    house.glass(&mut glass, &mut lit);
+                    house.shell(&mut simple, false);
+                    house.shell(&mut detailed, true);
+                    house.details(&mut detailed);
+                } else {
+                    let house = House::of(&terrain, b, &near).unwrap();
+                    house.glass(&mut glass, &mut lit);
+                    house.shell(&mut simple, false);
+                    house.shell(&mut detailed, true);
+                    house.details(&mut detailed);
+                }
+            }
+            let windows = glass.triangles() + lit.triangles();
+            [simple.triangles() + windows, detailed.triangles() + windows]
+        };
+        let (with, without) = (triangles(false), triangles(true));
+        println!("triangles of all of them (simple, detailed): {with:?}, plain {without:?}");
+        assert!(with[0] <= without[0] * 5 / 4 && with[1] <= without[1] * 5 / 4);
+        let [shops, glazed, ..] = counts["BigShop"];
+        assert!(shops >= 15 && glazed * 10 >= shops * 9, "{counts:?}");
+        let [dealers, glazed, ..] = counts["CarDealer"];
+        assert!(dealers >= 2 && glazed == dealers, "{counts:?}");
+        let [workshops, .., doors] = counts["Workshop"];
+        assert!(workshops >= 5 && doors * 10 >= workshops * 8, "{counts:?}");
+    }
+
+    /// On a box, flat and on a slope: the glass towards the lot, the delivery door off it, a
+    /// workshop's roller doors, in few triangles; on a steep slope the glass keeps to where
+    /// the ground is level enough, or there's none.
+    #[test]
+    fn a_shop_on_a_slope_stands_over_the_ground() {
+        let outline = [[-20.0, -12.0], [20.0, -12.0], [20.0, 12.0], [-20.0, 12.0]].map(Vec2::from);
+        for slope in [0.0, 0.02, 0.06, 0.15] {
+            let mut terrain = Terrain::flat();
+            terrain.set_heights(|x, _| slope * x);
+            for id in 0..30 {
+                for (kind, of) in [
+                    (PremisesKind::BigShop, BuildingKind::Plain),
+                    (PremisesKind::CarDealer, BuildingKind::Plain),
+                    (PremisesKind::Workshop, BuildingKind::Hall),
+                ] {
+                    let mut b = building(of, &outline, id);
+                    b.premises = Some(Premises {
+                        kind,
+                        front: Some(Vec2::Y),
+                        door: Some(Vec2::NEG_Y),
+                    });
+                    let house = House::of(&terrain, &b, &|_| None).unwrap();
+                    let f = &house.facades;
+                    let site = Site {
+                        terrain: &terrain,
+                        built: &|_| false,
+                    };
+                    let (fronts, doors) = check(f, &site, id);
+                    let shop = kind != PremisesKind::Workshop;
+                    if slope < 0.05 {
+                        assert_eq!(fronts > 0, shop, "{kind:?} {id} at {slope}");
+                        assert!(doors >= 2, "{kind:?} {id} at {slope}: {doors}");
+                    }
+                    for front in f.fronts.iter().take(1) {
+                        assert!(f.walls[front.wall].out.y > 0.99, "{kind:?} {id}");
+                        assert!(front.entrance.is_some(), "{kind:?} {id}");
+                    }
+                    for g in &f.gates {
+                        assert!(f.walls[g.wall].out.y < -0.99, "{kind:?} {id}");
+                    }
+                    let (mut glass, mut lit, mut simple, mut detailed) = Default::default();
+                    house.glass(&mut glass, &mut lit);
+                    house.shell(&mut simple, false);
+                    house.shell(&mut detailed, true);
+                    house.details(&mut detailed);
+                    assert!(simple.triangles() < 60, "{kind:?}: {}", simple.triangles());
+                    let all = detailed.triangles();
+                    assert!(all < 600, "{kind:?}: {all}");
+                    if shop && fronts > 0 {
+                        // (All of its glass lit, or none.)
+                        (glass, lit) = Default::default();
+                        f.fronts_glass(&mut glass, &mut lit);
+                        let none = glass.triangles() == 0 || lit.triangles() == 0;
+                        assert!(none, "{kind:?} {id}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Works' halls and village shops look as their kind, for now.
+    #[test]
+    fn works_and_village_shops_look_as_their_kind() {
+        let terrain = Terrain::flat();
+        let outline = [[0.0, 0.0], [14.0, 0.0], [14.0, 9.0], [0.0, 9.0]].map(Vec2::from);
+        for (kind, of) in [
+            (PremisesKind::Works, BuildingKind::Hall),
+            (PremisesKind::VillageShop, BuildingKind::House),
+        ] {
+            let drawn = |premises| {
+                let mut b = building(of, &outline, 9);
+                b.premises = premises;
+                let house = House::of(&terrain, &b, &|_| None).unwrap();
+                let mut mesh = HouseMesh::default();
+                house.shell(&mut mesh, true);
+                house.details(&mut mesh);
+                mesh.positions.clone()
+            };
+            let premises = Premises {
+                kind,
+                front: Some(Vec2::Y),
+                door: Some(Vec2::X),
+            };
+            assert_eq!(drawn(None), drawn(Some(premises)));
+        }
     }
 }

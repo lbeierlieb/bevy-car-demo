@@ -668,6 +668,11 @@ or `simple`:
 - Sidewalks both sides, kerbs and a lowered kerb: `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
 - A cycleway: `EYE="-2213.4,-2287.5,1.7,-2252.5,-2295.9"`; forest paths:
   `EYE="3735.9,-3668.65,1.7,3761.5,-3680.0"`, `EYE="-2453.7,2622.5,1.7,-2477.5,2637.2"`.
+- Shops and workshops (`BUILDINGS=detailed`, one far from the last needs some 200 frames):
+  Reckendorf's supermarket over its lot `EYE="-1412,-1230,1.7,-1446,-1221"`, its car dealer
+  `EYE="-1390,-1085,1.7,-1366,-1110"` and down the street to it
+  `EYE="-1388,-1170,1.7,-1376,-1110,1"`, a big shop with a flat roof
+  `EYE="2730,4324,1.7,2748,4353"`, a workshop `EYE="3292,-4,1.7,3312,-25"`.
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 

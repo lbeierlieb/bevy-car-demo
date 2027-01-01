@@ -123,6 +123,15 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   in `Facades::shell`, so in the simple level too; far framed walls are as dark as the
   timbers they don't draw (`Facades::infill`). Flat things are single quads one over the
   other (`lift`), no boxes: keep it so, a window is drawn thousands of times.
+- **Big shops, car dealers and workshops** (`Building::premises`, a shape's part by part;
+  `src/buildings/premises.rs`): a front of tall panes with an entrance and a canopy under a plain
+  coloured band, towards the way the bake found; a dealer's with bigger panes, round an open
+  corner; roller doors and a staff door off it; nothing of a home. The colour hides the
+  name: no letters, signs or known chains' colours on the band (user's decision). A front's
+  glass is a quad a bay in the houses' own glass or lit mesh (all lit or none, by the id),
+  band and doors' leaves in both levels, frames in the detailed one. Placed as all on a wall is:
+  narrower or not there where the ground falls or a neighbour stands before it. Works and
+  village shops still look as their kind (`Premises::looks`).
 - **On a slope** the ground floor is level all round (a shape's at about the mean ground, a box
   house's by the highest corner), and what stands out of the ground under it is the cellar's wall: the
   base strip up to the floor (`house.wesl`; a new house's stays a low strip along the ground), with the

@@ -822,7 +822,9 @@ impl<'a> House<'a> {
         near: &dyn Fn(Vec2) -> Option<f32>,
     ) -> Option<Self> {
         let shell = Shell::of(terrain, building)?;
-        let look = Look::of(building, building.kind, building.tone, 0);
+        let premises = building.premises.and_then(Premises::looks);
+        let kind = premises.map(|p| p.kind);
+        let look = Look::of(building, building.kind, kind, building.tone, 0);
         let corners = shell.footprint.corners();
         let sides: [(Vec2, Vec2, Vec2); 4] = std::array::from_fn(|k| shell.side(k));
         let close = std::array::from_fn(|k| {
@@ -896,7 +898,9 @@ impl<'a> House<'a> {
             low: shell.bottom,
             eave: shell.top,
             area: shell.footprint.area(),
-            way,
+            // (A shop's or workshop's: where the map says.)
+            way: premises.map_or(way, |p| p.door),
+            premises,
         };
         let site = Site {
             terrain,
@@ -1678,9 +1682,17 @@ fn frame(
 
 /// The doors in a wall `length` long with `room` over the ground (m): a barn's one gate,
 /// garage doors side by side, a hall's roller doors: where along it each is, its size.
-fn gates(kind: BuildingKind, length: f32, room: f32) -> Vec<(f32, Vec2)> {
+fn gates(
+    kind: BuildingKind,
+    premises: Option<PremisesKind>,
+    length: f32,
+    room: f32,
+) -> Vec<(f32, Vec2)> {
     // (The most of them, how far apart, their widths' least and most, their height.)
     let (most, apart, least, widest, height) = match kind {
+        // (A shop's for its deliveries.)
+        _ if premises == Some(PremisesKind::BigShop) => (1, 9.0, 2.0, 3.2, 3.2),
+        _ if premises.is_some() => (3, 5.2, 2.4, 3.6, 3.4),
         BuildingKind::Barn => (1, 9.0, 2.2, 3.8, 3.6),
         BuildingKind::Garage => (4, 2.9, 2.0, 2.5, 2.1),
         BuildingKind::Hall => (3, 6.5, 2.6, 4.0, 3.8),
@@ -1707,7 +1719,7 @@ fn gates(kind: BuildingKind, length: f32, room: f32) -> Vec<(f32, Vec2)> {
 #[allow(clippy::too_many_arguments)]
 fn gate_lines(
     mesh: &mut FlatMesh,
-    kind: BuildingKind,
+    (kind, premises): (BuildingKind, Option<Premises>),
     c: Vec2,
     along: Vec2,
     out: Vec2,
@@ -1744,11 +1756,8 @@ fn gate_lines(
         }
         return;
     }
-    let lines = if matches!(kind, BuildingKind::Hall | BuildingKind::FireStation) {
-        5
-    } else {
-        3
-    };
+    let roller = matches!(kind, BuildingKind::Hall | BuildingKind::FireStation);
+    let lines = if roller || premises.is_some() { 5 } else { 3 };
     for k in 1..=lines {
         let y = size.y * k as f32 / (lines + 1) as f32;
         bar(Vec2::new(-half, y), Vec2::new(half, y), 0.035);

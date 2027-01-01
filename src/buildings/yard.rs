@@ -46,7 +46,7 @@ fn building(home: &Home, kind: BuildingKind) -> Building {
 /// What a wall of `home`'s is made of, and its posts.
 fn masonry(home: &Home, low: bool) -> [(Rgba, Skin); 2] {
     let of = |kind| {
-        let look = Look::of(&building(home, kind), kind, None, 0);
+        let look = Look::of(&building(home, kind), kind, None, None, 0);
         (look.wall, look.skin)
     };
     let house = of(BuildingKind::House);
@@ -73,7 +73,7 @@ pub fn draw(out: &mut HouseMeshes, fence: &Fence, home: Home, a: Vec3, b: Vec3, 
     match fence.kind {
         FenceKind::Leaf => {
             let barn = building(&home, BuildingKind::Barn);
-            let gate = Look::of(&barn, BuildingKind::Barn, None, 0).gate;
+            let gate = Look::of(&barn, BuildingKind::Barn, None, None, 0).gate;
             let low = 0.08;
             let made = (gate, Skin::Boards);
             // (Hung level but for a little: over the ground at its end where that's not far.)
