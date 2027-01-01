@@ -326,6 +326,13 @@ impl Server {
         Self { weather, ..self }
     }
 
+    /// What its used dealers have made up from `seed` (tests, so it's known).
+    #[cfg(test)]
+    pub fn with_stock_seed(self, seed: u64) -> Self {
+        let stocks = super::trading::Stocks::new(seed);
+        Self { stocks, ..self }
+    }
+
     /// The world's weather.
     pub fn weather(&self) -> crate::weather::Timeline {
         self.weather

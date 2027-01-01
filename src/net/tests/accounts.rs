@@ -330,7 +330,8 @@ fn a_used_car_dealer_sells_worn_cars() {
         sells: vec!["vireo.*".into()],
     };
     let with = server.world_mut().remove_resource::<Server>().unwrap();
-    server.insert_resource(with.with_shops(vec![shop]));
+    // (Among some seeds' cars none is cheap enough for a beginner.)
+    server.insert_resource(with.with_shops(vec![shop]).with_stock_seed(1));
     let mut anna = account_driver(&listener, "Anna", "secret");
     assert!(matches!(
         log_in(&mut server, &mut anna),

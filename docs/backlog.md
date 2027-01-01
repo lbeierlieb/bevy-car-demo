@@ -988,8 +988,6 @@ Traffic, events, the rest:
 
 ## To check / never tried
 
-- The test `a_used_car_dealer_sells_worn_cars` fails now and then: the server's used cars come from
-  `random_seed`, and now and then none costs `START_MONEY` or less.
 - Car reflections: the GPU's time on a real card; in a browser (only WebGL 2's limits on
   lavapipe).
 - Foliage, the moving sun, the trees and the ground's detail: the GPU's time on a real card, above
