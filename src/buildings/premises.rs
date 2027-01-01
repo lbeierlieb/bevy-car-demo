@@ -6,7 +6,9 @@
 //! Placed on the walls as what's on a house is (`facade.rs`): inside the wall's polygon,
 //! over the ground all along, never against another building. The glass is the houses' own
 //! (`Facades::glass`), a quad between two piers, all of it lit at night or none; the frames are
-//! quads over it, in the detailed level only.
+//! quads over it, in the detailed level only. Before a lit one's foot stand dark quads, higher
+//! and lower by turns, as the counters and goods inside would: else it's one flat bright panel
+//! (the lit glass' glow is its material's, the same all over).
 
 use super::facade::{Facades, MARGIN, Opening, Part, Site, Wall, fits, lift, sides};
 use super::shaped::spans;
@@ -182,6 +184,11 @@ const ROUND: f32 = 7.0;
 
 /// A village shop's door (m).
 pub(super) const SHOP_DOOR: Vec2 = Vec2::new(1.1, 2.15);
+/// How high (m) what stands behind a lit front's panes is, by turns, and behind how many.
+const GOODS: [f32; 4] = [0.35, 0.85, 0.55, 1.05];
+const BEHIND: usize = 2;
+/// Its colour: by day about the lit glass' own, which is shinier (so it hardly shows then).
+const INSIDE: Rgba = [0.068, 0.078, 0.098, 1.0];
 
 /// The staff's or a workshop's side door (m).
 const SIDE_DOOR: Vec2 = Vec2::new(1.0, 2.05);
@@ -528,10 +535,41 @@ impl Facades<'_> {
         }
     }
 
-    /// The bands over them: on both levels.
+    /// What's dark behind a lit front's foot: each stretch of a few panes' from and to, and up
+    /// to (y); none before the doors.
+    pub(super) fn goods(&self, f: &Front) -> Vec<([f32; 2], f32)> {
+        let mut out = Vec::new();
+        let first = self.building.id as usize % GOODS.len();
+        let doors = f.entrance.map(|e| sides(&e).0);
+        for [b0, b1] in f.bays() {
+            let n = ((b1 - b0) / (f.pane * BEHIND as f32)).round().max(1.0) as usize;
+            for i in 0..n {
+                let at = |i: usize| b0.lerp(b1, i as f32 / n as f32);
+                let high = GOODS[(first + out.len()) % GOODS.len()].min(0.45 * (f.y[1] - f.y[0]));
+                let (u, y) = ([at(i), at(i + 1)], f.y[0] + high);
+                match doors.filter(|d| d[0] < u[1] && d[1] > u[0]) {
+                    Some(d) => out.extend(
+                        [[u[0], d[0]], [d[1], u[1]]]
+                            .into_iter()
+                            .filter(|u| u[1] - u[0] > 0.2)
+                            .map(|u| (u, y)),
+                    ),
+                    None => out.push((u, y)),
+                }
+            }
+        }
+        out
+    }
+
+    /// The bands over them, what's behind the lit ones' foot: on both levels.
     pub(super) fn fronts_shell(&self, mesh: &mut FlatMesh) {
         for f in &self.fronts {
             let wall = &self.walls[f.wall];
+            if f.lit {
+                for (u, top) in self.goods(f) {
+                    wall.rect(mesh, u, [f.y[0], top], lift::GOODS, INSIDE);
+                }
+            }
             if f.village {
                 self.village_shell(mesh, f);
                 continue;

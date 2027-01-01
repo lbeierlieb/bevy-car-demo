@@ -141,6 +141,9 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   and a glazed door under a band or an awning, below the next floor, as a `Front` placed before
   all else, so the house's door, windows, shutters and balconies keep off it (`on_front`). Where
   its street wall has no room or another house stands before it, the house is as it was.
+- The lit glass glows alike all over (its material's emissive, which vertices can't change), so a
+  lit front has dark quads before its foot, higher and lower by turns (`Facades::goods`), in both
+  levels; their colour (`INSIDE`) is about the lit glass' by day, or they'd show then.
 - **On a slope** the ground floor is level all round (a shape's at about the mean ground, a box
   house's by the highest corner), and what stands out of the ground under it is the cellar's wall: the
   base strip up to the floor (`house.wesl`; a new house's stays a low strip along the ground), with the

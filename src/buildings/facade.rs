@@ -31,12 +31,14 @@ pub(super) const MARGIN: f32 = 0.25;
 pub(super) const SHORT: f32 = 1.6;
 
 /// How far off the wall what's flat on it is (m), from below: a bay's colour, timbers and
-/// corner stones, surrounds, frames, (the glass, `PROUD`), what's over the glass.
+/// corner stones, surrounds, frames, (the glass, `PROUD`), what's seen behind a lit front's
+/// foot, what's over the glass.
 pub(super) mod lift {
     pub const BAY: f32 = 0.008;
     pub const BEAM: f32 = 0.014;
     pub const SURROUND: f32 = 0.018;
     pub const FRAME: f32 = 0.024;
+    pub const GOODS: f32 = 0.033;
     pub const OVER: f32 = 0.037;
     pub const SHUTTER: f32 = 0.05;
 }
