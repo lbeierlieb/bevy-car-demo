@@ -15,6 +15,8 @@ and the map editor's keys.
 The map is ours (user's decision): `map/gerach.osm` (imported from OSM once, edited by
 the user in JOSM and our editor, committed; `upload='never'`) is the bake's only input
 besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
+- Baunach's one-lane bridges (Bahnhofstraße, and the one to the supermarket's lot) have two
+  lanes on our map (user's decision).
 - `bake import` adds new areas without touching what's there: the OSM data of the
   listed chunks that lie in none of the file's `bounds` boxes yet. Deleted elements stay
   in the file as `action='delete'`. `bake retag` adds the keys in `RETAG` that elements

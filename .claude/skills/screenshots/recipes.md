@@ -791,13 +791,14 @@ frames (fewer and the first shot after a build still shows "Starting"), from abo
 For before and after, shoot the same list at the commit before (`git stash`, the old
 `assets/gerach.terrain` comes with it) and after.
 
-## Traffic at the Baunach bridge
+## Traffic at a narrow part
 
-The single-lane bridge (a narrow part, see "Traffic" in `src/traffic/CLAUDE.md`) from
-above, the car parked out of the view: `TRAFFIC=60 STEP=0.1 PLACE="620,2560,20"
-CAMAT="547,2600,70,55" BUILDINGS=simple`, 400–800 frames. Whether someone is waiting at
-a line (~33 m before the bridge's east end, behind the junction at the west end) in the
-shot's frame is luck; the tests (`cross` in `traffic/tests/bridge.rs`) are what show the waiting.
+A single-lane stretch (see "Traffic" in `src/traffic/CLAUDE.md`), e.g. Itzgrundstraße in
+Daschendorf (54 m round 2078, 787), from above with the car parked out of the view:
+`TRAFFIC=60 STEP=0.1 BUILDINGS=simple`, `PLACE` and `CAMAT` near it, 400–800 frames. Whether
+someone is waiting at a line in the shot's frame is luck; the tests (`cross` in
+`traffic/tests/bridge.rs`) are what show the waiting. (Baunach's bridge has two lanes on our
+map: `CAMAT="547,2600,70,55"`.)
 
 ## Traffic on slip roads
 

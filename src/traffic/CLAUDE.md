@@ -386,7 +386,8 @@ Where the lanes lie is `network.rs`' header.
   cars and wrecks inside hold traffic at the line, but traffic doesn't hold back for a
   player driving in.
 - Parking lots are for drifting and meeting, not traffic (user's decision): parking
-  aisles (`Road::aisle`) aren't in the network, and other roads end where their whole
+  aisles (`Road::aisle`) and the service roads into a lot, however wide
+  (`network::into_lots`), aren't in the network, and other roads end where their whole
   width is in a lot (`network::in_lot`); a road the lot's outline only reaches over
   stays. Test: `traffic_keeps_out_of_parking_lots`.
 - One-way roads are driven their way only (user's decision): `Network::next` gives only

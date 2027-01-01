@@ -1,13 +1,12 @@
-//! The narrow part at the Baunach bridge: waiting, taking turns, convoys.
+//! The narrow part at the Baunach bridge, one lane wide as it really is: waiting, taking
+//! turns, convoys. (The map's own has two: the user's decision.)
 
 use super::*;
 
 /// The Baunach bridge's single-lane legs, in order, with at least 100 m of legs before
 /// and after them on the wider road either side.
 fn the_baunach_bridge(terrain: &Terrain, network: &Network) -> Vec<Leg> {
-    let frame = terrain.frame.expect("Gerach has its frame");
-    let (x, z) = frame.to_local(49.98847, 10.85255);
-    let spot = Vec2::new(x as f32, z as f32);
+    let spot = terrain.baunach_bridge();
     let near = |e: usize| {
         let lane = &network.edges[e].lanes[0];
         (lane.points.iter())
@@ -82,7 +81,7 @@ fn the_baunach_bridge(terrain: &Terrain, network: &Network) -> Vec<Leg> {
 /// it drives on the centreline over the bridge and back out into its lane beyond.
 #[test]
 fn a_driver_crosses_the_baunach_bridge() {
-    let terrain = Terrain::baked();
+    let terrain = Terrain::baked_with_narrow_bridge();
     let network = Network::new(&terrain);
     let catalogue = crate::catalogue::builtin();
     let world = (&catalogue, &network, &terrain);
@@ -162,7 +161,7 @@ struct Crossing {
 /// through (each goes 3 s after it's out) or `until` (s). No car touches another or the
 /// player's. How each got through.
 fn cross(arrivals: &[(f32, usize)], player: f32, until: f32) -> Vec<Crossing> {
-    let terrain = Terrain::baked();
+    let terrain = Terrain::baked_with_narrow_bridge();
     let network = Network::new(&terrain);
     let catalogue = crate::catalogue::builtin();
     let world = (&catalogue, &network, &terrain);

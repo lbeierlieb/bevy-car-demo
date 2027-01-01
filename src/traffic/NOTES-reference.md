@@ -142,8 +142,9 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
   lanes are still `WAIT_APART` apart (in the merge), at least `WAIT_BEFORE` before. The
   exceptions:
   - at a junction end, where lanes don't merge, the line is `WAIT_BEFORE` before it;
-  - where a junction cuts the merge short (the Baunach bridge's west end), the lines go
-    on the legs into that junction, before it;
+  - where a junction cuts the merge short (the west end of Baunach's bridge in
+    `Terrain::baked_with_narrow_bridge`), the lines go on the legs into that junction,
+    before it;
   - where the wider road's lanes never get `WAIT_APART` apart (the long single-lane
     bridge), the lines are where they're widest.
 - No spawn spots between a part and its lines.

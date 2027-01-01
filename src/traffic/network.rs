@@ -40,8 +40,8 @@
 //! where the turn lane is closed, moving over into its middle as it opens (`open`, so over
 //! the taper or the opening). Which lane a driver takes is `traffic/path.rs`'s `choices`.
 //!
-//! Parking lots are no one's way through (user's decision): parking aisles are left out,
-//! and a road ends where its whole width goes into a lot (`in_lot`, clipped as at the
+//! Parking lots are no one's way through (user's decision): parking aisles and the service
+//! roads into a lot (`into_lots`) are left out, and any other road ends where its whole width goes into a lot (`in_lot`, clipped as at the
 //! map's edge), so no lane lies in one.
 //!
 //! Single-lane roads (`single_lane`: car roads narrower than `MIN_WIDTH`, of class
@@ -130,6 +130,26 @@ const LOT_MARGIN: f32 = 1.0;
 /// whole width inside one, by `LOT_MARGIN` more.
 pub fn in_lot(terrain: &Terrain, road: &Road, p: Vec2) -> bool {
     terrain.in_lot(p, road.width / 2.0 + LOT_MARGIN)
+}
+
+/// Which roads are ways into parking lots: service roads that go into one (`in_lot`), and
+/// those that only run on into such a road (`Road::runs_into`: a bridge before the lot).
+/// They'd be dead ends with nothing but the lot behind.
+fn into_lots(terrain: &Terrain) -> Vec<bool> {
+    let roads = &terrain.roads;
+    let service = |road: &Road| road.for_cars() && road.class == RoadClass::Service;
+    let mut into: Vec<bool> = (roads.iter())
+        .map(|road| service(road) && road.points.iter().any(|&p| in_lot(terrain, road, p)))
+        .collect();
+    let mut next: Vec<usize> = (0..roads.len()).filter(|&r| into[r]).collect();
+    while let Some(r) = next.pop() {
+        for (o, _) in roads[r].runs_into.into_iter().flatten() {
+            if service(&roads[o]) && !std::mem::replace(&mut into[o], true) {
+                next.push(o);
+            }
+        }
+    }
+    into
 }
 
 /// Which roads are single-lane roads for traffic: car roads narrower than `MIN_WIDTH` of
@@ -638,14 +658,17 @@ impl Network {
     pub fn new(terrain: &Terrain) -> Self {
         let layouts = Layouts::new(terrain);
         let single = single_lane(terrain);
+        let into_lots = into_lots(terrain);
         // The roads for traffic: their centrelines, and how far along each point is.
         // They end `EDGE_IN` inside the edge barricades: clipped there, each part inside a
         // line of its own.
-        // Nor do they run into a parking lot (`in_lot`): parking aisles aren't in it, and
-        // other roads end where they go into one (but those merely passing it).
+        // Nor do they run into a parking lot (`in_lot`): parking aisles and the service
+        // roads into one aren't in it, and other roads end where they go into one (but
+        // those merely passing it).
         let roads: Vec<Line> = (terrain.roads.iter().enumerate())
             .filter(|&(r, road)| {
-                road.for_cars() && !road.aisle && (road.width >= MIN_WIDTH || single[r])
+                let wide = road.width >= MIN_WIDTH || single[r];
+                road.for_cars() && !road.aisle && !into_lots[r] && wide
             })
             .flat_map(|(r, road)| {
                 let inside = |p: Vec2| {
@@ -1940,7 +1963,7 @@ mod tests {
     /// both ways, and the wider roads' lanes run into it at the joints.
     #[test]
     fn narrow_roads_and_the_dead_ends_they_leave() {
-        let terrain = Terrain::baked();
+        let terrain = Terrain::baked_with_narrow_bridge();
         let network = Network::new(&terrain);
         let frame = terrain.frame.expect("Gerach has its frame");
         let geo = |p: Vec2| frame.to_geo((p.x as f64, p.y as f64));
@@ -2397,12 +2420,10 @@ mod tests {
     /// lanes are 2.4 m apart at both ends (behind a junction at one).
     #[test]
     fn narrow_parts_have_waiting_lines() {
-        let terrain = Terrain::baked();
+        let terrain = Terrain::baked_with_narrow_bridge();
         let network = Network::new(&terrain);
         let narrows = &network.narrows;
-        let frame = terrain.frame.expect("Gerach has its frame");
-        let (x, z) = frame.to_local(49.98847, 10.85255);
-        let bridge = Vec2::new(x as f32, z as f32);
+        let bridge = terrain.baunach_bridge();
         let (mut lines, mut short, mut behind, mut baunach) = (0, 0, 0, None);
         for (n, part) in narrows.parts.iter().enumerate() {
             let length: f32 = part.legs.iter().map(|&l| network.lane(l).length()).sum();

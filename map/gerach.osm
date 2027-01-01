@@ -437519,7 +437519,7 @@
     <tag k='bridge' v='yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
-    <tag k='lanes' v='1' />
+    <tag k='lanes' v='2' />
     <tag k='layer' v='1' />
     <tag k='maxspeed' v='30' />
     <tag k='name' v='Bahnhofstraße' />
@@ -437532,7 +437532,7 @@
     <nd ref='614822220' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
-    <tag k='lanes' v='1' />
+    <tag k='lanes' v='2' />
     <tag k='maxspeed' v='30' />
     <tag k='name' v='Bahnhofstraße' />
     <tag k='ref' v='BA 39' />
@@ -439151,6 +439151,7 @@
     <nd ref='274621821' />
     <tag k='highway' v='service' />
     <tag k='surface' v='asphalt' />
+    <tag k='width' v='6.5' />
   </way>
   <way id='25191614' version='1' visible='true'>
     <nd ref='274621821' />
@@ -439159,6 +439160,7 @@
     <tag k='highway' v='service' />
     <tag k='layer' v='1' />
     <tag k='surface' v='asphalt' />
+    <tag k='width' v='6.5' />
   </way>
   <way id='25191615' version='1' visible='true'>
     <nd ref='274621827' />
@@ -439169,6 +439171,7 @@
     <nd ref='3238376153' />
     <tag k='highway' v='service' />
     <tag k='surface' v='asphalt' />
+    <tag k='width' v='6.5' />
   </way>
   <way id='25191616' version='1' visible='true'>
     <nd ref='311164649' />
@@ -564310,7 +564313,7 @@
     <nd ref='271679012' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
-    <tag k='lanes' v='1' />
+    <tag k='lanes' v='2' />
     <tag k='maxspeed' v='30' />
     <tag k='name' v='Bahnhofstraße' />
     <tag k='ref' v='BA 39' />

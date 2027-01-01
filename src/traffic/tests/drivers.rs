@@ -477,6 +477,12 @@ fn traffic_keeps_out_of_parking_lots() {
     let network = Network::new(&terrain);
     let rewe = Vec2::new(-87.0, 2286.0);
     let lot = terrain.lot_at(rewe).expect("REWE Baunach's lot").clone();
+    let bridge = Vec2::new(-94.1, 2339.5);
+    assert!(
+        (terrain.roads.iter()).any(|r| r.bridge
+            && r.width > 6.0
+            && r.points.iter().any(|p| p.distance(bridge) < 3.0))
+    );
     let aisles = (terrain.roads.iter()).filter(|road| road.aisle).count();
     assert!(
         terrain.lots.len() > 50 && aisles > 50,
@@ -486,6 +492,11 @@ fn traffic_keeps_out_of_parking_lots() {
     for edge in &network.edges {
         let road = &terrain.roads[edge.road as usize];
         assert!(!road.aisle, "a parking aisle in the network");
+        // (Nor is the two-lane bridge that leads to nothing but the lot.)
+        assert!(
+            !(road.bridge && road.points.iter().any(|p| p.distance(bridge) < 3.0)),
+            "the lot's bridge in the network"
+        );
         for lane in &edge.lanes {
             for &p in &lane.points {
                 assert!(!lot.contains(p), "a lane at {p} in REWE Baunach's lot");

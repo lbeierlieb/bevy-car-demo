@@ -5,6 +5,38 @@
 use super::*;
 
 impl Terrain {
+    /// Where Baunach's bridge over its river is (Bahnhofstraße).
+    #[cfg(test)]
+    pub(crate) fn baunach_bridge(&self) -> Vec2 {
+        let frame = self.frame.expect("Gerach has its frame");
+        let (x, z) = frame.to_local(49.98847, 10.85255);
+        Vec2::new(x as f32, z as f32)
+    }
+
+    /// `baked` with Baunach's bridge and the short roads on to it from either side one lane
+    /// wide, as they really are (the map's have two: the user's decision): the narrow part
+    /// with a wider road on both sides that traffic's tests use.
+    #[cfg(test)]
+    pub(crate) fn baked_with_narrow_bridge() -> Self {
+        let mut terrain = Self::baked();
+        let spot = terrain.baunach_bridge();
+        let bridge = (terrain.roads.iter())
+            .position(|r| {
+                r.for_cars() && r.bridge && r.points.iter().any(|p| p.distance(spot) < 5.0)
+            })
+            .expect("the bridge");
+        let [Some((before, _)), Some((after, _))] = terrain.roads[bridge].runs_into else {
+            panic!("roads on to the bridge");
+        };
+        for r in [before, bridge, after] {
+            let road = &mut terrain.roads[r];
+            assert_eq!((road.width, road.lanes), (6.5, 2), "two lanes on the map");
+            (road.width, road.lanes) = (3.5, 1);
+            road.ends = [(3.5, 0.0); 2];
+        }
+        terrain
+    }
+
     /// A flat, empty square 1 km across at height 0, paved all over, for driving tests.
     pub fn flat() -> Self {
         let (cells, chunk_cells) = (256, 32);
