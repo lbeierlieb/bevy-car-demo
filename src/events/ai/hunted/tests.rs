@@ -471,6 +471,34 @@ fn measure_hunted() {
     }
 }
 
+/// Off the lot it comes out on the way it means to take, not on another road that leads the other way.
+#[test]
+fn it_comes_out_on_its_way() {
+    // (Here the first leg of its way is too short to come out on: it went round a block and back to the hunters.)
+    let lot = lots(5)[4];
+    let wrong = in_parallel(&[4, 12, 20, 28], |&seed| {
+        let mut hunt = from_lot(&[EQUAL, EQUAL], lot, true, 15.0, seed);
+        let mut meant: Option<Vec<Leg>> = None;
+        while hunt.field.time < 14.0 {
+            hunt.play(hunt.field.time - 15.0 + 0.1);
+            if let (None, Some(Plan::Escape { legs, .. })) =
+                (&meant, hunt.field.mind.lock().unwrap().plan(0))
+            {
+                meant = Some(legs.clone());
+            }
+            let on = hunt.field.all[0].player.roam.on();
+            if let (Some(legs), Some((leg, _))) = (&meant, on)
+                && legs.contains(&leg)
+            {
+                return None;
+            }
+        }
+        Some(format!("{seed}: never on any of {meant:?}"))
+    });
+    let wrong: Vec<String> = wrong.into_iter().flatten().collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// The stretches the hunted took in a hunt's first so many seconds from `lot`, in their order.
 fn way_taken(lot: Vec2, seed: u64, seconds: f32) -> Vec<u32> {
     let mut hunt = from_lot(&[EQUAL, EQUAL], lot, true, 15.0, seed);

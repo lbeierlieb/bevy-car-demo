@@ -489,6 +489,8 @@ headers say how; everything goes through `Driver::want`, but the last metres).
   measured, never a place's name: a narrow steep track or bridge (`Net::hardship`), a turn too tight, a
   dead end, a pocket of the map with one way in (`Net::pockets`), a hunter coming on the leg itself.
 - The way must have no leg twice: `Want::Along` looks for the leg it's on in its legs.
+- From standing (off a lot, out of moves) its driver comes out on any of its way's next `ONTO` legs (`ToPlace::onto`), never
+  aiming at the first alone: where that one is too short to come out on, it came out on another road and drove back to the hunters.
 - Which road it's on is its driver's word (`Own::on`), not the nearest: in a junction the nearest
   may be another, and the way would jump.
 - `Driver::evades` is the hunted's and the clean cars' alone: it passes others instead of following (`Brain::evade`), makes

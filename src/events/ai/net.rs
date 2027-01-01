@@ -1200,8 +1200,9 @@ impl ToPlace {
         to
     }
 
-    /// Onto `leg`, from its beginning on.
-    pub fn onto(net: &Net, pace: &Pace, leg: Leg) -> Self {
+    /// Onto the way along `legs` where that's soonest at its end: from standing it may come out on a later one of them.
+    pub fn onto(net: &Net, pace: &Pace, legs: &[Leg]) -> Self {
+        let leg = legs[0];
         let mut to = Self::new(
             net,
             pace,
@@ -1211,11 +1212,19 @@ impl ToPlace {
             }),
             Vec::new(),
         );
-        let i = leg_index(leg);
-        to.from_end[i] = 0.0;
-        to.from_start[i] = pace.part(net, leg, net.graph.stretches[leg.stretch as usize].length());
-        let mut queue = BinaryHeap::from([Queued(to.from_start[i], i as u32)]);
-        to.by_links(net, pace, &mut queue, (leg, net.end(leg), 0.0));
+        let mut queue = BinaryHeap::new();
+        let mut end = 0.0;
+        for (k, &leg) in legs.iter().enumerate().rev() {
+            if let Some(&next) = legs.get(k + 1) {
+                end = to.from_start[leg_index(next)] + pace.turn_time(net, leg, next);
+            }
+            let i = leg_index(leg);
+            to.from_end[i] = end;
+            to.from_start[i] =
+                end + pace.part(net, leg, net.graph.stretches[leg.stretch as usize].length());
+            queue.push(Queued(to.from_start[i], i as u32));
+            to.by_links(net, pace, &mut queue, (leg, net.end(leg), end));
+        }
         to.search(net, pace, queue);
         to
     }
