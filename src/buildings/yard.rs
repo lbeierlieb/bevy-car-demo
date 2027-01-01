@@ -39,6 +39,7 @@ fn building(home: &Home, kind: BuildingKind) -> Building {
         survey: None,
         solar: 0.0,
         shape: None,
+        premises: None,
     }
 }
 

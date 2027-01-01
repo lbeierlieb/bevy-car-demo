@@ -474,6 +474,7 @@ mod tests {
             .collect();
         let houses: Vec<House> = (outlines.iter().enumerate())
             .map(|(k, o)| House {
+                shop: false,
                 id: 500 + k as u64,
                 age: 0,
                 outline: o,

@@ -21,6 +21,8 @@ cd tools/bake; nix develop ../.. -c cargo build --release
 ./target/release/bake retag ../../map/<name>.osm [<extract.osm>]
 ./target/release/bake retag ../../map/<name>.osm <lat> <lon> <map.chunks>
 ./target/release/bake detail ../../map/<name>.osm <lat> <lon> <map.chunks>
+./target/release/bake shops ../../map/<name>.osm <extract.osm>
+./target/release/bake shops ../../map/<name>.osm <lat> <lon> <map.chunks>
 ./target/release/bake route ../../map/<name>.osm <lat> <lon> <map.chunks> <relation id>
 ./target/release/bake tiles <lat> <lon> <map.chunks>
 ./target/release/bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
@@ -36,7 +38,8 @@ cd tools/bake; nix develop ../.. -c cargo build --release
 - `route` adds a train route relation of OpenStreetMap and its tracks on the map's chunks (the line a
   train runs on). `detail` adds the smaller things OpenStreetMap has (power lines, wayside crosses, bus
   stops …) to chunks imported before `import` fetched them. `retag` adds the keys in `RETAG` that elements
-  lack.
+  lack. `shops` puts the kinds of the shops and crafts OpenStreetMap has as points onto the buildings they
+  are in (several: with `;` between).
 - `tiles` and `fetch` list and download the Bavarian survey's tiles the bake reads. `canopy` draws what the
   bake finds of trees and hedges in a survey tile, `photo` what it takes of a tile's aerial photo, `parcels`
   the property lines traced from the parcel map over the photo (with the list of tiles: how good each trace is).

@@ -1570,6 +1570,7 @@ mod tests {
         let roads = [Road::new(RoadKind::Asphalt, 5.0, false, &way)];
         let houses: Vec<House> = (HOUSES.iter().zip(1..))
             .map(|(outline, id)| House {
+                shop: false,
                 id,
                 age: 0,
                 outline,

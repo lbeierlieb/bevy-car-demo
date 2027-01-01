@@ -161,10 +161,10 @@ impl Terrain {
         // lines' supports or spans, patches, roofs with solar panels, plants' and fences'
         // widths, buildings' shapes; no tint (a brightness and a greenness per chunk); no
         // chunk with a layer of the villages' ground (a byte each), no edgings, borders'
-        // lines, place-name signs or roofs of the survey.
+        // lines, place-name signs, roofs of the survey, shops or parts that are.
         out.extend_from_slice(&[0; 84]);
         out.extend_from_slice(&[0; 8]);
-        out.extend_from_slice(&[0; 4 + 4 * 4]);
+        out.extend_from_slice(&[0; 4 + 6 * 4]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 

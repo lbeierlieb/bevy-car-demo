@@ -731,6 +731,7 @@ mod tests {
             .collect();
         let roads = [Road::new(RoadKind::Asphalt, 5.0, false, &way)];
         let houses = [House {
+            shop: false,
             id: 1,
             age,
             outline: house,

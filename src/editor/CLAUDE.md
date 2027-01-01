@@ -22,7 +22,10 @@ besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
   (`tools/bake/src/detail.rs`) adds the world's detail (power lines, crosses, bus stops
   …, `detail::KINDS`) to all listed chunks the same way: new elements by id (never a
   deleted one, nor a way needing a deleted node) and the keys in `detail::KEYS` that
-  elements lack; `import` fetches the same kinds for new areas.
+  elements lack; `import` fetches the same kinds for new areas. `bake shops`
+  (`tools/bake/src/premises.rs`) puts what kind of shop or craft is in a building (mostly a
+  point inside it in OSM) onto the building's own tags: never a name, a brand or an
+  address (user's decision). Run it after an `import`, which doesn't.
 - **Survey tiles** (`tools/bake/src/survey.rs`): the Bavarian survey's tiles (DGM1,
   DOP40, DOM20 1 km, LoD2 2 km at even kilometres; `survey::Product`) download once
   into `tools/bake/cache` (`bake tiles` lists what a map needs and has, `bake fetch`
@@ -192,6 +195,20 @@ else the survey's purpose (`lod2::Purpose`), part by part.
 - **Gates** (`purpose::gates`): each barn's, hall's and garage's wall for its gate, chosen
   once plots, drives and fences are known, written as `ShapePart::way`. Things keep off the ground before it.
   **Fire stations** (`houses::FIRE_STATION`) have theirs as a hall.
+
+**Shops, dealers, workshops, works** (`tools/bake/src/premises.rs`, `format::premises`): what a
+building that's no home is, beside its kind, per building and per part of its shape.
+- `premises::tell` has the rules (tags, land, size, the survey's purpose), in doubt nothing: an inn,
+  a bank or a workshop in a home stays the house it is. `BAKE_PREMISES=<file>` writes each one's
+  facts, kind and ways: look at them over the aerial photo after changing a rule.
+- `premises::place` finds the ways: the front (glass) towards the parking lot, else the road; the
+  delivery or roller doors on another wall with hard ground before it. A way, not a wall: the game
+  takes the part's wall that faces it.
+- Told after the roofs' tones and the ages, and the plots go by the kinds from before
+  (`gardens::House::shop` only leaves out the front garden and the things): the ground, the
+  neighbours' borders and the grip don't hang on what a building is.
+- Works' halls and village shops are told and have their ways in the map, but look as their
+  kind (`Premises::looks` in `src/buildings/premises.rs`).
 
 **Roofs' tones** (`tools/bake/src/roofs.rs`): what the aerial photo shows of every roof, sorted into
 `format::looks`' few tones, which the game draws in its own colours (`RoofTone`): never the photo's colour

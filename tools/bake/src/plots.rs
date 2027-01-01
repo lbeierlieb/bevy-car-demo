@@ -2238,6 +2238,7 @@ mod tests {
 
     fn house<'a>(id: u64, outline: &'a [Point]) -> House<'a> {
         House {
+            shop: false,
             id,
             age: 0,
             outline,

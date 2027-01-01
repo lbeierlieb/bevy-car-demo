@@ -8,7 +8,9 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use crate::buildings::{Age, BuildingKind, RoofShape, RoofTone, SurveyRoof};
+use crate::buildings::{
+    Age, BuildingKind, Premises, PremisesKind, RoofShape, RoofTone, SurveyRoof,
+};
 use crate::fences::{Fence, FenceKind};
 use crate::physics::collision::Obstacles;
 use crate::physics::surface::Surface;
@@ -939,6 +941,8 @@ pub struct Building {
     /// that instead of the fitted box (by the shape's own building; the others it stands
     /// for, pieces of the same outline or merged into it, draw nothing).
     pub shape: Option<u32>,
+    /// What it is if it's a shop, a workshop or the like (a shape's: its parts').
+    pub premises: Option<Premises>,
 }
 
 /// A building's real shape: the survey's buildings (LoD2) matched to it (the bake's
@@ -966,6 +970,8 @@ pub struct ShapePart {
     pub kind: BuildingKind,
     pub tone: Option<RoofTone>,
     pub way: Option<Vec2>,
+    /// What it is if it's a shop, a workshop or the like.
+    pub premises: Option<Premises>,
 }
 
 /// A planar wall or roof face: its points (x, height over the reference, z) going round

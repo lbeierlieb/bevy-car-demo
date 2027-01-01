@@ -486,7 +486,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
         (0..count).map(|_| r.point(layout)).collect()
     };
     let mut items = Items::default();
-    for _ in 0..r.count(4 + 4 + 4 + 1 + 8 + 2 + 3 + 1 + 1 + 4 + 4)? {
+    for _ in 0..r.count(4 + 4 + 4 + 1 + 8 + 2 + 3 + 1 + 1 + 4 + 4 + 3)? {
         let k = place(r, List::Buildings, totals, &mut last)?;
         let levels = r.f32()?;
         let outline = points(r, 3)?;
@@ -522,6 +522,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
             s if s < totals[List::Shapes as usize] => Some(s),
             s => return Err(format!("no shape {s}")),
         };
+        let premises = crate::terrain::file::premises(r)?;
         items.buildings.push((
             k,
             Building {
@@ -540,6 +541,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                 survey,
                 solar,
                 shape,
+                premises,
             },
         ));
     }
@@ -563,6 +565,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                     return Err(format!("a shape's ground {ground} m up"));
                 }
                 let (kind, tone, way) = crate::terrain::file::part_looks(r)?;
+                let premises = crate::terrain::file::premises(r)?;
                 let faces = (0..r.count(1 + 4 + 3 * 12 + 4 + 6)?)
                     .map(|_| {
                         let roof = r.u8()? != 0;
@@ -603,6 +606,7 @@ fn read_items(r: &mut Bytes, layout: &Layout, totals: &[u32; LISTS]) -> Result<I
                     kind,
                     tone,
                     way,
+                    premises,
                 })
             })
             .collect::<Result<Vec<ShapePart>, String>>()?;

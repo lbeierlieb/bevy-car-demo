@@ -5,7 +5,7 @@
 
 /// The map file's version: the bake writes it, the game reads no other. It goes up with any
 /// change to the format (described in the bake's `main.rs`).
-pub const VERSION: u32 = 56;
+pub const VERSION: u32 = 57;
 
 /// A road's cross slope at a point is stored in these (rise per metre).
 pub const BANK: f64 = 1e-4;
@@ -582,6 +582,30 @@ pub mod looks {
     pub fn way_of_byte(byte: u8) -> Option<f64> {
         (byte > 0).then(|| f64::from(byte - 1) / 255.0 * std::f64::consts::TAU)
     }
+}
+
+/// Buildings that aren't homes, by what they look like (the bake's `premises.rs`, the game's
+/// `buildings::Premises`).
+pub mod premises {
+    /// As its kind alone says.
+    pub const NONE: u8 = 0;
+    /// A supermarket or another big low shop.
+    pub const BIG_SHOP: u8 = 1;
+    pub const CAR_DEALER: u8 = 2;
+    /// Cars' or a craft's: a small hall with roller doors.
+    pub const WORKSHOP: u8 = 3;
+    /// An industrial or commercial hall.
+    pub const WORKS: u8 = 4;
+    /// A house with a shop in its ground floor.
+    pub const VILLAGE_SHOP: u8 = 5;
+    pub const NAMES: [&str; 6] = [
+        "-",
+        "big shop",
+        "car dealer",
+        "workshop",
+        "works",
+        "village shop",
+    ];
 }
 
 /// Sport pitches, running tracks and cemeteries' paths: patches of ground of their own

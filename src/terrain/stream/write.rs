@@ -52,7 +52,7 @@ impl Split {
 /// The files' first bytes and their layout's version.
 pub(super) const LAYER_MAGIC: &[u8; 4] = b"CSTL";
 pub(super) const GROUP_MAGIC: &[u8; 4] = b"CSTG";
-pub(super) const VERSION: u32 = 14;
+pub(super) const VERSION: u32 = 15;
 /// How hard the files are compressed (as the bake's map file).
 const LEVEL: u8 = 8;
 
@@ -685,12 +685,8 @@ impl Terrain {
                     crate::buildings::BuildingKind::from_byte,
                 )?);
                 out.u8(byte_of(&part.tone, crate::buildings::RoofTone::from_byte)?);
-                // (As the file has it: the same way to the bit read back.)
-                out.u8(part.way.map_or(0, |w| {
-                    crate::terrain::format::looks::byte_of_way(f64::from(crate::maths::atan2(
-                        w.y, w.x,
-                    )))
-                }));
+                out.u8(way_byte(part.way));
+                write_premises(out, part.premises.as_ref())?;
                 out.len(part.faces.len());
                 for face in &part.faces {
                     out.u8(u8::from(face.roof));
@@ -786,7 +782,8 @@ impl Terrain {
 /// A building as the terrain holds it: its place, levels, outline, flat, OSM id, kind,
 /// roof, colours (whether tagged, then linear RGBA), front (whether it has one, then it),
 /// core, its roof's tone, its age, its roof by the survey (whether it has one, then it as in
-/// the map file), solar share, shape (its place, `u32::MAX`: none).
+/// the map file), solar share, shape (its place, `u32::MAX`: none), what
+/// it is if it's no home (`write_premises`).
 fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     out.u32(k);
     out.f32(b.levels);
@@ -836,6 +833,22 @@ fn write_building(out: &mut Out, k: u32, b: &Building) -> Result<(), String> {
     }
     out.f32(b.solar);
     out.u32(b.shape.unwrap_or(u32::MAX));
+    write_premises(out, b.premises.as_ref())
+}
+
+/// A way (unit; none: 0) as the map file has it: the same to the bit read back.
+fn way_byte(way: Option<Vec2>) -> u8 {
+    way.map_or(0, |w| {
+        crate::terrain::format::looks::byte_of_way(f64::from(crate::maths::atan2(w.y, w.x)))
+    })
+}
+
+/// What a building or a part that's no home is, as in the map file (`file::premises`).
+fn write_premises(out: &mut Out, p: Option<&crate::buildings::Premises>) -> Result<(), String> {
+    let kind = crate::buildings::PremisesKind::from_byte;
+    out.u8(byte_of(&p.map(|p| p.kind), kind)?);
+    out.u8(way_byte(p.and_then(|p| p.front)));
+    out.u8(way_byte(p.and_then(|p| p.door)));
     Ok(())
 }
 

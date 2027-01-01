@@ -165,6 +165,9 @@ pub fn things(
     }
     for plot in &plots.plots {
         let h = plot.house;
+        if map.houses[h].shop {
+            continue;
+        }
         let id = map.houses[h].id;
         let frame = &plot.frame;
         let Span(hs0, hs1, _, hd1) = plot.house_span;
@@ -515,6 +518,7 @@ mod tests {
             .collect();
         let houses: Vec<House> = (outlines.iter().enumerate())
             .map(|(k, o)| House {
+                shop: false,
                 id: 300 + k as u64,
                 age: 0,
                 outline: o,

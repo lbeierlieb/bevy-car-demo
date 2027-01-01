@@ -241,6 +241,7 @@ impl Terrain {
                 survey: None,
                 solar: 0.0,
                 shape: None,
+                premises: None,
             });
         }
         let count = r.count(1 + 4 + 4)?;
@@ -448,6 +449,20 @@ impl Terrain {
             (buildings.get_mut(index))
                 .ok_or_else(|| format!("no building {index} for a roof"))?
                 .survey = Some(roof);
+        }
+        let place = |r: &mut Bytes| r.u32().map(|k| k as usize);
+        for _ in 0..r.count(4 + 3)? {
+            let index = place(&mut r)?;
+            (buildings.get_mut(index))
+                .ok_or_else(|| format!("no building {index} for a shop"))?
+                .premises = premises(&mut r)?;
+        }
+        for _ in 0..r.count(4 + 2 + 3)? {
+            let (index, part) = (place(&mut r)?, r.u16()? as usize);
+            (shapes.get_mut(index))
+                .and_then(|s: &mut Shape| s.parts.get_mut(part))
+                .ok_or_else(|| format!("no part {part} of a shape {index} for a shop"))?
+                .premises = premises(&mut r)?;
         }
         for fence in fences.iter_mut().filter(|f| f.kind.owned()) {
             fence.home = Some(home(&mut r)?);
@@ -1005,6 +1020,7 @@ fn shapes(
                     kind: buildings[building].kind,
                     tone: None,
                     way: None,
+                    premises: None,
                 })
             })
             .collect::<Result<Vec<ShapePart>, String>>()?;
@@ -1078,6 +1094,15 @@ pub(super) fn part_looks(
         BuildingKind::from_byte(byte).ok_or_else(|| format!("no building is of kind {byte}"))?;
     let tone = tone(r)?;
     Ok((kind, tone, way(r)?))
+}
+
+/// What a building that's no home is: its kind (0: none such), the ways its front and its
+/// delivery or roller doors face.
+pub(super) fn premises(r: &mut Bytes) -> Result<Option<Premises>, String> {
+    let byte = r.u8()?;
+    let kind = PremisesKind::from_byte(byte).ok_or_else(|| format!("no premises are {byte}"))?;
+    let (front, door) = (way(r)?, way(r)?);
+    Ok(kind.map(|kind| Premises { kind, front, door }))
 }
 
 /// Per building its roof's tone; per shape, per part its looks (`part_looks`).
@@ -1459,7 +1484,7 @@ pub(super) mod tests {
         // No features, junction lines, zebras, buildings, fences, corners, plants, lakes,
         // parking lots, railway lines, drives, gates, things, lanterns, power lines,
         // patches, roofs with solar panels, widths, shapes, tint and what follows it.
-        out.truncate(out.len() - 84 - 8 - 20);
+        out.truncate(out.len() - 84 - 8 - 28);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -1641,6 +1666,15 @@ pub(super) mod tests {
             out.extend_from_slice(&cm.to_le_bytes());
         }
         out.extend_from_slice(&[255, 0]);
+        // The house is a village shop towards z, its part a car dealer's with a door towards x.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.extend_from_slice(&[format::premises::VILLAGE_SHOP, way, 0]);
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        let east = format::looks::byte_of_way(0.0);
+        out.extend_from_slice(&[format::premises::CAR_DEALER, way, east]);
         out
     }
 
@@ -1665,6 +1699,13 @@ pub(super) mod tests {
             assert_eq!(part.kind, BuildingKind::Barn);
             assert_eq!(part.tone, Some(RoofTone::Grey));
             assert!(part.way.unwrap().distance(Vec2::Y) < 0.02, "{:?}", part.way);
+            let shop = terrain.buildings[0].premises.unwrap();
+            assert_eq!((shop.kind, shop.door), (PremisesKind::VillageShop, None));
+            assert!(shop.front.unwrap().distance(Vec2::Y) < 0.02);
+            let dealer = part.premises.unwrap();
+            assert_eq!(dealer.kind, PremisesKind::CarDealer);
+            assert!(dealer.front.unwrap().distance(Vec2::Y) < 0.02);
+            assert!(dealer.door.unwrap().distance(Vec2::X) < 0.02);
         }
         assert_eq!(
             whole.shapes[0].parts[0].way,

@@ -64,8 +64,9 @@ fn two_groups(lake: Option<u32>) -> Vec<u8> {
     // Per chunk on the map no tint (a brightness and a greenness) and no layer of the
     // villages' ground.
     out.extend_from_slice(&[0; 7 * (2 + 1)]);
-    // No edgings, borders' lines, place-name signs or roofs of the survey.
-    out.extend_from_slice(&[0; 16]);
+    // No edgings, borders' lines, place-name signs, roofs of the survey, shops or parts
+    // that are.
+    out.extend_from_slice(&[0; 24]);
     miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
 }
 
@@ -107,7 +108,7 @@ fn a_map_of_two_groups_of_chunks_reads_as_written() {
     assert!((terrain.edge_distance(Vec2::new(-10.0, 64.0)) - 10.0).abs() < 1e-4);
     // Chunks out take no bytes but their bit.
     let whole = miniz_oxide::inflate::decompress_to_vec_zlib(&two_groups(None)).unwrap();
-    assert_eq!(whole.len(), 37 + 24 + 2 + 7 * (10 + 3) + 60 + 28 + 16);
+    assert_eq!(whole.len(), 37 + 24 + 2 + 7 * (10 + 3) + 60 + 28 + 24);
     // A lake in a chunk out (or a coarse one) is an error.
     assert_eq!(
         Terrain::parse(&two_groups(Some(2))).err().as_deref(),

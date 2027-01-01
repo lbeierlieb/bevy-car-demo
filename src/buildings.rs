@@ -24,11 +24,13 @@ use bevy::prelude::*;
 use crate::terrain::{Building, FlatMesh, Terrain, hash};
 
 mod facade;
+mod premises;
 mod shaped;
 mod style;
 mod surface;
 pub mod yard;
 use facade::{Facades, Part, Site, Wall};
+pub use premises::{Premises, PremisesKind};
 pub use shaped::{COVER, cover, solids};
 pub use style::Age;
 use style::Look;
@@ -1889,6 +1891,7 @@ mod tests {
             survey: None,
             solar: 0.0,
             shape: None,
+            premises: None,
         }
     }
 

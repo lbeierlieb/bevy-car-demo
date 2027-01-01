@@ -50,6 +50,7 @@ mod photo;
 mod places;
 mod plots;
 mod power;
+mod premises;
 mod profile;
 mod purpose;
 mod rails;
@@ -611,6 +612,66 @@ fn under_outlines(
                 .filter(|(c, ..)| geometry::inside(&b.points, *c))
                 .max_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|&(_, _, purpose)| purpose)
+        })
+        .collect()
+}
+
+/// What tells the shops and workshops (`premises::tell`), per building: of all the pieces
+/// of its outline together. `kinds`, `purposes`: each one's kind and what the survey says of it
+/// (told where it has no shape). `works`: whether a building is on industry's or trade's land.
+fn premises_told<'a>(
+    buildings: &[Building],
+    (kinds, purposes): (&[u8], &[Option<lod2::Purpose>]),
+    (shapes, owners): (&[shapes::Shape], &[Vec<usize>]),
+    osm: &'a Osm,
+    works: &dyn Fn(usize) -> bool,
+) -> Vec<premises::Told<'a>> {
+    static NO_TAGS: Tags = Tags::new();
+    // Per outline: its area, its survey parts' (all, homes', businesses'), its biggest part
+    // and that one's eaves.
+    #[derive(Default)]
+    struct Sum {
+        area: f64,
+        parts: [f64; 3],
+        biggest: (f64, f64),
+    }
+    let mut sums: HashMap<u64, Sum> = HashMap::new();
+    for b in buildings {
+        sums.entry(building_id(b.source)).or_default().area += geometry::area(&b.points);
+    }
+    for (part, &owner) in (shapes.iter().zip(owners)).flat_map(|(s, o)| s.parts.iter().zip(o)) {
+        let sum = sums
+            .entry(building_id(buildings[owner].source))
+            .or_default();
+        let area = part.area();
+        sum.parts[0] += area;
+        sum.parts[1] += area * f64::from(u8::from(part.purpose == lod2::Purpose::Home));
+        sum.parts[2] += area * f64::from(u8::from(part.purpose == lod2::Purpose::Business));
+        if area > sum.biggest.0 {
+            sum.biggest = (area, part.eave());
+        }
+    }
+    (buildings.iter().enumerate())
+        .map(|(k, b)| {
+            let sum = &sums[&building_id(b.source)];
+            let [all, homes, business] = sum.parts;
+            let mostly = |share: f64, purpose| match all > 0.0 {
+                true => share > 0.5 * all,
+                false => purposes[k] == Some(purpose),
+            };
+            let tags = match b.source {
+                Source::Way(id) => osm.ways.get(&id).map(|w| &w.meta.tags),
+                Source::Relation(id) => osm.relations.get(&id).map(|r| &r.meta.tags),
+            };
+            premises::Told {
+                tags: tags.unwrap_or(&NO_TAGS),
+                kind: kinds[k],
+                area: sum.area,
+                home: mostly(homes, lod2::Purpose::Home),
+                eave: sum.biggest.1,
+                business: mostly(business, lod2::Purpose::Business),
+                works: works(k),
+            }
         })
         .collect()
 }
@@ -1179,6 +1240,8 @@ const USAGE: &str = "usage:
   bake retag <map.osm> [<extract.osm>]
   bake retag <map.osm> <lat> <lon> <map.chunks>
   bake detail <map.osm> <lat> <lon> <map.chunks>
+  bake shops <map.osm> <extract.osm>
+  bake shops <map.osm> <lat> <lon> <map.chunks>
   bake tiles <lat> <lon> <map.chunks>
   bake fetch dgm1|lod2|dop40|dom20|cir40 <lat> <lon> <map.chunks> [<east_km>_<north_km> …]
   bake route <map.osm> <lat> <lon> <map.chunks> <relation id>
@@ -1199,6 +1262,10 @@ fn main() -> Result<(), Error> {
         }
         [command, map, lat, lon, list] if command == "detail" => {
             detail::detail(map, lat, lon, list)
+        }
+        [command, map, extract] if command == "shops" => premises::shops(map, Some(extract), None),
+        [command, map, lat, lon, list] if command == "shops" => {
+            premises::shops(map, None, Some((lat, lon, list)))
         }
         [command, lat, lon, list] if command == "tiles" => survey::list(lat, lon, list),
         [command, product, lat, lon, list, tiles @ ..] if command == "fetch" => {
@@ -2557,7 +2624,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         })
         .collect();
     let owners = purpose::owners(&shapes, &outlines_told);
-    let house_kinds = {
+    let mut house_kinds = {
         let works: Vec<&Vec<Vec<Point>>> =
             areas.iter().filter(|a| a.works).map(|a| &a.rings).collect();
         purpose::kinds(&mut shapes, &owners, &outlines_told, &cores, &|p| {
@@ -2574,7 +2641,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         &seen,
     )?;
     // When each home was built, as well as can be told.
-    let home_ages = {
+    let mut home_ages = {
         let all: Vec<ages::Building> = (buildings.iter().zip(&house_kinds))
             .map(|(b, &kind)| {
                 let tag = match b.source {
@@ -2611,6 +2678,27 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
         told
     };
+    // Which are shops, workshops or works' halls. (After the roofs' tones and the ages, which
+    // go by the survey's kinds.)
+    let premises_told = {
+        let works = |b: usize| {
+            let c = geometry::middle(&buildings[b].points);
+            (areas.iter().filter(|a| a.works)).any(|a| geometry::inside_rings(&a.rings, c))
+        };
+        let kinds = (house_kinds.as_slice(), purposes.as_slice());
+        premises_told(&buildings, kinds, (&shapes, &owners), &osm, &works)
+    };
+    let survey_kinds = house_kinds.clone();
+    let (mut premises_of, mut premises_parts) = {
+        let told: Vec<u8> = premises_told.iter().map(premises::tell).collect();
+        let outlines: Vec<&[Point]> = buildings.iter().map(|b| b.points.as_slice()).collect();
+        premises::kinds(&told, &outlines, &mut house_kinds, &mut shapes, &owners)
+    };
+    for (age, (kind, before)) in (home_ages.iter_mut()).zip(house_kinds.iter().zip(&survey_kinds)) {
+        if kind != before {
+            *age = format::looks::NO_AGE;
+        }
+    }
     // (`BAKE_SURFACES`' pictures: the fences by rule alone.)
     let mut lines_before: Vec<surfaces::Line> = Vec::new();
     // Where the parcels are traced: the ground and the edgings (`yards.rs`).
@@ -2619,13 +2707,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Plots, their borders and drives, and their front gardens (after the mapped barriers
     // are settled: they keep off them); lawns and farms' yards on the land use grid.
+    // (By the survey's rules' kinds: where a shop now is the ground stays as it was.)
     let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts))
-        .zip(house_kinds.iter().zip(&home_ages))
-        .map(|((b, front), (&kind, &age))| gardens::House {
+        .zip(survey_kinds.iter().zip(&house_kinds).zip(&home_ages))
+        .map(|((b, front), ((&before, &kind), &age))| gardens::House {
+            shop: kind != before,
             age,
             id: building_id(b.source),
             outline: &b.points,
-            kind: houses::for_plots(b.tagged, kind, geometry::area(&b.points)),
+            kind: houses::for_plots(b.tagged, before, geometry::area(&b.points)),
             may: b.garden && !b.piece,
             front: *front,
         })
@@ -2763,6 +2853,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             );
             before
         };
+        premises::place(
+            (&mut premises_of, &mut premises_parts),
+            &shapes,
+            &owners,
+            &map,
+            &|p| lot_list.iter().any(|lot| lot.contains(p)),
+        );
         let all: Vec<plots::Drive> = plots.drives.iter().chain(&plots.paths).copied().collect();
         if std::env::var("BAKE_SURFACES").is_ok() {
             // (For the pictures: the same by rule alone.)
@@ -3777,6 +3874,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // eaves over the mean ground at the outline's points and its ridge over them u16 in
     // centimetres, how far up the gables reach at the ridge's far end and its near one
     // u8 × 2 (of 255),
+    // the buildings that are shops, workshops or the like (`premises.rs`): count u32, per one its
+    // place u32, kind u8 (`format::premises`), the ways its front and its delivery or roller
+    // doors face u8 each (`format::looks::byte_of_way`); then the same of the shapes' parts:
+    // count u32, per one its shape's place u32, its own place there u16, the same three bytes,
     // then per fence of the kinds 6 to 9, in the fences' order, whose colours it takes: its
     // house's and its barn's id u64 each, the house's age (`format::looks`) u8, plus 128 in
     // an old core.
@@ -4297,6 +4398,19 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for (building, roof) in &survey_roofs {
         put(&(*building as u32).to_le_bytes());
         put(&roof.bytes());
+    }
+    // The shops, workshops and works: the buildings, then the shapes' parts.
+    let premises_bytes = premises::bytes(&premises_of, &premises_parts);
+    put(&premises_bytes);
+    {
+        let list: Vec<(u64, &[Point])> = (buildings.iter())
+            .map(|b| (building_id(b.source), b.points.as_slice()))
+            .collect();
+        if let Ok(path) = std::env::var("BAKE_PREMISES") {
+            let dump = premises::dump(&premises_of, &list, &house_kinds, &premises_told);
+            std::fs::write(path, dump)?;
+        }
+        eprintln!("{}", premises::counts(&premises_of, &premises_parts));
     }
     // Whose each fence is that takes its house's and barn's colours.
     for fence in fence_list.iter().filter(|f| f.kind.owned()) {

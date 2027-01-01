@@ -1011,6 +1011,7 @@ mod tests {
         let roads = [road(&[(-100.0, 0.0), (100.0, 0.0)], 6.0, 1)];
         let outline = [(30.0, 20.0), (40.0, 20.0), (40.0, 30.0), (30.0, 30.0)];
         let houses = [House {
+            shop: false,
             id: 7,
             age: 0,
             outline: &outline,

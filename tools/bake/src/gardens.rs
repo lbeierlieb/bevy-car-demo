@@ -61,6 +61,10 @@ pub struct House<'a> {
     pub kind: u8,
     /// When it was built, a home's (`format::looks`).
     pub age: u8,
+    /// A shop or a workshop (`premises.rs`) the survey's rules had as a home: its plot is as
+    /// theirs (the ground round it, its neighbours' borders), with no front garden nor
+    /// anything in it.
+    pub shop: bool,
     /// Not a piece of a split outline, nor tagged `garden=no`.
     pub may: bool,
     /// The way to the road (unit), if one is near.
@@ -217,7 +221,7 @@ pub fn gardens(map: &Map, plots: &Plots) -> Gardens {
             }
             d += 1.0;
         }
-        if plot.far || !house.may {
+        if plot.far || !house.may || house.shop {
             continue;
         }
         let mid = (hs0 + hs1) / 2.0;
@@ -397,6 +401,7 @@ mod tests {
         let roads = [road];
         let outline = [(20.0, 9.0), (32.0, 9.0), (32.0, 18.0), (20.0, 18.0)];
         let houses = [House {
+            shop: false,
             id: 5,
             age: 0,
             outline: &outline,
