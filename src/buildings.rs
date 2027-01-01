@@ -28,6 +28,8 @@ mod premises;
 mod shaped;
 mod style;
 mod surface;
+mod village;
+mod works;
 pub mod yard;
 use facade::{Facades, Part, Site, Wall};
 pub use premises::{Premises, PremisesKind};
@@ -824,7 +826,8 @@ impl<'a> House<'a> {
         let shell = Shell::of(terrain, building)?;
         let premises = building.premises.and_then(Premises::looks);
         let kind = premises.map(|p| p.kind);
-        let look = Look::of(building, building.kind, kind, building.tone, 0);
+        let drawn = premises.map_or(building.kind, |p| p.drawn_as(building.kind));
+        let look = Look::of(building, drawn, kind, building.tone, 0);
         let corners = shell.footprint.corners();
         let sides: [(Vec2, Vec2, Vec2); 4] = std::array::from_fn(|k| shell.side(k));
         let close = std::array::from_fn(|k| {
@@ -892,7 +895,7 @@ impl<'a> House<'a> {
         });
         let part = Part {
             look,
-            kind: shell.kind,
+            kind: drawn,
             floor: shell.floor + 0.1,
             storey: shell.storey,
             low: shell.bottom,
@@ -901,6 +904,7 @@ impl<'a> House<'a> {
             // (A shop's or workshop's: where the map says.)
             way: premises.map_or(way, |p| p.door),
             premises,
+            street: building.premises.and_then(|p| p.street(building)),
         };
         let site = Site {
             terrain,

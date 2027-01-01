@@ -673,6 +673,12 @@ or `simple`:
   `EYE="-1390,-1085,1.7,-1366,-1110"` and down the street to it
   `EYE="-1388,-1170,1.7,-1376,-1110,1"`, a big shop with a flat roof
   `EYE="2730,4324,1.7,2748,4353"`, a workshop `EYE="3292,-4,1.7,3312,-25"`.
+- Works' halls: a metalworker's big one `EYE="2639,4038,1.7,2652,4076"` (its other end
+  `EYE="2680,4046,1.7,2652,4076"`), a plastered one with five doors
+  `EYE="2401,-4059,1.7,2370,-4043"`, among several `EYE="668,2044,1.7,700,2140"`, one lit at
+  night `EYE="3562,4,1.7,3535,7"`. Village shops: Reckendorf's baker
+  `EYE="-1253,-961,1.7,-1245,-952"`, one with a band down its street
+  `EYE="2986,4538,1.7,2993,4560"`.
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 

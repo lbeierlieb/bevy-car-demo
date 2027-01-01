@@ -284,7 +284,8 @@ impl<'a> Shaped<'a> {
         for (k, part) in shape.parts.iter().enumerate() {
             let premises = part.premises.and_then(Premises::looks);
             let of = premises.map(|p| p.kind);
-            let look = Look::of(building, part.kind, of, part.tone, k);
+            let drawn = premises.map_or(part.kind, |p| p.drawn_as(part.kind));
+            let look = Look::of(building, drawn, of, part.tone, k);
             let placed = place(terrain, part);
             // The ground floor at about the mean ground (the survey's ground is its
             // lowest): the base strip's top too.
@@ -386,7 +387,7 @@ impl<'a> Shaped<'a> {
             };
             parts.push(Part {
                 look,
-                kind: part.kind,
+                kind: drawn,
                 floor,
                 storey: (height / storeys).clamp(2.0, 4.0),
                 low: placed.low,
@@ -394,6 +395,7 @@ impl<'a> Shaped<'a> {
                 area: ring_area(&part.footprint[0]),
                 way: premises.map_or(part.way, |p| p.door),
                 premises,
+                street: part.premises.and_then(|p| p.street(building)),
             });
         }
         let site = Site {

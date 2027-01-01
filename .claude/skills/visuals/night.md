@@ -130,15 +130,24 @@ objects. Shots: "Tall things" in the `screenshots` skill's `recipes.md`.
   name: no letters, signs or known chains' colours on the band (user's decision). A front's
   glass is a quad a bay in the houses' own glass or lit mesh (all lit or none, by the id),
   band and doors' leaves in both levels, frames in the detailed one. Placed as all on a wall is:
-  narrower or not there where the ground falls or a neighbour stands before it. Works and
-  village shops still look as their kind (`Premises::looks`).
+  narrower or not there where the ground falls or a neighbour stands before it.
+- **Works' halls** (`src/buildings/works.rs`): sheet metal under a metal roof, else plaster or
+  brick; an office corner in its own colour at one end of the front (ordinary windows, a door
+  under a canopy), roller doors on what it leaves of the door's wall, a low row of panes under
+  the eaves of the long walls where nothing else is. Placed in that order: each keeps off those
+  before it. A works' barn is drawn as a hall (`Premises::drawn_as`).
+- **Village shops** (`src/buildings/village.rs`) stay the home they are (`Part::street` instead of
+  `Part::premises`: whatever asks for `premises` has nothing of a home): one or two shop windows
+  and a glazed door under a band or an awning, below the next floor, as a `Front` placed before
+  all else, so the house's door, windows, shutters and balconies keep off it (`on_front`). Where
+  its street wall has no room or another house stands before it, the house is as it was.
 - **On a slope** the ground floor is level all round (a shape's at about the mean ground, a box
   house's by the highest corner), and what stands out of the ground under it is the cellar's wall: the
   base strip up to the floor (`house.wesl`; a new house's stays a low strip along the ground), with the
   cellar's windows in it wherever there's room (`Facades::place_cellar_windows`: homes and
   plain buildings, never lit). Doors and gates stand on the ground where they are; a terrace's door is only where the ground
   is about level with the floor.
-- Only homes get doors, flower boxes, shutters and chimneys. Barns: a gate where the bake
+- Only homes get house doors, flower boxes, shutters and chimneys. Barns: a gate where the bake
   found a wall for it (`ShapePart::way`), small windows or none; halls: roller doors;
   garages: doors; carports: posts and a roof, open, solid as those too
   (`shaped::solids`). Gates' leaves are in the simple level, their lines in the detailed.

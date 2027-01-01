@@ -1164,11 +1164,6 @@ Never measured:
 
 ## Ideas and wishes
 
-- Buildings that aren't homes, looking like what they are, the rest of them (the user wants
-  them): industrial and commercial halls (high windows, roller doors, an office corner) and
-  small village shops (a house with a shop window). No names or logos. The map has them with
-  their front's and doors' ways (`PremisesKind::Works`, `VillageShop`), no new bake needed;
-  they look as their kind until `Premises::looks` lets them through.
 - EGT probes per cylinder (one in each primary), to spot a dead or lean cylinder: the
   probe now reads the collector's gas, one for the engine ("Engine model").
 - A programmable digital instrument cluster to buy as a replacement (user's idea, for

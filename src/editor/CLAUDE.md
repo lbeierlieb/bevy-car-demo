@@ -207,8 +207,6 @@ building that's no home is, beside its kind, per building and per part of its sh
 - Told after the roofs' tones and the ages, and the plots go by the kinds from before
   (`gardens::House::shop` only leaves out the front garden and the things): the ground, the
   neighbours' borders and the grip don't hang on what a building is.
-- Works' halls and village shops are told and have their ways in the map, but look as their
-  kind (`Premises::looks` in `src/buildings/premises.rs`).
 
 **Roofs' tones** (`tools/bake/src/roofs.rs`): what the aerial photo shows of every roof, sorted into
 `format::looks`' few tones, which the game draws in its own colours (`RoofTone`): never the photo's colour

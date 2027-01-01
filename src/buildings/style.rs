@@ -248,7 +248,7 @@ impl Style {
         }
     }
 
-    /// A shop's, a dealer's or a workshop's: wide windows in dark frames, nothing of a home.
+    /// A shop's, a dealer's, a workshop's or a hall's: wide windows in dark frames, nothing of a home.
     fn premises(kind: BuildingKind, r: &dyn Fn(u32) -> f32) -> Self {
         Self {
             window: Vec2::new(1.8, 1.15),
@@ -414,8 +414,10 @@ pub(super) struct Look {
     old: bool,
     /// Its gate's or garage door's colour.
     pub gate: Rgba,
-    /// The band over a shop's glass.
+    /// The band over a shop's glass, or along a hall's walls.
     pub band: Option<Rgba>,
+    /// Whether it's a shop, a workshop or a works' hall.
+    premises: bool,
     pub style: Style,
 }
 
@@ -442,7 +444,12 @@ impl Look {
         let tagged = building.wall_colour.filter(|_| own);
         let brick = kind == BuildingKind::TransformerTower && roll(building, 9) < 0.6;
         let (wall, skin) = match kind {
-            _ if let Some(premises) = premises => super::premises::walls(premises, tone, &r),
+            _ if let Some(premises) = premises => {
+                // (A works' hall whose roof isn't told has a metal one, as below.)
+                let works = premises == PremisesKind::Works && kind == BuildingKind::Hall;
+                let tone = tone.or(works.then_some(RoofTone::Metal));
+                super::premises::walls(premises, tone, &r)
+            }
             BuildingKind::Barn => match r(23) {
                 // Plastered or sandstone barns are an old core's; boarded ones everywhere.
                 x if x < if building.core { 0.35 } else { 0.55 } => {
@@ -530,7 +537,11 @@ impl Look {
                 BuildingKind::FireStation => FIRE_RED,
                 _ => pick(&GATES, r(17)),
             },
-            band: premises.map(|_| super::premises::band(&r)),
+            band: premises.and_then(|p| match p {
+                PremisesKind::Works => works::band(&r),
+                _ => Some(super::premises::band(&r)),
+            }),
+            premises: premises.is_some(),
             style: match kind {
                 _ if premises.is_some() => Style::premises(kind, &r),
                 BuildingKind::House => Style::home(age, &r),
@@ -577,7 +588,7 @@ impl Look {
 
     /// The boards along the roof's edges.
     pub(super) fn trim(&self, r: f32) -> Rgba {
-        if self.band.is_some() {
+        if self.premises {
             return [0.24, 0.245, 0.25, 1.0];
         }
         match self.style.age {

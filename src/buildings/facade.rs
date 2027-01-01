@@ -21,6 +21,7 @@ use super::premises::{self, Front};
 use super::shaped::spans;
 use super::style::{Look, Railing, Rgba, Timber};
 use super::surface::Skin;
+use super::works::{Office, Panes};
 use super::*;
 use crate::things::{letters, signs::Face};
 
@@ -187,15 +188,15 @@ impl Opening {
     }
 }
 
-struct Window {
-    place: Opening,
-    seed: u32,
+pub(super) struct Window {
+    pub place: Opening,
+    pub seed: u32,
     /// Its storey (0 the ground's).
-    storey: u32,
+    pub storey: u32,
     /// A balcony's or terrace's door: no sill, shutters or flowers.
-    door: bool,
+    pub door: bool,
     /// In the cellar's wall: a sill, nothing else round it, never lit.
-    cellar: bool,
+    pub cellar: bool,
 }
 
 /// A cellar's windows: how wide, how tall (the taller where the slope leaves it `LOW_CELLAR`
@@ -223,8 +224,10 @@ pub(super) struct Part {
     pub area: f32,
     /// Which way its gate faces, if it has one.
     pub way: Option<Vec2>,
-    /// A shop, a dealer's or a workshop, with looks of its own.
+    /// A shop, a dealer's, a workshop or a works' hall, with looks of its own.
     pub premises: Option<Premises>,
+    /// Which way the shop in its ground floor faces, if it's a home with one.
+    pub street: Option<Vec2>,
 }
 
 impl Part {
@@ -258,8 +261,8 @@ pub(super) struct Facades<'a> {
     pub building: &'a Building,
     pub parts: Vec<Part>,
     pub walls: Vec<Wall>,
-    windows: Vec<Window>,
-    door: Option<Opening>,
+    pub windows: Vec<Window>,
+    pub door: Option<Opening>,
     /// The barns', garages' and halls' (drawn on both levels).
     pub gates: Vec<Opening>,
     /// Each balcony's slab: its sill the slab's top, its size how wide and deep.
@@ -271,6 +274,9 @@ pub(super) struct Facades<'a> {
     /// The shops' glass fronts (`premises.rs`), their and the workshops' side doors.
     pub fronts: Vec<Front>,
     pub side_doors: Vec<Opening>,
+    /// A works' hall's office corner and its high windows (`works.rs`).
+    pub offices: Vec<Office>,
+    pub panes: Vec<Panes>,
 }
 
 /// What the walls' surroundings are: the ground, what's built there, the roads.
@@ -298,7 +304,10 @@ impl<'a> Facades<'a> {
             corners: Vec::new(),
             fronts: Vec::new(),
             side_doors: Vec::new(),
+            offices: Vec::new(),
+            panes: Vec::new(),
         };
+        out.place_village_shops(site);
         // (A fire station's bays take the wall to the road: no door there.)
         let fire = out
             .parts
@@ -308,16 +317,32 @@ impl<'a> Facades<'a> {
             out.place_door(site);
         }
         out.place_fronts(site);
+        out.place_office(site);
         out.place_gates(site);
         out.place_side_doors(site);
         out.place_balconies(site);
         out.place_windows(site);
+        out.place_panes(site);
         out.place_corners(site);
         out
     }
 
     pub(super) fn part(&self, wall: &Wall) -> &Part {
         &self.parts[wall.part]
+    }
+
+    /// Where along wall `k` the house's own door may be, the best first: in the middle, or
+    /// beside a shop's front.
+    fn beside_shop(&self, k: usize) -> Vec<f32> {
+        let length = self.walls[k].length;
+        match self.fronts.iter().find(|f| f.wall == k) {
+            None => [0.5, 0.3, 0.7].map(|t| length * t).to_vec(),
+            Some(f) => {
+                let mut ends = [[0.0, f.u[0]], [f.u[1], length]];
+                ends.sort_by(|a, b| (b[1] - b[0]).total_cmp(&(a[1] - a[0])));
+                ends.map(|[a, b]| (a + b) / 2.0).to_vec()
+            }
+        }
     }
 
     /// The building's door on the footed wall facing the road best (else the longest), in
@@ -337,7 +362,7 @@ impl<'a> Facades<'a> {
             Some(front) => w.out.dot(front) * 100.0 + w.length.min(20.0),
             None => w.length,
         };
-        let Some((k, wall)) = (self.walls.iter().enumerate())
+        let mut walls: Vec<(usize, &Wall)> = (self.walls.iter().enumerate())
             .filter(|(_, w)| {
                 let part = self.part(w);
                 w.footed
@@ -345,18 +370,39 @@ impl<'a> Facades<'a> {
                     && part.premises.is_none()
                     && (power(part.kind) || (lived(part.kind) && part.area >= 12.0))
             })
-            .max_by(|a, b| score(a.1).total_cmp(&score(b.1)))
-        else {
+            .collect();
+        // (The best last.)
+        walls.sort_by(|a, b| score(a.1).total_cmp(&score(b.1)));
+        let Some(&(best, _)) = walls.last() else {
             return;
         };
-        let part = self.part(wall);
-        let size = match part.kind {
+        let size = |wall: &Wall| match self.part(wall).kind {
             BuildingKind::Church => Vec2::new(1.8, 3.2),
             BuildingKind::TransformerTower => Vec2::new(1.0, 2.0),
             BuildingKind::Station => Vec2::new((wall.length - 0.8).clamp(0.9, 1.8), 2.0),
-            _ => part.look.style.door_size,
+            _ => self.part(wall).look.style.door_size,
         };
-        let along = wall.length / 2.0;
+        let middle = self.walls[best].length / 2.0;
+        // A house with a shop: beside that on the same wall where there's room, else in
+        // another wall.
+        let clear = |&(k, w): &(usize, &Wall)| {
+            self.beside_shop(k).into_iter().find_map(|along| {
+                let door = self.opening(site, k, along, size(w))?;
+                let taken = self.on_front(k, along, door.sill, door.size, 0.15);
+                (!taken).then_some((k, along))
+            })
+        };
+        let (k, along) = if self.fronts.is_empty() {
+            (best, middle)
+        } else {
+            let Some(found) = walls.iter().rev().find_map(clear) else {
+                return;
+            };
+            found
+        };
+        let wall = &self.walls[k];
+        let size = size(wall);
+        let part = self.part(wall);
         // The stairs' strip of glass blocks from over it to under the eave.
         let head = part.floor + part.storey + 0.5;
         let strip = Opening {
@@ -420,6 +466,7 @@ impl<'a> Facades<'a> {
                 })
                 .collect();
             let premises = self.parts[p].premises.map(|p| p.kind);
+            let works = premises == Some(PremisesKind::Works);
             walls.sort_by(|&a, &b| self.walls[b].length.total_cmp(&self.walls[a].length));
             for k in walls {
                 let w = &self.walls[k];
@@ -427,7 +474,16 @@ impl<'a> Facades<'a> {
                 let c = w.start + w.along * w.length / 2.0;
                 let ground = site.terrain.sample(c.x, c.y).0;
                 let top = (spans(&w.poly, w.length / 2.0, true).last()).map_or(ground, |s| s.1);
-                let wanted = gates(kind, premises, w.length, top - ground - MARGIN - 0.05);
+                let room = top - ground - MARGIN - 0.05;
+                // (A hall's beside its office.)
+                let [from, to] = self.beside_office(k);
+                let length = to - from;
+                let mut wanted = if works {
+                    works::gates(length, room, roll(self.building, 57))
+                } else {
+                    gates(kind, premises, length, room)
+                };
+                wanted.iter_mut().for_each(|g| g.0 += from);
                 let mut found: Vec<Opening> = (wanted.iter())
                     .filter_map(|&(along, size)| self.opening(site, k, along, size))
                     .collect();
@@ -442,10 +498,12 @@ impl<'a> Facades<'a> {
                     ];
                     found.extend(tries.iter().find_map(|&(t, by)| {
                         let size = Vec2::new((size.x * by).max(2.0), (size.y * by).max(2.0));
-                        self.opening(site, k, w.length * t, size)
+                        self.opening(site, k, from + length * t, size)
                     }));
                 }
                 found.retain(|g| !self.on_front(k, g.along, g.sill, g.size, 0.3));
+                let half = |g: &Opening| g.size.x / 2.0 + if works { 0.25 } else { 0.0 };
+                found.retain(|g| g.along - half(g) >= from && g.along + half(g) <= to);
                 if !found.is_empty() {
                     self.gates.extend(found);
                     break;
@@ -494,6 +552,8 @@ impl<'a> Facades<'a> {
         let score = |w: &Wall| w.out.y - 0.7 * away(w) + 0.04 * w.length.min(12.0);
         let mut walls: Vec<(usize, &Wall)> = (self.walls.iter().enumerate())
             .filter(|(_, w)| w.part == p && w.length >= 4.0 && away(w) < 0.5 && w.footed)
+            // (Nor over its shop.)
+            .filter(|(k, _)| self.fronts.iter().all(|f| f.wall != *k))
             .filter(|(_, w)| {
                 let half = (railing.width / 2.0).min(w.length / 2.0 - 0.4);
                 block || free(w, w.length / 2.0, half, floors[0])
@@ -549,7 +609,7 @@ impl<'a> Facades<'a> {
             }
         }
         self.balconies = slabs;
-        self.windows = doors;
+        self.windows.extend(doors);
     }
 
     /// Windows in rows per storey along every wall where they fit (gables up under the
@@ -711,6 +771,7 @@ impl<'a> Facades<'a> {
                     let grown = Vec2::new(half, 0.1);
                     if (self.door.iter().chain(&self.gates)).any(taken)
                         || (self.windows.iter().chain(&*found)).any(|w| taken(&w.place))
+                        || self.on_front(k, along, sill, size, 0.2)
                         || !fits(
                             &wall.poly,
                             Vec2::new(along, sill) - grown,
@@ -766,8 +827,12 @@ impl<'a> Facades<'a> {
     pub(super) fn glass(&self, glass: &mut FlatMesh, lit: &mut FlatMesh) {
         for w in &self.windows {
             let wall = &self.walls[w.place.wall];
-            let barn = self.part(wall).kind == BuildingKind::Barn;
-            let target = if (w.seed >> 7) % 100 < LIT && !barn && !w.cellar {
+            let part = self.part(wall);
+            let on = match part.premises.map(|p| p.kind) {
+                Some(PremisesKind::Works) => self.office_lit(w.seed),
+                _ => (w.seed >> 7) % 100 < LIT && part.kind != BuildingKind::Barn,
+            };
+            let target = if on && !w.cellar {
                 &mut *lit
             } else {
                 &mut *glass
@@ -776,6 +841,7 @@ impl<'a> Facades<'a> {
             wall.rect(target, u, y, PROUD, GLASS);
         }
         self.fronts_glass(glass, lit);
+        self.works_glass(glass, lit);
         self.fire_station(glass);
     }
 
@@ -840,6 +906,10 @@ impl<'a> Facades<'a> {
                     .map(|w| ((w.place.along - d.along).abs(), w.place.size.x / 2.0))
                     .filter(|(off, half)| off > half)
                     .map(|(off, half)| off - half - 0.14)
+                    .chain(
+                        (self.fronts.iter().filter(|f| f.wall == d.wall))
+                            .map(|f| (f.u[0] - d.along).max(d.along - f.u[1]) - 0.2),
+                    )
                     .fold(1.25, f32::min);
                 let half = beside.min(wall.length / 2.0 - 0.3);
                 let top = [-half, half]
@@ -862,6 +932,7 @@ impl<'a> Facades<'a> {
                 balcony(mesh, wall, b, &railing, detailed);
             }
         }
+        self.works_shell(mesh);
         self.fronts_shell(mesh);
         self.framing(mesh, detailed);
     }
@@ -886,6 +957,7 @@ impl<'a> Facades<'a> {
                 part.look.gate,
             );
         }
+        self.works_details(mesh);
         self.fronts_details(mesh);
         if let Some(d) = &self.door {
             self.draw_door(mesh, d);
@@ -1221,7 +1293,7 @@ impl<'a> Facades<'a> {
 const GLASS_BLOCKS: Rgba = [0.42, 0.47, 0.47, 1.0];
 
 /// A window's own number.
-fn seed(id: u32, wall: usize, storey: u32, i: u32) -> u32 {
+pub(super) fn seed(id: u32, wall: usize, storey: u32, i: u32) -> u32 {
     id.wrapping_mul(2_654_435_761)
         .wrapping_add(wall as u32 * 97 + storey * 31 + i)
         .wrapping_mul(2_246_822_519)
