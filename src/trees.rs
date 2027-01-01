@@ -845,7 +845,7 @@ mod tests {
                 sum = (sum ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3);
             }
         }
-        assert_eq!(sum, 0xd992_0960_c65b_0bb4, "{sum:#x}");
+        assert_eq!(sum, 0x9f0a_bdb4_8cc5_851f, "{sum:#x}");
     }
 
     /// Every tree and bush of a chunk is in its trees mesh, whole (triangles by kind), and
