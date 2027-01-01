@@ -225,7 +225,7 @@ sides of the road; the user is to play it. The rest is what was measured and wha
 - One is within 60 m for 3 to 10 % of the time. Once one has come within 25 m after the start, it's nearly always caught: what's
   missing is getting there.
 - They trail it by 8 to 28 s for most of a round, at the same speed. The head start is part of it; leaving the lot costs another
-  10 to 28 s, as they turn round and queue in its exit (a third less for the last of seven since: "Leaving the lot").
+  10 to 28 s, as they turn round and queue in its exit (three seconds less for the last of seven since: "Leaving the lot").
 - Most places gone to for cutting it off are given up on the way, as it went elsewhere: the hunters don't know its way, and
   mustn't. Had they known it from then on, they could have met it within a minute only 27 % of the times asked.
 - Coming at it head-on on the same road within 25 m is rare: one to three times in 32 rounds.
@@ -268,13 +268,13 @@ Eight lots, four rounds each (`measure_leaving`), when each hunter is out of it 
 | hunters | before | now |
 |---|---|---|
 | 1 | 7.5 s | 7.5 |
-| 3 | 6.7, 8.6, 11.6 | 6.7, 7.9, 10.3 |
-| 7 | 6.1, 8.0, 11.0, 12.4, 15.4, 17.8, 19.7 | 6.1, 7.7, 9.3, 11.4, 12.3, 14.1, 15.9 |
+| 3 | 6.7, 8.6, 11.6 | 6.7, 8.0, 10.5 |
+| 7 | 6.1, 8.0, 11.0, 12.4, 15.4, 17.8, 19.7 | 6.3, 8.0, 9.6, 11.8, 12.9, 14.7, 16.4 |
 
 - What was wasted was waiting: each stood till it was 1.2 s behind the one before it (`BEHIND`, `hunt.rs`; now half that). Half of
   that again has them stand in each other's way, and is no quicker.
-- None of them touches anything but each other, at walking pace, with seven less than before (1614 steps in all, 2367 before), with three
-  more (649 and 458, nearly all of it in one lot, where they jam either way).
+- None of them touches anything but each other, at walking pace, with seven about as often as before (2304 steps in all, 2367 before), with three
+  more (668 and 458, nearly all of it in one lot, where they jam either way).
 - **The spots cost the rest**: where they face away from the exit each turns round in three moves (up to 15 s for one alone), and the
   exit's corner is taken at 4 m/s, one at a time.
 - Tried and dropped: waiting for the moves it's planning before taking a new plan (the last of three out after 21 s);
